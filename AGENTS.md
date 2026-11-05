@@ -45,6 +45,11 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
 - Phase closure requires: valid sealed run, matching Owner Ed25519 signature, passing phase validation, score-trace detailed (>= 3/3: Decisions, Friction tags, Lesson candidates), and Postgres HSM8 ingestion.
 - Subagents execute bounded slices and report machine evidence; they never re-run preflight or pipeline.
 
+## 6. Multi-Repository Target Boundary (`D:\harness-flow` <-> `D:\nautilus-rust-v2` <-> `D:\nautilus-v2`)
+- **`D:\harness-flow`**: Standalone Harness OS repository (`repository_id: harness-flow`, schemas `harness` + `ops` in `os_services_v2_clean`).
+- **`D:\nautilus-v2`**: Frozen Python/Cython 1.228.0 baseline (**Zero-Touch Read-Only Reference** during Rust migration).
+- **`D:\nautilus-rust-v2`**: 100% Pure-Rust execution workspace (`0` `.py` files, `0` `harness/` directories). Whenever orchestrating or verifying tasks targeting `D:\nautilus-rust-v2`, agents MUST obey [`D:\nautilus-rust-v2\AGENTS.md`](file:///D:/nautilus-rust-v2/AGENTS.md) and [`D:\nautilus-rust-v2\.agents\rules\living-architecture-doct.md`](file:///D:/nautilus-rust-v2/.agents/rules/living-architecture-doct.md), including running `cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --sync --verify` and resolving any `🚨 [AGENT_DOCT_ACTION_REQUIRED]` directives before task closure.
+
 <!-- BEGIN GENERATED HARNESS POLICY -->
 
 ## Harness Runtime
