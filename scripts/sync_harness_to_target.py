@@ -94,11 +94,10 @@ def sync_to_target(target_root: Path) -> int:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
         else:
-            if dst.exists():
-                shutil.rmtree(dst)
             shutil.copytree(
                 src,
                 dst,
+                dirs_exist_ok=True,
                 ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", ".ruff_cache"),
             )
 
