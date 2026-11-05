@@ -2,13 +2,13 @@
 ## Chuẩn Hàng Không Vũ Trụ: NASA/SP-2016-6105 ICD & DO-178C §6.4.4.2
 
 - **Spec ID**: `SPEC-2026-11-05-NAUTILUS-RUST-V2-AND-HARNESS-FLOW-SEPARATION`
-- **Phiên bản**: `1.1.0` (Đã chốt tên `D:\harness-flow` & `D:\nautilus-rust-v2`)
+- **Phiên bản**: `1.2.0` (Đã chốt tên `D:\harness-flow` & `D:\nautilus-rust-v2`)
 - **Ngày lập**: `2026-11-05`
-- **Trạng thái**: `READY_FOR_EXECUTION`
-- **Phạm vi**:
-  1. **`D:\nautilus-v2`**: Giữ nguyên trạng thái Baseline v1 hiện tại (Bất biến / Zero-Touch).
-  2. **`D:\harness-flow`**: Tách riêng toàn bộ **Harness Flow (`CORE` Layer)** thành một repository/project độc lập để phát triển, đóng gói `harness-cli` và phân phối cho nhiều dự án.
-  3. **`D:\nautilus-rust-v2`**: Khởi tạo project giao dịch độc lập hoàn toàn (`Clean Slate`) cho **NautilusTrader v2.0 (100% Pure-Rust Core + PyO3 / Native Rust Cargo)** trên cả 5 Module (`Module A` $\to$ `Module E`).
+- **Trạng thái**: `APPROVED_AND_IMPLEMENTED`
+- **Mutation Boundary (`allowed_paths`)**:
+  - `D:\harness-flow\**` (Standalone Harness Core Repository)
+  - `D:\nautilus-rust-v2\**` (Standalone NautilusTrader v2.0 Pure-Rust Repository)
+  - `D:\nautilus-v2` được bảo vệ 100% (Read-Only / Zero-Touch).
 
 ---
 
@@ -46,8 +46,8 @@ flowchart TD
 
 ## 2. Đặc Tả Tách Riêng Harness Flow (`D:\harness-flow`)
 
-### 2.1. Phân Tầng Ranh Giới Theo [`harness/config/project_profile.yaml`](file:///D:/nautilus-v2/harness/config/project_profile.yaml)
-Hệ thống Harness được tách thành 3 lớp (`CORE`, `CONFIG`, `EXTENSION`) với **`D:\harness-flow`** nắm giữ toàn quyền lớp `CORE`:
+### 2.1. Phân Tầng Ranh Giới Theo [`harness/config/project_profile.yaml`](file:///D:/harness-flow/harness/config/project_profile.yaml)
+Hệ thống Harness được tách thành 3 lớp (`CORE`, `CONFIG`, `EXTENSION`) với **`D:\harness-flow`** nắm giữ toàn quyền lớp `CORE` (Primary SSOT cho bộ máy thực thi quản trị):
 
 | Lớp (Layer) | Nơi Lưu Trữ Chuẩn (SSOT) | Danh Sách Thành Phần | Quy Tắc Sở Hữu |
 | :--- | :--- | :--- | :--- |
@@ -55,43 +55,35 @@ Hệ thống Harness được tách thành 3 lớp (`CORE`, `CONFIG`, `EXTENSION
 | **`CONFIG`**<br>*(Cấu hình theo từng Project)* | Nằm tại từng Project con (`D:\nautilus-rust-v2\harness\config\`) | • `harness/config/project_profile.yaml` (`repository_id: nautilus-rust-v2`)<br>• `harness/config/architecture_domains.yaml`<br>• `harness/config/deployment_topology.yaml`<br>• `harness/config/runtime_registry.yaml`<br>• `harness/config/repository_harness_core.yaml` | Mỗi Project tự định nghĩa cấu trúc domain, cổng DB/Docker và `repository_id` riêng của mình. |
 | **`EXTENSION`**<br>*(Mã nguồn nghiệp vụ)* | Nằm tại từng Project con (`D:\nautilus-rust-v2\`) | • `src/**` (5 Module Python)<br>• `crates/**`, `Cargo.toml` (Native Rust Nodes)<br>• `scripts/**` (Runners & WFO)<br>• `database/**`, `sql/**`<br>• `docs/**`, `tests/**` | Hoàn toàn thuộc về Project giao dịch (`nautilus-rust-v2`). |
 
-### 2.2. Xóa Bỏ Triệt Để 12 Điểm Gắn Cứng `'nautilus-v2'` Trong `D:\harness-flow` (Multi-Project Parameterization)
-Để `D:\harness-flow` hoạt động tổng quát cho cả `D:\nautilus-rust-v2` và bất kỳ dự án nào trong tương lai, **12 điểm gắn cứng** sau đây trong `CORE` phải được chuyển sang đọc động từ `project_profile.yaml` (`repository_id`) và biến môi trường `HARNESS_PROJECT_ROOT` / `Path.cwd()`:
+---
 
-1. **[.agents/governance_command_policy.yaml](file:///D:/nautilus-v2/.agents/governance_command_policy.yaml#L5)**: Đổi `root: "D:\\nautilus-v2"` $\to$ `root: "."` (phân giải tương đối theo repo root).
-2. **[harness/src/nautilus_harness_runtime/sqlite_projection.py](file:///D:/nautilus-v2/harness/src/nautilus_harness_runtime/sqlite_projection.py#L126)**: Xóa `fallback_root = Path("D:/nautilus-v2/.env")`; bắt buộc tìm `.env` từ `self.root_dir / ".env"` để cấm tuyệt đối việc đọc nhầm DB của project khác.
-3. **[harness/src/nautilus_harness_runtime/application/execution_broker.py](file:///D:/nautilus-v2/harness/src/nautilus_harness_runtime/application/execution_broker.py#L36-L37)**: Thay `if rel_path.startswith("d:/nautilus-v2/"):` bằng chuẩn hóa tương đối theo `self.root_dir.as_posix().lower()`.
-4. **[harness/src/nautilus_harness_runtime/application/bootstrap_service.py](file:///D:/nautilus-v2/harness/src/nautilus_harness_runtime/application/bootstrap_service.py#L158)** (các dòng 158, 206, 450, 538, 663): Thay chuỗi cứng `'nautilus-v2'` trong câu lệnh SQL `INSERT INTO ...` bằng `self.project_id` đọc từ `harness/config/project_profile.yaml -> repository_id`.
-5. **[harness/src/nautilus_harness_runtime/repositories/admin_close_repository.py](file:///D:/nautilus-v2/harness/src/nautilus_harness_runtime/repositories/admin_close_repository.py#L133)** (các dòng 133, 145, 160): Thay `'nautilus-v2'` bằng tham số `project_id`.
-6. **[harness/src/nautilus_harness_runtime/repositories/harness_repository.py](file:///D:/nautilus-v2/harness/src/nautilus_harness_runtime/repositories/harness_repository.py#L75)** (các dòng 75, 406, 465): Thay default `'nautilus-v2'` bằng `self.project_id`.
-7. **[harness/src/nautilus_harness_runtime/repositories/work_node_repository.py](file:///D:/nautilus-v2/harness/src/nautilus_harness_runtime/repositories/work_node_repository.py#L27)**: Đọc `project_id` từ `project_profile.yaml`.
-8. **[scripts/guards/aerospace_icd_guard.py](file:///D:/nautilus-v2/scripts/guards/aerospace_icd_guard.py#L149)** & **[scripts/guards/living_spec_registry.py](file:///D:/nautilus-v2/scripts/guards/living_spec_registry.py#L115)**: Tự động cắt prefix dựa trên `REPO_ROOT.as_posix()` thay vì chỉ cắt `"D:/nautilus-v2/"`.
-9. **[tools/harness/audit_verifier.py](file:///D:/nautilus-v2/tools/harness/audit_verifier.py#L50)** & **[tools/harness/orchestrator_guard.py](file:///D:/nautilus-v2/tools/harness/orchestrator_guard.py#L1741)** & **[tools/harness/seal_context_manifest.py](file:///D:/nautilus-v2/tools/harness/seal_context_manifest.py#L134)**: Phân giải `REPO_ROOT` động và đọc `project_id` từ `project_profile.yaml`.
+## 3. Ma Trận Tác Động Xuyên Phân Hệ (Cross-Module Blast Radius Matrix — Module A-E & Canonical Domains)
+
+- **`market_data` (`Module A`)**: `[AFFECTED]` — Nâng cấp `scripts/nva_catalog_materializer.py` sang dùng `src/shared/nautilus_compat.py`, tách biệt thư mục Parquet Arrow v2 tại `data/catalog_v2` và cơ sở dữ liệu TimescaleDB tại cổng `5443` (`nautilus_rust_v2_ticks`).
+- **`strategy_runtime` (`Module B`)**: `[AFFECTED]` — Nâng cấp `src/utils/instruments.py`, `src/v7_refactored/nautilus_adapter.py`, `src/v11_portfolio/nautilus_adapter.py`, `scripts/run_v7_sandbox.py`, `scripts/run_v11_shadow.py`, `scripts/run_v7_unified.py`, `scripts/run_v11_unified.py` lên `LiveNode` PyO3 v2.0, đồng bộ `RSIAdapter` / `ADXCalculator` và khởi tạo `crates/nautilus-rust-node`.
+- **`research` (`Module C`)**: `[AFFECTED]` — Nâng cấp `scripts/run_coin_pipeline.py` và `configs/backtest_config.py` tương thích với `BacktestEngine` v2.0 và `MakerTakerFeeModel` gắn trên Venue.
+- **`governance` (`Module D` & Harness Core)**: `[AFFECTED]` — Tách độc lập `D:\harness-flow` khỏi `nautilus-v2`, gỡ bỏ 12 điểm gắn cứng `'nautilus-v2'` và cập nhật `src/shared/context_plane/nautilus_feed_adapter.py` hỗ trợ `OrderBook` PyO3 `BookLevel`.
+- **`dashboard` (`Module D` Presentation)**: `[UNCHANGED]` — Giữ nguyên giao thức hiển thị và Telegram envelope (`tele_message_envelope`), chỉ định tuyến sang biến môi trường cô lập của `nautilus-rust-v2`.
+- **`portfolio` (`Module E` Risk & Sizing)**: `[AFFECTED]` — Bọc an toàn hàm `get_equity()` trong `src/v7_refactored/position/executor.py` trước đối tượng `Account` PyO3 của NautilusTrader v2.0, đảm bảo cơ chế `EQUITY_FAIL_CLOSED`.
+- **`execution` (`Module E` Execution & Recon)**: `[AFFECTED]` — Cô lập hoàn toàn `docker-compose-postgres.yml` và `harness/config/deployment_topology.yaml` sang cổng `5442`/`5443`/`6389` và container `nautilus-rust-v2-*`.
 
 ---
 
-## 3. Đặc Tả Tách Biệt Tuyệt Đối `D:\nautilus-rust-v2` Khỏi `D:\nautilus-v2` (Zero-Coupling Matrix)
+## 4. Hợp Đồng Giao Diện 5 Tầng (NASA/SP-2016-6105 5-Layer ICD & DO-178C Data Coupling / Control Coupling)
 
-Để đảm bảo `D:\nautilus-rust-v2` hoàn toàn sạch sẽ (`Clean Slate`) và không bao giờ va chạm với `D:\nautilus-v2`:
-
-| Lớp Cô Lập (Isolation Boundary) | `D:\nautilus-v2` (Giữ nguyên) | `D:\nautilus-rust-v2` (Project Mới Độc Lập) | Cơ Chế Cưỡng Chế (Enforcement) |
-| :--- | :--- | :--- | :--- |
-| **1. Định danh Project (`repository_id`)** | `nautilus-v2` | **`nautilus-rust-v2`** | Khai báo tại `harness/config/project_profile.yaml`. |
-| **2. Trạng thái Lịch sử Task / Worktree** | Giữ nguyên `phase_packages/`, `.worktrees/`, `harness.db` cũ. | **Xóa sạch 100%**: Không mang theo `.worktrees/`, `phase_packages/`, `docs/Traces/` cũ, `harness.db` cũ hay `data/catalog/` cũ của `nautilus-v2`. | Khởi tạo `harness.db` mới tinh và thư mục `phase_packages/` trống cho `nautilus-rust-v2`. |
-| **3. Môi trường Thực thi (`.venv` & Rust)** | `.venv` chạy `nautilus_trader` 1.x (Cython v1). | `.venv` riêng chạy **`nautilus_trader` 2.0 (Pure-Rust PyO3)** + `Cargo.toml` workspace (`crates/`). | Guard kiểm tra `nautilus_trader` 2.x trong `nautilus-rust-v2`. |
-| **4. Docker Compose & Network** | `nautilus-v2` (`nautilus-db-net`, `nautilus-trading-net`) | `COMPOSE_PROJECT_NAME=nautilus_rust_v2`<br>Network: `nautilus-rust-v2-db-net`, `nautilus-rust-v2-trading-net` | Tên container tiền tố `nautilus-rust-v2-*`. |
-| **5. Cổng & Tên Database (Ports & Schemas)** | • PG: `5432` (`nautilus_trading_v2_clean`, `os_services_v2_clean`)<br>• TS: `5433` (`nautilus_ticks_v2_clean`)<br>• Redis: `6379` | • PG: **`5442`** (`nautilus_rust_v2_trading`, `nautilus_rust_v2_os`)<br>• TS: **`5443`** (`nautilus_rust_v2_ticks`)<br>• Redis: **`6389`** | Cấu hình trong `.env` và `harness/config/deployment_topology.yaml` của `nautilus-rust-v2`. |
-| **6. Parquet Data Catalog** | `D:\nautilus-v2\data\catalog` | `D:\nautilus-rust-v2\data\catalog_v2` | Schema Arrow v2 của Rust core hoàn toàn tách biệt. |
-| **7. Git Remotes** | `origin` $\to$ `tandd1/nautilus-v2.git` | • `origin` $\to$ `tandd1/nautilus-rust-v2.git`<br>• `upstream-v1` $\to$ `D:\nautilus-v2` (`pushurl = DISABLED`) | Chặn `git push upstream-v1` bằng `git remote set-url --push upstream-v1 DISABLED` để không bao giờ push nhầm từ `nautilus-rust-v2` về `nautilus-v2`. |
-
----
-
-## 4. Hợp Đồng Giao Diện 5 Tầng (5-Layer ICD) Cho `nautilus-rust-v2` Trên Lõi NautilusTrader 2.0
-
-| Tầng ICD | Ranh Giới Giao Tiếp | Đặc Tả Kỹ Thuật Trên `nautilus-rust-v2` |
+| Tầng ICD | Ranh Giới Giao Tiếp | Đặc Tả Kỹ Thuật Trên `nautilus-rust-v2` (DO-178C Coupling & Units) |
 | :--- | :--- | :--- |
-| **Layer 1: AST & PyO3 / Rust Call-Graph** | 5 Module (`A`–`E`) $\leftrightarrow$ `nautilus_trader` 2.0 (`crates/nautilus-*`) | • Sử dụng lớp cầu nối `src/shared/nautilus_compat.py` chuẩn hóa Flattened Imports (`LiveNode`, `BacktestEngine`, `nautilus_trader.model.*`).<br>• Mọi truy cập trạng thái PyO3 dùng method (`strategy.is_running()`).<br>• Hỗ trợ song song `crates/nautilus-rust-node` (Native Rust binary). |
-| **Layer 2: Container Topology** | 8 Containers độc lập của `nautilus-rust-v2` | • 5 App containers (`nautilus-rust-v2-v7-live`, `nautilus-rust-v2-v11-shadow`, `nautilus-rust-v2-sidecar-workers`, `nautilus-rust-v2-reconciliation-daemon`, `nautilus-rust-v2-r7-research`) + 3 Infra containers (`5442`, `5443`, `6389`). |
-| **Layer 3: Live DB Schema & Storage SSOT** | `nautilus_rust_v2_trading` (Port `5442`) & `nautilus_rust_v2_ticks` (Port `5443`) | • Giữ nguyên hợp đồng bảng chuẩn `public.utif_trade_snapshot` (34 cột) và view `public.v_canonical_rejected_signals` để cả Python node và Rust node (`sqlx`) đều đọc/ghi đồng nhất. |
-| **Layer 4: JSON & Redis Payload Contracts** | `configs/v11_symbol_params/{SYMBOL}.json`, Redis `canonical:active_positions` & `tele:messages` | • Giữ nguyên 100% chuẩn NASA $N^2$ Handover Dictionary để khi chuyển `v7-live` hoặc `v11-shadow` sang Rust crate (`serde_json` + `redis-rs`), Module C (`r7-research`) và Module D (`centralized_tele_reporter`) nhận dữ liệu liền mạch. |
-| **Layer 5: Fault Containment Zones (FCZ)** | Cô lập lỗi giữa Rust Core, PyO3 và DB/Redis | • **FCZ-PyO3**: Bắt mọi `PyErr` / `TypeError` tại biên PyO3 (`PositionExecutor`, `NautilusContextFeedAdapter`) và chuyển về `Safe Hold` (`EQUITY_FAIL_CLOSED`).<br>• **FCZ-Cross-Repo**: Chặn cứng mọi kết nối từ `nautilus-rust-v2` sang cổng `5432`/`5433`/`6379` của `nautilus-v2`. |
+| **Layer 1: AST & PyO3 / Rust Call-Graph** | 5 Module (`A`–`E`) $\leftrightarrow$ `nautilus_trader` 2.0 (`crates/nautilus-*`) | • **Data Coupling**: Sử dụng `src/shared/nautilus_compat.py` chuẩn hóa Flattened Imports (`LiveNode`, `BacktestEngine`, `nautilus_trader.model.*`).<br>• **Control Coupling**: Mọi truy cập trạng thái PyO3 dùng `is_component_running(comp)` hỗ trợ cả method `comp.is_running()` (bool) và property.<br>• Hỗ trợ song song `crates/nautilus-rust-node/src/lib.rs`. |
+| **Layer 2: Container Topology** | 8 Containers độc lập trong `docker-compose-postgres.yml` | • 5 App containers (`nautilus-rust-v2-v7-live`, `nautilus-rust-v2-v11-shadow`, `nautilus-rust-v2-sidecar-workers`, `nautilus-rust-v2-reconciliation-daemon`, `nautilus-rust-v2-r7-research`) + 3 Infra containers (`5442`, `5443`, `6389`). |
+| **Layer 3: Live DB Schema & Storage Lineage (Primary SSOT)** | `nautilus_rust_v2_trading` (Port `5442`) & `nautilus_rust_v2_ticks` (Port `5443`) | • Giữ nguyên hợp đồng bảng chuẩn `public.utif_trade_snapshot` (34 cột, timestamp đơn vị `ms`/`ns`, khoảng giá trị `obi_l5` $\in [-1.0, 1.0]$) và view `public.v_canonical_rejected_signals`. |
+| **Layer 4: JSON & Redis Payload Contracts** | `configs/v11_symbol_params/{SYMBOL}.json`, Redis `canonical:active_positions` & `tele:messages` | • Giữ nguyên 100% chuẩn NASA $N^2$ Handover Dictionary (`UtifTradeSnapshot`, `ActivePositionState`, `SymbolParamsConfig`, `TeleMessageEnvelope`) giữa Python và Rust (`serde_json`). |
+| **Layer 5: Fault Containment Zones (Zero Silent Fallback & Fail-Closed Guarantee)** | Cô lập lỗi giữa Rust Core, PyO3 và DB/Redis | • **Zero Silent Fallback / Fail-Closed**: Bắt mọi `PyErr` / `TypeError` tại biên PyO3 (`PositionExecutor.get_equity()`, `NautilusContextFeedAdapter`) — tuyệt đối không trả về giá trị giả âm thầm; nếu ở chế độ Live mà mất kết nối ví thì kích hoạt `EQUITY_FAIL_CLOSED`. |
+
+---
+
+## 5. Đánh Giá 4 Câu Hỏi Chống Chắp Vá (Anti-Patchwork Evaluation)
+
+1. **Symmetry (Tính Đối Xứng)**: Đồng bộ đối xứng hoàn toàn giữa `src/v7_refactored/host/strategy.py` và `src/v7_refactored/nautilus_adapter.py`, cũng như đối xứng giữa các runner V7 và V11 qua `src/shared/nautilus_compat.py`.
+2. **Root Cause (Giải Quyết Tận Gốc / Canonical)**: Xử lý tận gốc sự thay đổi kiến trúc từ Cython (v1.x) sang Pure-Rust + PyO3 (v2.0) thông qua module tương thích trung tâm `src/shared/nautilus_compat.py` và tách hẳn `D:\harness-flow` thành repo độc lập.
+3. **Control Flow Integrity (Bảo Toàn Luồng Điều Khiển)**: Bảo toàn 100% luồng thực thi của `CompositeGate` (V7), `SymbolStateMachine` (V11) và lifecycle `harness.cmd`.
+4. **Zero Dual-SSOT (Chống Split-Brain)**: Mỗi dự án có `repository_id`, cổng cơ sở dữ liệu (`5442`/`5443`/`6389` vs `5432`/`5433`/`6379`) và `data/catalog_v2` riêng biệt; `D:\harness-flow` là SSOT duy nhất cho lớp `CORE`.
