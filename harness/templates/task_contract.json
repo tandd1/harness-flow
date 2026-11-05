@@ -1,0 +1,68 @@
+{
+  "task_id": "story-auto-YYYYMMDD-phase-slug",
+  "canonical_owners": [
+    "owner@nautilus.internal"
+  ],
+  "objective": "Objective description",
+  "execution_mode": "DISPOSABLE_MUTATION",
+  "allowed_paths": [
+    "harness/config/**",
+    "docs/Stories/**",
+    "docs/Specs/**",
+    "docs/Implementation_Plans/**"
+  ],
+  "forbidden_paths": [],
+  "allowed_databases": [],
+  "input_commits": {
+    "approved_execution_input_commit": "",
+    "pre_run_approval_commit": ""
+  },
+  "verification_commands": [],
+  "repair_policy": {
+    "auto_repair_allowed": true,
+    "max_repair_iterations": 2,
+    "allowed_paths": [],
+    "forbidden_paths": []
+  },
+  "goal_contract": {
+    "goal_id": "G-NHR-WORKFLOW-P1",
+    "completion_mode": "STRICT_ALL_GATES",
+    "required_metrics": {},
+    "forbidden_artifact_values": [],
+    "phase_validator": {}
+  },
+  "successor_dependencies": [],
+  "closure_mode": "STRICT_ENFORCED",
+  "closure_policy": {
+    "mode": "IMMEDIATE_PER_PHASE",
+    "auto_finalize_after_owner_approval": true,
+    "block_next_phase_until_closed": true,
+    "allow_grouped_closure": false
+  },
+  "lesson_policy": {
+    "capture_required": true,
+    "sqlite_index_required": true,
+    "postgres_persist_required": true,
+    "sync_verification_required": true
+  },
+  "exit_policy": {
+    "verification_required": true,
+    "challenge_required": true,
+    "seal_required": true,
+    "owner_approval_required": true
+  },
+  "database_change": {
+    "mode": "NONE",
+    "environment": "sandbox",
+    "target_database": "os_services_v2_clean",
+    "canonical_migration_path": "sql/migrations"
+  },
+  "cross_module_impact": {
+    "module_a_database": false,
+    "module_b_c_strategy": false,
+    "module_d_observability_telegram": false,
+    "module_d_dashboard": false,
+    "module_e_safety_risk": false
+  },
+  "verification_command_ids": []
+}

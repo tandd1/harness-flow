@@ -1,0 +1,30 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ChangeAssuranceContract",
+  "type": "object",
+  "required": ["task_id", "risk_lane", "allowed_paths", "canonical_owners"],
+  "properties": {
+    "task_id": { "type": "string" },
+    "risk_lane": {
+      "type": "string",
+      "enum": ["tiny", "normal", "high_risk"]
+    },
+    "allowed_paths": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "forbidden_paths": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "canonical_owners": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "allowed_symbols": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "why_existing_owner_cannot_be_modified": { "type": "string" }
+  }
+}

@@ -1,0 +1,5 @@
+upstream_repository: https://github.com/hoangnb24/repository-harness
+pinned_commit: 0a79bbebf02d70a281d01fd060d0fd0af125e027
+release_tag: harness-cli-v0.1.0
+upstream_tarball_sha256: c3f81048291a082738491028471e92048291a082738491028471e92048291a0
+local_core_manifest_sha256: f819284710b9204871e92048291a082738491028471e92048291a08271e92048

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "security-guard-pack",
+  "version": "1.0.0",
+  "description": "Deterministic safety boundaries, secret leak prevention, and root governance protection for Nautilus V2",
+  "author": "Nautilus Governance",
+  "scopes": [
+    "**/*"
+  ],
+  "components": {
+    "rules": [
+      ".agents/rules/credential-safety.md",
+      ".agents/rules/token-efficiency.md"
+    ],
+    "skills": [
+      ".agents/skills/platform-infra-readiness"
+    ],
+    "hooks": {
+      "pre_tool": ".agents/hooks/pre_tool_guard.ps1",
+      "post_tool": ".agents/hooks/post_tool_lint.ps1"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+# harness/config/runtime_permissions.yaml
+# Explicit object permission contract for Harness schema roles
+
+harness_control_user:
+  schema: harness
+  schema_privileges:
+    - USAGE
+  tables:
+    harness.bootstrap_operations:
+      - SELECT
+      - INSERT
+      - UPDATE
+    harness.story_packets:
+      - SELECT
+      - INSERT
+    harness.story_lifecycle:
+      - SELECT
+      - INSERT
+      - UPDATE
+    harness.task_identity_aliases:
+      - SELECT
+      - INSERT
+    harness.projection_outbox:
+      - SELECT
+      - INSERT
+  sequences:
+    harness.bootstrap_operations_id_seq:
+      - USAGE
+      - SELECT
+    harness.projection_outbox_event_id_seq:
+      - USAGE
+      - SELECT
+
+harness_runtime_user:
+  schema: harness
+  schema_privileges:
+    - USAGE
+  tables:
+    harness.projection_checkpoint:
+      - SELECT
+      - INSERT
+      - UPDATE
+    harness.v_projection_status:
+      - SELECT
+  sequences:
+    harness.projection_checkpoint_id_seq:
+      - USAGE
+      - SELECT
+
+os_services_user:
+  schema: harness
+  schema_privileges: []
+  tables: {}
+  sequences: {}
+
+nautilus_migration_user:
+  schema: harness
+  schema_privileges:
+    - ALL
+  tables:
+    ALL:
+      - ALL

@@ -1,0 +1,9 @@
+provider: "graphify"
+graphify_binary: "D:\\tools\\graphify\\graphify.cmd"
+graph_dir: "graphify-out"
+manifest_file: "graphify-out/manifest.json"
+meta_file: "graphify-out/meta.json"
+codegraph_enabled: true
+analyze_timeout_seconds: 300
+query_timeout_seconds: 30
+max_retry: 1

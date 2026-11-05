@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ScenarioRegistry",
+  "type": "object",
+  "required": ["schema_version", "task_id", "scenarios"],
+  "properties": {
+    "schema_version": { "type": "integer", "enum": [1] },
+    "task_id": { "type": "string" },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "scenario_id",
+          "requirement_id",
+          "title",
+          "mandatory",
+          "observable_effect",
+          "proof_layer",
+          "disposition"
+        ],
+        "properties": {
+          "scenario_id": { "type": "string", "pattern": "^AC-[A-Z0-9_-]+$" },
+          "requirement_id": { "type": "string" },
+          "title": { "type": "string", "minLength": 5 },
+          "mandatory": { "type": "boolean" },
+          "observable_effect": { "type": "string", "minLength": 10 },
+          "proof_layer": {
+            "type": "string",
+            "enum": ["UNIT_ONLY", "STANDARD", "INTEGRATION", "BLACK_BOX_RUNTIME", "LIVE_TRADING", "RELEASE"]
+          },
+          "round_trip_required": { "type": "boolean" },
+          "producer_consumer_join_required": { "type": "boolean" },
+          "test_nodeids": { "type": "array", "items": { "type": "string" } },
+          "disposition": { "type": "string", "enum": ["IMPLEMENTED", "DEFERRED", "OWNER_WAIVED"] },
+          "waiver": {
+            "type": "object",
+            "required": ["reason", "owner_identity", "approval_artifact_sha256"],
+            "properties": {
+              "reason": { "type": "string" },
+              "owner_identity": { "type": "string" },
+              "approval_artifact_sha256": { "type": "string" },
+              "expiry_condition": { "type": "string" }
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

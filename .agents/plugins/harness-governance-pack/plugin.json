@@ -1,0 +1,34 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "harness-governance-pack",
+  "version": "1.0.0",
+  "description": "Nautilus Harness OS lifecycle management, worktree orchestration, maker-checker closure, and HSM8 cognitive bridge",
+  "author": "Nautilus Architecture",
+  "scopes": [
+    "harness/**",
+    "scripts/**",
+    "phase_packages/**",
+    "docs/Specs/**",
+    "docs/Traces/**"
+  ],
+  "components": {
+    "rules": [
+      ".agents/rules/maker_checker_policy.md",
+      ".agents/rules/ssot-and-atlas-governance.md"
+    ],
+    "skills": [
+      ".agents/skills/harness-core",
+      ".agents/skills/harness-orchestration",
+      ".agents/skills/ops-harness-task-prep",
+      ".agents/skills/learning-hsm8-bridge",
+      ".agents/skills/learning-product-orchestration"
+    ],
+    "mcp_servers": [
+      "cloud-harness"
+    ],
+    "hooks": {
+      "pre_tool": ".agents/hooks/pre_tool_guard.ps1",
+      "post_tool": ".agents/hooks/post_tool_lint.ps1"
+    }
+  }
+}

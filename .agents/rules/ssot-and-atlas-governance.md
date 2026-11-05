@@ -1,0 +1,106 @@
+# SSOT, CODE ATLAS & MULTI-AGENT GOVERNANCE POLICY (`ssot-and-atlas-governance.md`)
+
+Tài liệu này là Quy Tắc Quản Trị Cưỡng Chế (Enforcement Rule) trong Google Antigravity v2, được tự động nạp vào mọi phiên làm việc của Agent và Subagent.
+
+---
+
+## 1. QUY TẮC TEST SUITE (Testing & Anti-Junk Gate)
+- **Vị trí và Đặt tên Cố định**:
+  - Mọi file test Python bắt buộc đặt trong `tests/<domain>/test_<module>.py` hoặc `harness/tests/test_<module>.py` đúng theo phân tầng module của `src/` và `harness/src/`.
+  - Cấm đặt file test lẫn vào trong `src/` hoặc tạo thư mục test tự do ở thư mục gốc repo.
+- **Cổng 4 Câu Hỏi & Chống Test Rác (`.agents/skills/test-audit/SKILL.md`)**:
+  - Trước khi tạo hàm/file test mới, bắt buộc kiểm tra xem test hiện có (`protecting_tests`) đã phủ module đó chưa.
+  - Nếu đã có file test cho module: **Bắt buộc bổ sung test case hoặc mở rộng `@pytest.mark.parametrize` ngay trong file test hiện hữu**, cấm tạo thêm file `test_*_v2.py`, `test_*_new.py` trùng lặp setup.
+  - Cấm tuyệt đối: `Orphan Production Code` (test hàm không có caller trong `src/`/`runtime/`), `Self-Fulfilling Mocks`, `Assertion-free Probes` và `Test-Only Seams`.
+- **Xác thực Tự động (Red-Green Protocol)**:
+  - Khi sửa bug, phải chạy `pytest <path>` chứng minh test `FAIL` trước khi sửa code (Red) và `PASS` (`exit_code == 0`) sau khi sửa (Green). Nếu test fail, tuyệt đối không được kết thúc task.
+
+---
+
+## 2. QUY TẮC CHỐNG TẠO FILE THỪA & TRÙNG LẶP (Zero Redundant Files & Reuse-First)
+- **Quy trình Tra cứu Bắt buộc Trước khi Tạo File Mới**:
+  1. Truy vấn **CodeGraph** (`codegraph_explore` / `codegraph explore "<symbol/concept>"`), **GitNexus** (`gitnexus_query`), và **Code Atlas Catalog** (`reports/architecture/code_atlas_catalog.json`) để kiểm tra xem đã có service, helper, model, guard hoặc script nào đảm nhiệm vai trò tương tự chưa.
+  2. **Nếu đã tồn tại**: Bắt buộc thực hiện **sửa đổi hoặc mở rộng (`EXTEND` / `PATCH`)** trực tiếp vào file canonical hiện hữu theo đúng `component_registry.yaml`.
+  3. **Chỉ được phép tạo file mới** khi và chỉ khi đó là một Bounded Context/Module hoàn toàn độc lập đã được khai báo tường minh trong mục `allowed_paths` của `Task Contract` và được duyệt qua Prepare Gate.
+- **Cấm Tuyệt đối File Tạm / Bản Sao trong Repo**:
+  - Cấm tạo các file `temp_*`, `*_draft.*`, `*.bak`, `*_old.*`, `*_copy.*`, `scratch_*` trong bất kỳ thư mục nào của repo.
+  - Nếu cần chạy script nháp để chẩn đoán, bắt buộc đặt ngoài repo tại `<appDataDir>/brain/<conversation-id>/scratch/` và xóa ngay sau khi hoàn tất.
+
+---
+
+## 3. BẢN ĐỒ 7 THƯ MỤC SSOT DUY NHẤT (Single Source of Truth)
+Toàn bộ tài liệu, kế hoạch và báo cáo trong `nautilus-v2` chỉ được phép lưu và đọc tại đúng **7 vị trí SSOT** sau:
+
+| Loại Artifact | Thư mục SSOT Duy nhất (Canonical Path) | Quy tắc Lưu Trữ |
+| :--- | :--- | :--- |
+| **1. Đặc tả Kỹ thuật (`SPEC`)** | `docs/Specs/` *(và `phase_packages/<PHASE>/SPEC.md`)* | Mỗi chủ đề chỉ có 1 file SPEC SSOT hiện hành. Khi sửa, cập nhật trực tiếp nâng version hoặc đánh dấu `SUPERSEDED`. |
+| **2. Kế hoạch Triển khai (`Plan`)** | `docs/Implementation_Plans/` | Lưu toàn bộ kế hoạch triển khai đã được Owner phê duyệt. |
+| **3. Kiến trúc & Quyết định (`Architecture & ADR`)** | `docs/architecture/canonical/` & `docs/Decisions/` | `docs/architecture/canonical/*.yaml` là SSOT kiến trúc; `architecture/diagrams/` chứa sơ đồ C4/Structurizr; `docs/Decisions/` chứa ADR. |
+| **4. Hồ sơ Công việc (`Story / Issue`)** | `docs/Stories/` | Lưu toàn bộ Story Packet chuẩn của Harness OS. |
+| **5. Nhật ký Nghiệm thu & Bài học (`Trace & Learning`)** | `docs/Traces/` *(đồng bộ vào DB HSM8)* | Mọi báo cáo kết thúc Task/Phase và Learning Record đều ghi vào `docs/Traces/<TASK_ID>.md`. |
+| **6. Quản trị & Vận hành (`Governance & Deployment`)** | `docs/governance/` & `docs/deployment/` | `docs/governance/` chứa Policy và bản mirror chỉ đọc 100% SHA-256 từ `harness/config/`; `docs/deployment/` chứa cấu hình vận hành. |
+| **7. Báo cáo Máy sinh & Quan sát (`Reports`)** | `reports/<TASK_ID>/` & `reports/architecture/` | Mọi receipt, impact report đặt tại `reports/<TASK_ID>/<RUN_ID>/`; dữ liệu Code Atlas đặt tại `reports/architecture/`. |
+
+---
+
+## 4. QUY TẮC ĐỐI CHIẾU 6 TRỤ CỘT & KIỂM TRA 6 THÀNH PHẦN KIỂM SOÁT KIẾN TRÚC
+Khi sửa hoặc thêm bất kỳ Task/Phase/Code nào, Agent bắt buộc phải đối chiếu 2 chiều:
+1. **6 Trụ Cột Nghiệp Vụ Cốt Lõi**:
+   - *(1) Database Schema, Migrations & Permissions* (`sql/migrations/`, `database_target_guard.py`)
+   - *(2) Domain Models, Entities & State Machines* (`state_machine_registry.yaml`)
+   - *(3) Business Service, Strategy & Gate Logic* (`component_registry.yaml`, `silos.yaml`)
+   - *(4) API Contracts, Controllers, Redis Keys & Event Schemas* (`capability_registry.yaml`)
+   - *(5) Security, Auth, Validation & 4-Layer Capability Boundaries* (`capability_boundary_verifier.py`)
+   - *(6) Runtime Containers, Workers, Ports & Deployment Topology* (`docker-compose-postgres.yml`, `DEPLOYMENT_ROUTER.yaml`)
+2. **Kiểm Tra Qua 6 Thành Phần Kiểm Soát Kiến Trúc + GitNexus + CodeGraph**:
+   - **Trước khi sửa code (`Pre-Edit`)**: Chạy `.\harness.cmd atlas --prepare <Target>`, `codegraph_explore` và `gitnexus_impact({target: "<symbol>", direction: "upstream"})`.
+   - **Cảnh báo Breaking Change**: Nếu phát hiện thay đổi làm gãy hàm gọi (`d=1 WILL BREAK`, mức `B_MATERIAL` hoặc `A_BLOCKER`) hoặc làm lệch Core SSOT, Agent **BẮT BUỘC DỪNG LẠI NGAY (`HALT`) và báo cáo cho Human**, tuyệt đối không tự ý áp dụng breaking change âm thầm.
+   - **Sau khi sửa code (`Post-Edit`)**: Chạy `gitnexus_detect_changes()`, `.\harness.cmd atlas --audit` và `.\harness.cmd atlas --sync`.
+
+---
+
+## 5. 4 QUY TẮC THỰC CHIẾN BỔ SUNG
+1. **Ngữ cảnh Git & Atomic Commits**: Mỗi Task hoặc Sub-task hoàn chỉnh phải gắn với commit nguyên tử sạch theo chuẩn Conventional Commits (`feat(<scope>): ...`, `fix(<scope>): ...`), không gộp chung thay đổi không liên quan.
+2. **Zero Hardcoded Secrets & Biến Môi Trường**: Tuyệt đối không ghi cứng API key, password DB, token, DSN vào code hay tài liệu; toàn bộ qua `.env` / `Import-VerifiedHarnessEnv` và được mask `***`.
+3. **Giới Hạn Bán Kính Nổ (`Blast Radius Limit`)**: Khóa cứng file sửa theo `task_contract.json.allowed_paths` ($\le 2$ file cho làn $R_1$; từ $\ge 3$ file phải chạy trong worktree cô lập $R_2$).
+4. **Tự Kiểm Tra Linting, Type Safety & Compile Gate**: Chạy `python -m py_compile`, `ruff check` và `pytest` mục tiêu trước khi báo cáo hoàn thành.
+
+---
+
+## 6. QUY TẮC PHÂN VAI ORCHESTRATOR VS. SUBAGENT (Chống Chạy Lặp Quy Trình & Tiết Kiệm Usage)
+
+| Vai trò Agent | Ai nắm quy trình nào? | Các bước CẤM TUYỆT ĐỐI chạy lại |
+| :--- | :--- | :--- |
+| **1. Agent Đầu Đàn (`Parent Orchestrator` — Phiên chính)** | • **Đầu kỳ (1 lần duy nhất)**: Chạy `Prepare Gate` (`.\harness.cmd atlas --prepare`, `codegraph`, `gitnexus_impact`), khóa `SPEC.md` + `prepare_receipt.json` + `change_target_lock.json`, xin duyệt Owner.<br>• **Giữa kỳ**: Tạo `worker_<N>_brief.json` truyền ngữ cảnh đã cắt lát cho Worker.<br>• **Cuối kỳ**: Merge nhánh worker $\to$ chạy 1 lần `Layer 1 Verification` $\to$ gọi `C3 Arbiter` $\to$ chạy `.\harness.cmd pipeline` và `atlas --sync`. | Không tự sửa tuần tự hàng chục file khi có thể giao cho Worker `Model: "flash"`. |
+| **2. Agent Thợ (`Bounded Worker Subagent` — `C2`, `Model: "flash"`)** | • Đọc `worker_<N>_brief.json` ở Turn 1 để hiểu trọn vẹn ngữ cảnh kiến trúc mà không quét lại.<br>• Thực thi vi-luồng $\le 4$ turns trong worktree `.worktrees/task-<ID>-worker-<N>`.<br>• Chạy `orchestrator_guard.py --verify-worker-slice` xuất `worker_<N>_receipt.json` (6 mục checklist).<br>• Nếu phát hiện lệch phạm vi $\to$ dừng ngay với cờ `[ESC_SCOPE_DRIFT]`. | • **CẤM** chạy lại `Prepare Gate`, `gitnexus status`, `atlas --prepare` hay quét lại `codegraph`/`gitnexus_impact`.<br>• **CẤM** gọi `.\harness.cmd doctor/prepare/cycle/close/pipeline` hoặc `atlas --sync`.<br>• **CẤM** sửa `SPEC.md` hay đẻ thêm subagent con. |
+| **3. Agent Giám Sát & Trọng Tài (`C3 Watchdog & Arbiter` — `Model: "pro"`)** | • Đọc nhật ký thực thi `transcript.jsonl`, `worker_<N>_receipt.json`, `SPEC.md` và `git diff`.<br>• Kiểm soát 4 chiều: (1) Bug/Loop, (2) Đốt token/lãng phí turn, (3) Lệch thiết kế, (4) Cảnh báo cần điều chỉnh thiết kế `[DESIGN_ADJUSTMENT_REQUIRED]`.<br>• Ngân sách tối đa $\le 3$ turns. | • **CẤM** sửa bất kỳ file code nào.<br>• **CẤM** chạy lại toàn bộ test suite lớn mà Agent đầu đàn đã chạy ở Pha 3. |
+
+---
+
+## 7. QUY TẮC KHAI THÁC BỘ NHỚ LỊCH SỬ (Session Memory & Past Learnings Retrieval)
+1. **Tra Cứu Bắt Buộc Trước Khi Phân Tích Lỗi Phức Tạp**:
+   - Trước khi chẩn đoán các lỗi lặp lại (như V7/V11 trading logic, container crash, stagnation exit, deadlock, migration, reconciler), Agent **BẮT BUỘC** tra cứu lịch sử các phiên trước để không phân tích lại từ đầu (Zero-Repetition).
+2. **Kênh Tra Cứu**:
+   - **Kênh 1 (MCP Cloud-Harness)**: Gọi `chat_history_list(query="<từ khóa>")` để tìm kiếm session ID và sau đó gọi `chat_history_read(id="<id>")` để nạp tóm tắt quyết định và nguyên nhân gốc rễ.
+   - **Kênh 2 (Durable File Catalog)**: Tra cứu trực tiếp file chỉ mục [`docs/chat_history/catalog.json`](file:///D:/nautilus-v2/docs/chat_history/catalog.json) hoặc đọc các file markdown chi tiết tại `docs/chat_history/chat_<id>.md`.
+3. **Kế Thừa Tri Thức Đã Chưng Cất**:
+   - Tái sử dụng nguyên nhân gốc rễ (Root Cause) và các file artifacts đã tạo ở phiên trước, tập trung ngay vào giải pháp và viết test xác thực.
+
+---
+
+## 8. QUY TRÌNH THẨM ĐỊNH LIÊN RANH GIỚI CHUẨN HÀNG KHÔNG VŨ TRỤ (Aerospace ICD, DO-178C §6.4.4.2 & STPA Gate)
+
+Để triệt tiêu hoàn toàn điểm mù giữa phân tích tĩnh AST (`CodeGraph` / `Graphify`) và thực tế vận hành liên tiến trình/DB/Container, mọi Spec (`harness.cmd specify`) và bước chuẩn bị trước khi code (`harness.cmd prepare`) **BẮT BUỘC** tuân thủ 3 tiêu chuẩn Hàng không Vũ trụ quốc tế (xem chi tiết tại [`.agents/skills/ops-aerospace-assurance/SKILL.md`](file:///D:/nautilus-v2/.agents/skills/ops-aerospace-assurance/SKILL.md)):
+
+1. **NASA Systems Engineering (NASA/SP-2016-6105) — Interface Control Document (ICD) & Ma trận $N^2$**:
+   - Mọi luồng dữ liệu đi qua ranh giới vật lý (Process A $\leftrightarrow$ Process B, Python $\leftrightarrow$ SQL DB, Container $\leftrightarrow$ Host Volume, Producer JSON $\leftrightarrow$ Consumer Dict) bắt buộc phải lập **Bảng ICD 5 Tầng**:
+     - *Tầng 1 (AST Call-Graph)*: Kiểm tra Caller/Callee qua `codegraph_explore` và `graphify`.
+     - *Tầng 2 (Process & Container Topology)*: Kiểm tra Producer và Consumer chạy ở container nào trong `docker-compose-postgres.yml`, volume mount chung (`./data`, `./logs`, `./reports`), cơ chế reload RAM định kỳ (`reload_if_updated`) và biến môi trường bật/tắt (`os.getenv`).
+     - *Tầng 3 (Live DB Schema & Value Format)*: Truy vấn trực tiếp `information_schema.columns` và `SELECT ... LIMIT 5` trên PostgreSQL (5432) & TimescaleDB (5433) thật để xác minh 100% tên cột SQL và định dạng chuẩn của dữ liệu (ví dụ: `'BTCUSDT-PERP.BINANCE'` vs `'BTCUSDT'`).
+     - *Tầng 4 (Serialization & Payload Contract)*: Đối chiếu cấu trúc dict/JSON thực tế xuất ra từ `to_dict()` của Producer với hàm parse của Consumer.
+     - *Tầng 5 (Zero Silent Fallback)*: Cấm khối `except Exception:` nuốt lỗi SQL/IO (`UndefinedColumn`, `FileNotFoundError`) rồi trả về số `0.0` giả hoặc `True`.
+2. **DO-178C §6.4.4.2 — Data Coupling & Control Coupling Verification**:
+   - Không được dùng Unit Test với Mock/In-Memory đơn thuần làm bằng chứng thông luồng liên hệ thống. Phải kiểm chứng Data Coupling (định dạng trường dữ liệu thật) và Control Coupling (cờ `.env`, đường dẫn `run_id`, cron interval) trên cấu hình/schema thực tế.
+3. **Cơ Chế Tự Động Chặn & Yêu Cầu Sửa Lại Spec Tại Bước `prepare` (`SPEC_AMENDMENT_REQUIRED`)**:
+   - Tại bước `prepare` (trước khi viết bất kỳ dòng code implementation nào), Agent bắt buộc chạy lại **5-Layer ICD Preflight Check** đối chiếu bản `SPEC.md` với trạng thái thực tế của CodeGraph, `docker-compose-postgres.yml`, và Live DB Schema.
+   - **Nếu phát hiện bất kỳ sai lệch nào mà Spec chưa lường trước**: Agent **BẮT BUỘC DỪNG NGAY LẬP TỨC (`HALT — [SPEC_AMENDMENT_REQUIRED]`)**, báo cáo rõ điểm lệch ICD cho Owner, cập nhật lại `SPEC.md` (kèm `task_contract.json`), và chỉ được phép code sau khi Spec đã được đồng bộ 100% với thực tế.

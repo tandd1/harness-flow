@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "OBJECT",
+  "required": ["schema_version", "release", "source", "pipeline", "approval", "retry", "evidence"],
+  "properties": {
+    "schema_version": { "type": "INTEGER" },
+    "release": {
+      "type": "OBJECT",
+      "required": ["release_id", "build_id", "artifact_type", "risk_lane"],
+      "properties": {
+        "release_id": { "type": "STRING" },
+        "build_id": { "type": "STRING" },
+        "artifact_type": { "type": "STRING" },
+        "risk_lane": { "type": "STRING" }
+      }
+    },
+    "source": {
+      "type": "OBJECT",
+      "required": ["commit_sha", "plan_path", "require_clean_worktree"],
+      "properties": {
+        "commit_sha": { "type": "STRING" },
+        "plan_path": { "type": "STRING" },
+        "require_clean_worktree": { "type": "BOOLEAN" }
+      }
+    },
+    "pipeline": {
+      "type": "OBJECT",
+      "required": ["build_recipe", "verification_recipes", "acceptance_recipe", "certification_recipe", "promotion_adapter", "smoke_recipe", "rollback_adapter", "rollback_smoke_recipe"],
+      "properties": {
+        "build_recipe": { "type": "STRING" },
+        "verification_recipes": {
+          "type": "ARRAY",
+          "items": { "type": "STRING" }
+        },
+        "acceptance_recipe": { "type": "STRING" },
+        "certification_recipe": { "type": "STRING" },
+        "promotion_adapter": { "type": "STRING" },
+        "smoke_recipe": { "type": "STRING" },
+        "rollback_adapter": { "type": "STRING" },
+        "rollback_smoke_recipe": { "type": "STRING" }
+      }
+    },
+    "approval": {
+      "type": "OBJECT",
+      "required": ["policy", "phase_close_requires_owner"],
+      "properties": {
+        "policy": { "type": "STRING" },
+        "phase_close_requires_owner": { "type": "BOOLEAN" }
+      }
+    },
+    "retry": {
+      "type": "OBJECT",
+      "required": ["max_attempts_per_stage", "max_automatic_repairs"],
+      "properties": {
+        "max_attempts_per_stage": { "type": "INTEGER" },
+        "max_automatic_repairs": { "type": "INTEGER" }
+      }
+    },
+    "evidence": {
+      "type": "OBJECT",
+      "required": ["root", "seal_required"],
+      "properties": {
+        "root": { "type": "STRING" },
+        "seal_required": { "type": "BOOLEAN" }
+      }
+    }
+  }
+}

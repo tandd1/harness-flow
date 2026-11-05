@@ -1,0 +1,380 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TaskContract",
+  "type": "object",
+  "required": [
+    "task_id",
+    "program_id",
+    "phase_id",
+    "task_kind",
+    "objective",
+    "execution_mode",
+    "allowed_paths",
+    "forbidden_paths",
+    "allowed_databases",
+    "input_commits",
+    "verification_command_ids",
+    "repair_policy",
+    "goal_contract",
+    "successor_dependencies",
+    "closure_mode"
+  ],
+  "properties": {
+    "task_id": {
+      "type": "string"
+    },
+    "task_kind": {
+      "type": "string"
+    },
+    "objective": {
+      "type": "string"
+    },
+    "execution_mode": {
+      "type": "string",
+      "enum": [
+        "AUTHORING",
+        "READ_ONLY_VALIDATION",
+        "DISPOSABLE_MUTATION",
+        "FROZEN_EXECUTION",
+        "READ_ONLY",
+        "CONTROLLED_MUTATION",
+        "RELEASE_MUTATION"
+      ]
+    },
+    "allowed_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "forbidden_paths": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "allowed_databases": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "forbidden_actions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "input_commits": {
+      "type": "object",
+      "required": [
+        "pre_run_approval_commit"
+      ],
+      "properties": {
+        "approved_execution_input_commit": {
+          "type": ["string", "null"],
+          "description": "Resolved at prepare-time from HEAD; must not be a self-referential SHA in the frozen contract."
+        },
+        "pre_run_approval_commit": {
+          "type": "string"
+        }
+      }
+    },
+    "verification_command_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "runtime_release_id": {
+      "type": "string"
+    },
+    "canonical_context": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "path", "schema", "required_for_tags", "update_when"],
+        "properties": {
+          "id": { "type": "string" },
+          "path": { "type": "string" },
+          "schema": { "type": "string" },
+          "required_for_tags": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "update_when": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "repair_policy": {
+      "type": "object",
+      "required": [
+        "auto_repair_allowed",
+        "max_repair_iterations",
+        "allowed_paths",
+        "forbidden_paths"
+      ],
+      "properties": {
+        "auto_repair_allowed": {
+          "type": "boolean"
+        },
+        "max_repair_iterations": {
+          "type": "integer"
+        },
+        "allowed_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "forbidden_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "goal_contract": {
+      "type": "object",
+      "required": [
+        "goal_id",
+        "completion_mode",
+        "required_metrics",
+        "forbidden_artifact_values",
+        "phase_validator"
+      ],
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        },
+        "completion_mode": {
+          "type": "string",
+          "enum": ["STRICT_ALL_GATES", "ADVISORY"]
+        },
+        "required_metrics": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["operator", "expected"],
+            "properties": {
+              "operator": {
+                "type": "string",
+                "enum": ["eq", "gt", "lt", "ne", "in"]
+              },
+              "expected": {
+                "type": ["string", "number", "boolean", "array", "object"]
+              }
+            }
+          }
+        },
+        "forbidden_artifact_values": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["artifact", "json_path", "operator"],
+            "properties": {
+              "artifact": { "type": "string" },
+              "json_path": { "type": "string" },
+              "operator": { "type": "string", "enum": ["eq", "ne", "in", "contains"] },
+              "value": { "type": ["string", "number", "boolean", "null", "array", "object"] },
+              "values": { "type": "array", "items": { "type": ["string", "number", "boolean", "null"] } }
+            }
+          }
+        },
+        "phase_validator": {
+          "type": "object",
+          "properties": {
+            "command_id": {
+              "type": "string"
+            },
+            "argv": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "repair": {
+          "type": "object",
+          "required": ["max_iterations", "allowed_paths"],
+          "properties": {
+            "max_iterations": {
+              "type": "integer"
+            },
+            "allowed_paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "successor_dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["phase_id", "status"],
+        "properties": {
+          "phase_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "closure_mode": {
+      "type": "string",
+      "enum": ["STRICT_ENFORCED", "SHADOW"]
+    },
+    "closure_policy": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["IMMEDIATE_PER_PHASE", "DEFERRED", "GROUPED"] },
+        "auto_finalize_after_owner_approval": { "type": "boolean" },
+        "block_next_phase_until_closed": { "type": "boolean" },
+        "allow_grouped_closure": { "type": "boolean" }
+      }
+    },
+    "lesson_policy": {
+      "type": "object",
+      "properties": {
+        "capture_required": { "type": "boolean" },
+        "sqlite_index_required": { "type": "boolean" },
+        "postgres_persist_required": { "type": "boolean" },
+        "sync_verification_required": { "type": "boolean" }
+      }
+    },
+    "exit_policy": {
+      "type": "object",
+      "properties": {
+        "verification_required": { "type": "boolean" },
+        "challenge_required": { "type": "boolean" },
+        "seal_required": { "type": "boolean" },
+        "owner_approval_required": { "type": "boolean" }
+      }
+    },
+    "database_change": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["NONE", "READ_ONLY_AUDIT", "DATA_ONLY", "SCHEMA_CHANGE", "MIGRATION", "EXPAND_CONTRACT", "PERMISSION_CHANGE", "DEPRECATION"] },
+        "environment": { "type": "string" },
+        "target_database": { "type": "string" },
+        "canonical_migration_path": { "type": "string" }
+      }
+    },
+    "cross_module_impact": {
+      "type": "object",
+      "properties": {
+        "module_a_database": { "type": "boolean" },
+        "module_b_c_strategy": { "type": "boolean" },
+        "module_d_observability_telegram": { "type": "boolean" },
+        "module_d_dashboard": { "type": "boolean" },
+        "module_e_safety_risk": { "type": "boolean" }
+      }
+    },
+    "context_snapshot_id": {
+      "type": "string"
+    },
+    "requirement_version": {
+      "type": "integer"
+    },
+    "acceptance_criteria": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "priority"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "priority": { "type": "string", "enum": ["mandatory", "optional"] },
+          "evidence_requirements": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "program_id": {
+      "type": "string"
+    },
+    "phase_id": {
+      "type": "string"
+    },
+    "documentation": {
+      "type": "object",
+      "properties": {
+        "root": { "type": "string" },
+        "manifest": { "type": "string" },
+        "phase_root": { "type": "string" }
+      }
+    },
+    "workflow_profile": {
+      "type": "string",
+      "default": "standard_task",
+      "enum": ["standard_task", "harness_task", "release_task", "BROWNFIELD_B5_ARCHITECTURE_CHANGE"]
+    },
+    "required_docs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "required_evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "task_kind": {
+        "type": "string",
+        "pattern": "(?i)repair"
+      }
+    },
+    "required": ["task_kind"]
+  },
+  "then": {
+    "properties": {
+      "goal_contract": {
+        "required": [
+          "goal_id",
+          "completion_mode",
+          "required_metrics",
+          "forbidden_artifact_values",
+          "phase_validator",
+          "repair"
+        ]
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "goal_contract": {
+        "required": [
+          "goal_id",
+          "completion_mode",
+          "required_metrics",
+          "forbidden_artifact_values",
+          "phase_validator"
+        ]
+      }
+    }
+  }
+}

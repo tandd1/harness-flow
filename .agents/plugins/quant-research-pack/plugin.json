@@ -1,0 +1,32 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "quant-research-pack",
+  "version": "1.0.0",
+  "description": "High-frequency & systematic trading strategy core, actor lifecycle, indicator calculation, and symbol onboarding for NautilusTrader and R7",
+  "author": "Nautilus Quant Team",
+  "scopes": [
+    "src/v7_refactored/**",
+    "src/v11_portfolio/**",
+    "tests/v11/**",
+    "tests/v7_refactored/**",
+    "data/**"
+  ],
+  "components": {
+    "rules": [
+      ".agents/rules/anti-patchwork-and-symmetry.md"
+    ],
+    "skills": [
+      ".agents/skills/quant-strategy-engine",
+      ".agents/skills/quant-symbol-onboarding",
+      ".agents/skills/quant-alpha-research",
+      ".agents/skills/quant-diagnostic-triage"
+    ],
+    "mcp_servers": [
+      "codegraph",
+      "cloud-harness"
+    ],
+    "hooks": {
+      "post_tool": ".agents/hooks/post_tool_lint.ps1"
+    }
+  }
+}

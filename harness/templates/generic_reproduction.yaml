@@ -1,0 +1,6 @@
+defect_id: ""
+reproduction_fixture_name: ""
+reproduction_status: PENDING_TEST_EXECUTION
+expected_failure_code: ""
+expected_exception_type: ""
+test_command: ""

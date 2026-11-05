@@ -1,0 +1,31 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "platform-engineering-pack",
+  "version": "1.0.0",
+  "description": "Codebase intelligence (CodeGraph/Graphify), refactoring patterns, test governance, and infrastructure readiness",
+  "author": "Nautilus Platform Team",
+  "scopes": [
+    "src/shared/**",
+    "tools/**",
+    "tests/**",
+    ".codegraph/**",
+    "graphify-out/**"
+  ],
+  "components": {
+    "rules": [
+      ".agents/rules/graphify.md"
+    ],
+    "skills": [
+      ".agents/skills/platform-code-intelligence",
+      ".agents/skills/platform-infra-readiness",
+      ".agents/skills/platform-test-audit",
+      ".agents/skills/platform-aerospace-assurance"
+    ],
+    "mcp_servers": [
+      "codegraph"
+    ],
+    "hooks": {
+      "post_tool": ".agents/hooks/post_tool_lint.ps1"
+    }
+  }
+}

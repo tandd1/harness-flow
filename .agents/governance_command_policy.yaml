@@ -1,0 +1,160 @@
+version: 2
+default_mode: deny
+
+repository:
+  root: "."
+
+auto_execute:
+  # Coordinated entrypoint
+  - command: "python tools/harness/harness_flow.py --non-interactive cycle --task * --until READY_FOR_OWNER_REVIEW"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py cycle --task * --until READY_FOR_OWNER_REVIEW --non-interactive"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py --non-interactive resume --task * --until READY_FOR_OWNER_REVIEW"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py resume --task * --until READY_FOR_OWNER_REVIEW --non-interactive"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py status --task *"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py --non-interactive close --task * --approval *"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py close --task * --approval * --non-interactive"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py --non-interactive complete --issue *"
+    conditions:
+      - repository_local
+  - command: "python tools/harness/harness_flow.py complete --issue * --non-interactive"
+    conditions:
+      - repository_local
+
+  # Project check scripts
+  - command: "python scripts/check_phase_closure.py *"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "python scripts/check_traceability.py *"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "python scripts/check_governance_integrity.py *"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  # Project tests
+  - command: "python -m pytest *"
+    conditions:
+      - repository_local
+
+  # Read-only Git operations
+  - command: "git status*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "git diff*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "git log*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "git show*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "git rev-parse*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "git branch --show-current*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  - command: "git merge-base --is-ancestor*"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+
+  # Controlled local commit operations
+  - command: "git add *"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+      - paths_within_repository
+      - no_sealed_artifact_changes
+
+  - command: "git commit -m *"
+    conditions:
+      - repository_local
+      - active_harness_run
+      - invoked_by_harness
+      - contract_allows_normal_commit
+      - no_amend
+      - no_hooks_bypass
+
+owner_confirmation_required:
+  - command: "git push*"
+  - command: "git fetch*"
+  - command: "git pull*"
+  - command: "git merge*"
+  - command: "git switch*"
+  - command: "git checkout*"
+  - command: "git restore*"
+  - command: "git clean*"
+  - command: "git reset*"
+  - command: "git tag*"
+  - command: "*DROP DATABASE*"
+  - command: "*TRUNCATE*"
+    unless:
+      - explicitly_allowed_by_locked_contract
+      - active_execution_lease
+  - command: "*DELETE FROM*"
+    unless:
+      - explicitly_allowed_by_locked_contract
+      - active_execution_lease
+  - command: "*production cutover*"
+    unless:
+      - owner_cutover_authorization_present
+
+always_forbidden:
+  - "git commit --amend"
+  - "git rebase"
+  - "git reset --hard"
+  - "git clean -fd"
+  - "git push --force"
+  - "git push -f"
+  - "git update-ref"
+  - "git replace"
+  - "git filter-branch"
+  - sealed_artifact_modification
+  - approved_history_rewrite
+  - contract_change_after_prepare
+  - validator_change_after_prepare
+  - harness_core_change_during_active_run

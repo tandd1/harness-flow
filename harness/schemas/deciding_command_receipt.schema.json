@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DecidingCommandReceipt",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "command_id",
+    "argv_sha256",
+    "cwd_sha256",
+    "environment_fingerprint_sha256",
+    "candidate_sha",
+    "started_at",
+    "finished_at",
+    "exit_code",
+    "timed_out",
+    "stdout_sha256",
+    "stderr_sha256",
+    "result"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "enum": [1] },
+    "command_id": { "type": "string" },
+    "argv_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "cwd_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "environment_fingerprint_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "candidate_sha": { "type": "string" },
+    "artifact_manifest_sha256": { "type": ["string", "null"] },
+    "started_at": { "type": "string" },
+    "finished_at": { "type": "string" },
+    "exit_code": { "type": "integer" },
+    "timed_out": { "type": "boolean" },
+    "stdout_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "stderr_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "failure_taxonomy_code": { "type": ["string", "null"] },
+    "result": { "type": "string", "enum": ["PASS", "FAIL", "TIMEOUT", "ERROR", "UNAVAILABLE"] }
+  },
+  "additionalProperties": false
+}

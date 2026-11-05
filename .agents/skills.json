@@ -1,0 +1,32 @@
+{
+  "schema_version": "2.0",
+  "canonical_skills_root": ".agents/skills",
+  "canonical_rules_root": ".agents/rules",
+  "exclude": [],
+  "manual_invocation_only": [
+    "ops-harness-task-prep",
+    "learning-product-orchestration"
+  ],
+  "domain_bundles": {
+    "harness-core": [
+      "harness-core",
+      "harness-orchestration",
+      "ops-harness-task-prep",
+      "learning-hsm8-bridge",
+      "learning-product-orchestration"
+    ],
+    "platform-engineering": [
+      "platform-code-intelligence",
+      "platform-infra-readiness",
+      "platform-test-audit",
+      "platform-aerospace-assurance"
+    ],
+    "quant-research": [
+      "quant-strategy-engine",
+      "quant-symbol-onboarding",
+      "quant-alpha-research",
+      "quant-diagnostic-triage"
+    ]
+  },
+  "notes": "Single Source of Truth (SSOT) manifest for all 13 canonical repository skills. Aligned with cursor/plugins declarative capability bundling and orchestrator guard."
+}

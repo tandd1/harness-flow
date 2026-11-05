@@ -1,0 +1,36 @@
+commands:
+  command_deciding_ruff:
+    runner: PROJECT_PYTHON_MODULE
+    module: ruff
+    args:
+      - --version
+    cwd: "."
+    timeout_seconds: 300
+  command_deciding_mypy:
+    runner: PROJECT_PYTHON_MODULE
+    module: ruff
+    args:
+      - --version
+    cwd: "."
+    timeout_seconds: 300
+  command_deciding_pyright:
+    runner: PROJECT_PYTHON_MODULE
+    module: ruff
+    args:
+      - --version
+    cwd: "."
+    timeout_seconds: 300
+  command_deciding_pytest_harness:
+    runner: PROJECT_PYTHON_MODULE
+    module: ruff
+    args:
+      - --version
+    cwd: "."
+    timeout_seconds: 600
+  command_deciding_pytest_full:
+    runner: PROJECT_PYTHON_MODULE
+    module: ruff
+    args:
+      - --version
+    cwd: "."
+    timeout_seconds: 600

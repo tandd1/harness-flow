@@ -1,0 +1,35 @@
+workflow_profile: release_task
+description: "Sealed input, Release Factory build, approve, and promote"
+
+stages:
+  admission:
+    command: release_prepare_input
+  build:
+    command: release_build_from_input
+    required_role: RELEASE_BUILDER
+  approval:
+    command: release_approve
+    required_role: OWNER
+  promotion:
+    command: release_promote
+    required_role: OWNER
+
+verification:
+  lint_scope: "harness/src/**"
+  test_source: task_contract
+  forbidden_scopes:
+    - "archive/harness_legacy/**"
+
+allowed_capabilities:
+  - targeted_pytest
+  - changed_files_ruff
+
+knowledge_graph_checkpoints:
+  before_work: false
+  after_work: false
+  before_close: false
+
+gitnexus_checkpoints:
+  before_work: false
+  after_work: false
+  before_close: false

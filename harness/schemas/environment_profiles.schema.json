@@ -1,0 +1,21 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "OBJECT",
+  "required": ["environment_profiles"],
+  "properties": {
+    "environment_profiles": {
+      "type": "OBJECT",
+      "additionalProperties": {
+        "type": "OBJECT",
+        "required": ["git_workspace", "postgres", "credentials_source", "network_policy", "cleanup_required"],
+        "properties": {
+          "git_workspace": { "type": "STRING" },
+          "postgres": { "type": "STRING" },
+          "credentials_source": { "type": "STRING" },
+          "network_policy": { "type": "STRING" },
+          "cleanup_required": { "type": "BOOLEAN" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "SubagentCapabilityManifest",
+  "type": "object",
+  "required": [
+    "agent_id",
+    "parent_run_id",
+    "task_id",
+    "capabilities",
+    "allowed_paths",
+    "delegation",
+    "execution"
+  ],
+  "properties": {
+    "agent_id": { "type": "string" },
+    "parent_run_id": { "type": "string" },
+    "task_id": { "type": "string" },
+    "capabilities": {
+      "type": "object",
+      "required": ["allowed_actions", "forbidden_actions"],
+      "properties": {
+        "allowed_actions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "forbidden_actions": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "allowed_paths": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "delegation": {
+      "type": "object",
+      "required": ["may_delegate", "max_depth"],
+      "properties": {
+        "may_delegate": { "type": "boolean", "enum": [false] },
+        "max_depth": { "type": "integer", "enum": [0] }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "required": [
+        "parent_run_id",
+        "operation_id",
+        "input_hash",
+        "assigned_commit",
+        "lease_ttl_seconds"
+      ],
+      "properties": {
+        "parent_run_id": { "type": "string" },
+        "operation_id": { "type": "string" },
+        "input_hash": { "type": "string" },
+        "assigned_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "lease_ttl_seconds": { "type": "integer" }
+      }
+    }
+  }
+}

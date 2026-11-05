@@ -1,0 +1,17 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "OBJECT",
+  "required": ["promotion_adapters"],
+  "properties": {
+    "promotion_adapters": {
+      "type": "OBJECT",
+      "additionalProperties": {
+        "type": "OBJECT",
+        "required": ["adapter_id"],
+        "properties": {
+          "adapter_id": { "type": "STRING" }
+        }
+      }
+    }
+  }
+}

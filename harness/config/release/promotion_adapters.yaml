@@ -1,0 +1,5 @@
+promotion_adapters:
+  harness_runtime_registry:
+    adapter_id: HARNESS_REGISTRY_V1
+  mock_promotion_adapter:
+    adapter_id: MOCK_PROMOTION_V1

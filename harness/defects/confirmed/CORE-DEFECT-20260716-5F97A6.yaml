@@ -1,0 +1,17 @@
+classification: CORE_DEFECT
+core_modification_allowed: true
+defect_id: CORE-DEFECT-20260716-5F97A6
+failure:
+  command: run_cycle
+  error_code: UNHANDLED_RUNTIME_EXCEPTION
+  exception_type: KeyError
+  stage: cycle
+generic_reproduction_required: true
+generic_reproduction_status: NOT_RUN
+origin_phase: PHASE-UNKNOWN
+origin_task: story-auto-20260716-nautilus-trading-cell-boundary
+phase_specific_identifiers_detected: false
+status: APPROVED_FOR_CORE_FIX
+suspected_classification: CORE_DEFECT_CANDIDATE
+suspected_component:
+  path: harness/src/nautilus_harness_runtime/execution_service.py

@@ -1,0 +1,16 @@
+incident_id: MANUAL-LIFECYCLE-2026-0717-NVA2C
+type: MANUAL_LIFECYCLE_MUTATION
+task_id: story-auto-20260717-nva-2c---native-data,-history-
+timestamp: 2026-07-17T13:19:50Z
+description: Direct SQL UPDATE to story_packets.status and story_lifecycle.state bypassed canonical event flow.
+mutations:
+  - table: harness.story_packets
+    column: status
+    old_value: open
+    new_value: READY_FOR_OWNER_REVIEW
+  - table: harness.story_lifecycle
+    column: state
+    old_value: open
+    new_value: READY_FOR_OWNER_REVIEW
+canonical_evidence_exists: false
+remediation: Revert to open, fix cycle to emit proper transition event, re-run cycle.

@@ -1,0 +1,8 @@
+defect_id: ""
+resolved_in_commit: ""
+resolved_in_version: ""
+status: RESOLVED
+regression_test_paths:
+  - ""
+owner_approved: false
+closure_notes: ""

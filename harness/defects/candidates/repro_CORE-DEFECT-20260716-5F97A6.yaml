@@ -1,0 +1,2 @@
+defect_id: "CORE-DEFECT-20260716-5F97A6"
+test_command: "python -c 'import sys; sys.exit(1)'"

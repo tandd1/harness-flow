@@ -1,0 +1,33 @@
+schema_version: "1.0"
+
+canonical_harness_root: harness
+
+stable_launcher:
+  path: scripts/bin/harness-cli.exe
+
+release_output:
+  root: bin/releases
+
+evidence_output:
+  root: docs/governance/evidence
+
+phase_package_output:
+  root: phase_packages
+
+phase_workspace_output:
+  root: phase_workspaces
+
+generated_files:
+  redirect_agents:
+    destination: .agents/AGENTS.md
+  redirect_claude:
+    destination: CLAUDE.md
+  redirect_clinerules:
+    destination: .clinerules
+  redirect_cursorrules:
+    destination: .cursorrules
+  redirect_windsurfrules:
+    destination: .windsurfrules
+  redirect_experimental:
+    destination: harness-experimental/AGENTS.md
+

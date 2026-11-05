@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "OBJECT",
+  "required": ["recipes"],
+  "properties": {
+    "recipes": {
+      "type": "OBJECT",
+      "additionalProperties": {
+        "type": "OBJECT",
+        "required": ["environment_profile", "executable", "args"],
+        "properties": {
+          "environment_profile": { "type": "STRING" },
+          "executable": { "type": "STRING" },
+          "args": {
+            "type": "ARRAY",
+            "items": { "type": "STRING" }
+          },
+          "timeout_seconds": { "type": "INTEGER" },
+          "working_directory": { "type": "STRING" },
+          "allowed_exit_codes": {
+            "type": "ARRAY",
+            "items": { "type": "INTEGER" }
+          },
+          "shell": { "type": "BOOLEAN" },
+          "environment_allowlist": {
+            "type": "ARRAY",
+            "items": { "type": "STRING" }
+          },
+          "outputs": {
+            "type": "ARRAY",
+            "items": { "type": "STRING" }
+          }
+        }
+      }
+    }
+  }
+}

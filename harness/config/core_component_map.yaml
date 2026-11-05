@@ -1,0 +1,20 @@
+core_paths:
+  - harness/src/nautilus_harness_runtime/**
+  - harness/schemas/**
+  - harness/config/**
+  - harness/templates/**
+  - scripts/bin/harness-cli.exe
+  - tools/harness/harness_flow.py
+
+excluded_phase_paths:
+  - src/**
+  - platform/trading/**
+  - strategies/**
+  - tests/phase_specific/**
+  - phase_packages/**
+  - phase_workspaces/**
+  - sql/migrations/**
+
+shared_platform_paths:
+  - platform/database/**
+  - platform/serialization/**

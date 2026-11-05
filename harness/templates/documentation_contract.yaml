@@ -1,0 +1,22 @@
+schema_version: "1.0"
+phase_id: ""
+task_id: ""
+title: ""
+required_before_execution:
+  story:
+    path: ""
+  specification:
+    path: ""
+  implementation_plan:
+    path: ""
+declared_impacts:
+  database_schema: false
+  database_permissions: false
+  runtime_architecture: false
+  deployment: false
+  operations: false
+  api_contract: false
+required_before_close:
+  phase_source_of_truth: true
+  closeout: true
+  evidence_bundle: true

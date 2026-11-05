@@ -1,0 +1,19 @@
+schema_version: 1
+config_set_version: 1.0.0
+
+registries:
+  recipes:
+    path: recipes.yaml
+    schema: ../../schemas/release_recipes.schema.json
+  environments:
+    path: environment_profiles.yaml
+    schema: ../../schemas/environment_profiles.schema.json
+  approval_policies:
+    path: approval_policies.yaml
+    schema: ../../schemas/approval_policies.schema.json
+  artifact_adapters:
+    path: artifact_adapters.yaml
+    schema: ../../schemas/artifact_adapters.schema.json
+  promotion_adapters:
+    path: promotion_adapters.yaml
+    schema: ../../schemas/promotion_adapters.schema.json

@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "OBJECT",
+  "required": ["approval_policies"],
+  "properties": {
+    "approval_policies": {
+      "type": "OBJECT",
+      "additionalProperties": {
+        "type": "OBJECT",
+        "required": ["build", "verify", "acceptance", "certify", "promote", "rollback", "phase_close"],
+        "properties": {
+          "build": { "type": "STRING" },
+          "verify": { "type": "STRING" },
+          "acceptance": { "type": "STRING" },
+          "certify": { "type": "STRING" },
+          "promote": { "type": "STRING" },
+          "rollback": { "type": "STRING" },
+          "phase_close": { "type": "STRING" }
+        }
+      }
+    }
+  }
+}

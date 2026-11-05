@@ -1,0 +1,38 @@
+routes:
+  story:
+    destination: docs/Stories
+    filename: "{phase_id}__{slug}__STORY.md"
+
+  specification:
+    destination: docs/Specs
+    filename: "{phase_id}__{slug}__SPEC.md"
+
+  implementation_plan:
+    destination: docs/Implementation_Plans
+    filename: "{phase_id}__{slug}__PLAN.md"
+
+  phase_source_of_truth:
+    destination: docs/governance/phase_source_of_truth
+    filename: "{phase_id}.yaml"
+
+  evidence:
+    destination: docs/governance/evidence/{phase_id}
+
+  closeout:
+    destination: docs/governance/closeouts
+    filename: "{phase_id}__CLOSEOUT.md"
+
+  database_table:
+    destination: docs/data-catalog/tables
+
+  database_permissions:
+    destination: docs/data-catalog/access-control
+
+  architecture:
+    destination: docs/architecture/canonical
+
+  deployment:
+    destination: docs/deployment
+
+  operations:
+    destination: docs/operations

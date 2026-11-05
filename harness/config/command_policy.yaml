@@ -1,0 +1,16 @@
+forbidden_git_commands:
+  - push
+  - merge
+  - checkout
+  - switch
+  - restore
+  - reset
+  - clean
+  - rebase
+
+forbidden_git_flags:
+  - "--amend"
+  - "--force"
+
+forbidden_general_commands:
+  - "git add ."

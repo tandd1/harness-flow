@@ -1,0 +1,5 @@
+allow_partial_runs: false
+required_evidence_runs:
+- verify_candidate_identity_tests
+schema_version: '1.0'
+verify_matching_hashes: true

@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DocumentationContractSchema",
+  "type": "object",
+  "properties": {
+    "schema_version": { "type": "string" },
+    "phase_id": { "type": "string" },
+    "task_id": { "type": "string" },
+    "title": { "type": "string" },
+    "required_before_execution": {
+      "type": "object",
+      "properties": {
+        "story": {
+          "type": "object",
+          "properties": { "path": { "type": "string" } },
+          "required": ["path"]
+        },
+        "specification": {
+          "type": "object",
+          "properties": { "path": { "type": "string" } },
+          "required": ["path"]
+        },
+        "implementation_plan": {
+          "type": "object",
+          "properties": { "path": { "type": "string" } },
+          "required": ["path"]
+        }
+      },
+      "required": ["story", "specification", "implementation_plan"]
+    },
+    "declared_impacts": {
+      "type": "object",
+      "properties": {
+        "database_schema": { "type": "boolean" },
+        "database_permissions": { "type": "boolean" },
+        "runtime_architecture": { "type": "boolean" },
+        "deployment": { "type": "boolean" },
+        "operations": { "type": "boolean" },
+        "api_contract": { "type": "boolean" }
+      },
+      "required": [
+        "database_schema",
+        "database_permissions",
+        "runtime_architecture",
+        "deployment",
+        "operations",
+        "api_contract"
+      ]
+    },
+    "required_before_close": {
+      "type": "object",
+      "properties": {
+        "phase_source_of_truth": { "type": "boolean" },
+        "closeout": { "type": "boolean" },
+        "evidence_bundle": { "type": "boolean" }
+      },
+      "required": ["phase_source_of_truth", "closeout", "evidence_bundle"]
+    }
+  },
+  "required": [
+    "schema_version",
+    "phase_id",
+    "task_id",
+    "title",
+    "required_before_execution",
+    "declared_impacts",
+    "required_before_close"
+  ],
+  "additionalProperties": false
+}

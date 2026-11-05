@@ -1,0 +1,35 @@
+recipes:
+  nhr_build:
+    environment_profile: build_windows
+    executable: python
+    args:
+      - harness/scripts/build_release.py
+      - --manifest
+      - "{release_manifest_path}"
+  nhr_source_tests:
+    environment_profile: unit_test_windows
+    executable: python
+    args:
+      - -m
+      - pytest
+      - harness/tests
+  nhr_binary_acceptance:
+    environment_profile: binary_acceptance_windows
+    executable: python
+    args:
+      - -m
+      - pytest
+      - harness/tests/governance/test_binary_acceptance.py
+  release_secret_scan:
+    environment_profile: static_scan_windows
+    executable: python
+    args:
+      - harness/scripts/generate_secret_and_env_evidence.py
+  python_static_quality:
+    environment_profile: static_scan_windows
+    executable: python
+    args:
+      - -m
+      - ruff
+      - check
+      - harness/src

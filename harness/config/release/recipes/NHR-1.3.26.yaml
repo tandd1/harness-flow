@@ -1,0 +1,25 @@
+release_id: NHR-1.3.26
+base_release_id: NHR-1.3.25
+flow: default_harness_release
+risk_lane: elevated
+
+artifact:
+  adapter: pyinstaller
+  spec_file: nautilus-harness-runtime.spec
+  output_name: nautilus-harness-runtime.exe
+
+signing:
+  adapter: windows_authenticode
+  certificate_profile: harness_release_signing
+  thumbprint: 5B7F6D6078A2F715A06294CF621EA370BF33F382
+
+verification:
+  source_tests:
+    - harness/tests/unit/test_bootstrap_prepare_binding_checkpoints.py
+    - harness/tests/unit/test_lifecycle_rearchitecting_and_boundary.py
+    - harness/tests/hardening/test_hardening.py
+    - harness/tests/regression/test_defect_gate.py
+    - harness/tests/governance/test_agent_policy.py
+  binary_smoke:
+    - doctor
+    - status

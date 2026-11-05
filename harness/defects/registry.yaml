@@ -1,0 +1,8 @@
+defects:
+- classification: CORE_DEFECT
+  created_at: ''
+  defect_id: CORE-DEFECT-20260716-5F97A6
+  origin_phase: PHASE-UNKNOWN
+  origin_task: story-auto-20260716-nautilus-trading-cell-boundary
+  status: APPROVED_FOR_CORE_FIX
+  suspected_component: harness/src/nautilus_harness_runtime/execution_service.py

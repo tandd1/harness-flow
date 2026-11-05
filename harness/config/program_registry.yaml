@@ -1,0 +1,6 @@
+allowed_programs:
+  - "NVA-2"
+  - "NHR-1"
+  - "CBA"
+database_capability_required_programs:
+  - "CBA"

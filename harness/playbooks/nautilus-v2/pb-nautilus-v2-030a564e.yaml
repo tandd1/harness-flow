@@ -1,0 +1,35 @@
+schema_version: '1.0'
+playbook_id: pb-nautilus-v2-030a564e
+domain: nautilus-v2
+title: Automated Machine Evidence Playbook for story-auto-20261101-issue-167-module-e-risk-gates-cross-030a564e
+source_task: story-auto-20261101-issue-167-module-e-risk-gates-cross-030a564e
+created_at: '2026-11-01T07:52:49.486600+00:00'
+status: ACTIVE
+lessons_applied:
+- lesson-governance-authoritative-execution-contex
+- lesson-infrastructure-tree-hash-invariance-again
+- lesson-infrastructure-single-authoritative-daemo
+- lesson-code-state-machine-intermediary-stepping
+- lesson-governance-active-only-runtime-binary
+- lesson-governance-date-2026
+preflight_gates:
+- Verify workspace cleanliness and HEAD parity
+- Bidirectional impact analysis across AST d=1/d=2 and declarative scopes
+- Ensure zero secrets in logs, configs, and payloads
+action_sequence:
+- step: 1
+  name: Establish Invariant Baseline
+  action: Ensure all relevant lessons from HSM8 are active and un-superseded
+- step: 2
+  name: Bounded Implementation
+  action: Confine all edits strictly within task_contract.json allowed_paths
+- step: 3
+  name: Zero-Deception Terminal Verification
+  action: Execute required test suite with traceable machine receipts
+machine_evidence_rules:
+  required_commands:
+  - pytest
+  - orchestrator_guard.py
+  pass_criteria: 100% tests passed with 0 failures, 0 regressions, 0 skipped mandatory
+    invariants
+  failure_containment: Fail-closed on missing evidence; do not simulate execution

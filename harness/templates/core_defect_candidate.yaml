@@ -1,0 +1,16 @@
+defect_id: ""
+origin_phase: ""
+origin_task: ""
+classification: UNCLASSIFIED
+suspected_classification: CORE_DEFECT_CANDIDATE
+status: AWAITING_GENERIC_REPRODUCTION
+failure:
+  stage: ""
+  command: ""
+  exception_type: ""
+  error_code: ""
+suspected_component:
+  path: ""
+phase_specific_identifiers_detected: false
+generic_reproduction_required: true
+core_modification_allowed: false

@@ -1,0 +1,125 @@
+schema_version: 1
+# ─────────────────────────────────────────────────────────────────────────────
+# architecture_domains.yaml
+# Generic architecture change classification registry (7 Canonical Domains +
+# program routing mappings).
+# ─────────────────────────────────────────────────────────────────────────────
+
+protected_roots:
+  - harness/src/
+  - src/v7_refactored/
+  - src/v11_portfolio/
+  - src/risk/
+  - src/strategies/
+  - src/portfolio/
+  - runtime/
+  - sql/
+  - database/
+
+domains:
+  - id: HARNESS_RUNTIME_ROUTING_CHANGE
+    description: >
+      Changes to the Harness runtime command-routing layer, launcher, or
+      CLI dispatcher. Requires SOT documentation update in the NHR program.
+    include:
+      - harness/src/**/launcher/**
+      - harness/src/**/runtime_router.py
+      - harness/src/**/harness_cli_router.py
+      - harness/src/**/git_service.py
+      - harness/src/**/execution_service.py
+      - harness/src/**/application/doctor_service.py
+      - harness/src/**/application/**
+      - harness/src/**/verifiers/**
+      - harness/src/**/eda/**
+      - harness/src/**/pass_gate/**
+      - harness/src/**/owner_close_service.py
+      - harness/src/**/ontology/**
+      - harness/src/**/repair_service.py
+    documentation_manifest: docs/architecture/domains/NHR/MANIFEST.yaml
+
+  - id: HARNESS_STATE_MACHINE_CHANGE
+    description: >
+      Changes to the Harness task lifecycle state machine, phase transitions,
+      or task state model. Requires canonical registry update.
+    include:
+      - harness/src/**/lifecycle*.py
+      - harness/src/**/state_machine/**
+      - harness/src/**/task_lifecycle*.py
+      - harness/src/**/models/**
+    documentation_manifest: docs/architecture/domains/NHR/MANIFEST.yaml
+    canonical_registry: docs/architecture/canonical/state_machine_registry.yaml
+
+  - id: TRADING_RUNTIME_CHANGE
+    description: >
+      Changes to the live-trading strategy, portfolio cell, or actor layer.
+      Requires SOT documentation update in the NVA-2 program.
+    include:
+      - src/v7_refactored/**
+      - src/v11_portfolio/**
+    documentation_manifest: docs/architecture/domains/NVA-2/MANIFEST.yaml
+
+  - id: DOMAIN_STRATEGY_AND_PORTFOLIO
+    description: >
+      Strategy generation, portfolio allocation, and risk sizing modules.
+    include:
+      - src/strategies/**
+      - src/portfolio/**
+      - src/risk/**
+      - src/v7_refactored/**
+      - src/v11_portfolio/**
+    documentation_manifest: docs/architecture/domains/NVA-2/MANIFEST.yaml
+
+  - id: DOMAIN_EXECUTION_KERNEL_AND_SDK
+    description: >
+      Live/paper execution kernel, actors, adapters, and SDK runtime layer.
+    include:
+      - runtime/**
+      - src/execution/**
+      - src/kernel/**
+      - src/sdk/**
+      - src/adapters/**
+    documentation_manifest: docs/architecture/domains/NVA-2/MANIFEST.yaml
+
+  - id: DOMAIN_TELEGRAM_ALERTING
+    description: >
+      Telegram notification, alerting, and operator messaging services.
+    include:
+      - src/telegram/**
+      - src/alerts/**
+      - src/notifications/**
+
+  - id: DOMAIN_DASHBOARD_AND_API
+    description: >
+      Web dashboard, REST/WebSocket API endpoints, and UI telemetry services.
+    include:
+      - src/dashboard/**
+      - src/api/**
+      - web/**
+
+  - id: DOMAIN_DATABASE_AND_MIGRATIONS
+    description: >
+      PostgreSQL/TimescaleDB schemas, SQL migrations, and database contracts.
+    include:
+      - sql/**
+      - database/**
+      - harness/migrations/**
+      - src/database/**
+
+  - id: DOMAIN_HSM8_KNOWLEDGE_AND_TRACES
+    description: >
+      HSM8 lessons learned, engineering traces, and memory indexing tools.
+    include:
+      - docs/Traces/**
+      - tools/harness/import_trace.py
+      - src/hsm8/**
+      - harness/src/**/knowledge/**
+
+  - id: DOMAIN_HARNESS_RUNTIME_AND_GUARDS
+    description: >
+      Nautilus Harness OS runtime, guardrails, verifiers, and CLI entrypoints.
+    include:
+      - harness/src/**
+      - harness/scripts/**
+      - scripts/checklist_guard.py
+      - scripts/architecture_guard.py
+    documentation_manifest: docs/architecture/domains/NHR/MANIFEST.yaml

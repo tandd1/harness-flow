@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ChangeAssurancePolicy",
+  "type": "object",
+  "required": ["schema_version", "risk_lanes"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["1"]
+    },
+    "risk_lanes": {
+      "type": "object",
+      "required": ["tiny", "normal", "high_risk"],
+      "properties": {
+        "tiny": {
+          "type": "object",
+          "required": ["required_gates"],
+          "properties": {
+            "required_gates": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "normal": {
+          "type": "object",
+          "required": ["inherits", "required_gates"],
+          "properties": {
+            "inherits": { "type": "string" },
+            "required_gates": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "high_risk": {
+          "type": "object",
+          "required": ["inherits", "required_gates"],
+          "properties": {
+            "inherits": { "type": "string" },
+            "required_gates": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

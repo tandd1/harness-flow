@@ -1,0 +1,7 @@
+stages:
+  preflight:
+    commands: []
+  static_quality:
+    commands: []
+  verify:
+    commands: []

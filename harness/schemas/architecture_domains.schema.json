@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ArchitectureDomainsConfig",
+  "type": "object",
+  "required": ["schema_version", "protected_roots", "domains"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "protected_roots": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "domains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "description", "include"],
+        "properties": {
+          "id": { "type": "string" },
+          "description": { "type": "string" },
+          "include": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1
+          },
+          "documentation_manifest": { "type": "string" },
+          "canonical_registry": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "minItems": 1
+    }
+  },
+  "additionalProperties": false
+}

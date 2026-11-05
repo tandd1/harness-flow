@@ -1,0 +1,25 @@
+RUNTIME_ARCHITECTURE_CHANGE:
+  requirements:
+    runtime_architecture: true
+    canonical_component_registry: true
+    state_registry: true
+  declared_impacts:
+    database_schema: false
+    database_permissions: false
+    runtime_architecture: true
+    deployment: false
+    operations: false
+    api_contract: false
+
+DEFAULT:
+  requirements:
+    runtime_architecture: false
+    canonical_component_registry: false
+    state_registry: false
+  declared_impacts:
+    database_schema: false
+    database_permissions: false
+    runtime_architecture: false
+    deployment: false
+    operations: false
+    api_contract: false

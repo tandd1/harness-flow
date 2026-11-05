@@ -1,0 +1,25 @@
+environment_profiles:
+  build_windows:
+    git_workspace: clean_head
+    postgres: offline
+    credentials_source: none
+    network_policy: offline
+    cleanup_required: true
+  unit_test_windows:
+    git_workspace: current
+    postgres: offline
+    credentials_source: none
+    network_policy: offline
+    cleanup_required: false
+  binary_acceptance_windows:
+    git_workspace: isolated_temporary
+    postgres: ephemeral
+    credentials_source: generated_environment
+    network_policy: restricted
+    cleanup_required: true
+  static_scan_windows:
+    git_workspace: current
+    postgres: offline
+    credentials_source: none
+    network_policy: offline
+    cleanup_required: false

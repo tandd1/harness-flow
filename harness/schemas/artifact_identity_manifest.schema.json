@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ArtifactIdentityManifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "task_id",
+    "run_id",
+    "candidate_git_sha",
+    "source_tree_sha256",
+    "project_profile_sha256",
+    "scenario_registry_sha256",
+    "test_configuration_sha256",
+    "toolchain_manifest_sha256"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "enum": [1] },
+    "task_id": { "type": "string" },
+    "run_id": { "type": "string" },
+    "candidate_git_sha": { "type": "string" },
+    "source_tree_sha256": { "type": "string" },
+    "binary": {
+      "type": ["object", "null"],
+      "properties": {
+        "path": { "type": "string" },
+        "sha256": { "type": "string" },
+        "signer_thumbprint": { "type": ["string", "null"] }
+      }
+    },
+    "images": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["name", "digest"],
+        "properties": {
+          "name": { "type": "string" },
+          "digest": { "type": "string" }
+        }
+      }
+    },
+    "compose_sha256": { "type": ["string", "null"] },
+    "configuration_set_sha256": { "type": ["string", "null"] },
+    "migration_manifest_sha256": { "type": ["string", "null"] },
+    "project_profile_sha256": { "type": "string" },
+    "scenario_registry_sha256": { "type": "string" },
+    "test_configuration_sha256": { "type": "string" },
+    "toolchain_manifest_sha256": { "type": "string" }
+  },
+  "additionalProperties": false
+}

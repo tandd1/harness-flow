@@ -1,0 +1,35 @@
+{
+  "version": "1.0.0",
+  "name": "nautilus-v2-capability-catalog",
+  "description": "Master capability catalog indexing domain-specific plugin bundles, scoped rules, skills, and deterministic hooks.",
+  "plugins": [
+    {
+      "id": "security-guard-pack",
+      "manifest": ".agents/plugins/security-guard-pack/plugin.json",
+      "summary": "Always-active security boundaries: credential protection (Zero Secrets), mutation limits, and immutable root file guards.",
+      "triggers": ["*"],
+      "autoload": true
+    },
+    {
+      "id": "quant-research-pack",
+      "manifest": ".agents/plugins/quant-research-pack/plugin.json",
+      "summary": "Quantitative research & live trading: strategy engines, actor lifecycle, indicator math, and walk-forward symbol onboarding.",
+      "triggers": ["src/v7_refactored/**", "src/v11_portfolio/**", "data/**", "tests/v11/**", "quant", "strategy", "indicator", "backtest"],
+      "autoload": false
+    },
+    {
+      "id": "harness-governance-pack",
+      "manifest": ".agents/plugins/harness-governance-pack/plugin.json",
+      "summary": "Harness OS orchestration, worktree lifecycle, 2PC closure, HSM8 cognitive bridge, and maker-checker validation.",
+      "triggers": ["harness/**", "scripts/harness*", "phase_packages/**", "docs/Specs/**", "docs/Traces/**", "task_*", "pipeline", "closure"],
+      "autoload": false
+    },
+    {
+      "id": "platform-engineering-pack",
+      "manifest": ".agents/plugins/platform-engineering-pack/plugin.json",
+      "summary": "Platform infrastructure: CodeGraph/Graphify intelligence, container triage, anti-vacuous test auditing, and refactoring patterns.",
+      "triggers": ["src/shared/**", "tools/**", "tests/**", "graphify", "codegraph", "refactor", "docker"],
+      "autoload": false
+    }
+  ]
+}

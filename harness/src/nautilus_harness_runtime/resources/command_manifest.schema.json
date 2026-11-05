@@ -1,0 +1,62 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CommandManifest",
+  "type": "object",
+  "required": ["commands"],
+  "properties": {
+    "commands": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["cwd", "timeout_seconds"],
+        "anyOf": [
+          { "required": ["type"] },
+          { "required": ["runner"] }
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["python_script", "python_module", "system"]
+          },
+          "runner": {
+            "type": "string",
+            "enum": [
+              "PROJECT_PYTHON_MODULE",
+              "PROJECT_PYTHON",
+              "PROJECT_PYTHON_SCRIPT",
+              "SYSTEM"
+            ]
+          },
+          "script": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "allowed_stages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

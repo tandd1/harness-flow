@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "EvidenceApplicabilityReceipt",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "evidence_id",
+    "classification",
+    "candidate_match",
+    "artifact_match",
+    "scenario_registry_match",
+    "test_configuration_match",
+    "eligible_gates",
+    "ineligible_gates",
+    "result"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "enum": [1] },
+    "evidence_id": { "type": "string" },
+    "classification": {
+      "type": "string",
+      "enum": [
+        "PROVEN_EXACT_ARTIFACT",
+        "PROVEN_DIFFERENT_ARTIFACT",
+        "OBSERVED_EXACT_RUNTIME",
+        "OBSERVED_DIFFERENT_RUNTIME",
+        "DESCRIBED_FROM_CODE",
+        "DECLARED_ONLY",
+        "SUPERSEDED",
+        "INVALID"
+      ]
+    },
+    "candidate_match": { "type": "boolean" },
+    "artifact_match": { "type": "boolean" },
+    "scenario_registry_match": { "type": "boolean" },
+    "test_configuration_match": { "type": "boolean" },
+    "eligible_gates": { "type": "array", "items": { "type": "string" } },
+    "ineligible_gates": { "type": "array", "items": { "type": "string" } },
+    "reasons": { "type": "array", "items": { "type": "string" } },
+    "result": { "type": "string", "enum": ["ELIGIBLE", "INELIGIBLE"] }
+  },
+  "additionalProperties": false
+}
