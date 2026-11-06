@@ -25,3 +25,11 @@
   - **STOP IMMEDIATELY**.
   - Report `CREDENTIAL_AUTHENTICATION_REQUIRED` to the Owner.
   - **DO NOT** attempt to search for passwords, edit `.env`, or retry with alternate credentials.
+
+### D. Pure-Rust Harness Vault (`harness-rust.cmd --vault-run`)
+- To execute any test, docker, or service needing credentials:
+  ```powershell
+  D:\harness-flow\harness-rust.cmd --vault-run -- cargo test --workspace
+  ```
+- All secret credentials (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `BINANCE_*`) are decrypted in memory only and injected via `process::Command::envs`.
+- Zero plaintext on disk. Zero secrets logged or printed. All display/logs are masked as `***`.
