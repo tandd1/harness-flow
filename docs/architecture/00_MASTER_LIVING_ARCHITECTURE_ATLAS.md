@@ -4,8 +4,8 @@
 - **Tài liệu**: [`docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md)
 - **Chuẩn cấu trúc `docs/` 6 ngăn đồng bộ với `D:\nautilus-rust-v2`**:
   1. [`docs/architecture/`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md) — Bản đồ kiến trúc sống & `Mindmap-as-Code`.
-  2. [`docs/specs/`](file:///D:/harness-flow/docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md) — Đặc tả kỹ thuật (`SPEC_01`, `SPEC_02` & `templates/`).
-  3. [`docs/plans/`](file:///D:/harness-flow/docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md) — Kế hoạch thực thi & Lộ trình (`PLAN_01`, `PLAN_02`).
+  2. [`docs/specs/`](file:///D:/harness-flow/docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md) — Đặc tả kỹ thuật (`SPEC_01`, `SPEC_02`, [`SPEC_03`](file:///D:/harness-flow/docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md) & `templates/`).
+  3. [`docs/plans/`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md) — Kế hoạch thực thi & Lộ trình (`PLAN_01`, `PLAN_02`, [`PLAN_03`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)).
   4. [`docs/decisions/`](file:///D:/harness-flow/docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md) — Quyết định kiến trúc (`ADR_001`).
   5. [`docs/traces/`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md) — Sổ cái Bài học Kỹ thuật (`HSM8 Learning Loop Ledger`) & Nhật ký nghiệm thu (`TRACE_*`).
   6. [`docs/reports/`](file:///D:/harness-flow/docs/reports/harness_doct_sync_status.json) — Báo cáo kiểm toán tự động bằng máy.

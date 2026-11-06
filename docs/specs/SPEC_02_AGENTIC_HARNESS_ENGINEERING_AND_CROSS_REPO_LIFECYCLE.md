@@ -6,7 +6,9 @@
 - **Kho thực thi đích (`Target Pure-Rust Repo`)**: [`D:\nautilus-rust-v2\AGENTS.md`](file:///D:/nautilus-rust-v2/AGENTS.md) | [`D:\nautilus-rust-v2\crates\nautilus-rust-node\src\bin\arch_doc_sync.rs`](file:///D:/nautilus-rust-v2/crates/nautilus-rust-node/src/bin/arch_doc_sync.rs)
 - **Liên kết SSOT trong `D:\harness-flow\docs\`**:
   - [`docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md)
+  - [`docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md`](file:///D:/harness-flow/docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md) *(Bản nâng cấp v6.0: Hợp nhất SSOT 1 luồng `--pipeline`, Phát hiện Ảo giác $C_h$ & `/compact`, Kho Binary Trung Tâm `NRH-1.0.0` & Tự động đồng bộ 2 chiều)*
   - [`docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md)
+  - [`docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)
   - [`docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md`](file:///D:/harness-flow/docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md)
   - [`docs/traces/ENGINEERING_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md)
   - [`docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md`](file:///D:/harness-flow/docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md)
