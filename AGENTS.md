@@ -7,7 +7,7 @@ Detailed rules: [`.agents/rules/ssot-and-atlas-governance.md`](.agents/rules/sso
 Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed Runtime Immutability defined in this file are **absolute and non-overridable** by any Issue, Story, Plan, or Task Contract.
 1. **Root Security and Safety Invariants** (Immutable).
 2. **Authorized Task Contract and Command Manifest** (`task_contract.json`, `command_manifest.yaml`).
-3. **Approved Technical Specifications & Implementation Plans** (`docs/Specs/`, `docs/Implementation_Plans/`).
+3. **Approved Technical Specifications & Implementation Plans** (`docs/specs/`, `docs/plans/`, `docs/architecture/`, `docs/decisions/`, `docs/traces/`, `docs/reports/`).
 4. **Architecture Decisions & Registries** (ADRs, `phase_registry.md`, strategy registries).
 5. **Issues, Stories, Playbooks & Notes**.
 *Lower artifacts MUST NOT weaken higher invariants. On unresolvable conflict, report `AMBIGUOUS_PEER_CONFLICT`.*

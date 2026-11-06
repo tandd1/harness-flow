@@ -1,0 +1,21 @@
+{
+  "repository_id": "harness-flow",
+  "repository_root": "D:/harness-flow",
+  "target_execution_repo": "D:/nautilus-rust-v2",
+  "docs_canonical_subfolders": [
+    "architecture",
+    "specs",
+    "plans",
+    "decisions",
+    "traces",
+    "reports"
+  ],
+  "deterministic_lifecycle_stages": [
+    "1_PREPARE_AND_INJECT_LESSONS",
+    "2_BOUNDED_WORKTREE_IMPLEMENTATION",
+    "3_CLOSE_PREPARE_AND_SCORE_TRACE_MAKER_STOP",
+    "4_OWNER_SIGN_APPROVAL",
+    "5_COMPLETE_SEAL_AND_LEARNING_LOOP_INGEST"
+  ],
+  "overall_status": "PASS"
+}
