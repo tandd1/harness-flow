@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 11,
+  "elapsed_ms": 8,
   "rust_files_scanned": 0,
   "public_symbols_indexed": 0,
   "config_files_count": 1,
@@ -12,6 +12,7 @@
   "tier1_skeleton_files_count": 0,
   "agent_directives": [
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `bin/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `bin/`.",
+    "[FORBIDDEN_ROOT_DIRECTORY] Directory `build/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `build/`.",
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `harness/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `harness/`.",
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `scripts/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `scripts/`.",
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `tools/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `tools/`.",
@@ -25,7 +26,7 @@
     "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/markdownlint.jsonc` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/markdownlint.jsonc` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
     "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/lock.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/lock.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
     "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `rust-toolchain.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `rust-toolchain.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[CONTEXT_BUDGET_EXCEEDED] Tier-0 Always-On rules consume `~11930` tokens (limit: `8000` tokens).\n  👉 AGENT ACTION: Offload module-specific rules to `crates/<crate>/AGENTS.md` (Tier 1) or workflows to `.agents/skills/<name>/SKILL.md` (Tier 2).",
+    "[CONTEXT_BUDGET_EXCEEDED] Tier-0 Always-On rules consume `~12985` tokens (limit: `8000` tokens).\n  👉 AGENT ACTION: Offload module-specific rules to `crates/<crate>/AGENTS.md` (Tier 1) or workflows to `.agents/skills/<name>/SKILL.md` (Tier 2).",
     "[MISSING_SPATIAL_CRATE_RULE] Crate `common-icd` is missing its Tier-1 spatial rule file `crates/common-icd/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/common-icd/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
     "[MISSING_SPATIAL_CRATE_RULE] Crate `module-a-data-plane` is missing its Tier-1 spatial rule file `crates/module-a-data-plane/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-a-data-plane/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
     "[MISSING_SPATIAL_CRATE_RULE] Crate `module-b-strategy-core` is missing its Tier-1 spatial rule file `crates/module-b-strategy-core/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-b-strategy-core/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
