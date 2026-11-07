@@ -114,3 +114,15 @@ OWNER_APPROVED
 ## Failure & Repair Rules
 
 When a stage fails, the agent MUST stop and report failure details. No source, test, or registry mutations are permitted during failure recovery.
+
+---
+
+## AK-Vault Secrets Execution Flow (`harness-rust.cmd --vault-run`)
+
+For running tests, containers, or commands requiring credentials:
+```text
+D:\harness-flow\harness-rust.cmd --vault-run -- <COMMAND> [ARGS...]
+```
+- **Single Source of Truth**: All secrets reside in encrypted Master Vault at `D:\vault\vault.enc`.
+- **In-Memory Injection**: Secrets are injected into the child process environment in RAM; zero plaintext on disk.
+- **Detailed Operations Guide**: [`docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md`](file:///D:/harness-flow/docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md)

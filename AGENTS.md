@@ -50,6 +50,13 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
 - **`D:\nautilus-v2`**: Frozen Python/Cython 1.228.0 baseline (**Zero-Touch Read-Only Reference** during Rust migration).
 - **`D:\nautilus-rust-v2`**: 100% Pure-Rust execution workspace (`0` `.py` files, `0` `harness/` directories). Whenever orchestrating or verifying tasks targeting `D:\nautilus-rust-v2`, agents MUST obey [`D:\nautilus-rust-v2\AGENTS.md`](file:///D:/nautilus-rust-v2/AGENTS.md) and [`D:\nautilus-rust-v2\.agents\rules\living-architecture-doct.md`](file:///D:/nautilus-rust-v2/.agents/rules/living-architecture-doct.md), including running `cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --sync --verify` and resolving any `🚨 [AGENT_DOCT_ACTION_REQUIRED]` directives before task closure.
 
+## 7. Zero Silent Assumptions & Interactive Halt Protocol (The 4 Red Lines)
+Whenever an agent encounters any of the following 4 conditions, it MUST immediately **HALT execution** and prompt the User/Owner (via `ask_question` or interactive prompt with a structured Friction Log) rather than attempting silent self-healing or unprompted actions:
+1. **Scope Expansion (No Unapproved Release Builds)**: Bounded exclusively to crate code and unit tests within `task_contract.json.allowed_paths`. Never execute `cargo build --release`, package release binaries (`NRH-*`), or touch cross-crate code without explicit Owner authorization.
+2. **Test Mutation (Pre-Existing Tests Are Invariant)**: Never mutate assertions, remove tests, or weaken verification checks in existing suites to force a pass. On conflict, HALT and report the exact environmental/configuration conflict for Owner decision.
+3. **Gate/Doct Architecture Violation (Stop on First Breach)**: On the very first Living Doct or taxonomy rejection, HALT immediately. Analyze root cause and present 2 standard structural/naming alternatives to the Owner rather than trial-and-error renaming.
+4. **1-Fail Rule on Compilation/Testing**: Permitted at most ONE (1) rapid attempt for basic syntax fixes. If the second attempt fails or the error is architectural/logic, HALT immediately, emit a Friction Log, and request guidance.
+
 <!-- BEGIN GENERATED HARNESS POLICY -->
 
 ## Harness Runtime

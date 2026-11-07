@@ -27,9 +27,16 @@
   - **DO NOT** attempt to search for passwords, edit `.env`, or retry with alternate credentials.
 
 ### D. Pure-Rust Harness Vault (`harness-rust.cmd --vault-run`)
+- **Central Master Vault SSOT**: `D:\vault\vault.enc` (Single Source of Truth for all 4 projects).
+- **Zero Local Copies**: Project repositories and worktrees do not contain `.env` files or local `vault.enc` copies.
 - To execute any test, docker, or service needing credentials:
   ```powershell
   D:\harness-flow\harness-rust.cmd --vault-run -- cargo test --workspace
   ```
-- All secret credentials (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `BINANCE_*`) are decrypted in memory only and injected via `process::Command::envs`.
+- All secret credentials (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `BINANCE_*`) are decrypted in memory directly from `D:\vault\vault.enc` and injected via `process::Command::envs`.
 - Zero plaintext on disk. Zero secrets logged or printed. All display/logs are masked as `***`.
+- Management operations:
+  ```powershell
+  D:\harness-flow\harness-rust.cmd --vault-set KEY VALUE
+  ```
+- **Chi tiết vận hành toàn diện**: Xem [`docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md`](file:///D:/harness-flow/docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md).

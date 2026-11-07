@@ -3,7 +3,7 @@
 
 - **Tài liệu**: [`docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md)
 - **Chuẩn cấu trúc `docs/` 6 ngăn đồng bộ với `D:\nautilus-rust-v2`**:
-  1. [`docs/architecture/`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md) — Bản đồ kiến trúc sống & `Mindmap-as-Code`.
+  1. [`docs/architecture/`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md) — Bản đồ kiến trúc sống, `Mindmap-as-Code`, [`01_CROSS_PROJECT_ONBOARDING_AND_SYNC_GUIDE.md`](file:///D:/harness-flow/docs/architecture/01_CROSS_PROJECT_ONBOARDING_AND_SYNC_GUIDE.md) & [`02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md`](file:///D:/harness-flow/docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md).
   2. [`docs/specs/`](file:///D:/harness-flow/docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md) — Đặc tả kỹ thuật (`SPEC_01`, `SPEC_02`, [`SPEC_03`](file:///D:/harness-flow/docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md) & `templates/`).
   3. [`docs/plans/`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md) — Kế hoạch thực thi & Lộ trình (`PLAN_01`, `PLAN_02`, [`PLAN_03`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)).
   4. [`docs/decisions/`](file:///D:/harness-flow/docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md) — Quyết định kiến trúc (`ADR_001`).

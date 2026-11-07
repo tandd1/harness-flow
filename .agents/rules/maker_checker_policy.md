@@ -41,3 +41,35 @@ Step 4: Once verified (Exit code 0), Antigravity summarizes evidence for Owner r
 - It verifies that all requirements are met, zero orphan symbols or test seams are added, and the Floor-Raising Invariant has been respected.
 - Output is crystallized into `reports/<TASK_ID>/orchestration_receipt.json`.
 
+## 6. Interactive Halt Gate & The 4 Red Lines (Zero Silent Self-Healing)
+
+To preserve token budget, context hygiene, and architectural integrity, the Maker (Antigravity) is strictly prohibited from silent trial-and-error loops ("silent self-healing"). When reaching any of the 4 Red Lines below, the Maker MUST halt and invoke `ask_question` or terminate the turn to consult the Owner, attaching a standardized **Friction Log**:
+
+### The 4 Red Lines:
+1. **Scope Expansion**:
+   - *Forbidden*: Silently running `cargo build --release`, packaging release binaries (`NRH-*`), or touching files outside `task_contract.json.allowed_paths`.
+   - *Mandatory*: STOP. Query Owner via `ask_question` or direct prompt: *"Release binary build required for testing. Do you want to build now?"*
+2. **Test Mutation**:
+   - *Forbidden*: Silently editing assertions, mock URLs, or test expectations in pre-existing test suites to force tests green.
+   - *Mandatory*: STOP. Pre-existing tests are immutable invariants. Report: *"Test [Name] is failing due to conflict between [Factor A] and [Factor B]. Would you like to fix business logic, adjust mock configuration, or update test expectations?"*
+3. **Gate/Doct Architecture Violation**:
+   - *Forbidden*: Repeatedly moving directories, renaming files, or trial-and-error edits when rejected by `arch_doc_sync` or DO-178C taxonomy.
+   - *Mandatory*: STOP on the FIRST failure. Analyze root cause and offer 2 valid structural/naming choices via `ask_question`.
+4. **1-Fail Rule on Compilation/Testing**:
+   - *Forbidden*: Looping through 2–3 borrow checker or complex logic edits without user alignment.
+   - *Mandatory*: Allow at most 1 quick basic syntax patch. If the second attempt fails or the error is architectural, STOP turn, output Friction Log, and await user direction.
+
+### Standard Friction Log Schema:
+```markdown
+### ⚠️ [FRICTION_LOG_INTERACTIVE_HALT]
+- **Target File / Line**: `<path>:<line>`
+- **Error Signature**: `<compiler_or_test_error>`
+- **Retry Count**: `1/1` (1-Fail Rule Reached)
+- **Root Cause**: `<concise_analysis>`
+- **Proposed Options**:
+  1. `<Option 1>`
+  2. `<Option 2>`
+- **Awaiting Guidance**: `<explicit_question_for_owner>`
+```
+
+

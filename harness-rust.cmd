@@ -9,6 +9,9 @@ REM ============================================================================
 set "HARNESS_FLOW_ROOT=%~dp0"
 if "%HARNESS_FLOW_ROOT:~-1%"=="\" set "HARNESS_FLOW_ROOT=%HARNESS_FLOW_ROOT:~0,-1%"
 
+REM Master Vault SSOT
+if "%HARNESS_VAULT_PATH%"=="" set "HARNESS_VAULT_PATH=D:\vault\vault.enc"
+
 set "REGISTRY_PATH=%HARNESS_FLOW_ROOT%\harness\config\rust_runtime_registry.json"
 set "ACTIVE_VERSION=NRH-1.0.0"
 

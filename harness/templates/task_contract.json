@@ -11,7 +11,9 @@
     "docs/Specs/**",
     "docs/Implementation_Plans/**"
   ],
-  "forbidden_paths": [],
+  "forbidden_paths": [
+    "bin/releases/**"
+  ],
   "allowed_databases": [],
   "input_commits": {
     "approved_execution_input_commit": "",
@@ -63,6 +65,17 @@
     "module_d_observability_telegram": false,
     "module_d_dashboard": false,
     "module_e_safety_risk": false
+  },
+  "halt_gate_policy": {
+    "interactive_halt_enabled": true,
+    "max_compile_syntax_retries": 1,
+    "disallow_test_mutation": true,
+    "immutable_test_globs": [
+      "tests/**",
+      "crates/*/tests/**"
+    ],
+    "halt_on_living_doct_violation": true,
+    "allow_system_release_build": false
   },
   "verification_command_ids": []
 }

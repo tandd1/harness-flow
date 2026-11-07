@@ -287,6 +287,20 @@
         "module_e_safety_risk": { "type": "boolean" }
       }
     },
+    "halt_gate_policy": {
+      "type": "object",
+      "properties": {
+        "interactive_halt_enabled": { "type": "boolean" },
+        "max_compile_syntax_retries": { "type": "integer" },
+        "disallow_test_mutation": { "type": "boolean" },
+        "immutable_test_globs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "halt_on_living_doct_violation": { "type": "boolean" },
+        "allow_system_release_build": { "type": "boolean" }
+      }
+    },
     "context_snapshot_id": {
       "type": "string"
     },
