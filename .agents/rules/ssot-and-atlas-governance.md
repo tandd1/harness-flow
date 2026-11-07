@@ -104,3 +104,46 @@ Khi sửa hoặc thêm bất kỳ Task/Phase/Code nào, Agent bắt buộc phả
 3. **Cơ Chế Tự Động Chặn & Yêu Cầu Sửa Lại Spec Tại Bước `prepare` (`SPEC_AMENDMENT_REQUIRED`)**:
    - Tại bước `prepare` (trước khi viết bất kỳ dòng code implementation nào), Agent bắt buộc chạy lại **5-Layer ICD Preflight Check** đối chiếu bản `SPEC.md` với trạng thái thực tế của CodeGraph, `docker-compose-postgres.yml`, và Live DB Schema.
    - **Nếu phát hiện bất kỳ sai lệch nào mà Spec chưa lường trước**: Agent **BẮT BUỘC DỪNG NGAY LẬP TỨC (`HALT — [SPEC_AMENDMENT_REQUIRED]`)**, báo cáo rõ điểm lệch ICD cho Owner, cập nhật lại `SPEC.md` (kèm `task_contract.json`), và chỉ được phép code sau khi Spec đã được đồng bộ 100% với thực tế.
+
+---
+
+## 9. QUY TẮC GIT WORKFLOW, MA TRẬN PHÂN LOẠI 3 CẤP ĐỘ & CẮT LÁT TÀI NGUYÊN WORKTREE (Unified Git Flow & Anti-Bloat Protocol)
+
+### 9.1 Bất Biến Clean Main & Auto-Pull Preflight
+1. **Clean Main Invariant**: Thư mục gốc repo (`D:\harness-flow`) trên nhánh `main` luôn luôn là **Gương Sạch (Clean Working Tree)**, tuyệt đối không dùng làm nơi nháp code tính năng.
+2. **Auto-Pull Preflight**: Trước khi rẽ nhánh hoặc spawn worktree, hệ thống bắt buộc tự động kiểm tra tính sạch sẽ và chạy `git pull --rebase origin main` để bảo đảm nhánh con được sinh từ commit mới nhất của GitHub. Nếu có file sửa dở chưa commit, hệ thống chặn lại cảnh báo (`[GIT_HYGIENE_DIRTY_MAIN]`) hoặc yêu cầu stash an toàn.
+
+### 9.2 Ma Trận Sàng Lọc Quyết Định 3 Cấp Độ (Triage Matrix)
+
+| Tiêu chí | Tier 1: Fast-Track (Main) | Tier 2: In-Place Branch | Tier 3: Isolated Worktree (Canonical) |
+| :--- | :--- | :--- | :--- |
+| **Phạm vi** | Sửa tài liệu (`docs/**`, `*.md`), sửa comment, sửa typo, cập nhật rule. | Sửa 1 file script nội bộ, fix nhỏ config CLI cục bộ. | Tính năng mới, sửa logic/thuật toán, refactor mã nguồn, sửa DB schema, build binary. |
+| **Risk Lane** | `tiny` | `normal` (cục bộ) | `normal` hoặc `high_risk` |
+| **Allowed Paths** | Chỉ trong `docs/**`, `*.md`, `reports/**` | 1–2 file cụ thể | Bất kỳ file nào trong `src/**`, `harness/**`, `scripts/**`, `bin/**` |
+| **Không gian làm việc** | Repo gốc (`D:\harness-flow`) | Repo gốc (`D:\harness-flow`) | Thư mục riêng: `.worktrees/task-<TASK_ID>` |
+| **Nhánh Git** | `main` | `harness/fix-<ID>` | `harness/<TASK_ID>` |
+| **Tác động đến `main`** | Commit trực tiếp | Merge sau khi test pass | Fast-forward merge tự động sau khi Owner ký duyệt (2PC) |
+
+### 9.3 Quy Tắc Thời Điểm: Tạo Issue & Task Card BẮT BUỘC TRƯỚC KHI Agent Thực Thi
+- **Bắt buộc**: Phải tạo GitHub Issue (mục tiêu) và chạy `harness flow` (hoặc `start` + `specify`) để sinh `task_contract.json` cùng **Task State Card** TRƯỚC KHI Agent bắt tay vào sửa code.
+- **Mục đích**: Niêm phong `allowed_paths` (chống sửa lan ra ngoài ranh giới), chỉ định cụ thể `verification_command_ids` (chống quét test mù bừa bãi), và cung cấp audit trail gắn liền với mã Issue trên Git.
+
+### 9.4 Giao Thức Cắt Lát Tài Nguyên Worktree (4-Tier Slicing Anti-Bloat)
+1. **Tier 1 (Core)**: Git worktree tạo từ clean HEAD (tức thì, 0s).
+2. **Tier 2 (Junctions)**: Tạo Directory Junctions (`mklink /J`) cho `.venv`, `graphify-out`, và `.codegraph` (0 MB trùng lặp, tái sử dụng instant).
+3. **Tier 3 (Active Binary SSOT)**: CHỈ copy duy nhất thư mục release của bản active (`bin/releases/$ActiveRuntime/`), tuyệt đối không copy toàn bộ `bin/` hay các bản build cũ.
+4. **Tier 4 (Scoping)**: Agent chỉ được phép đọc và ghi trong phạm vi `allowed_paths` của `task_contract.json`.
+5. **Blacklist**: Cấm copy thư mục archive, database wal/shm, hay worktree của task khác.
+
+### 9.5 Điểm Vào 1 Chạm Duy Nhất (`harness flow`)
+- Khởi tạo nhiệm vụ:
+  ```powershell
+  .\harness.cmd flow --issue <ISSUE_ID> --title "<TITLE>" [--risk-lane <tiny|normal|high_risk>]
+  ```
+- Nghiệm thu & đóng nhiệm vụ:
+  ```powershell
+  .\harness.cmd flow --finish --task <TASK_ID> [-IssueId <ISSUE_ID>]
+  # hoặc:
+  .\harness.cmd pipeline -TaskId <TASK_ID> -IssueId <ISSUE_ID>
+  ```
+  *(Pipeline tự động chạy verification, chờ Owner ký 2PC, tự động fast-forward merge vào `main`, tự động `git push origin main`, tự động đóng GitHub Issue, và tự động xóa dọn dẹp worktree!)*

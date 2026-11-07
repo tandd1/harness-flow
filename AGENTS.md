@@ -29,6 +29,9 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
 
 ## 4. Canonical Harness Lifecycle Flow (`harness.cmd` -> `harness-cli`)
 - **Single Authorized Entrypoint**: Always use `.\harness.cmd` (loads `.env`, delegates via `harness.ps1` to active `NHR-*`).
+- **Unified 1-Line Flow (`flow`)**:
+  - Start: `.\harness.cmd flow --issue <ID> --title "<T>" --risk-lane <lane>` (Auto pulls main, triages, bootstraps story, specifies contract, and provisions worktree with 4-tier slicing).
+  - Finish: `.\harness.cmd flow --finish --task <TASK_ID>` (or `.\harness.cmd pipeline -TaskId <TASK_ID>`).
 - **Fast Continuous Pipeline**: `.\harness.cmd pipeline -TaskId <TASK_ID>`
 - **Step-by-Step Flow**:
   1. `harness.cmd start --issue <ID> --title "<T>" --risk-lane <lane> --objective "<OBJ>"`

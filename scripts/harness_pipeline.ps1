@@ -13,7 +13,8 @@ param(
     [Parameter(Mandatory=$false)][Alias("issue")][string]$IssueId,
     [Parameter(Mandatory=$false)][Alias("trace")][string]$TracePath,
     [Parameter(Mandatory=$false)][Alias("approval")][string]$ApprovalPath,
-    [Parameter(Mandatory=$false)][switch]$InPlace = $false
+    [Parameter(Mandatory=$false)][switch]$InPlace = $false,
+    [Parameter(Mandatory=$false)][switch]$AutoStash = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -22,12 +23,13 @@ if (-not $TaskId -or $TaskId -in @("-h", "--help", "-?", "help")) {
     Write-Host "==========================================================" -ForegroundColor Cyan
     Write-Host "  Nautilus Harness OS: Single-Shot Continuous Pipeline   " -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host "Usage: .\harness.cmd pipeline -TaskId <TASK_ID> [-IssueId <ISSUE_ID>] [-TracePath <PATH>] [-InPlace]" -ForegroundColor Yellow
+    Write-Host "Usage: .\harness.cmd pipeline -TaskId <TASK_ID> [-IssueId <ISSUE_ID>] [-TracePath <PATH>] [-InPlace] [-AutoStash]" -ForegroundColor Yellow
     Write-Host "Options:" -ForegroundColor Yellow
     Write-Host "  -TaskId     Target Task / Story ID (required)"
     Write-Host "  -IssueId    GitHub Issue ID (optional, e.g. 101)"
     Write-Host "  -TracePath  Path to markdown trace file (optional)"
     Write-Host "  -InPlace    Execute directly on current worktree without spawning .worktrees/"
+    Write-Host "  -AutoStash  Automatically stash uncommitted tracked files in root repo"
     exit 0
 }
 
@@ -349,6 +351,75 @@ function Cleanup-Failure {
     param([string]$Message)
     Freeze-FailureState -Message $Message
 }
+
+function Assert-GitWorkingTreeCleanAndSynced {
+    param(
+        [string]$RepoDirectory,
+        [switch]$AutoStash = $false
+    )
+
+    Write-Host "`n[Git Hygiene] Verifying Clean Main Invariant & remote synchronization..." -ForegroundColor Cyan
+    
+    # 1. Check for uncommitted changes to tracked files in root repo
+    $statusOutput = (git -C $RepoDirectory status --porcelain 2>$null)
+    $trackedChanges = @()
+    if ($statusOutput) {
+        foreach ($line in ($statusOutput -split "`r?`n")) {
+            if ($line -and -not $line.Trim().StartsWith("??")) {
+                $trackedChanges += $line.Trim()
+            }
+        }
+    }
+
+    if ($trackedChanges.Count -gt 0) {
+        if ($AutoStash) {
+            $stashName = "auto-stash-harness-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+            Write-Host "[Git Hygiene] Stashing uncommitted local tracked changes ($stashName)..." -ForegroundColor Yellow
+            git -C $RepoDirectory stash push -m "$stashName" | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[Git Hygiene] Failed to auto-stash changes." -ForegroundColor Red
+                exit 1
+            }
+        } else {
+            Write-Host "[GIT_HYGIENE_DIRTY_MAIN] Working tree at $RepoDirectory has uncommitted tracked changes:" -ForegroundColor Red
+            $trackedChanges | ForEach-Object { Write-Host "   $_" -ForegroundColor Yellow }
+            Write-Host "[Git Hygiene] To maintain the Clean Main Invariant, please commit, stash, or pass -AutoStash." -ForegroundColor Yellow
+            exit 1
+        }
+    }
+
+    # 2. Check remote synchronization
+    $hasRemote = ((git -C $RepoDirectory remote 2>$null) -contains "origin")
+    if ($hasRemote) {
+        Write-Host "[Git Hygiene] Fetching origin main..." -ForegroundColor Gray
+        git -C $RepoDirectory fetch origin main 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $localHead = (git -C $RepoDirectory rev-parse HEAD 2>$null).Trim()
+            $remoteHead = (git -C $RepoDirectory rev-parse origin/main 2>$null).Trim()
+            
+            if ($localHead -and $remoteHead -and ($localHead -ne $remoteHead)) {
+                $behindCount = (git -C $RepoDirectory rev-list --count HEAD..origin/main 2>$null).Trim()
+                if ([int]::TryParse($behindCount, [ref]$null) -and [int]$behindCount -gt 0) {
+                    Write-Host "[Git Hygiene] Root main is behind origin/main by $behindCount commit(s). Running 'git pull --rebase origin main'..." -ForegroundColor Cyan
+                    $pullOut = git -C $RepoDirectory pull --rebase origin main 2>&1
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Host "[GIT_PULL_REBASE_FAILED] Rebase on origin/main failed:`n$pullOut" -ForegroundColor Red
+                        exit 1
+                    }
+                    Write-Host "[Git Hygiene] Successfully synchronized root main with origin/main." -ForegroundColor Green
+                }
+            } else {
+                Write-Host "[Git Hygiene] Root main is fully synchronized with origin/main." -ForegroundColor Green
+            }
+        } else {
+            Write-Host "[Git Hygiene] Warning: Could not fetch from origin main. Proceeding with local HEAD." -ForegroundColor Yellow
+        }
+    } else {
+        Write-Host "[Git Hygiene] No remote 'origin' detected. Proceeding with local HEAD." -ForegroundColor Gray
+    }
+}
+
+Assert-GitWorkingTreeCleanAndSynced -RepoDirectory $RepoRoot -AutoStash:$AutoStash
 
 if (-not $InPlace) {
     $WorktreeParent = Join-Path $RepoRoot ".worktrees"
@@ -1394,10 +1465,23 @@ if (-not $InPlace) {
         New-Item -ItemType Directory -Path $rootReportsDir -Force | Out-Null
         robocopy "$worktreeReportsDir" "$rootReportsDir" /E /NFL /NDL /NJH /NJS | Out-Null
     }
-    git push origin main 2>$null | Out-Null
+    $pushOut = git push origin main 2>&1
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "[Teardown] Successfully pushed changes to origin/main." -ForegroundColor Green
+    } else {
+        Write-Host "[Teardown] Warning: git push origin main exited with code $LASTEXITCODE : $pushOut" -ForegroundColor Yellow
+    }
     $resolvedIssueCloseNum = if ($IssueId) { ($IssueId -replace '^(?i)(?:issue[-_]?|#)+', '') } elseif ($TaskId -match '(?i)issue[-_]?(\d+)') { $matches[1] } else { "" }
     if ($resolvedIssueCloseNum) {
-        gh issue close $resolvedIssueCloseNum --comment "Closed with evidence via Harness Pipeline ($TaskId, run_id=$runId)." 2>$null | Out-Null
+        $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+        if ($ghCmd) {
+            $closeOut = gh issue close $resolvedIssueCloseNum --comment "Closed with evidence via Harness Pipeline ($TaskId, run_id=$runId)." 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "[Teardown] Successfully closed GitHub Issue #$resolvedIssueCloseNum." -ForegroundColor Green
+            } else {
+                Write-Host "[Teardown] Note: gh issue close #$resolvedIssueCloseNum returned: $closeOut" -ForegroundColor Yellow
+            }
+        }
     }
     $ErrorActionPreference = $prevEAP
 

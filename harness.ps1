@@ -128,6 +128,21 @@ if ($CliArgs.Count -gt 0 -and $CliArgs[0] -eq "pipeline") {
     exit $pipeExit
 }
 
+# Handle flow subcommand (Unified Git & Lifecycle Flow)
+if ($CliArgs.Count -gt 0 -and $CliArgs[0] -eq "flow") {
+    $flowScript = Join-Path $RepoRoot "scripts\harness_flow.ps1"
+    $remaining = @()
+    if ($CliArgs.Count -gt 1) {
+        $remaining = $CliArgs[1..($CliArgs.Count - 1)]
+    }
+    if ($remaining.Count -eq 0 -or ($remaining -contains "--help") -or ($remaining -contains "-h") -or ($remaining -contains "-?") -or ($remaining -contains "help")) {
+        & $flowScript -Help
+        exit 0
+    }
+    & $flowScript @remaining
+    exit $LASTEXITCODE
+}
+
 # 4. Resolve Active Runtime Binary via Canonical Registry SSOT (GAP-12)
 function Resolve-ActiveHarnessBinary {
     param([string]$RootDir)

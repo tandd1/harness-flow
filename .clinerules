@@ -1,0 +1,11 @@
+# Cline Rules
+
+Canonical workflow, architecture, and governance rules live in `./AGENTS.md`.
+
+## Instructions for Cline
+
+- **Authority**: Always read and follow `./AGENTS.md` before taking action.
+- **Canonical Entrypoint**: Agents must invoke only `harness-cli` commands.
+- **Prohibited Wrappers**: Direct execution of retired legacy wrappers (`agent_assistant.py`, `import_story.py`, `import_trace.py` or legacy harness scripts) or unmanaged scratch scripts is strictly forbidden.
+- **Security**: Never write credentials, tokens, real DSNs, or passwords to code, docs, tests, logs, or evidence.
+- **Task Flow**: All high_risk or normal tasks require an active Issue/Task Contract and explicit Owner approval before implementation.

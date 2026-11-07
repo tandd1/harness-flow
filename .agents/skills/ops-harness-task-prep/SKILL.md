@@ -41,25 +41,28 @@ Kích hoạt skill này **bắt buộc** mỗi khi:
 
 ---
 
-## 3. Lệnh Tự Động Hóa Thực Thi (1-Line Automation)
+## 3. Lệnh Tự Động Hóa Thực Thi (1-Line Automation via `harness flow`)
 
-Toàn bộ 6 bước trên đã được đóng gói hoàn chỉnh trong script PowerShell tự động:
+Toàn bộ 6 bước trên đã được đóng gói hoàn chỉnh trong lệnh Unified Flow:
 
 ```powershell
-# Cách 1: Đã có sẵn Task ID
-powershell -ExecutionPolicy Bypass -File scripts/prepare_task_worktree.ps1 -TaskId <TASK_ID>
+# Cách 1: Bắt đầu từ Issue ID mới (tự clean pull -> start story -> specify contract -> 4-tier slicing worktree -> Task State Card)
+.\harness.cmd flow --issue 159 --title "<TITLE>" --risk-lane high_risk [--objective "<OBJECTIVE>"]
 
-# Cách 2: Bắt đầu từ Issue ID mới (tự bootstrap story -> task_id -> worktree)
-powershell -ExecutionPolicy Bypass -File scripts/prepare_task_worktree.ps1 -IssueId ISSUE-159 -Title "<TITLE>" -RiskLane high_risk -Objective "<OBJECTIVE>"
+# Cách 2: Nhiệm vụ nhỏ / Docs (Fast-Track Main, không cần tạo worktree)
+.\harness.cmd flow --issue 160 --title "<TITLE>" --risk-lane tiny
+
+# Cách 3: Hoàn tất và niêm phong sau khi sửa xong (Pipeline 2PC -> auto merge -> auto push -> auto close issue)
+.\harness.cmd flow --finish --task <TASK_ID>
 ```
 
 Script sẽ tự động:
-1. Kiểm tra tính sạch sẽ của working tree.
+1. Kiểm tra tính sạch sẽ của working tree gốc và pull rebase `origin main`.
 2. Dọn dẹp worktree rác (`git worktree prune`).
 3. Khởi tạo worktree và nhánh `harness/<TASK_ID>`.
 4. Đăng ký phân cấp cha-con trên Orca IDE.
 5. Copy duy nhất bản Active Binary `$ActiveRuntime` (kiểm tra SHA-256).
-6. Tạo junction `.venv` và `graphify-out`.
+6. Tạo junction `.venv`, `graphify-out`, và `.codegraph`.
 7. Chạy `prepare` và niêm phong `context_manifest.yaml`.
 8. Trích xuất contract và xuất ra **Task State Card** tại `task-<TASK_ID>/TASK_STATE_CARD.txt`.
 
@@ -75,7 +78,7 @@ Khi bàn giao nhiệm vụ cho Agent thực thi, **tuyệt đối không copy to
 ================================================================================
 TASK_ID:               <TASK_ID>
 BRANCH:                harness/<TASK_ID>
-WORKTREE:              D:\nautilus-v2\.worktrees\task-<TASK_ID>
+WORKTREE:              D:\harness-flow\.worktrees\task-<TASK_ID>
 ACTIVE_RUNTIME:        <ACTIVE_RUNTIME> (SHA-256: <HASH>)
 RISK_LANE:             high_risk
 CURRENT_STATUS:        READY_FOR_AGENT_EXECUTION
