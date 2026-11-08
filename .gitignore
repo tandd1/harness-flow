@@ -32,3 +32,8 @@ __pycache__/
 .worktrees/
 phase_packages/
 harness/generated/
+
+# Code Intelligence & AST Graphs
+.codegraph/
+graphify-out/
+

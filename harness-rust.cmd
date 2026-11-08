@@ -2,7 +2,7 @@
 setlocal enabledelayedexpansion
 
 REM ==============================================================================
-REM Nautilus Rust Harness OS - Global CLI Router (NRH-1.0.0)
+REM Nautilus Rust Harness OS - Global CLI Router (Centralized at D:\harness-flow)
 REM Authoritative Entrypoint for Central Binary Vault at D:\harness-flow
 REM ==============================================================================
 
@@ -13,7 +13,7 @@ REM Master Vault SSOT
 if "%HARNESS_VAULT_PATH%"=="" set "HARNESS_VAULT_PATH=D:\vault\vault.enc"
 
 set "REGISTRY_PATH=%HARNESS_FLOW_ROOT%\harness\config\rust_runtime_registry.json"
-set "ACTIVE_VERSION=NRH-1.0.0"
+set "ACTIVE_VERSION=NRH-1.2.1"
 
 REM If active runtime registry exists, read latest active runtime
 if exist "%REGISTRY_PATH%" (
@@ -30,8 +30,8 @@ if not exist "%ACTIVE_BIN%" (
     echo [ERROR] Active Rust Harness binary not found at:
     echo         %ACTIVE_BIN%
     echo.
-    echo Please build and package the release binary first:
-    echo   cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --build-release-binary
+    echo Please build and package the release binary from D:\harness-flow first:
+    echo   cargo run --manifest-path D:\harness-flow\Cargo.toml --bin nautilus-rust-harness -- --repo-root D:\harness-flow --build-release-binary
     exit /b 1
 )
 

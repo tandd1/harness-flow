@@ -1,75 +1,24 @@
-# Maker – Checker Role Separation Policy (Antigravity + CloudHarness)
+# Maker – Checker & Post-Milestone Audit Policy (Antigravity + CloudHarness)
 
-## 1. Principles & Division of Labor
-This project enforces a strict **Maker – Checker** architecture between Antigravity and CloudHarness MCP:
-- **Maker (Antigravity v2)**: The sole code crafter and implementation specialist.
-- **Checker (CloudHarness MCP)**: The independent auditor, AST analyzer, spec builder, and sandbox verifier.
+## 1. Division of Labor & Strict Repository Boundary (`D:\harness-flow` $\neq$ `Target Project`)
+- **Maker (Antigravity)**: Sole code crafter using native file tools (`write_file`, `edit_file`). Never self-grades without machine verifier output (`exit code 0`).
+- **Checker (CloudHarness MCP + `nautilus-rust-harness.exe`)**: Independent AST/Doct auditor, test verifier, and control-plane memory store.
+- **Central Harness OS (`D:\harness-flow`)**: Sole owner of `crates/nautilus-rust-harness/` (`nautilus-rust-harness.exe` engine source), `bin/releases/NRH-*` Vault, and `harness/config/rust_runtime_registry.json`. `--build-release-binary` MUST only run with `--repo-root D:\harness-flow`. Never write project worktree states (`WT-1..WT-6`) or project handover tables into `D:\harness-flow`.
+- **Target Project (e.g., `D:\nautilus-rust-v2`)**: Sole owner of its domain crates, 5-folder `configs/` (`0` `configs/runtime/`), `docs/reports/worktree_harness_state.json`, `docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md`, and `docs/traces/ENGINEERING_LESSONS_LEDGER.md` (auto-synced across its own `.worktrees/wt*`; runtime lock at `.agents/harness_runtime_lock.json`).
 
-## 2. CloudHarness MCP Tool Restrictions (Read & Audit Only)
-When Antigravity invokes `cloud-harness` MCP tools, it must strictly observe tool-level boundaries:
+## 2. Interactive Halt Gate & The 4 Red Lines (Zero Silent Self-Healing)
+On encountering any Red Line below, immediately **HALT** and consult the Owner (`ask_question` + Friction Log):
+1. **Scope Expansion**: Never run `cargo build --release`, package `NRH-*` binaries, or edit files outside `allowed_paths` without explicit Owner approval.
+2. **Test Mutation**: Pre-existing test assertions are invariant. Never weaken or delete assertions to force green tests.
+3. **Gate/Doct Violation**: Stop on the first `arch_doc_sync` or taxonomy rejection; present 2 structural/naming options.
+4. **1-Fail Rule**: At most 1 quick syntax fix; halt on the 2nd failure or any architectural/logic error.
 
-### Permitted CloudHarness Tools:
-- **Pre-Implementation & AST Discovery**:
-  - `symbols_search`: Look up class, function, struct definitions across the codebase.
-  - `symbols_references`: Locate all direct callers, usages, and downstream consumers of a symbol.
-  - `grep_search`: Fast regex/text scanning.
-  - `files_read`, `files_list`: Read-only inspection of source files.
-- **Verification & Testing**:
-  - `git_status`, `git_diff`: Inspect change diffs and blast radius against the Task Contract.
-  - `exec_run`: Execute test suites (`pytest`, `cargo test`), linters, and `architecture_guard.py --verify`.
-
-### Strictly Prohibited CloudHarness Tools (Zero Mutation):
-- `files_write`, `files_write_batch`, `files_apply_patch`, `files_delete`, `files_move`.
-- CloudHarness must **NEVER** modify, overwrite, or delete project files. All code edits are exclusively performed by Antigravity.
-
-## 3. Antigravity Coding Invariants (The Maker)
-- Antigravity uses its native file editing tools (`replace_file_content`, `write_to_file`) to apply changes.
-- **No Self-Grading**: Antigravity must never declare a task passed based on internal reasoning alone. It must receive explicit verification output (exit code 0, test counts) from the Checker.
-- If CloudHarness verification fails, Antigravity reviews the failure output, patches the code, and requests a re-verification.
-
-## 4. Canonical 4-Step Maker – Checker Cycle
-```text
-Step 1: CloudHarness scans symbols & dependencies -> Establishes Spec & Allowed Paths
-Step 2: Antigravity writes code adhering to Spec
-Step 3: CloudHarness runs verification tests & audits diff blast-radius
-Step 4: Once verified (Exit code 0), Antigravity summarizes evidence for Owner review
-```
-
-## 5. Independent C3 Arbiter Review (Zero-Collusion Review)
-- In addition to CloudHarness tool checks, every implementation diff ($R_1$/$R_2$) must pass through an independent C3 Arbiter subagent.
-- The C3 Arbiter is initialized with a completely clean context, evaluating only `SPEC.md`, `task_contract.json`, and `git diff`.
-- It verifies that all requirements are met, zero orphan symbols or test seams are added, and the Floor-Raising Invariant has been respected.
-- Output is crystallized into `reports/<TASK_ID>/orchestration_receipt.json`.
-
-## 6. Interactive Halt Gate & The 4 Red Lines (Zero Silent Self-Healing)
-
-To preserve token budget, context hygiene, and architectural integrity, the Maker (Antigravity) is strictly prohibited from silent trial-and-error loops ("silent self-healing"). When reaching any of the 4 Red Lines below, the Maker MUST halt and invoke `ask_question` or terminate the turn to consult the Owner, attaching a standardized **Friction Log**:
-
-### The 4 Red Lines:
-1. **Scope Expansion**:
-   - *Forbidden*: Silently running `cargo build --release`, packaging release binaries (`NRH-*`), or touching files outside `task_contract.json.allowed_paths`.
-   - *Mandatory*: STOP. Query Owner via `ask_question` or direct prompt: *"Release binary build required for testing. Do you want to build now?"*
-2. **Test Mutation**:
-   - *Forbidden*: Silently editing assertions, mock URLs, or test expectations in pre-existing test suites to force tests green.
-   - *Mandatory*: STOP. Pre-existing tests are immutable invariants. Report: *"Test [Name] is failing due to conflict between [Factor A] and [Factor B]. Would you like to fix business logic, adjust mock configuration, or update test expectations?"*
-3. **Gate/Doct Architecture Violation**:
-   - *Forbidden*: Repeatedly moving directories, renaming files, or trial-and-error edits when rejected by `arch_doc_sync` or DO-178C taxonomy.
-   - *Mandatory*: STOP on the FIRST failure. Analyze root cause and offer 2 valid structural/naming choices via `ask_question`.
-4. **1-Fail Rule on Compilation/Testing**:
-   - *Forbidden*: Looping through 2–3 borrow checker or complex logic edits without user alignment.
-   - *Mandatory*: Allow at most 1 quick basic syntax patch. If the second attempt fails or the error is architectural, STOP turn, output Friction Log, and await user direction.
-
-### Standard Friction Log Schema:
-```markdown
-### ⚠️ [FRICTION_LOG_INTERACTIVE_HALT]
-- **Target File / Line**: `<path>:<line>`
-- **Error Signature**: `<compiler_or_test_error>`
-- **Retry Count**: `1/1` (1-Fail Rule Reached)
-- **Root Cause**: `<concise_analysis>`
-- **Proposed Options**:
-  1. `<Option 1>`
-  2. `<Option 2>`
-- **Awaiting Guidance**: `<explicit_question_for_owner>`
-```
-
-
+## 3. Mandatory Post-Milestone Chat Audit Report, Learning Loop & MCP Sync (`L-017`)
+At the end of every Worktree/Milestone (`--pipeline <WT-X>` Pass 1 & Pass 2), writing `docs/traces/TRACE_WT<X>.md` on disk is **NOT sufficient**. The Maker MUST execute all 3 steps before ending the turn:
+1. **Print the 4-Part Audit Report Directly in Chat**:
+   - **Part 1 (`Defects & Bugs`)**: Compiler/test defects (`0` or exact count), failed tool calls, and engine nuances.
+   - **Part 2 (`SSOT Drift & Bridge Flows`)**: Verify `0` stray files outside SSOT and list any Additive Bridge structs preserving `d=1` call-graphs.
+   - **Part 3 (`Token & Context Telemetry`)**: Report `C_h`, `S_churn` (`File Churn = 1x`), Parallel Reads (`<= 800` lines), Command Batching, and next-milestone token optimizations.
+   - **Part 4 (`Learning Loop, Audit Loop & MCP Sync`)**: Confirm lesson IDs (`L-XXX`) and MCP memory keys written.
+2. **Sync Intra-Project Learning & Handover Ledgers**: Ensure new `## [LESSON_CANDIDATES]` from `TRACE_WT<X>.md` are synced to `docs/traces/ENGINEERING_LESSONS_LEDGER.md` and `docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md` across `<PROJECT_ROOT>` and all `<PROJECT_ROOT>\.worktrees\wt*`.
+3. **Record Snapshot in CloudHarness MCP**: Call `memories_write` (`wt<X>-<slug>-sealed-ledger`) on `cloud-harness` MCP (`workspaceId: "ws_local_O-gbqaHP-nZH2YNSf78tpu_kSxcE9hcP"`).

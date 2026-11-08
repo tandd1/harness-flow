@@ -1,0 +1,20 @@
+[package]
+name = "nautilus-rust-harness"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Centralized Rust Harness OS Engine (NRH) managing multi-project governance, Living Doct verification, and 8-Stage Worktree Pipelines from D:\\harness-flow"
+
+[[bin]]
+name = "nautilus-rust-harness"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

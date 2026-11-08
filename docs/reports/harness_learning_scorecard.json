@@ -1,0 +1,82 @@
+{
+  "plane_owner": "CENTRAL_HARNESS_OS",
+  "repository_root": "D:/harness-flow",
+  "ledger_file": "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
+  "total_lessons_count": 7,
+  "average_score": 99.29,
+  "tier_a_hardened_count": 7,
+  "open_escalations_or_defects": 0,
+  "loop_status": "EXEMPLARY_SSOT",
+  "lessons": [
+    {
+      "lesson_id": "HL-001",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "HL-002",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "HL-003",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "HL-004",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "HL-005",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 20,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 95,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "HL-006",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "HL-007",
+      "scope": "[HARNESS_OS]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED"
+    }
+  ]
+}
