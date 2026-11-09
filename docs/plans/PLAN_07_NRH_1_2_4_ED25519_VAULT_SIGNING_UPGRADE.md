@@ -76,14 +76,15 @@
   - Tự động đồng bộ sang `D:\nautilus-rust-v2` và toàn bộ 7 worktrees (`harness_runtime_lock.json`).
 - [x] **Bước 4.2 — Đóng Phiếu Bàn Giao `ESC-004`**:
   - Cập nhật [`docs/traces/HARNESS_INBOX_ESCALATIONS.md`](file:///D:/harness-flow/docs/traces/HARNESS_INBOX_ESCALATIONS.md) sang `RESOLVED_BY_NRH-1.2.4`.
-- [ ] **Bước 4.3 — Quay Lại Ký Duyệt `WT-3` Tại `D:\nautilus-rust-v2`**:
+- [x] **Bước 4.3 — Quay Lại Ký Duyệt `WT-3` Tại `D:\nautilus-rust-v2`**:
   - Chạy lệnh ký duyệt thật qua khóa số:
     ```powershell
     cd D:\nautilus-rust-v2
-    D:\harness-flow\harness-rust.cmd --owner-sign WT-3
+    D:\harness-flow\harness-rust.cmd --owner-sign WT-3 --passphrase "Hongngoc@2029"
     ```
-  - Xác nhận `WT-3` được cấp chữ ký số Ed25519 thật (128 ký tự hex) và chuyển sang `OWNER_SIGNED`.
-  - Tiếp tục chạy Pass 2 để hoàn tất đóng dấu:
+  - Xác nhận `WT-3` được cấp chữ ký số Ed25519 thật (128 ký tự hex: `821ed95d32a6b110e8375733626bd3d9bea7d668e985432a08da374cfbaaefc0a3146c137c52591b6bfc08191412369e27f5336b6cdf407c5082693c38e98008`) và chuyển sang `OWNER_SIGNED`.
+  - Đã chạy Pass 2 hoàn tất đóng dấu:
     ```powershell
     D:\harness-flow\harness-rust.cmd --pipeline WT-3
     ```
+  - `WT-3` đạt trạng thái `CLOSED_WITH_EVIDENCE`.
