@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Canonical public entrypoint wrapper for Nautilus Harness Runtime CLI.
 .DESCRIPTION
@@ -413,6 +413,17 @@ if ($CliArgs.Count -gt 0 -and $CliArgs[0] -eq "orca-sync") {
 }
 
 $PrimarySubcmd = ($CliArgs | Where-Object { $_ -and (-not $_.StartsWith("-")) } | Select-Object -First 1)
+
+# Accelerated Worktree Dispatch Subcommand (SPEC_02 & PLAN_03)
+if ($PrimarySubcmd -eq "dispatch") {
+    $dispatchScript = Join-Path $RepoRoot "scripts\bin\dispatch-wt.ps1"
+    if (Test-Path $dispatchScript) {
+        $forwardArgs = @($CliArgs | Where-Object { $_ -ne "dispatch" })
+        & $dispatchScript @forwardArgs
+        exit $LASTEXITCODE
+    }
+}
+
 if ($PrimarySubcmd -in @("doctor", "prepare", "cycle", "close", "complete", "score-trace")) {
     Invoke-HarnessProjectionBarrierSync -RootDir $RepoRoot -BinPath $BinaryPath | Out-Null
     # WP-3: Synchronize graphify-out/meta.json & .gitnexus/meta.json across base_commit..HEAD before prepare/cycle

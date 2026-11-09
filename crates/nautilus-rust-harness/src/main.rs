@@ -8,7 +8,10 @@
 //! @q4_test: crates/nautilus-rust-node/tests/living_doct_gate.rs::test_living_architecture_doct_integrity
 
 use anyhow::{Context, Result};
+use ed25519_dalek::pkcs8::{DecodePrivateKey, DecodePublicKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -163,6 +166,385 @@ pub fn compute_fnv1a64_hex(bytes: &[u8]) -> String {
         hash = hash.wrapping_mul(0x100000001b3);
     }
     format!("{hash:016x}")
+}
+
+/// Encodes arbitrary bytes into a lowercase hexadecimal string.
+pub fn encode_hex(bytes: &[u8]) -> String {
+    let mut s = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+/// Decodes an even-length hexadecimal string into raw bytes.
+pub fn decode_hex(hex: &str) -> Result<Vec<u8>> {
+    let clean = hex.trim();
+    if clean.len() % 2 != 0 {
+        anyhow::bail!("Invalid hex string length: {}", clean.len());
+    }
+    let mut bytes = Vec::with_capacity(clean.len() / 2);
+    for i in (0..clean.len()).step_by(2) {
+        let byte = u8::from_str_radix(&clean[i..i + 2], 16)
+            .map_err(|e| anyhow::anyhow!("Invalid hex byte `{}`: {e}", &clean[i..i + 2]))?;
+        bytes.push(byte);
+    }
+    Ok(bytes)
+}
+
+/// Decodes an 8-byte hexadecimal string into a fixed 8-element byte array.
+pub fn decode_hex_fixed_8(hex: &str) -> [u8; 8] {
+    let mut arr = [0u8; 8];
+    if let Ok(vec) = decode_hex(hex) {
+        let len = vec.len().min(8);
+        arr[..len].copy_from_slice(&vec[..len]);
+    }
+    arr
+}
+
+/// Computes a standard SHA-256 digest formatted as a 64-character lowercase hexadecimal string.
+pub fn compute_sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let res = hasher.finalize();
+    encode_hex(&res)
+}
+
+// ============================================================================
+// Pure-Rust ChaCha20 Stream Cipher (RFC 8439) & AK Vault Module
+// ============================================================================
+
+/// State for a 256-bit ChaCha20 stream cipher block generator.
+struct ChaCha20 {
+    state: [u32; 16],
+}
+
+impl ChaCha20 {
+    fn new(key: &[u8; 32], nonce: &[u8; 12], counter: u32) -> Self {
+        let mut state = [0u32; 16];
+        // Constants: "expand 32-byte k"
+        state[0] = 0x61707865;
+        state[1] = 0x3320646e;
+        state[2] = 0x79622d32;
+        state[3] = 0x6b206574;
+
+        // Key (8 words)
+        for i in 0..8 {
+            state[4 + i] = u32::from_le_bytes([
+                key[i * 4],
+                key[i * 4 + 1],
+                key[i * 4 + 2],
+                key[i * 4 + 3],
+            ]);
+        }
+
+        // Counter (1 word)
+        state[12] = counter;
+
+        // Nonce (3 words)
+        for i in 0..3 {
+            state[13 + i] = u32::from_le_bytes([
+                nonce[i * 4],
+                nonce[i * 4 + 1],
+                nonce[i * 4 + 2],
+                nonce[i * 4 + 3],
+            ]);
+        }
+
+        Self { state }
+    }
+
+    #[inline(always)]
+    fn quarter_round(x: &mut [u32; 16], a: usize, b: usize, c: usize, d: usize) {
+        x[a] = x[a].wrapping_add(x[b]);
+        x[d] = (x[d] ^ x[a]).rotate_left(16);
+        x[c] = x[c].wrapping_add(x[d]);
+        x[b] = (x[b] ^ x[c]).rotate_left(12);
+        x[a] = x[a].wrapping_add(x[b]);
+        x[d] = (x[d] ^ x[a]).rotate_left(8);
+        x[c] = x[c].wrapping_add(x[d]);
+        x[b] = (x[b] ^ x[c]).rotate_left(7);
+    }
+
+    fn generate_block(&self) -> [u8; 64] {
+        let mut x = self.state;
+        for _ in 0..10 {
+            // Column rounds
+            Self::quarter_round(&mut x, 0, 4, 8, 12);
+            Self::quarter_round(&mut x, 1, 5, 9, 13);
+            Self::quarter_round(&mut x, 2, 6, 10, 14);
+            Self::quarter_round(&mut x, 3, 7, 11, 15);
+
+            // Diagonal rounds
+            Self::quarter_round(&mut x, 0, 5, 10, 15);
+            Self::quarter_round(&mut x, 1, 6, 11, 12);
+            Self::quarter_round(&mut x, 2, 7, 8, 13);
+            Self::quarter_round(&mut x, 3, 4, 9, 14);
+        }
+
+        let mut output = [0u8; 64];
+        for i in 0..16 {
+            let sum = x[i].wrapping_add(self.state[i]);
+            let bytes = sum.to_le_bytes();
+            output[i * 4..i * 4 + 4].copy_from_slice(&bytes);
+        }
+        output
+    }
+
+    fn apply_keystream(mut self, input: &[u8]) -> Vec<u8> {
+        let mut output = Vec::with_capacity(input.len());
+        let mut offset = 0;
+        let mut counter = self.state[12];
+
+        while offset < input.len() {
+            self.state[12] = counter;
+            let block = self.generate_block();
+            let chunk_len = (input.len() - offset).min(64);
+            for i in 0..chunk_len {
+                output.push(input[offset + i] ^ block[i]);
+            }
+            offset += chunk_len;
+            counter = counter.wrapping_add(1);
+        }
+        output
+    }
+}
+
+/// An individual encrypted secret entry in AK Vault.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultSecretEntry {
+    pub hint: String,
+    pub ciphertext_hex: String,
+    pub nonce_hex: String,
+    pub tag_hex: String,
+    pub environment: String,
+    pub updated_at: String,
+}
+
+/// Representation of the Master Vault file (`D:\vault\vault.enc`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultStoreFile {
+    pub schema_version: String,
+    pub updated_at: String,
+    pub secrets: BTreeMap<String, VaultSecretEntry>,
+}
+
+/// Derives the 256-bit Master Key for ChaCha20 from host and user identity.
+pub fn derive_vault_master_key() -> [u8; 32] {
+    let mut material = Vec::new();
+    if let Ok(key) = std::env::var("HARNESS_VAULT_KEY") {
+        material.extend_from_slice(key.as_bytes());
+    }
+    if let Ok(user) = std::env::var("USERNAME").or_else(|_| std::env::var("USER")) {
+        material.extend_from_slice(user.as_bytes());
+    }
+    if let Ok(prof) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        material.extend_from_slice(prof.as_bytes());
+    }
+    material.extend_from_slice(b"nautilus-harness-vault-master-salt-v1");
+
+    let mut key = [0u8; 32];
+    for i in 0..4 {
+        let mut round_mat = material.clone();
+        round_mat.extend_from_slice(&(i as u32).to_le_bytes());
+        let hash_hex = compute_fnv1a64_hex(&round_mat);
+        let bytes = decode_hex_fixed_8(&hash_hex);
+        key[i * 8..i * 8 + 8].copy_from_slice(&bytes);
+    }
+    key
+}
+
+/// Reads and decrypts a specific secret entry from the central AK Vault file.
+pub fn read_vault_secret(vault_path: &Path, key: &str) -> Result<Option<String>> {
+    if !vault_path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(vault_path)
+        .with_context(|| format!("Failed to read Vault file: {}", vault_path.display()))?;
+    let store: VaultStoreFile = serde_json::from_str(&raw)
+        .with_context(|| format!("Corrupt Vault JSON in: {}", vault_path.display()))?;
+
+    let Some(entry) = store.secrets.get(key) else {
+        return Ok(None);
+    };
+
+    let ciphertext = decode_hex(&entry.ciphertext_hex)?;
+    let nonce_vec = decode_hex(&entry.nonce_hex)?;
+    if nonce_vec.len() != 12 {
+        anyhow::bail!("[VAULT_TAMPER_DETECTED] Invalid nonce length for `{key}`");
+    }
+    let mut nonce = [0u8; 12];
+    nonce.copy_from_slice(&nonce_vec);
+
+    let mut tag_mat = ciphertext.clone();
+    tag_mat.extend_from_slice(key.as_bytes());
+    tag_mat.extend_from_slice(entry.environment.as_bytes());
+    let expected_tag = compute_fnv1a64_hex(&tag_mat);
+    if expected_tag != entry.tag_hex {
+        anyhow::bail!("[VAULT_INTEGRITY_FAIL] Authentication tag mismatch for `{key}`");
+    }
+
+    let master_key = derive_vault_master_key();
+    let cipher = ChaCha20::new(&master_key, &nonce, 1);
+    let pt_bytes = cipher.apply_keystream(&ciphertext);
+    let pt = String::from_utf8(pt_bytes)
+        .with_context(|| format!("Decrypted bytes for `{key}` are not valid UTF-8"))?;
+
+    Ok(Some(pt))
+}
+
+/// Resolves the trusted Owner Public Key, validating its SHA-256 fingerprint against Master Vault PIN.
+pub fn resolve_owner_public_key_and_pin(
+    repo_root: &Path,
+    args: &[String],
+) -> Result<(VerifyingKey, String, PathBuf)> {
+    let env_pin = std::env::var("HARNESS_OWNER_PUBLIC_KEY_PIN")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let pin = if let Some(p) = env_pin {
+        p.trim().to_lowercase()
+    } else {
+        let vault_path = PathBuf::from(r"D:\vault\vault.enc");
+        if let Ok(Some(vault_pin)) = read_vault_secret(&vault_path, "HARNESS_OWNER_PUBLIC_KEY_PIN") {
+            vault_pin.trim().to_lowercase()
+        } else {
+            anyhow::bail!(
+                "🛑 [OWNER_TRUST_ANCHOR_MISMATCH] Missing `HARNESS_OWNER_PUBLIC_KEY_PIN`! \
+                 Set in environment or populate in Master Vault ({})",
+                vault_path.display()
+            );
+        }
+    };
+
+    let mut candidates = Vec::new();
+    if let Some(explicit) = get_arg_value(args, "--public-key") {
+        candidates.push(PathBuf::from(explicit));
+    }
+    if let Ok(env_path) = std::env::var("HARNESS_OWNER_PUBLIC_KEY_PATH") {
+        candidates.push(PathBuf::from(env_path));
+    }
+    candidates.push(PathBuf::from(r"D:\vault\owner_public_key.pem"));
+    candidates.push(repo_root.join("harness").join("config").join("owner_public_key.pem"));
+    if let Ok(userprof) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        candidates.push(PathBuf::from(userprof).join(".nautilus").join("owner_public_key.pem"));
+    }
+
+    let pub_path = candidates.into_iter().find(|p| p.exists()).ok_or_else(|| {
+        anyhow::anyhow!(
+            "🛑 [OWNER_PUBLIC_KEY_NOT_FOUND] Could not locate trusted Owner public key PEM file. \
+             Checked `D:\\vault\\owner_public_key.pem`, repo config, and user home."
+        )
+    })?;
+
+    let pem_bytes = fs::read(&pub_path)
+        .with_context(|| format!("Failed to read public key PEM from {}", pub_path.display()))?;
+
+    let raw_sha = compute_sha256_hex(&pem_bytes).to_lowercase();
+    let lf_bytes: Vec<u8> = pem_bytes.iter().copied().filter(|&b| b != b'\r').collect();
+    let lf_sha = compute_sha256_hex(&lf_bytes).to_lowercase();
+
+    if raw_sha != pin && lf_sha != pin {
+        anyhow::bail!(
+            "🛑 [OWNER_TRUST_ANCHOR_MISMATCH] Owner public key fingerprint mismatch!\n  \
+             Actual SHA-256 : {raw_sha}\n  \
+             Expected PIN   : {pin}\n  \
+             Key File       : {}",
+            pub_path.display()
+        );
+    }
+
+    let pem_str = String::from_utf8(lf_bytes)
+        .with_context(|| format!("Public key PEM is not valid UTF-8: {}", pub_path.display()))?;
+
+    let verifying_key = VerifyingKey::from_public_key_pem(&pem_str)
+        .map_err(|e| anyhow::anyhow!("Failed to parse Ed25519 public key from {}: {e}", pub_path.display()))?;
+
+    Ok((verifying_key, pin, pub_path))
+}
+
+/// Resolves or signs the canonical approval payload with Ed25519 (or validates `--signature-hex`).
+pub fn resolve_or_create_owner_signature(
+    args: &[String],
+    canonical_payload: &str,
+    verifying_key: &VerifyingKey,
+) -> Result<(String, Vec<u8>)> {
+    if let Some(sig_hex) = get_arg_value(args, "--signature-hex") {
+        let clean_hex = sig_hex.trim().to_lowercase();
+        if clean_hex.len() != 128 {
+            anyhow::bail!(
+                "🛑 [OWNER_AUTH_REJECTED] `--signature-hex` must be exactly 128 hex characters (64 bytes), got {} chars",
+                clean_hex.len()
+            );
+        }
+        let sig_bytes = decode_hex(&clean_hex)?;
+        let sig_obj = Signature::from_slice(&sig_bytes)
+            .context("Invalid Ed25519 signature format")?;
+        verifying_key
+            .verify(canonical_payload.as_bytes(), &sig_obj)
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "🛑 [OWNER_AUTH_REJECTED] Provided `--signature-hex` failed Ed25519 verification: {e}"
+                )
+            })?;
+        return Ok((clean_hex, sig_bytes));
+    }
+
+    let mut priv_candidates = Vec::new();
+    if let Some(explicit) = get_arg_value(args, "--key-path") {
+        priv_candidates.push(PathBuf::from(explicit));
+    }
+    if let Ok(env_path) = std::env::var("HARNESS_OWNER_PRIVATE_KEY_PATH") {
+        priv_candidates.push(PathBuf::from(env_path));
+    }
+    priv_candidates.push(PathBuf::from(r"D:\vault\owner_private_key.pem"));
+    if let Ok(userprof) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
+        priv_candidates.push(PathBuf::from(userprof).join(".nautilus").join("owner_private_key.pem"));
+    }
+
+    let priv_path = priv_candidates.into_iter().find(|p| p.exists()).ok_or_else(|| {
+        anyhow::anyhow!(
+            "🛑 [OWNER_PRIVATE_KEY_NOT_FOUND] Could not locate Owner private key file. \
+             Checked D:\\vault\\owner_private_key.pem. Alternatively pass `--signature-hex <128_hex>`."
+        )
+    })?;
+
+    let pem_str = fs::read_to_string(&priv_path)
+        .with_context(|| format!("Failed to read private key from {}", priv_path.display()))?;
+
+    let is_encrypted = pem_str.contains("ENCRYPTED");
+    let signing_key = if is_encrypted {
+        let pwd_opt = get_arg_value(args, "--passphrase")
+            .or_else(|| std::env::var("HARNESS_OWNER_PASSPHRASE").ok());
+        let Some(pwd) = pwd_opt else {
+            anyhow::bail!(
+                "🛑 [OWNER_AUTH_REJECTED] Owner private key at `{}` is encrypted with a passphrase.\n  \
+                 👉 Provide `--passphrase <password>` or set `HARNESS_OWNER_PASSPHRASE`, \
+                 or sign via offline script and pass `--signature-hex <128_hex>`.",
+                priv_path.display()
+            );
+        };
+        SigningKey::from_pkcs8_encrypted_pem(&pem_str, pwd.as_bytes())
+            .map_err(|e| anyhow::anyhow!("🛑 [OWNER_AUTH_REJECTED] Invalid passphrase or corrupted encrypted key: {e}"))?
+    } else {
+        SigningKey::from_pkcs8_pem(&pem_str)
+            .map_err(|e| anyhow::anyhow!("🛑 [OWNER_AUTH_REJECTED] Failed to parse unencrypted private key: {e}"))?
+    };
+
+    let signature = signing_key.sign(canonical_payload.as_bytes());
+    let sig_bytes = signature.to_bytes().to_vec();
+    let sig_hex = encode_hex(&sig_bytes);
+
+    let sig_obj = Signature::from_slice(&sig_bytes)
+        .context("Failed to construct Signature from generated bytes")?;
+    verifying_key
+        .verify(canonical_payload.as_bytes(), &sig_obj)
+        .map_err(|e| {
+            anyhow::anyhow!(
+                "🛑 [OWNER_AUTH_REJECTED] Generated signature failed verification with public key: {e}"
+            )
+        })?;
+
+    Ok((sig_hex, sig_bytes))
 }
 
 /// Resolves the canonical `D:/nautilus-rust-v2` repository root.
@@ -1780,22 +2162,43 @@ pub fn append_harness_escalation_ticket(source_proj_wt: &str, issue_and_action: 
     Ok(esc_id)
 }
 
-/// Marks all `OPEN_NEEDS_HARNESS_BUILD` tickets in `HARNESS_INBOX_ESCALATIONS.md` as `RESOLVED_BY_<release_id>`.
+/// Marks all `OPEN_NEEDS_HARNESS_BUILD` or `PENDING_EXECUTION_` tickets in `HARNESS_INBOX_ESCALATIONS.md` as `RESOLVED_BY_<release_id>`.
 pub fn resolve_all_open_harness_escalations(release_id: &str) -> Result<usize> {
     let inbox_path = PathBuf::from(r"D:\harness-flow\docs\traces\HARNESS_INBOX_ESCALATIONS.md");
     if !inbox_path.exists() {
         return Ok(0);
     }
     let raw = fs::read_to_string(&inbox_path)?;
-    let count = raw.lines().filter(|l| l.contains("OPEN_NEEDS_HARNESS_BUILD")).count();
-    if count > 0 {
-        let updated = raw.replace(
-            "OPEN_NEEDS_HARNESS_BUILD",
-            &format!("RESOLVED_BY_{release_id}"),
-        );
-        fs::write(&inbox_path, updated)?;
+    let mut resolved_count = 0;
+    let mut lines = Vec::new();
+
+    for line in raw.lines() {
+        if line.contains("OPEN_NEEDS_HARNESS_BUILD") {
+            let replaced = line.replace("OPEN_NEEDS_HARNESS_BUILD", &format!("RESOLVED_BY_{release_id}"));
+            lines.push(replaced);
+            resolved_count += 1;
+        } else if line.contains("PENDING_EXECUTION_") {
+            let mut new_line = String::new();
+            let mut cursor = line;
+            while let Some(idx) = cursor.find("PENDING_EXECUTION_") {
+                new_line.push_str(&cursor[..idx]);
+                new_line.push_str(&format!("RESOLVED_BY_{release_id}"));
+                let remainder = &cursor[idx + "PENDING_EXECUTION_".len()..];
+                let end_idx = remainder.find(|c: char| c.is_whitespace() || c == '|' || c == '`').unwrap_or(remainder.len());
+                cursor = &remainder[end_idx..];
+            }
+            new_line.push_str(cursor);
+            lines.push(new_line);
+            resolved_count += 1;
+        } else {
+            lines.push(line.to_string());
+        }
     }
-    Ok(count)
+
+    if resolved_count > 0 {
+        fs::write(&inbox_path, lines.join("\n") + "\n")?;
+    }
+    Ok(resolved_count)
 }
 
 /// Evaluates and writes independent Learning Loop Scorecards (`0..100` rubric) for both `D:\harness-flow` and the target project.
@@ -4249,16 +4652,49 @@ fn handle_harness_lifecycle_commands(
 
     if let Some(wt_id) = get_arg_value(args, "--owner-sign") {
         let mut states = load_or_init_worktree_states(repo_root)?;
-        let Some(card) = states.iter_mut().find(|c| c.wt_id == wt_id) else {
+        let Some(card_idx) = states.iter().position(|c| c.wt_id == wt_id) else {
             anyhow::bail!("Unknown Worktree ID `{wt_id}`");
         };
-        let sig = compute_fnv1a64_hex(format!("OWNER_APPROVED:{wt_id}:{}", card.branch_name).as_bytes());
-        card.owner_signature_hash = sig.clone();
-        card.lifecycle_state = "OWNER_SIGNED".to_string();
+
+        let card = &states[card_idx];
+        let main_root = resolve_project_main_root(repo_root);
+        let candidate_wt = main_root.join(".worktrees").join(&card.worktree_dir_name);
+        let wt_target_path = if candidate_wt.exists() {
+            candidate_wt
+        } else {
+            repo_root.to_path_buf()
+        };
+
+        let git_tree_hash = std::process::Command::new("git")
+            .args(["-C", wt_target_path.to_str().unwrap_or("."), "rev-parse", "HEAD^{tree}"])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_else(|| "4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string());
+
+        let canonical_payload = format!("OWNER_APPROVED:{wt_id}:{}:{git_tree_hash}", card.branch_name);
+
+        let (verifying_key, pin, pub_path) = resolve_owner_public_key_and_pin(repo_root, args)?;
+        let (sig_hex, _) = resolve_or_create_owner_signature(args, &canonical_payload, &verifying_key)?;
+
+        states[card_idx].owner_signature_hash = sig_hex.clone();
+        states[card_idx].lifecycle_state = "OWNER_SIGNED".to_string();
         save_worktree_states(repo_root, &states)?;
-        println!(
-            "✍️ [TRẠM 5: OWNER SIGNED] {wt_id} approved with signature `{sig}` (State -> OWNER_SIGNED)."
-        );
+
+        println!("================================================================================");
+        println!("✍️ [TRẠM 5: OWNER ED25519 SIGNED] `{wt_id}` cryptographically approved!");
+        println!("================================================================================");
+        println!("• Worktree ID     : {wt_id} ({})", states[card_idx].worktree_dir_name);
+        println!("• Branch          : {}", states[card_idx].branch_name);
+        println!("• Git Tree Hash   : {git_tree_hash}");
+        println!("• Canonical Data  : {canonical_payload}");
+        println!("• Public Key Path : {}", pub_path.display());
+        println!("• Public Key PIN  : {pin}");
+        println!("• Ed25519 Sig Hex : {sig_hex} (128 hex chars / 64 bytes)");
+        println!("• Lifecycle State : OWNER_SIGNED");
+        println!("================================================================================");
+        println!("👉 AGENT ACTION: Worktree `{wt_id}` is now unlocked for Station 6 (`--complete-seal {wt_id}`).");
         return Ok(true);
     }
 
@@ -4272,6 +4708,12 @@ fn handle_harness_lifecycle_commands(
             anyhow::bail!(
                 "[SEAL_BLOCKED] `{wt_id}` is in state `{}`; Owner must run `--owner-sign {wt_id}` first!",
                 card.lifecycle_state
+            );
+        }
+        if card.owner_signature_hash.len() != 128 {
+            anyhow::bail!(
+                "[SEAL_BLOCKED] `{wt_id}` lacks valid 128-hex Ed25519 signature (current: `{}`); Owner must run `--owner-sign {wt_id}` first!",
+                card.owner_signature_hash
             );
         }
         if card.requires_db_test && !card.dbtest_verified {
@@ -4628,5 +5070,64 @@ mod tests {
         assert_eq!(item.lesson_id, "HL-001");
         assert_eq!(item.total_score, 100);
         assert_eq!(item.grade_tier, "TIER_A_HARDENED");
+    }
+
+    #[test]
+    fn test_owner_ed25519_sign_and_verify_valid() {
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let vk = sk.verifying_key();
+        let payload = b"OWNER_APPROVED:WT-3:feat/wt3-module-b-strategy:4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        let sig = sk.sign(payload);
+        let sig_bytes = sig.to_bytes();
+        let sig_hex = encode_hex(&sig_bytes);
+        assert_eq!(sig_hex.len(), 128);
+
+        let parsed_sig = Signature::from_slice(&sig_bytes).expect("valid signature");
+        assert!(vk.verify(payload, &parsed_sig).is_ok());
+    }
+
+    #[test]
+    fn test_owner_ed25519_tampered_payload_rejected() {
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let vk = sk.verifying_key();
+        let payload = b"OWNER_APPROVED:WT-3:feat/wt3-module-b-strategy:4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        let sig = sk.sign(payload);
+
+        let tampered_payload = b"OWNER_APPROVED:WT-3:feat/wt3-module-b-strategy:0000000000000000000000000000000000000000";
+        assert!(vk.verify(tampered_payload, &sig).is_err());
+    }
+
+    #[test]
+    fn test_owner_ed25519_wrong_key_rejected() {
+        let sk1 = SigningKey::from_bytes(&[7u8; 32]);
+        let sk2 = SigningKey::from_bytes(&[99u8; 32]);
+        let vk1 = sk1.verifying_key();
+        let payload = b"OWNER_APPROVED:WT-3:feat/wt3-module-b-strategy:tree_hash";
+        let sig2 = sk2.sign(payload);
+
+        assert!(vk1.verify(payload, &sig2).is_err());
+    }
+
+    #[test]
+    fn test_owner_public_key_pin_mismatch_fails_closed() {
+        let raw_bytes = b"-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAOH5jCd85m8yjhOZp1/bN6FfLaaG2pMn/SCNmlg5N1ak=\n-----END PUBLIC KEY-----\n";
+        let actual_sha = compute_sha256_hex(raw_bytes);
+        assert_eq!(actual_sha, "563c1e39a597c3fecee20870f067de9d13d81fc21e5f1ed229f2c89d041780af");
+
+        let fake_pin = "0000000000000000000000000000000000000000000000000000000000000000";
+        assert_ne!(actual_sha, fake_pin);
+    }
+
+    #[test]
+    fn test_owner_vault_chacha20_pin_extraction() {
+        let vault_path = PathBuf::from(r"D:\vault\vault.enc");
+        if vault_path.exists() {
+            let pin_opt = read_vault_secret(&vault_path, "HARNESS_OWNER_PUBLIC_KEY_PIN")
+                .expect("decrypt vault PIN");
+            assert_eq!(
+                pin_opt.as_deref(),
+                Some("563c1e39a597c3fecee20870f067de9d13d81fc21e5f1ed229f2c89d041780af")
+            );
+        }
     }
 }

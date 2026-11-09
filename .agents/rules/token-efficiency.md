@@ -17,10 +17,13 @@ When spawned in Phase 4 of `ops-harness-orchestrate`, the C3 Arbiter MUST comple
 1. **Turn 1 (Parallel Evidence Read)**: Call `read_file` on `SPEC.md` and `task_contract.json` in parallel alongside a single `run_command` executing `git diff main...HEAD` (or `git status --short; git diff HEAD~1..HEAD`) inside the task worktree. Do NOT read files one-by-one across dozens of turns.
 2. **Turn 2 (Verdict Return)**: Evaluate `AC-01`..`AC-N`, `GAP-08`, Zero Secrets, and write-set boundaries from the consolidated diff, and immediately return `STATUS: APPROVED` or `STATUS: REJECTED` with concise findings.
 
-## 3. Parallel & Full-Window File Reading (Anti-Slicing Rule)
+## 3. Parallel & Structural File Reading (Anti-Slicing + Large Data/Schema Guard)
 
 - **Parallel Tool Calls**: Whenever inspecting multiple files (`SPEC.md`, `task_contract.json`, `command_manifest.yaml`, source files, test files), invoke multiple `read_file` calls **in a single turn** rather than sequentially across separate turns.
-- **Full-Window Reads**: `read_file` supports up to 800 lines per call. Never read a file in small 50–100 line increments across multiple turns when a single 400–800 line read covers the target module or class.
+- **Full-Window Code Reads**: For normal source code (`.rs`, `.py`, `.toml`), `read_file` supports up to 800 lines per call. Never read code in small 50–100 line increments across multiple turns when a single 400–800 line read covers the target module or class.
+- **Large Data/Schema/Doc Guard (`.sql`, `.json`, `.jsonl`, `.yaml`, `.csv`, `.lock` > 16 KB)**:
+  - NEVER read entire large `.sql`, `.json`, or `.yaml` files (>250 lines, or >150 lines when Context $\ge 60\%$) directly into the Main Context (enforced by `context-meter-and-file-guard` in `~/.gemini/config/hooks.json`).
+  - Use structural skeleton queries (`Select-String -Pattern "^CREATE (TABLE|VIEW)"` for SQL, top-level keys/`[0]` sample for JSON, or `^#{1,3} ` headings for Markdown), pass bounded `StartLine`/`EndLine` ($\le 150$ lines), or delegate broad file scans to `invoke_subagent(TypeName="research", Model="flash")`.
 - **CodeGraph First**: Use `codegraph_explore` to retrieve symbol definitions and call paths in one call instead of iterative `grep` + `read_file` chains.
 
 ## 4. Command Batching & Pipeline-First Execution

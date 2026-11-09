@@ -1,0 +1,80 @@
+[
+  {
+    "wt_id": "WT-1",
+    "worktree_dir_name": "wt1-common-icd",
+    "branch_name": "feat/wt1-common-icd",
+    "allowed_crate_prefix": "crates/common-icd/",
+    "requires_db_test": false,
+    "lifecycle_state": "UNINITIALIZED",
+    "dbtest_verified": true,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
+  },
+  {
+    "wt_id": "WT-2",
+    "worktree_dir_name": "wt2-module-a-data",
+    "branch_name": "feat/wt2-module-a-data",
+    "allowed_crate_prefix": "crates/module-a-data-plane/",
+    "requires_db_test": true,
+    "lifecycle_state": "UNINITIALIZED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
+  },
+  {
+    "wt_id": "WT-3",
+    "worktree_dir_name": "wt3-module-b-strategy",
+    "branch_name": "feat/wt3-module-b-strategy",
+    "allowed_crate_prefix": "crates/module-b-strategy-core/",
+    "requires_db_test": false,
+    "lifecycle_state": "UNINITIALIZED",
+    "dbtest_verified": true,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
+  },
+  {
+    "wt_id": "WT-4",
+    "worktree_dir_name": "wt4-module-c-learning",
+    "branch_name": "feat/wt4-module-c-learning",
+    "allowed_crate_prefix": "crates/module-c-learning-loop/",
+    "requires_db_test": true,
+    "lifecycle_state": "UNINITIALIZED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
+  },
+  {
+    "wt_id": "WT-5",
+    "worktree_dir_name": "wt5-module-d-telemetry",
+    "branch_name": "feat/wt5-module-d-telemetry",
+    "allowed_crate_prefix": "crates/module-d-telemetry/",
+    "requires_db_test": false,
+    "lifecycle_state": "UNINITIALIZED",
+    "dbtest_verified": true,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
+  },
+  {
+    "wt_id": "WT-6",
+    "worktree_dir_name": "wt6-module-e-and-node",
+    "branch_name": "feat/wt6-module-e-and-node",
+    "allowed_crate_prefix": "crates/module-e-risk-recon/,crates/nautilus-rust-node/",
+    "requires_db_test": true,
+    "lifecycle_state": "UNINITIALIZED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
+  }
+]
