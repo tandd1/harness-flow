@@ -4,7 +4,7 @@
   "binary_size_bytes": 1502208,
   "binary_fnv1a64": "150138f441f48831",
   "source_code_fnv1a64": "44af368856ba65af",
-  "git_commit_sha": "c32661cd3e2a153f074e0f67bbf190b5ad95621a",
-  "build_timestamp": "1794226674",
+  "git_commit_sha": "e3f14abe4fce8356bae616c54123941c540296fa",
+  "build_timestamp": "1794226941",
   "verification_status": "SLSA_LEVEL_3_VERIFIED"
 }
