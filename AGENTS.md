@@ -24,7 +24,9 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
 ## 3. Mutation Boundary & Preflight Clearance
 - High-risk changes require: `Issue -> Story -> Spec -> Owner Approval -> Frozen Contract -> Implementation`.
 - Actual write-set MUST be a strict subset of `task_contract.json.allowed_paths` (excludes `docs/governance/**`).
-- **Mandatory Preflight**: CodeGraph/Graphify freshness -> 3-scope impact (Upstream AST, Downstream AST, Declarative configs) -> `READY` decision.
+- **Mandatory Preflight**:
+  1. **Cloud-Harness Targeted Skill Routing (Zero Skill Bloat)**: Call `cloud-harness` MCP `skill_suggest` once at the start of a Phase/Task. `skill_suggest` enforces `USE WHEN` / `SKIP WHEN` and returns **at most 1 best-fit skill** (`suggested.name`) or `NONE`. Only call `skills_read` on that single matched skill when `fit >= 0.50`; **NEVER** dump `skills_list` or read unrelated `SKILL.md` files into context.
+  2. **AST Impact Check**: CodeGraph/Graphify freshness -> 3-scope impact (Upstream AST, Downstream AST, Declarative configs) -> `READY` decision.
 - **Code Change Rules**: Root cause first, non-test functional diffs required, zero orphaned additions, zero hardcoded Task/Phase/Release IDs (`GAP-08`), bidirectional symmetry (`anti-patchwork-and-symmetry.md`), and Docker recreate protocol (`docker compose up -d --no-deps --force-recreate <svc>`).
 
 ## 4. Canonical Harness Lifecycle Flow (`harness.cmd` -> `harness-cli`)

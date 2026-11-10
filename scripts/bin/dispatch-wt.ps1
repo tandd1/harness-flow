@@ -16,9 +16,10 @@
 param(
     [Parameter(Mandatory = $false)]
     [ValidateSet(
-        "wt1", "wt2", "wt3", "wt4", "wt5", "wt6",
+        "wt1", "wt2", "wt3", "wt4", "wt5", "wt6", "wt7",
         "wt1-common-icd", "wt2-module-a-data", "wt3-module-b-strategy",
         "wt4-module-c-learning", "wt5-module-d-telemetry", "wt6-module-e-and-node",
+        "wt7-post-release-and-db-v40-sync",
         "wt-interactive-gate"
     )]
     [string]$Worktree,
@@ -53,16 +54,18 @@ $WtShortMap = @{
     "wt4" = "wt4-module-c-learning"
     "wt5" = "wt5-module-d-telemetry"
     "wt6" = "wt6-module-e-and-node"
+    "wt7" = "wt7-post-release-and-db-v40-sync"
 }
 
 $AllowedPathsMap = @{
-    "wt1-common-icd"         = @("crates/common-icd/**")
-    "wt2-module-a-data"      = @("crates/module-a-data-plane/**")
-    "wt3-module-b-strategy"  = @("crates/module-b-strategy-core/**")
-    "wt4-module-c-learning"  = @("crates/module-c-learning-loop/**")
-    "wt5-module-d-telemetry" = @("crates/module-d-telemetry/**")
-    "wt6-module-e-and-node"  = @("crates/module-e-risk-recon/**", "crates/nautilus-rust-node/**")
-    "wt-interactive-gate"    = @(
+    "wt1-common-icd"                   = @("crates/common-icd/**")
+    "wt2-module-a-data"                = @("crates/module-a-data-plane/**")
+    "wt3-module-b-strategy"            = @("crates/module-b-strategy-core/**")
+    "wt4-module-c-learning"            = @("crates/module-c-learning-loop/**")
+    "wt5-module-d-telemetry"           = @("crates/module-d-telemetry/**")
+    "wt6-module-e-and-node"            = @("crates/module-e-risk-recon/**", "crates/nautilus-rust-node/**")
+    "wt7-post-release-and-db-v40-sync" = @("crates/**", "docs/**", "sql/**", "configs/**")
+    "wt-interactive-gate"              = @(
         "D:/harness-flow/scripts/bin/dispatch-wt.ps1",
         "docs/specs/SPEC_02_HARNESS_FLOW_ACCELERATION_AND_ORCA_PARALLEL_EXECUTION.md",
         "docs/plans/PLAN_03_HARNESS_FLOW_ACCELERATION_AND_ORCA_DISPATCH.md"
