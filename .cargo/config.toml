@@ -1,2 +1,3 @@
-[build]
-target-dir = "D:/nautilus-rust-v2/target"
+# Official Central Harness OS Cross-Platform Cargo Configuration
+[env]
+RUST_BACKTRACE = "1"

@@ -1065,7 +1065,7 @@ fn verify_nautilus_engineering_baseline(
     ];
 
     for rel in required_eng_files {
-        let full = repo_root.join(rel.replace('/', "\\"));
+        let full = repo_root.join(rel);
         if !full.exists() {
             directives.push(format!(
                 "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `{rel}` does NOT exist.\n  \
@@ -1165,7 +1165,7 @@ fn extract_legacy_python_origins(
         if before_paren.is_empty() {
             continue;
         }
-        let full_path = legacy_root.join(before_paren.replace('/', "\\"));
+        let full_path = legacy_root.join(before_paren);
         let exists = full_path.exists();
 
         if check_disk && !exists {
@@ -1243,7 +1243,7 @@ fn verify_protecting_test(
         .next()
         .unwrap_or(test_fn_part)
         .trim();
-    let full_test_path = repo_root.join(test_file_rel.replace('/', "\\"));
+    let full_test_path = repo_root.join(test_file_rel);
 
     if !full_test_path.exists() {
         directives.push(format!(
@@ -2074,7 +2074,7 @@ fn verify_and_heal_markdown_links(
                 None => (stripped, None),
             };
 
-            let target_fs_path = repo_root.join(rel_target.replace('/', "\\"));
+            let target_fs_path = repo_root.join(rel_target);
             if !target_fs_path.exists() {
                 directives.push(format!(
                     "[BROKEN_FILE_LINK] In `{rel_md}`: link `[{label}]({url})` points to non-existent path `{rel_target}`.\n  \
@@ -2576,12 +2576,14 @@ pub fn evaluate_and_save_learning_scorecards(repo_root: &Path) -> Result<(f64, f
         },
         lessons: h_lessons,
     };
-    let h_rep_dir = harness_root.join("docs").join("reports");
-    if fs::create_dir_all(&h_rep_dir).is_ok() {
-        let _ = fs::write(
-            h_rep_dir.join("harness_learning_scorecard.json"),
-            serde_json::to_string_pretty(&h_scorecard)?,
-        );
+    if harness_root.exists() {
+        let h_rep_dir = harness_root.join("docs").join("reports");
+        if fs::create_dir_all(&h_rep_dir).is_ok() {
+            let _ = fs::write(
+                h_rep_dir.join("harness_learning_scorecard.json"),
+                serde_json::to_string_pretty(&h_scorecard)?,
+            );
+        }
     }
 
     // 2. Target Project Learning Loop (`<PROJECT>\docs\traces\ENGINEERING_LESSONS_LEDGER.md`)
@@ -4506,7 +4508,7 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
     let mut combined_sql = String::new();
 
     for rel in sql_files {
-        let full = repo_root.join(rel.replace('/', "\\"));
+        let full = repo_root.join(rel);
         if !full.exists() {
             anyhow::bail!("[DBTEST_FAIL] Missing canonical SQL schema file: {rel}");
         }
