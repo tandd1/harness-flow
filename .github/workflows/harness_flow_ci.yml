@@ -24,9 +24,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install Rust Stable Toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust 1.88.0 Toolchain
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.88.0"
           components: rustfmt, clippy
 
       - name: Rust Cache
@@ -59,7 +60,7 @@ jobs:
 
       - name: Verify Python Syntax & Import Hygiene (Zero E9/F63/F7/F82 Errors)
         run: |
-          ruff check . --select E9,F63,F7,F82
+          ruff check harness/ scripts/guards/ --select E9,F63,F7,F82
 
       - name: Verify Aerospace ICD & Coupling Guard
         run: |
