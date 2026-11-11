@@ -848,8 +848,7 @@ pub fn resolve_or_create_owner_signature(
         let Some(pwd) = pwd_opt else {
             anyhow::bail!(
                 "🛑 [OWNER_AUTH_REJECTED] Owner private key at `{}` is encrypted with a passphrase.\n  \
-                 👉 Provide `--passphrase <password>` or set `HARNESS_OWNER_PASSPHRASE`, \
-                 or sign via offline script and pass `--signature-hex <128_hex>`.",
+                 👉 Run `\\vault\\sign <WT-X>` (interactive prompt), or provide `--passphrase <password>` / `HARNESS_OWNER_PASSPHRASE`.",
                 priv_path.display()
             );
         };
@@ -4271,7 +4270,7 @@ pub fn execute_pipeline_ssot(
             save_worktree_states(repo_root, &states)?;
 
             println!("🛑 [AWAITING_OWNER_APPROVAL] {wt_id} passed all Pre-Sign Audits!");
-            println!("👉 Owner Approval Action: run `nautilus-rust-harness.exe --owner-sign {wt_id}`");
+            println!("👉 Owner Approval Action (16-char shortcut): run `\\vault\\sign {wt_id}`");
             print_mandatory_post_milestone_chat_directive(wt_id);
             if watchdog_rep.compact_recommended {
                 println!("💡 KHUYẾN NGHỊ: Chạy `/compact` ngay trước khi ký duyệt để dọn sạch ngữ cảnh!");
@@ -4281,7 +4280,7 @@ pub fn execute_pipeline_ssot(
         }
         "READY_FOR_OWNER_SIGN" => {
             println!("🛑 [AWAITING_OWNER_APPROVAL] {wt_id} is awaiting Owner signature.");
-            println!("👉 Run `nautilus-rust-harness.exe --owner-sign {wt_id}` to proceed.");
+            println!("👉 Run `\\vault\\sign {wt_id}` to proceed.");
             print_mandatory_post_milestone_chat_directive(wt_id);
             Ok(true)
         }
@@ -4978,7 +4977,7 @@ fn handle_harness_lifecycle_commands(
         }
         save_worktree_states(repo_root, &states)?;
         println!(
-            "🛑 [AWAITING_OWNER_APPROVAL] {wt_id} passed all 7 Audit Layers! Run `--owner-sign {wt_id}` to approve."
+            "🛑 [AWAITING_OWNER_APPROVAL] {wt_id} passed all 7 Audit Layers! Run `\\vault\\sign {wt_id}` to approve."
         );
         return Ok(true);
     }
@@ -5039,13 +5038,13 @@ fn handle_harness_lifecycle_commands(
         };
         if card.lifecycle_state != "OWNER_SIGNED" && card.lifecycle_state != "CLOSED_WITH_EVIDENCE" {
             anyhow::bail!(
-                "[SEAL_BLOCKED] `{wt_id}` is in state `{}`; Owner must run `--owner-sign {wt_id}` first!",
+                "[SEAL_BLOCKED] `{wt_id}` is in state `{}`; Owner must run `\\vault\\sign {wt_id}` first!",
                 card.lifecycle_state
             );
         }
         if card.owner_signature_hash.len() != 128 {
             anyhow::bail!(
-                "[SEAL_BLOCKED] `{wt_id}` lacks valid 128-hex Ed25519 signature (current: `{}`); Owner must run `--owner-sign {wt_id}` first!",
+                "[SEAL_BLOCKED] `{wt_id}` lacks valid 128-hex Ed25519 signature (current: `{}`); Owner must run `\\vault\\sign {wt_id}` first!",
                 card.owner_signature_hash
             );
         }
