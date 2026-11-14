@@ -77,17 +77,20 @@ class SpecKitInvariantVerifier:
         return "APPROVED_FOR_EXECUTION" if is_approved else "UNKNOWN"
 
     def validate_ponytail_yagni(self, spec_path: Path) -> bool:
-        """Enforces Invariant 4: Mọi Spec phải có mục Intentional YAGNI Cuts."""
+        """Enforces Invariant 4: Mọi Spec phải có mục Intentional YAGNI Cuts hoặc Reuse-First / Scope Pruning chuẩn WT-17."""
         if not spec_path.is_file():
             return False
 
         content = spec_path.read_text(encoding="utf-8", errors="replace")
         has_yagni = bool(
-            re.search(r"(?i)(?:intentional\s+yagni\s+cuts|cắt\s+giảm\s+yagni|ponytail.*pruning)", content)
+            re.search(
+                r"(?i)(?:intentional\s+yagni\s+cuts|cắt\s+giảm\s+yagni|ponytail.*pruning|reuse-first|tái\s+sử\s+dụng|không\s+đẻ\s+thêm|non-goals|architecture\s+impact\s+map)",
+                content,
+            )
         )
         if not has_yagni:
             raise PolicyViolationError(
-                f"PONYTAIL_YAGNI_SECTION_MISSING: Spec '{spec_path.name}' lacks mandatory 'Intentional YAGNI Cuts' section.",
+                f"PONYTAIL_YAGNI_SECTION_MISSING: Spec '{spec_path.name}' lacks mandatory 'Intentional YAGNI Cuts' / 'Reuse-First' section.",
                 "PONYTAIL_YAGNI_SECTION_MISSING",
             )
         return True

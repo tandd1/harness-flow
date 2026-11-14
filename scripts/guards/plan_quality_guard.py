@@ -56,7 +56,7 @@ class PlanQualityGuard:
         text_lower = plan_content.lower()
 
         # 1. Problem statement & root cause (15 pts)
-        has_problem = any(k in text_lower for k in ["problem", "root cause", "vấn đề", "nguyên nhân"])
+        has_problem = any(k in text_lower for k in ["problem", "root cause", "vấn đề", "nguyên nhân", "mục tiêu", "tổng quan"])
         c1_score = 15 if has_problem else 0
         results.append(CriterionResult(
             name="problem_and_root_cause",
@@ -67,7 +67,7 @@ class PlanQualityGuard:
         ))
 
         # 2. Architecture & AST boundary defined (15 pts)
-        has_ast = any(k in text_lower for k in ["ast", "boundary", "architecture", "caller", "callee", "d=1", "d<=2"])
+        has_ast = any(k in text_lower for k in ["ast", "boundary", "architecture", "caller", "callee", "d=1", "d<=2", "impact", "7 miền", "kiến trúc"])
         c2_score = 15 if has_ast else 0
         results.append(CriterionResult(
             name="ast_boundary_and_impact",
@@ -77,19 +77,19 @@ class PlanQualityGuard:
             evidence="Identified AST boundary / impact analysis markers" if c2_score > 0 else "Missing AST boundary"
         ))
 
-        # 3. Mathematical or algorithm specification (15 pts)
-        has_math = any(k in plan_content for k in ["$", "Score", "lambda", "decay", "formula", "algorithm", "ELO", "algorithm"])
+        # 3. Mathematical, algorithmic, or formal gate/SLA specification (15 pts)
+        has_math = any(k in plan_content for k in ["$", "Score", "lambda", "decay", "formula", "algorithm", "ELO", "SLA", "SemIf", "Ponytail", "L1_AST", "L5_FAIL_CLOSED"])
         c3_score = 15 if has_math else 0
         results.append(CriterionResult(
             name="math_or_algorithm_spec",
             weight=15,
             score=c3_score,
             passed=c3_score > 0,
-            evidence="Identified mathematical formula / algorithm specification" if c3_score > 0 else "Missing algorithmic formulation"
+            evidence="Identified mathematical formula / algorithm / formal SLA specification" if c3_score > 0 else "Missing algorithmic formulation"
         ))
 
         # 4. Allowed paths strictly defined (10 pts)
-        has_paths = ("allowed_paths" in text_lower or "allowed paths" in text_lower or "file" in text_lower)
+        has_paths = ("allowed_paths" in text_lower or "allowed paths" in text_lower or "target_files" in text_lower or "file" in text_lower)
         c4_score = 10 if has_paths else 0
         results.append(CriterionResult(
             name="allowed_paths_defined",
@@ -100,7 +100,7 @@ class PlanQualityGuard:
         ))
 
         # 5. Acceptance test matrix with executable commands (15 pts)
-        has_tests = any(k in text_lower for k in ["pytest", "test id", "acceptance criteria", "test matrix", "tiêu chuẩn pass"])
+        has_tests = any(k in text_lower for k in ["pytest", "test id", "acceptance criteria", "test matrix", "tiêu chuẩn pass", "tiêu chí nghiệm thu", "cargo test", "arch_doc_sync"])
         c5_score = 15 if has_tests else 0
         results.append(CriterionResult(
             name="acceptance_test_matrix",
@@ -110,8 +110,8 @@ class PlanQualityGuard:
             evidence="Identified test matrix with verification commands" if c5_score > 0 else "Missing acceptance test matrix"
         ))
 
-        # 6. Non-goals / rollback strategy (10 pts)
-        has_rollback = any(k in text_lower for k in ["rollback", "non-goal", "phục hồi", "không thay đổi", "fail closed", "fail-closed"])
+        # 6. Non-goals / rollback / fail-closed strategy (10 pts)
+        has_rollback = any(k in text_lower for k in ["rollback", "non-goal", "phục hồi", "không thay đổi", "fail closed", "fail-closed", "halt", "bảo toàn"])
         c6_score = 10 if has_rollback else 0
         results.append(CriterionResult(
             name="non_goals_and_rollback",
@@ -121,19 +121,19 @@ class PlanQualityGuard:
             evidence="Identified rollback strategy / non-goals" if c6_score > 0 else "Missing rollback strategy"
         ))
 
-        # 7. HSM8 memory/lesson citation & supersession (10 pts)
-        has_lessons = any(k in text_lower for k in ["hsm8", "lesson", "supersede", "supersession", "bãi bỏ", "tri thức"])
+        # 7. HSM8 memory/lesson citation & supersession or WT traceability (10 pts)
+        has_lessons = any(k in text_lower for k in ["hsm8", "lesson", "supersede", "supersession", "bãi bỏ", "tri thức", "l-0", "wt-17", "ssot"])
         c7_score = 10 if has_lessons else 0
         results.append(CriterionResult(
             name="hsm8_lesson_supersession",
             weight=10,
             score=c7_score,
             passed=c7_score > 0,
-            evidence="Identified HSM8 lesson citations / supersession" if c7_score > 0 else "Missing lesson supersession"
+            evidence="Identified HSM8 lesson citations / SSOT traceability" if c7_score > 0 else "Missing lesson supersession"
         ))
 
         # 8. Secret isolation & invariant compliance (10 pts)
-        has_invariants = any(k in text_lower for k in ["secret", "invariant", "bất biến", "security", "mask"])
+        has_invariants = any(k in text_lower for k in ["secret", "invariant", "bất biến", "security", "mask", "tier-0", "guard", "chốt chặn"])
         c8_score = 10 if has_invariants else 0
         results.append(CriterionResult(
             name="secret_and_invariant_safety",

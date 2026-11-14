@@ -32,7 +32,7 @@ pub const REQUIRED_FILE_TAGS: [&str; 8] = [
 ];
 
 /// Allowed top-level directories at the root of `D:\nautilus-rust-v2`.
-pub const ALLOWED_ROOT_DIRS: [&str; 15] = [
+pub const ALLOWED_ROOT_DIRS: [&str; 16] = [
     "crates",
     "configs",
     "sql",
@@ -43,6 +43,7 @@ pub const ALLOWED_ROOT_DIRS: [&str; 15] = [
     ".githooks",
     ".cargo",
     ".codegraph",
+    ".cloud-harness",
     ".agents",
     ".nautilus-engineering",
     ".worktrees",
@@ -2998,12 +2999,13 @@ pub fn sync_governance_to_all_projects(_repo_root: &Path) -> Result<()> {
         None
     };
 
-    let red_lines_block = r#"## 4. Zero Silent Assumptions & Interactive Halt Protocol (The 4 Red Lines)
+    let red_lines_block = r#"## 4. Zero Silent Assumptions, Ponytail Ladder & Interactive Halt Protocol (The 4 Red Lines)
+- **Ponytail Ladder (`5 Rungs + 3 Hard Boundaries`)**: `1.YAGNI -> 2.Reuse-First (codegraph/graphify) -> 3.Stdlib -> 4.0-Deps -> 5.Min-Diff` (Never prune `L5_FAIL_CLOSED` `NaN`/`Inf`/Provenance, SSOT Hash/Schema Parity, or Existing Tests).
 Whenever encountering any of the 4 conditions below, Agent MUST immediately **HALT execution** and consult the Owner (via `ask_question` or interactive prompt with a structured Friction Log) rather than attempting silent self-healing:
-1. **Scope Expansion (No Unapproved Release Builds)**: Limit modifications strictly to the designated crate and unit tests within `task_contract.json.allowed_paths`. Never run `cargo build --release`, package binaries, or touch unrelated crates without explicit Owner authorization.
+1. **Scope Expansion (`Discovery` vs `Mutation Scope`)**: Read-only discovery is system-wide, but mutations are strictly bounded to `task_contract.json.allowed_paths`. Never run `cargo build --release`, package binaries, or touch unrelated crates without explicit Owner authorization.
 2. **Test Mutation (Pre-Existing Tests Are Invariant)**: Never alter existing test assertions, mock fixtures, or remove checks to force tests to pass. On failure, HALT and report the exact conflict.
 3. **Gate/Doct Architecture Violation (Stop on First Breach)**: On the very first Living Doct or taxonomy rejection from `arch_doc_sync`, HALT immediately. Analyze root cause and offer 2 standard structural/naming choices.
-4. **1-Fail Rule on Compilation/Testing**: Permitted at most ONE (1) rapid attempt for basic syntax fixes. If the second attempt fails or the error is architectural/logic, HALT immediately, emit a Friction Log, and request guidance.
+4. **OpenJev `SemIf` Triage (`OPT_A..OPT_G` / 1-Fail Rule)**: Permitted at most ONE (1) rapid attempt (`attempt <= 2`, `OPT_A`/`OPT_B`) for basic syntax/type fixes in `allowed_paths`. If the second attempt fails or the error is architectural/contract (`OPT_F`/`OPT_G`), HALT immediately, emit a Friction Log, and request guidance.
 "#;
 
     for proj in &reg.registered_projects {
@@ -3732,6 +3734,7 @@ pub fn audit_code_hygiene_and_safety_boundaries(
 
             if !is_test_file
                 && !in_test_mod
+                && !trimmed.starts_with("//")
                 && trimmed.contains(".unwrap()")
                 && !trimmed.contains("unwrap_or")
             {
