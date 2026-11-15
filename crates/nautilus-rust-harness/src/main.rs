@@ -2872,21 +2872,52 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
     let mut allowed_paths: Vec<String> = Vec::new();
     let mut forbidden_paths: Vec<String> = vec!["bin/releases/**".to_string()];
     if contract_path.exists() {
-        if let Ok(raw) = fs::read_to_string(&contract_path) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                if let Some(arr) = val.get("allowed_paths").and_then(|v| v.as_array()) {
-                    for item in arr {
-                        if let Some(s) = item.as_str() {
-                            allowed_paths.push(s.replace('\\', "/"));
-                        }
+        let raw = fs::read_to_string(&contract_path)
+            .context("[CONTRACT_READ_ERROR] Failed to read task_contract.json")?;
+        let val = serde_json::from_str::<serde_json::Value>(&raw)
+            .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
+        if let Some(dir_name) = repo_root.file_name().and_then(|n| n.to_str()) {
+            if dir_name.starts_with("wt") && !dir_name.starts_with("wt-") {
+                if let Some(contract_wt) = val.get("worktree").and_then(|v| v.as_str()) {
+                    if contract_wt != dir_name {
+                        println!("================================================================================");
+                        println!("🛑 [INTERACTIVE_HALT_GATE: RED LINE 1 - CONTRACT WORKTREE MISMATCH]");
+                        println!("   task_contract.json worktree (`{contract_wt}`) != active worktree directory (`{dir_name}`)!");
+                        println!("   Exit Code: 2 (AWAITING_OWNER_INPUT)");
+                        println!("================================================================================");
+                        std::process::exit(EXIT_AWAITING_OWNER_INPUT);
                     }
                 }
-                if let Some(arr) = val.get("forbidden_paths").and_then(|v| v.as_array()) {
-                    for item in arr {
-                        if let Some(s) = item.as_str() {
-                            forbidden_paths.push(s.replace('\\', "/"));
-                        }
+                if let Some(contract_id) = val.get("task_id").and_then(|v| v.as_str()) {
+                    let expected_prefix = format!(
+                        "wt{}-",
+                        contract_id
+                            .trim_start_matches("WT-")
+                            .trim_start_matches("wt-")
+                            .to_ascii_lowercase()
+                    );
+                    if !dir_name.to_ascii_lowercase().starts_with(&expected_prefix) {
+                        println!("================================================================================");
+                        println!("🛑 [INTERACTIVE_HALT_GATE: RED LINE 1 - CONTRACT TASK_ID MISMATCH]");
+                        println!("   task_contract.json task_id (`{contract_id}`) does not match worktree (`{dir_name}`)!");
+                        println!("   Exit Code: 2 (AWAITING_OWNER_INPUT)");
+                        println!("================================================================================");
+                        std::process::exit(EXIT_AWAITING_OWNER_INPUT);
                     }
+                }
+            }
+        }
+        if let Some(arr) = val.get("allowed_paths").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    allowed_paths.push(s.replace('\\', "/"));
+                }
+            }
+        }
+        if let Some(arr) = val.get("forbidden_paths").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    forbidden_paths.push(s.replace('\\', "/"));
                 }
             }
         }
@@ -2933,7 +2964,6 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                 && !file.starts_with("docs/plans/")
                 && !file.starts_with(".agents/")
                 && !file.starts_with(".git/")
-                && file != "task_contract.json"
             {
                 println!("================================================================================");
                 println!("🛑 [INTERACTIVE_HALT_GATE: RED LINE 1 - SCOPE EXPANSION DETECTED]");
@@ -4313,12 +4343,24 @@ pub fn execute_pipeline_ssot(
                         && r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED"
                 })
                 .count();
+            let wt_slug = wt_id.to_lowercase().replace('-', "");
+            let existing_c_h_score = fs::read_to_string(
+                repo_root
+                    .join("docs")
+                    .join("reports")
+                    .join(format!("watchdog_cognitive_report_{wt_slug}.json")),
+            )
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|v| v.get("c_h_score").and_then(|s| s.as_f64()))
+            .unwrap_or(0.0);
+
             let new_lessons = sync_lessons_and_handover_from_trace(
                 repo_root,
                 wt_id,
                 verified_tier3_files,
                 card.defects_logged,
-                0.0,
+                existing_c_h_score,
             )
             .unwrap_or(0);
 
@@ -4333,7 +4375,7 @@ pub fn execute_pipeline_ssot(
                 verified_tier3_files,
                 dbtest_verified: states[card_idx].dbtest_verified,
                 cicd_verified: states[card_idx].cicd_verified,
-                c_h_score: 0.0,
+                c_h_score: existing_c_h_score,
                 active_lessons_digest: "Closed and sealed with evidence; lessons & handover table synced.".to_string(),
                 next_exact_command: "READY_FOR_NEXT_WORKTREE".to_string(),
             };
@@ -4534,7 +4576,23 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
         combined_sql.push('\n');
     }
 
-    let required_objects: &[&str] = match wt_id {
+    let mut contract_sql_objects: Vec<String> = Vec::new();
+    let contract_path = repo_root.join("task_contract.json");
+    if contract_path.exists() {
+        if let Ok(raw) = fs::read_to_string(&contract_path) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(arr) = val.get("required_sql_objects").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(s) = item.as_str() {
+                            contract_sql_objects.push(s.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let fallback_objects: &[&str] = match wt_id {
         "WT-2" => &[
             "utif_trade_snapshot",
             "utif_sync_state_pkey",
@@ -4597,14 +4655,20 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
         _ => &["utif_trade_snapshot", "canonical_position_state"],
     };
 
+    let required_objects_vec: Vec<String> = if !contract_sql_objects.is_empty() {
+        contract_sql_objects.clone()
+    } else {
+        fallback_objects.iter().map(|s| (*s).to_string()).collect()
+    };
+
     let mut verified_sql_objects = Vec::new();
-    for obj in required_objects {
-        if !combined_sql.contains(obj) {
+    for obj in &required_objects_vec {
+        if !combined_sql.contains(obj.as_str()) {
             anyhow::bail!(
                 "[DBTEST_SCHEMA_MISMATCH] Required SQL table/function `{obj}` for `{wt_id}` not found in `sql/` schemas!"
             );
         }
-        verified_sql_objects.push((*obj).to_string());
+        verified_sql_objects.push(obj.clone());
     }
 
     let schema_digest = compute_fnv1a64_hex(combined_sql.as_bytes());
@@ -4640,13 +4704,23 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
     }
 
     let (receipt_type, verdict, live_targets) = if let Some(port) = detected_port {
-        let table_checks = match wt_id {
-            "WT-19" => vec!["portfolio_cash_flows", "portfolio_state", "portfolio_state_log"],
-            "WT-2" => vec!["utif_trade_snapshot", "canonical_position_state"],
-            "WT-4" => vec!["shadow_candidate_outcomes", "sim2real_attestation_history"],
-            "WT-6" => vec!["canonical_position_state", "utif_trade_snapshot"],
-            "WT-7" => vec!["portfolio_state", "canonical_position_state"],
-            _ => vec!["canonical_position_state"],
+        let table_checks: Vec<&str> = if !contract_sql_objects.is_empty() {
+            contract_sql_objects
+                .iter()
+                .filter(|s| !s.contains('.'))
+                .map(|s| s.as_str())
+                .collect()
+        } else {
+            match wt_id {
+                "WT-19" => vec!["portfolio_cash_flows", "portfolio_state", "portfolio_state_log"],
+                "WT-20" => vec!["portfolio_state", "canonical_position_state", "utif_trade_snapshot"],
+                "WT-21" => vec!["sim2real_attestation_history", "shadow_candidate_outcomes", "utif_trade_snapshot"],
+                "WT-2" => vec!["utif_trade_snapshot", "canonical_position_state"],
+                "WT-4" => vec!["shadow_candidate_outcomes", "sim2real_attestation_history"],
+                "WT-6" => vec!["canonical_position_state", "utif_trade_snapshot"],
+                "WT-7" => vec!["portfolio_state", "canonical_position_state"],
+                _ => vec!["canonical_position_state"],
+            }
         };
         let in_clause = table_checks
             .iter()
@@ -5752,5 +5826,40 @@ mod tests {
         assert_eq!(all_secrets.get("TEST_SECRET_KEY").map(|s| s.as_str()), Some("SuperSecretValue2026!"));
 
         let _ = fs::remove_file(&tmp_vault);
+    }
+
+    #[test]
+    fn test_allowed_root_dirs_includes_cloud_harness_and_codegraph() {
+        assert!(ALLOWED_ROOT_DIRS.contains(&".cloud-harness"));
+        assert!(ALLOWED_ROOT_DIRS.contains(&".codegraph"));
+        assert!(ALLOWED_ROOT_DIRS.contains(&".agents"));
+    }
+
+    #[test]
+    fn test_task_contract_required_sql_objects_parsing_and_watchdog_ch_preservation() {
+        let sample_contract = r#"{
+            "schema_version": "1.0.0",
+            "task_id": "WT-22",
+            "worktree": "wt22-future-feature",
+            "allowed_paths": ["crates/module-a-data-plane/src/lib.rs"],
+            "required_sql_objects": ["portfolio_cash_flows", "portfolio_state"]
+        }"#;
+        let val: serde_json::Value = serde_json::from_str(sample_contract).expect("valid contract JSON");
+        assert_eq!(val.get("task_id").and_then(|v| v.as_str()), Some("WT-22"));
+        let sql_objs: Vec<&str> = val
+            .get("required_sql_objects")
+            .and_then(|v| v.as_array())
+            .expect("required_sql_objects array")
+            .iter()
+            .filter_map(|i| i.as_str())
+            .collect();
+        assert_eq!(sql_objs, vec!["portfolio_cash_flows", "portfolio_state"]);
+
+        let sample_watchdog = r#"{"c_h_score": 0.2, "verdict": "YELLOW"}"#;
+        let parsed_ch = serde_json::from_str::<serde_json::Value>(sample_watchdog)
+            .ok()
+            .and_then(|v| v.get("c_h_score").and_then(|s| s.as_f64()))
+            .unwrap_or(0.0);
+        assert!((parsed_ch - 0.2).abs() < 1e-9);
     }
 }

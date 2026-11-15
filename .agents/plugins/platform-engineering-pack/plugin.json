@@ -5,6 +5,9 @@
   "description": "Codebase intelligence (CodeGraph/Graphify), refactoring patterns, test governance, and infrastructure readiness",
   "author": "Nautilus Platform Team",
   "scopes": [
+    "crates/**",
+    "sql/**",
+    "configs/**",
     "src/shared/**",
     "tools/**",
     "tests/**",

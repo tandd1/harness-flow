@@ -1,6 +1,9 @@
 ---
 name: quant-diagnostic-triage
-description: Quant diagnostic triage: zero-trade debugging, regime drift resolution, flaky test repair, and systematic root-cause analysis.
+version: "1.0.0"
+description: >-
+  USE WHEN: Debugging zero-trade anomalies, regime filter drift, flaky tests, or systematic execution blockers in V7/V11 trading engines.
+  SKIP WHEN: Routine green-field feature coding with passing tests and no live/backtest anomalies.
 ---
 
 # Quant Diagnostic Triage & Test Debugging (`quant-diagnostic-triage`)

@@ -1,6 +1,9 @@
 ---
 name: quant-symbol-onboarding
-description: V11 symbol onboarding: historical data ingest, walk-forward optimization, and param registry injection.
+version: "1.0.0"
+description: >-
+  USE WHEN: Onboarding new trading symbols into V11 portfolio, running walk-forward grid optimization, or updating configs/symbols/ and configs/universe/.
+  SKIP WHEN: General code refactoring unrelated to symbol onboarding or parameter calibration.
 ---
 
 # V11 Symbol Onboarding Pipeline (`quant-symbol-onboarding`)

@@ -32,7 +32,9 @@ $immutablePatterns = @(
     "^AGENTS\.md$",
     "^\.agents/rules/ssot-and-atlas-governance\.md$",
     "^\.agents/rules/credential-safety\.md$",
-    "^phase_registry\.md$"
+    "^phase_registry\.md$",
+    "(^|/)task_contract\.json$",
+    "^docs/architecture/migration_ssot_registry\.json$"
 )
 
 foreach ($pattern in $immutablePatterns) {
@@ -82,7 +84,8 @@ if ($TaskContractPath -and (Test-Path $TaskContractPath)) {
             }
         }
     } catch {
-        Write-Warning "Could not parse task contract at '$TaskContractPath': $_"
+        Write-Error "[VIOLATION: CONTRACT_SCHEMA_INVALID] Could not parse task contract at '$TaskContractPath' (Fail-Closed): $_"
+        exit 4
     }
 }
 

@@ -1,6 +1,9 @@
 ---
 name: platform-test-audit
-description: Test governance: targeted test selection, authoring quality gates, and anti-vacuous test audit.
+version: "1.0.0"
+description: >-
+  USE WHEN: Writing, reviewing, or auditing unit/integration tests across crates/** or tests/** to enforce anti-vacuous assertions, 4 Authoring Questions, and zero mock/synthetic slop.
+  SKIP WHEN: Editing documentation-only files with no test or source code changes.
 ---
 
 # Test Selection & Multi-Dimensional Test Audit (`platform-test-audit`)

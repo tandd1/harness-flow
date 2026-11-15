@@ -1,6 +1,9 @@
 ---
 name: quant-alpha-research
-description: Quantitative research: alpha hypothesis formulation, research specification authoring, and on-chain market intelligence.
+version: "1.0.0"
+description: >-
+  USE WHEN: Formulating quantitative alpha hypotheses, authoring research specifications, or analyzing on-chain market flows.
+  SKIP WHEN: Infrastructure plumbing or governance tooling without quantitative alpha modeling.
 ---
 
 # Quant Alpha Research & Market Intelligence (`quant-alpha-research`)

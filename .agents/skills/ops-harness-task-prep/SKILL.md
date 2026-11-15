@@ -1,9 +1,19 @@
 ---
 name: ops-harness-task-prep
-description: Provision canonical task worktrees, sync active binary SSOT, link environment junctions, seal context manifest, and emit Task State Cards.
+version: "1.0.0"
+description: >-
+  USE WHEN: Provisioning canonical task worktrees, syncing runtime binary SSOT, linking environment junctions, or sealing context manifests.
+  SKIP WHEN: Local development inside existing worktrees or read-only queries without task provisioning.
+metadata:
+  author: "Harness OS Team"
+  tags: ["harness", "task-prep", "worktree", "environment-junctions"]
 ---
 
 # Ops Harness Task & Worktree Preparation (`ops-harness-task-prep`)
+
+## Purpose
+Provision canonical task worktrees, verify active runtime binaries, and seal context manifests.
+
 
 Quy trình chuẩn hóa toàn diện khâu **Chuẩn Bị Môi Trường Thực Thi và Niêm Phong Bối Cảnh** trước khi bàn giao nhiệm vụ cho Tác nhân Thực thi (Fresh Implementing Agent).
 
@@ -20,9 +30,11 @@ Kích hoạt skill này **bắt buộc** mỗi khi:
 
 ## 2. Sáu Bất Biến Bắt Buộc (The 6 Non-Negotiable Invariants)
 
-1. **Định Danh Nhánh Chuẩn (`harness/<TASK_ID>`)**:
-   - Nhánh Git thực thi vòng đời Harness bắt buộc phải có tiền tố `harness/`, cú pháp: `harness/<TASK_ID>`.
-   - Cấm dùng tiền tố `feat/...` hoặc `task/...` để tránh compiled binary `harness-cli` chặn với lỗi `BRANCH_BOUNDARY_VIOLATION`.
+1. **Định Danh Nhánh Chuẩn (`current_branch == contract.branch_name`)**:
+   - Nhánh Git thực thi vòng đời Harness phải khớp chính xác trường `branch_name` trong `task_contract.json` / `worktree_branch` trong manifest:
+     - Với `D:\harness-flow` (task story): `harness/<TASK_ID>`.
+     - Với `D:\nautilus-rust-v2` (Rust Worktree `WT-1..WT-N`): `feat/wt<N>-<slug>` hoặc `harness/<TASK_ID>` theo đúng khai báo trong `task_contract.json`.
+   - Cấm tự ý đổi nhánh khác với `branch_name` đã niêm phong trong `task_contract.json` để tránh lỗi `BRANCH_BOUNDARY_VIOLATION`.
 2. **Đồng Bộ Binary SSOT: Chỉ Sao Chép Duy Nhất Bản Active Mới Nhất**:
    - Tự động phân giải động bản Active từ `harness/config/runtime_registry.yaml` (trường `active_runtime`, hoặc tự động phát hiện bản semantic version cao nhất trong `bin/releases/`).
    - Chỉ copy duy nhất thư mục `bin/releases/$ActiveRuntime/` từ repo gốc sang worktree (bao gồm cả `nautilus-harness-runtime.exe` và `runtime_manifest.json`).

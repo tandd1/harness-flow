@@ -5,6 +5,10 @@
   "description": "High-frequency & systematic trading strategy core, actor lifecycle, indicator calculation, and symbol onboarding for NautilusTrader and R7",
   "author": "Nautilus Quant Team",
   "scopes": [
+    "crates/module-b-strategy-core/**",
+    "crates/module-c-learning-loop/**",
+    "crates/module-e-risk-recon/**",
+    "configs/**",
     "src/v7_refactored/**",
     "src/v11_portfolio/**",
     "tests/v11/**",

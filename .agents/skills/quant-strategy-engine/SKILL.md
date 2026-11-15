@@ -1,6 +1,9 @@
 ---
 name: quant-strategy-engine
-description: NautilusTrader and R7 strategy core: actor lifecycle, bar aggregation, indicator calculation, and exit execution.
+version: "1.0.0"
+description: >-
+  USE WHEN: Implementing or modifying strategy actors, bar aggregation, indicator math, trailing stops, or order execution in module-b-strategy-core or v7/v11 engines.
+  SKIP WHEN: Non-strategy infrastructure, telemetry UI, or database migration tasks.
 ---
 
 # Quant Strategy Engine & Nautilus API (`quant-strategy-engine`)

@@ -1,6 +1,9 @@
 ---
 name: learning-product-orchestration
-description: Decision intelligence: transforms evaluator recommendations and learning feedback into actionable PRDs, specs, and stories.
+version: "1.0.0"
+description: >-
+  USE WHEN: Transforming HSM8 evaluator recommendations (REC-*.json) and learning feedback into formal PRDs, specs, and user stories.
+  SKIP WHEN: Implementing approved code tasks or running routine tests without product specification drafting.
 ---
 
 # HSM8 Decision Intelligence & Product Orchestrator (`learning-product-orchestration`)

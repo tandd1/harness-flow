@@ -4,7 +4,6 @@
   "canonical_rules_root": ".agents/rules",
   "exclude": [],
   "manual_invocation_only": [
-    "ops-harness-task-prep",
     "learning-product-orchestration"
   ],
   "domain_bundles": {

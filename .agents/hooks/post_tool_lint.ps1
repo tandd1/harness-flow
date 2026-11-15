@@ -57,6 +57,27 @@ if ($FilePath.EndsWith(".py")) {
     }
 }
 
+# 1.7 Rust Source Anti-Stub & @doct Header Check (.rs)
+if ($FilePath.EndsWith(".rs")) {
+    $normRs = $FilePath.Replace("\", "/")
+    if ($normRs -match "/crates/[^/]+/src/" -and -not $normRs.EndsWith("arch_doc_sync.rs")) {
+        $rsContent = Get-Content -Path $FilePath -Raw -ErrorAction SilentlyContinue
+        if ($rsContent) {
+            if ($rsContent -match "todo!\(\)|unimplemented!\(\)|//\s*(TODO|FIXME|STUB|PLACEHOLDER)") {
+                Write-Error "[VIOLATION: RUST_STUB_SLOP] Forbidden stub/todo marker detected in '$FilePath' (DO-178C DAL-A)."
+                exit 2
+            }
+            foreach ($reqTag in @("@module:", "@pillar:", "@icd_layers:", "@python_origin:", "@q1_owner:", "@q2_coupling:", "@q3_bounds:", "@q4_test:")) {
+                if ($rsContent -notmatch [regex]::Escape($reqTag)) {
+                    Write-Error "[VIOLATION: MISSING_DOCT_TAG] Required header tag '$reqTag' missing in '$FilePath'."
+                    exit 3
+                }
+            }
+            Write-Host "[POST_LINT_PASS] Rust DO-178C anti-stub & 8 @doct header check passed for '$FilePath'."
+        }
+    }
+}
+
 # 2. Graphify Knowledge Graph Freshness Check
 $repoRoot = (Get-Item $PSScriptRoot).Parent.Parent.FullName
 $graphifyOut = Join-Path $repoRoot "graphify-out"

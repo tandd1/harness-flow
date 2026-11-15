@@ -1,6 +1,9 @@
 ---
 name: platform-aerospace-assurance
-description: Aerospace safety assurance: hazard analysis, fault containment zones, fail-closed boundaries, and architecture review.
+version: "1.0.0"
+description: >-
+  USE WHEN: Performing DO-178C / STPA hazard analysis, fault containment zone verification, 5-layer ICD fail-closed boundary reviews, or architectural impact audits across crates/** and harness/**.
+  SKIP WHEN: Trivial documentation formatting with zero impact on safety-critical code or ICD contracts.
 ---
 
 # Aerospace Safety Assurance & Architecture Review (`platform-aerospace-assurance`)

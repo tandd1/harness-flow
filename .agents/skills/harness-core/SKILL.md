@@ -1,6 +1,9 @@
 ---
 name: harness-core
-description: Harness OS lifecycle management: runner, completion gates, release packaging, and resume continuity.
+version: "1.0.0"
+description: >-
+  USE WHEN: Executing Harness OS lifecycle commands, completion gate verification, NRH release packaging, or resume card maintenance.
+  SKIP WHEN: Normal read-only exploration without running Harness CLI or packaging release binaries.
 ---
 
 # Harness Core Lifecycle Engine (`harness-core`)

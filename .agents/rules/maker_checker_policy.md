@@ -21,4 +21,6 @@ At the end of every Worktree/Milestone (`--pipeline <WT-X>` Pass 1 & Pass 2), wr
    - **Part 3 (`Token & Context Telemetry`)**: Report `C_h`, `S_churn` (`File Churn = 1x`), Parallel Reads (`<= 800` lines), Command Batching, and next-milestone token optimizations.
    - **Part 4 (`Learning Loop, Audit Loop & MCP Sync`)**: Confirm lesson IDs (`L-XXX`) and MCP memory keys written.
 2. **Sync Intra-Project Learning & Handover Ledgers**: Ensure new `## [LESSON_CANDIDATES]` from `TRACE_WT<X>.md` are synced to `docs/traces/ENGINEERING_LESSONS_LEDGER.md` and `docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md` across `<PROJECT_ROOT>` and all `<PROJECT_ROOT>\.worktrees\wt*`.
-3. **Record Snapshot in CloudHarness MCP**: Call `memories_write` (`wt<X>-<slug>-sealed-ledger`) on `cloud-harness` MCP (`workspaceId: "ws_local_O-gbqaHP-nZH2YNSf78tpu_kSxcE9hcP"`).
+3. **Record Snapshot in CloudHarness MCP & Mandatory Skill Routing**:
+   - Call `memories_write` (`wt<X>-<slug>-sealed-ledger`) on `cloud-harness` MCP (`workspaceId: "ws_local_bvP7Sv9RZkFsxNjV5F495YOR3k7P9xBo"` for `D:\nautilus-rust-v2`, or `"ws_local_vuWNoL4kclYpJtHhddYUQtQ3UOmUpwy4"` for `D:\harness-flow`).
+   - **Mandatory Pre-Execution Skill Routing (`RC-01`)**: Before mutating `crates/**`, `sql/**`, or `configs/**` in any worktree (`WT-1..WT-N`), the Maker MUST read `.agents/skills/rust-aerospace-porting/SKILL.md` (and `D:\harness-flow\.agents\skills\platform-test-audit\SKILL.md` when authoring tests) and validate `task_contract.json.task_id == <WT-X>` without self-mutating `task_contract.json`.

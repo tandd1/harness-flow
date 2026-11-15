@@ -1,6 +1,9 @@
 ---
 name: platform-infra-readiness
-description: Platform infrastructure readiness: container triage, data pipeline validation, secret detection, and configuration management.
+version: "1.0.0"
+description: >-
+  USE WHEN: Triaging Docker container logs, verifying PostgreSQL/TimescaleDB/Redis readiness, scanning for secrets, or managing environment configs.
+  SKIP WHEN: Pure in-memory unit logic without container, database, or environment configuration interaction.
 ---
 
 # Platform Infrastructure & Data Pipeline Readiness (`platform-infra-readiness`)
