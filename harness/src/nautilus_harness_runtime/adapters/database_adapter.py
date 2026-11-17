@@ -14,6 +14,18 @@ class DatabaseAdapter:
         query_lower = query.lower()
         is_mutation = any(kw in query_lower for kw in mutation_keywords)
         
+        if not is_mutation:
+            # Anti-Freeze & Large Data Guard: block unconstrained full-table scans
+            if "select" in query_lower and "*" in query_lower:
+                is_metadata_query = any(m in query_lower for m in ["information_schema", "pg_catalog", "pg_tables", "pg_indexes", "sqlite_master", "pragma"])
+                has_limit_or_filter = any(w in query_lower for w in ["limit", "where", "group by", "having"])
+                if not is_metadata_query and not has_limit_or_filter:
+                    from nautilus_harness_runtime.errors import PolicyViolationError
+                    raise PolicyViolationError(
+                        f"UNCONSTRAINED_TABLE_SCAN_PROHIBITED: Full table scans ('SELECT *') without LIMIT or WHERE are prohibited to prevent database hangs and token exhaustion. Use information_schema for metadata/columns inspection or specify 'LIMIT 5'. Query: '{query[:100]}...'",
+                        "UNCONSTRAINED_TABLE_SCAN_PROHIBITED"
+                    )
+
         if is_mutation:
             env_test = os.getenv("HARNESS_TEST_DATABASE") == "true"
             
@@ -63,6 +75,8 @@ class DatabaseAdapter:
         )
         conn.autocommit = True
         cur = conn.cursor()
+        if not is_mutation:
+            cur.execute("SET statement_timeout = 3000;")
         if params:
             cur.execute(query, params)
         else:

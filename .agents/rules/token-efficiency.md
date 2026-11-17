@@ -24,6 +24,9 @@ When spawned in Phase 4 of `ops-harness-orchestrate`, the C3 Arbiter MUST comple
 - **Large Data/Schema/Doc Guard (`.sql`, `.json`, `.jsonl`, `.yaml`, `.csv`, `.lock` > 16 KB)**:
   - NEVER read entire large `.sql`, `.json`, or `.yaml` files (>250 lines, or >150 lines when Context $\ge 60\%$) directly into the Main Context (enforced by `context-meter-and-file-guard` in `~/.gemini/config/hooks.json`).
   - Use structural skeleton queries (`Select-String -Pattern "^CREATE (TABLE|VIEW)"` for SQL, top-level keys/`[0]` sample for JSON, or `^#{1,3} ` headings for Markdown), pass bounded `StartLine`/`EndLine` ($\le 150$ lines), or delegate broad file scans to `invoke_subagent(TypeName="research", Model="flash")`.
+- **Live Database Inspection & Anti-Freeze Guard (Metadata-Only)**:
+  - NEVER execute unconstrained full-table queries (`SELECT *` without narrow `WHERE` or `LIMIT <= 5`) against live DBs (Postgres, Timescale, SQLite).
+  - When inspecting databases, ONLY query schema delta/metadata (`information_schema.columns`, `information_schema.table_constraints`, `pg_catalog`, `PRAGMA table_info`) or take minimal samples (`LIMIT <= 5`) with a strict `statement_timeout <= 3s` to prevent process hangs, lock contention, and context explosions.
 - **CodeGraph First**: Use `codegraph_explore` to retrieve symbol definitions and call paths in one call instead of iterative `grep` + `read_file` chains.
 
 ## 4. Command Batching & Pipeline-First Execution

@@ -90,3 +90,34 @@ def test_db_permission_diff_verify_public_grants():
         code, out, err = exec_service._execute_stage_logic("db_permission_diff_verify", {}, Path("dummy"))
         assert code == 1
         assert "PUBLIC_GRANTS_VIOLATION" in err
+
+
+def test_unconstrained_select_star_prohibited():
+    from nautilus_harness_runtime.adapters.database_adapter import DatabaseAdapter
+    from nautilus_harness_runtime.errors import PolicyViolationError
+
+    adapter = DatabaseAdapter()
+    with pytest.raises(PolicyViolationError) as exc_info:
+        adapter.execute_query("os_services_v2_test", "SELECT * FROM ticks")
+    assert "UNCONSTRAINED_TABLE_SCAN_PROHIBITED" in str(exc_info.value)
+
+
+def test_metadata_and_constrained_query_allowed():
+    from unittest.mock import patch, MagicMock
+    from nautilus_harness_runtime.adapters.database_adapter import DatabaseAdapter
+
+    adapter = DatabaseAdapter()
+    mock_conn = MagicMock()
+    mock_cur = MagicMock()
+    mock_conn.cursor.return_value = mock_cur
+    mock_cur.description = [("col",)]
+    mock_cur.fetchall.return_value = [("val",)]
+
+    with patch("psycopg2.connect", return_value=mock_conn):
+        # 1. Metadata query with SELECT * should be allowed
+        res1 = adapter.execute_query("os_services_v2_test", "SELECT * FROM information_schema.tables")
+        assert res1 == [("val",)]
+
+        # 2. Query with LIMIT should be allowed
+        res2 = adapter.execute_query("os_services_v2_test", "SELECT * FROM ticks LIMIT 5")
+        assert res2 == [("val",)]
