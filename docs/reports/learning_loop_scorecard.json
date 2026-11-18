@@ -2,9 +2,9 @@
   "plane_owner": "TARGET_PROJECT",
   "repository_root": "D:/harness-flow",
   "ledger_file": "docs/traces/ENGINEERING_LESSONS_LEDGER.md",
-  "total_lessons_count": 17,
-  "average_score": 91.76,
-  "tier_a_hardened_count": 17,
+  "total_lessons_count": 18,
+  "average_score": 91.94,
+  "tier_a_hardened_count": 18,
   "open_escalations_or_defects": 0,
   "loop_status": "EXEMPLARY_SSOT",
   "lessons": [
@@ -170,6 +170,16 @@
     },
     {
       "lesson_id": "L-017",
+      "scope": "[ALL]",
+      "root_cause_score": 25,
+      "actionable_guard_score": 20,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 95,
+      "grade_tier": "TIER_A_HARDENED"
+    },
+    {
+      "lesson_id": "L-062",
       "scope": "[ALL]",
       "root_cause_score": 25,
       "actionable_guard_score": 20,

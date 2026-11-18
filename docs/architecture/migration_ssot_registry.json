@@ -133,9 +133,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 5156,
-    "executable_code_lines": 4498,
-    "safety_guard_count": 41,
+    "total_lines": 5756,
+    "executable_code_lines": 5019,
+    "safety_guard_count": 47,
     "stub_violation_count": 2,
     "protecting_test_target": "crates/nautilus-rust-node/tests/living_doct_gate.rs::test_living_architecture_doct_integrity",
     "test_assertion_count": 0,
@@ -216,331 +216,391 @@
       {
         "kind": "const",
         "name": "ALLOWED_DOCS_SUBDIRS",
-        "line": 54,
+        "line": 55,
         "doc_summary": "Allowed canonical subdirectories inside `D:\\nautilus-rust-v2\\docs\\`."
       },
       {
         "kind": "const",
         "name": "EXIT_SUCCESS",
-        "line": 65,
+        "line": 66,
         "doc_summary": "Standard Process Exit Codes for Interactive Halt Gate & Harness Automation"
       },
       {
         "kind": "const",
         "name": "EXIT_HARD_FAILURE",
-        "line": 67,
+        "line": 68,
         "doc_summary": "Process encountered an irrecoverable fatal error or violation."
       },
       {
         "kind": "const",
         "name": "EXIT_AWAITING_OWNER_INPUT",
-        "line": 69,
+        "line": 70,
         "doc_summary": "Process halted on one of the 4 Red Lines, requiring human Owner review and guidance."
       },
       {
         "kind": "struct",
         "name": "SymbolMetadata",
-        "line": 73,
+        "line": 74,
         "doc_summary": "Extracted metadata for a single public Rust symbol (`pub struct`, `pub enum`, `pub fn`, `pub const`)."
       },
       {
         "kind": "struct",
         "name": "LegacyPythonOriginEvidence",
-        "line": 86,
+        "line": 87,
         "doc_summary": "Physical evidence extracted directly from a legacy Python file in `D:\\nautilus-v2`."
       },
       {
         "kind": "struct",
         "name": "RustFileDoctRecord",
-        "line": 101,
+        "line": 102,
         "doc_summary": "Extracted architectural Doct & DO-178C RTM record for a single `.rs` source file."
       },
       {
         "kind": "struct",
         "name": "LivingAtlasStatusReport",
-        "line": 132,
+        "line": 133,
         "doc_summary": "Complete machine-readable status report emitted to `docs/architecture/living_atlas_status.json`."
       },
       {
         "kind": "fn",
         "name": "compute_fnv1a64_hex",
-        "line": 164,
+        "line": 165,
         "doc_summary": "Computes a deterministic 64-bit FNV-1a hash formatted as a 16-char hex string."
       },
       {
         "kind": "fn",
         "name": "encode_hex",
-        "line": 174,
+        "line": 175,
         "doc_summary": "Encodes arbitrary bytes into a lowercase hexadecimal string."
       },
       {
         "kind": "fn",
         "name": "decode_hex",
-        "line": 183,
+        "line": 184,
         "doc_summary": "Decodes an even-length hexadecimal string into raw bytes."
       },
       {
         "kind": "fn",
         "name": "decode_hex_fixed_8",
-        "line": 198,
+        "line": 199,
         "doc_summary": "Decodes an 8-byte hexadecimal string into a fixed 8-element byte array."
       },
       {
         "kind": "fn",
         "name": "compute_sha256_hex",
-        "line": 208,
+        "line": 209,
         "doc_summary": "Computes a standard SHA-256 digest formatted as a 64-character lowercase hexadecimal string."
       },
       {
         "kind": "struct",
         "name": "VaultSecretEntry",
-        "line": 317,
+        "line": 318,
         "doc_summary": "An individual encrypted secret entry in AK Vault."
       },
       {
         "kind": "struct",
         "name": "VaultStoreFile",
-        "line": 328,
+        "line": 329,
         "doc_summary": "Representation of the Master Vault file (`D:\\vault\\vault.enc`)."
       },
       {
         "kind": "fn",
         "name": "derive_vault_master_key",
-        "line": 335,
+        "line": 336,
         "doc_summary": "Derives the 256-bit Master Key for ChaCha20 from host and user identity."
       },
       {
         "kind": "fn",
+        "name": "derive_nonce",
+        "line": 366,
+        "doc_summary": "Derives a 96-bit nonce for a specific secret key name and salt."
+      },
+      {
+        "kind": "fn",
+        "name": "mask_secret_hint",
+        "line": 377,
+        "doc_summary": "Mask an arbitrary secret value into a safe human-readable hint (e.g. `po***rd`)."
+      },
+      {
+        "kind": "fn",
+        "name": "get_vault_timestamp",
+        "line": 389,
+        "doc_summary": "Computes an ISO-8601-like timestamp formatted as `timestamp-<epoch_secs>`."
+      },
+      {
+        "kind": "fn",
+        "name": "encrypt_vault_secret",
+        "line": 398,
+        "doc_summary": "Encrypts a plaintext secret string using ChaCha20 and generates an FNV1a-64 MAC."
+      },
+      {
+        "kind": "fn",
+        "name": "load_vault_store",
+        "line": 430,
+        "doc_summary": "Loads the vault store from disk or initializes an empty vault representation."
+      },
+      {
+        "kind": "fn",
+        "name": "save_vault_store",
+        "line": 446,
+        "doc_summary": "Atomically persists the vault store file to disk."
+      },
+      {
+        "kind": "fn",
+        "name": "set_vault_secret",
+        "line": 458,
+        "doc_summary": "Encrypts and saves a named secret into the specified vault store file."
+      },
+      {
+        "kind": "fn",
+        "name": "read_all_vault_secrets",
+        "line": 473,
+        "doc_summary": "Decrypts all secrets in the vault store file into a plaintext map."
+      },
+      {
+        "kind": "fn",
+        "name": "resolve_vault_path",
+        "line": 508,
+        "doc_summary": "Resolves the canonical vault store path (`D:\\vault\\vault.enc` by default or via `--vault-path` / `HARNESS_VAULT_PATH`)."
+      },
+      {
+        "kind": "fn",
+        "name": "handle_vault_cli_commands",
+        "line": 529,
+        "doc_summary": "Handles the 5 AK Vault CLI commands:"
+      },
+      {
+        "kind": "fn",
         "name": "read_vault_secret",
-        "line": 360,
+        "line": 688,
         "doc_summary": "Reads and decrypts a specific secret entry from the central AK Vault file."
       },
       {
         "kind": "fn",
         "name": "resolve_owner_public_key_and_pin",
-        "line": 399,
+        "line": 728,
         "doc_summary": "Resolves the trusted Owner Public Key, validating its SHA-256 fingerprint against Master Vault PIN."
       },
       {
         "kind": "fn",
         "name": "resolve_or_create_owner_signature",
-        "line": 468,
+        "line": 797,
         "doc_summary": "Resolves or signs the canonical approval payload with Ed25519 (or validates `--signature-hex`)."
       },
       {
         "kind": "fn",
         "name": "classify_file_taxonomy_scope",
-        "line": 779,
+        "line": 1107,
         "doc_summary": "Classifies a Rust file into its canonical pipeline layer and Filter/Gate execution order."
       },
       {
         "kind": "struct",
         "name": "WorktreeHarnessCardState",
-        "line": 1811,
+        "line": 2139,
         "doc_summary": "Canonical definition of one Worktree Execution Card (`WT-1` .. `WT-6`) in the 8-Stage Harness Pipeline."
       },
       {
         "kind": "struct",
         "name": "DefectRegistryEntry",
-        "line": 1838,
+        "line": 2166,
         "doc_summary": "Defect / Bug entry persisted in `docs/reports/defect_and_bug_registry.json`."
       },
       {
         "kind": "struct",
         "name": "DbTestCanaryReceipt",
-        "line": 1857,
+        "line": 2185,
         "doc_summary": "DBTest Canary & SQL Schema Parity Receipt emitted by `--dbtest-verify <WT-X>`."
       },
       {
         "kind": "struct",
         "name": "CiCdAttestationReceipt",
-        "line": 1882,
+        "line": 2210,
         "doc_summary": "Git CI/CD Attestation Receipt emitted by `--cicd-verify <WT-X>`."
       },
       {
         "kind": "struct",
         "name": "RustRuntimeRegistry",
-        "line": 1903,
+        "line": 2231,
         "doc_summary": "Global Rust Runtime Registry stored in `D:\\harness-flow\\harness\\config\\rust_runtime_registry.json`."
       },
       {
         "kind": "struct",
         "name": "ProjectRuntimePin",
-        "line": 1915,
+        "line": 2243,
         "doc_summary": "Per-project version pin stored in `<PROJECT>\\configs\\runtime\\runtime_registry.json` (~1 KB)."
       },
       {
         "kind": "struct",
         "name": "RustBinaryReleaseManifest",
-        "line": 1926,
+        "line": 2254,
         "doc_summary": "Detailed release manifest for SLSA Level 3 provenance."
       },
       {
         "kind": "struct",
         "name": "WatchdogCognitiveReport",
-        "line": 1939,
+        "line": 2267,
         "doc_summary": "Cognitive contamination report emitted by `--watchdog-check <WT-X>`."
       },
       {
         "kind": "struct",
         "name": "SettledStateCard",
-        "line": 1958,
+        "line": 2286,
         "doc_summary": "Compact settled state card emitted before/after `/compact` (<= 2048 bytes)."
       },
       {
         "kind": "struct",
         "name": "AerrCheckpoint",
-        "line": 1971,
+        "line": 2299,
         "doc_summary": "Circuit-breaker AERR checkpoint emitted when C_h >= 0.75 (<= 2048 bytes)."
       },
       {
         "kind": "struct",
         "name": "LessonScoreItem",
-        "line": 1988,
+        "line": 2316,
         "doc_summary": "Quantitative evaluation of a single engineering or Harness OS lesson (0..100 points)."
       },
       {
         "kind": "struct",
         "name": "LearningLoopScorecard",
-        "line": 2010,
+        "line": 2338,
         "doc_summary": "Machine-generated Learning Loop Scorecard emitted to `docs/reports/learning_loop_scorecard.json` (Project)"
       },
       {
         "kind": "fn",
         "name": "score_single_lesson_row",
-        "line": 2032,
+        "line": 2360,
         "doc_summary": "Evaluates a single Markdown table row from a Lessons Ledger on the 4x25=100 point rubric."
       },
       {
         "kind": "fn",
         "name": "count_open_harness_escalations",
-        "line": 2123,
+        "line": 2451,
         "doc_summary": "Counts open `OPEN_NEEDS_HARNESS_BUILD` tickets in `D:\\harness-flow\\docs\\traces\\HARNESS_INBOX_ESCALATIONS.md`."
       },
       {
         "kind": "fn",
         "name": "append_harness_escalation_ticket",
-        "line": 2139,
+        "line": 2467,
         "doc_summary": "Appends a new Harness escalation ticket into `D:\\harness-flow\\docs\\traces\\HARNESS_INBOX_ESCALATIONS.md`."
       },
       {
         "kind": "fn",
         "name": "resolve_all_open_harness_escalations",
-        "line": 2168,
+        "line": 2496,
         "doc_summary": "Marks all `OPEN_NEEDS_HARNESS_BUILD` or `PENDING_EXECUTION_` tickets in `HARNESS_INBOX_ESCALATIONS.md` as `RESOLVED_BY_<release_id>`."
       },
       {
         "kind": "fn",
         "name": "evaluate_and_save_learning_scorecards",
-        "line": 2207,
+        "line": 2535,
         "doc_summary": "Evaluates and writes independent Learning Loop Scorecards (`0..100` rubric) for both `D:\\harness-flow` and the target project."
       },
       {
         "kind": "fn",
         "name": "find_latest_transcript",
-        "line": 2321,
+        "line": 2651,
         "doc_summary": "Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders."
       },
       {
         "kind": "fn",
         "name": "resolve_project_main_root",
-        "line": 2366,
+        "line": 2696,
         "doc_summary": "Resolves the main project root if `repo_root` is inside `.worktrees/<wt_name>`."
       },
       {
         "kind": "fn",
         "name": "collect_intra_project_targets",
-        "line": 2378,
+        "line": 2708,
         "doc_summary": "Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization."
       },
       {
         "kind": "fn",
         "name": "ensure_runtime_binary_auto_synced",
-        "line": 2410,
+        "line": 2740,
         "doc_summary": "Ensures the local repository and all worktrees have synchronized version pins (< 5ms)."
       },
       {
         "kind": "fn",
         "name": "push_runtime_to_project",
-        "line": 2464,
+        "line": 2794,
         "doc_summary": "Pushes runtime version pin (`.agents/harness_runtime_lock.json`) and release manifest into a project and all its worktrees."
       },
       {
         "kind": "fn",
         "name": "verify_candidate_diff_and_halt_gates",
-        "line": 2513,
+        "line": 2843,
         "doc_summary": "Interactive Halt Gate: Verifies that working tree modifications do NOT violate the 4 Red Lines."
       },
       {
         "kind": "fn",
         "name": "sync_governance_to_all_projects",
-        "line": 2650,
+        "line": 2980,
         "doc_summary": "Synchronizes AGENTS.md 4 Red Lines, maker_checker_policy.md, and task_contract schemas"
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 2823,
+        "line": 3154,
         "doc_summary": "Builds release binary strictly from `D:\\harness-flow`, packages into Central Vault, and auto-pushes across projects."
       },
       {
         "kind": "fn",
         "name": "execute_watchdog_check",
-        "line": 3013,
+        "line": 3344,
         "doc_summary": "Executes `--watchdog-check <WT-X>`: scans transcript.jsonl and assesses cognitive contamination C_h."
       },
       {
         "kind": "fn",
         "name": "audit_code_hygiene_and_safety_boundaries",
-        "line": 3345,
+        "line": 3676,
         "doc_summary": "Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), Anti-Patchwork (TODO/FIXME), GAP-08, and 4-Layer Boundary."
       },
       {
         "kind": "fn",
         "name": "audit_observability_telemetry",
-        "line": 3456,
+        "line": 3788,
         "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity."
       },
       {
         "kind": "fn",
         "name": "audit_worktree_maturity_and_trace",
-        "line": 3497,
+        "line": 3829,
         "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections."
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 3549,
+        "line": 3881,
         "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md` and appends new `L-XXX` entries to `ENGINEERING_LESSONS_LEDGER.md` and `NEXT_AGENT_HANDOVER_BRIEF.md` across repositories."
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 3764,
+        "line": 4096,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP."
       },
       {
         "kind": "fn",
         "name": "execute_pipeline_ssot",
-        "line": 3777,
+        "line": 4109,
         "doc_summary": "Coordinates the Single-Flow SSOT Pipeline (`--pipeline <WT-X>`) as a deterministic 2-Pass State Machine."
       },
       {
         "kind": "fn",
         "name": "default_worktree_cards",
-        "line": 4027,
+        "line": 4369,
         "doc_summary": "Returns the default 6 Worktree cards (`WT-1` .. `WT-6`) with their canonical `requires_db_test` flags."
       },
       {
         "kind": "fn",
         "name": "execute_dbtest_verification",
-        "line": 4171,
+        "line": 4513,
         "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
       },
       {
         "kind": "fn",
         "name": "execute_cicd_verification",
-        "line": 4296,
+        "line": 4773,
         "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
       }
     ],
@@ -554,7 +614,10 @@
       "test_owner_ed25519_tampered_payload_rejected",
       "test_owner_ed25519_wrong_key_rejected",
       "test_owner_public_key_pin_mismatch_fails_closed",
-      "test_owner_vault_chacha20_pin_extraction"
+      "test_owner_vault_chacha20_pin_extraction",
+      "test_vault_mask_secret_hint",
+      "test_vault_nonce_derivation_determinism",
+      "test_vault_encrypt_decrypt_roundtrip"
     ]
   }
 ]

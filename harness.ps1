@@ -412,6 +412,14 @@ if ($CliArgs.Count -gt 0 -and $CliArgs[0] -eq "orca-sync") {
     exit $LASTEXITCODE
 }
 
+# Bidirectional Spec Sync interceptor (ISSUE #170 / SPEC_08)
+if ($CliArgs.Count -gt 0 -and $CliArgs[0] -eq "sync-spec") {
+    $syncSpecScript = Join-Path $RepoRoot "scripts\sync_spec_worktree.py"
+    $remaining = @($CliArgs | Select-Object -Skip 1)
+    & $PyExe $syncSpecScript @remaining
+    exit $LASTEXITCODE
+}
+
 $PrimarySubcmd = ($CliArgs | Where-Object { $_ -and (-not $_.StartsWith("-")) } | Select-Object -First 1)
 
 # Accelerated Worktree Dispatch Subcommand (SPEC_02 & PLAN_03)
@@ -434,6 +442,13 @@ if ($PrimarySubcmd -in @("doctor", "prepare", "cycle", "close", "complete", "sco
                 $taskArg = $CliArgs[$i + 1]
                 break
             }
+        }
+        # Auto-sync specs between Main and Worktree before lifecycle transition (ISSUE #170 / SPEC_08)
+        $syncSpecScript = Join-Path $RepoRoot "scripts\sync_spec_worktree.py"
+        if (Test-Path $syncSpecScript) {
+            $syncArgs = @($syncSpecScript)
+            if ($taskArg) { $syncArgs += @("--task", $taskArg) }
+            & $PyExe @syncArgs 2>$null | Out-Null
         }
         $pySyncCode = @"
 import hashlib, json, subprocess

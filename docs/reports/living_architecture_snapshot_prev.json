@@ -15,8 +15,8 @@
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_1_SKELETON_BASELINE",
-      "executable_code_lines": 4498,
-      "safety_guard_count": 41,
+      "executable_code_lines": 5019,
+      "safety_guard_count": 47,
       "test_assertion_count": 0
     }
   }

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Unified End-to-End Git & Task Workflow Runner for Nautilus Harness OS.
 .DESCRIPTION
@@ -94,12 +94,24 @@ function Assert-GitWorkingTreeCleanAndSynced {
     
     $statusOutput = (git -C $RepoDirectory status --porcelain 2>$null)
     $trackedChanges = @()
+    $untrackedSpecs = @()
     if ($statusOutput) {
         foreach ($line in ($statusOutput -split "`r?`n")) {
-            if ($line -and -not $line.Trim().StartsWith("??")) {
-                $trackedChanges += $line.Trim()
+            if ($line) {
+                if ($line.Trim().StartsWith("??")) {
+                    $uFile = $line.Trim().Substring(2).Trim()
+                    if ($uFile -match '(?i)^docs[\\/](?:specs|plans|stories)[\\/]') {
+                        $untrackedSpecs += $uFile
+                    }
+                } else {
+                    $trackedChanges += $line.Trim()
+                }
             }
         }
+    }
+
+    if ($untrackedSpecs.Count -gt 0) {
+        Write-Host "[Git Hygiene] Detected $($untrackedSpecs.Count) untracked specification draft(s) in docs/ — will auto-synchronize to worktree." -ForegroundColor Cyan
     }
 
     if ($trackedChanges.Count -gt 0) {
@@ -298,6 +310,15 @@ foreach ($legacyName in @("harness-cli.exe", "nautilus-harness-runtime.exe")) {
 $orcaCmd = Get-Command orca -ErrorAction SilentlyContinue
 if ($orcaCmd -and $orcaCmd.Source) {
     try { & $orcaCmd.Source worktree set --worktree "$WorktreeDir" --parent-worktree "$RepoRoot" 2>$null | Out-Null } catch {}
+}
+
+# Synchronize Specs & Plans into Worktree (ISSUE #170 / SPEC_08)
+$syncSpecScript = Join-Path $RepoRoot "scripts\sync_spec_worktree.py"
+if (Test-Path $syncSpecScript) {
+    Write-Host "[Flow Step 3.5] Inheriting & Synchronizing Specs into Worktree..." -ForegroundColor Cyan
+    try {
+        & python $syncSpecScript --worktree $WorktreeDir --direction to-worktree 2>$null | Out-Null
+    } catch {}
 }
 
 # Seal Context Manifest inside Worktree

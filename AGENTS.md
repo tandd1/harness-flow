@@ -8,6 +8,10 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
 1. **Root Security and Safety Invariants** (Immutable).
 2. **Authorized Task Contract and Command Manifest** (`task_contract.json`, `command_manifest.yaml`).
 3. **Approved Technical Specifications & Implementation Plans** (`docs/specs/`, `docs/plans/`, `docs/architecture/`, `docs/decisions/`, `docs/traces/`, `docs/reports/`).
+   - **1:1 Spec ⟷ Plan Symmetric Naming Invariant**: Every Specification and Implementation Plan MUST be placed in `docs/specs/` and `docs/plans/` and share the **exact same identifier `<ID>` and `<TOPIC>`**:
+     - Numbered milestone pair: `docs/specs/SPEC_<NN>_<TOPIC>.md` ⟷ `docs/plans/PLAN_<NN>_<TOPIC>.md` (where `<NN> = max(existing_SPEC_NN, existing_PLAN_NN) + 1`, never allowing `SPEC_NN` and `PLAN_MM` numbers to diverge).
+     - Worktree / Escalation pair: `docs/specs/SPEC_<WT_OR_ESC_ID>_<TOPIC>.md` ⟷ `docs/plans/PLAN_<WT_OR_ESC_ID>_<TOPIC>.md` (e.g., `SPEC_WT19_<TOPIC>.md` ⟷ `PLAN_WT19_<TOPIC>.md`).
+   - **Canonical Short Trace Syntax**: `docs/traces/TRACE_<WT_ID>.md` (e.g., `docs/traces/TRACE_WT25.md`) is mandatory. It MUST contain all 6 standard DO-178C blocks (`[DECISIONS]`, `[DEFECTS_AND_BUGS_FIXED]`, `[EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]`, `[FRICTION_TAGS]`, `[LESSON_CANDIDATES]`, `[ACCOUNTABILITY_FOOTER]`) for automated Harness OS recognition.
 4. **Architecture Decisions & Registries** (ADRs, `phase_registry.md`, strategy registries).
 5. **Issues, Stories, Playbooks & Notes**.
 *Lower artifacts MUST NOT weaken higher invariants. On unresolvable conflict, report `AMBIGUOUS_PEER_CONFLICT`.*
@@ -39,9 +43,12 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
   1. `harness.cmd start --issue <ID> --title "<T>" --risk-lane <lane> --objective "<OBJ>"`
   2. `harness.cmd analyze --issue <ID>` & `harness.cmd specify --issue <ID>`
   3. Bounded implementation within `allowed_paths` -> candidate commit clean to Git HEAD.
-  4. `harness.cmd prepare --task <TASK_ID>`
+  4. `harness.cmd prepare --task <TASK_ID>` (Enforces Card Invariant: Worktree Card registered in `docs/reports/worktree_harness_state.json`; auto-onboarded by `NRH-1.2.12+`).
   5. `harness.cmd --non-interactive cycle --task <TASK_ID> --until READY_FOR_OWNER_REVIEW`
-  6. **2PC Close**: `close --action prepare` -> **MAKER STOP (`[AWAITING_OWNER_APPROVAL]`)** -> Owner signs via `python scripts/sign_approval.py --task <TASK_ID>` -> `close --action seal`
+  6. **2PC Close & Pre-Sign Dry-Run (`L-062`)**:
+     - Agent MUST execute `close --action prepare` (or `harness-cli --close-prepare <WT_ID>`) successfully displaying `🛑 [AWAITING_OWNER_APPROVAL]`. Never notify Owner to sign prior to a successful dry-run!
+     - Once confirmed, prompt Owner to sign via `python scripts/sign_approval.py --task <TASK_ID>` (or `\vault\sign <WT_ID>`).
+     - Agent executes `close --action seal` (or `harness-cli --complete-seal <WT_ID>`).
   7. `harness.cmd --non-interactive complete --task <TASK_ID> --run-id <RUN_ID> --outcome completed`
   8. `harness.cmd score-trace --task <TASK_ID>` & `python tools/harness/import_trace.py docs/Traces/<TRACE>.md`
 
@@ -55,12 +62,27 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
 - **`D:\nautilus-v2`**: Frozen Python/Cython 1.228.0 baseline (**Zero-Touch Read-Only Reference** during Rust migration).
 - **`D:\nautilus-rust-v2`**: 100% Pure-Rust execution workspace (`0` `.py` files, `0` `harness/` directories). Whenever orchestrating or verifying tasks targeting `D:\nautilus-rust-v2`, agents MUST obey [`D:\nautilus-rust-v2\AGENTS.md`](file:///D:/nautilus-rust-v2/AGENTS.md) and [`D:\nautilus-rust-v2\.agents\rules\living-architecture-doct.md`](file:///D:/nautilus-rust-v2/.agents/rules/living-architecture-doct.md), including running `cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --sync --verify` and resolving any `🚨 [AGENT_DOCT_ACTION_REQUIRED]` directives before task closure.
 
-## 7. Zero Silent Assumptions & Interactive Halt Protocol (The 4 Red Lines)
-Whenever an agent encounters any of the following 4 conditions, it MUST immediately **HALT execution** and prompt the User/Owner (via `ask_question` or interactive prompt with a structured Friction Log) rather than attempting silent self-healing or unprompted actions:
+## 7. Zero Silent Assumptions & Interactive Halt Protocol (The 5 Red Lines)
+Whenever an agent encounters any of the following 5 conditions, it MUST immediately **HALT execution** and prompt the User/Owner (via `ask_question` or interactive prompt with a structured Friction Log) rather than attempting silent self-healing or unprompted actions:
 1. **Scope Expansion (No Unapproved Release Builds)**: Bounded exclusively to crate code and unit tests within `task_contract.json.allowed_paths`. Never execute `cargo build --release`, package release binaries (`NRH-*`), or touch cross-crate code without explicit Owner authorization.
 2. **Test Mutation (Pre-Existing Tests Are Invariant)**: Never mutate assertions, remove tests, or weaken verification checks in existing suites to force a pass. On conflict, HALT and report the exact environmental/configuration conflict for Owner decision.
 3. **Gate/Doct Architecture Violation (Stop on First Breach)**: On the very first Living Doct or taxonomy rejection, HALT immediately. Analyze root cause and present 2 standard structural/naming alternatives to the Owner rather than trial-and-error renaming.
 4. **1-Fail Rule on Compilation/Testing**: Permitted at most ONE (1) rapid attempt for basic syntax fixes. If the second attempt fails or the error is architectural/logic, HALT immediately, emit a Friction Log, and request guidance.
+5. **Anti-Hallucinated Spec & Worktree Spec Invariant**: Never reconstruct, hallucinate, or rewrite a Spec or Plan solely based on branch names or directory names. If a worktree lacks the expected spec or if requirements appear missing: HALT immediately, run `.\harness.cmd sync-spec`, verify parent repository untracked files and session history, and prompt the Owner. Branch names are not specs; claims are not evidence.
+
+## 8. Bidirectional Spec Sync Invariant & Concurrent Thinking Protection
+Whenever the User or Agent requests to update or synchronize specs/plans ("cập nhật và đồng bộ spec/plan"):
+- The Agent **MUST** synchronize BOTH Main and Worktree via `.\harness.cmd sync-spec` (or `python scripts/sync_spec_worktree.py`).
+- Never update only one side and leave the other stale.
+- **Additive-Only Union Rule**: All requirements, analysis points, and checklist items from both Main and Worktree must be merged into the unified SSOT document. Deleting requirements without explicit Owner cancellation is strictly prohibited.
+- Before Station 5 closure (`close --action prepare`), the Agent must verify that all checklist items in `CHECKLIST.md` or the spec are accounted for.
+
+## 9. The 4 Invariant Worktree Rules (ESC-011 / L-062)
+To eliminate worktree lifecycle drift and unvetted sign requests:
+1. **Mandatory Card Registration at G-1 PREPARE**: When provisioning any new Worktree (`WT-X`), the Agent MUST verify that its Card is registered in `docs/reports/worktree_harness_state.json` (with `wt_id`, `worktree_dir_name`, `branch_name`, `allowed_crate_prefix`, `requires_db_test`, `lifecycle_state: "PREPARED_LESSONS_INJECTED"`, `dbtest_verified: false`, `cicd_verified: false`, `defects_logged: 0`, `owner_signature_hash: ""`, `merged_main_sha: ""`) before any other operation.
+2. **1:1 Naming Invariant From Day 1**: Every worktree MUST strictly enforce symmetric naming: `docs/specs/SPEC_WT<X>_<TOPIC>.md`, `docs/plans/PLAN_WT<X>_<TOPIC>.md`, and short `docs/traces/TRACE_WT<X>.md` (containing all 6 standard DO-178C sections).
+3. **Automated Dynamic Onboarding & Trace Generation (`NRH-1.2.12+`)**: `harness-cli --prepare-wt WT-X` automatically discovers the Git branch, registers the Card if absent, and auto-generates the `TRACE_WT<X>.md` template, eliminating bail errors and preventing resets to `WT-1..WT-6`.
+4. **Pre-Sign Dry-Run Rule (`L-062`)**: The Agent MUST execute `--close-prepare WT-X` (or `harness.cmd close --action prepare`) successfully displaying `🛑 [AWAITING_OWNER_APPROVAL]` before notifying the Owner with the sign command. Any attempt to invoke `--owner-sign` prior to this state fails closed with `[SIGN_BLOCKED]`.
 
 <!-- BEGIN GENERATED HARNESS POLICY -->
 

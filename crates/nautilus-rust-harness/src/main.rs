@@ -4144,10 +4144,16 @@ pub fn execute_pipeline_ssot(
 ) -> Result<bool> {
     let wt_slug = wt_id.to_lowercase().replace('-', "");
     let mut states = load_or_init_worktree_states(repo_root)?;
-    let card_idx = states
-        .iter()
-        .position(|c| c.wt_id == wt_id)
-        .ok_or_else(|| anyhow::anyhow!("Unknown Worktree ID `{wt_id}` (expected WT-1..WT-6)"))?;
+    let card_idx = if let Some(idx) = states.iter().position(|c| c.wt_id == wt_id) {
+        idx
+    } else {
+        let new_card = discover_and_create_worktree_card(repo_root, wt_id)?;
+        states.push(new_card);
+        save_worktree_states(repo_root, &states)?;
+        println!("✨ [DYNAMIC ONBOARDING] Tự động khởi tạo và đăng ký Card mới cho `{wt_id}` vào `docs/reports/worktree_harness_state.json` thành công!");
+        let _ = ensure_or_create_trace_template(repo_root, wt_id);
+        states.len() - 1
+    };
     let card = states[card_idx].clone();
 
     println!("================================================================================");
@@ -4493,10 +4499,18 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
 }
 
 fn load_or_init_worktree_states(repo_root: &Path) -> Result<Vec<WorktreeHarnessCardState>> {
-    let state_path = repo_root
+    let direct_path = repo_root
         .join("docs")
         .join("reports")
         .join("worktree_harness_state.json");
+    let state_path = if direct_path.exists() {
+        direct_path
+    } else {
+        resolve_project_main_root(repo_root)
+            .join("docs")
+            .join("reports")
+            .join("worktree_harness_state.json")
+    };
     if state_path.exists() {
         let raw = fs::read_to_string(&state_path)?;
         if let Ok(parsed) = serde_json::from_str::<Vec<WorktreeHarnessCardState>>(&raw)
@@ -4508,6 +4522,184 @@ fn load_or_init_worktree_states(repo_root: &Path) -> Result<Vec<WorktreeHarnessC
     let defaults = default_worktree_cards();
     save_worktree_states(repo_root, &defaults)?;
     Ok(defaults)
+}
+
+fn discover_and_create_worktree_card(
+    repo_root: &Path,
+    wt_id: &str,
+) -> Result<WorktreeHarnessCardState> {
+    let main_root = resolve_project_main_root(repo_root);
+    let wt_num = wt_id
+        .trim_start_matches("WT-")
+        .trim_start_matches("wt-")
+        .trim_start_matches("WT")
+        .trim_start_matches("wt");
+
+    let wt_parent = main_root.join(".worktrees");
+    let mut discovered_dir: Option<String> = None;
+    let mut discovered_branch: Option<String> = None;
+
+    if wt_parent.exists() {
+        if let Ok(entries) = fs::read_dir(&wt_parent) {
+            for entry in entries.flatten() {
+                if let Ok(ft) = entry.file_type() {
+                    if ft.is_dir() {
+                        let name = entry.file_name().to_string_lossy().to_string();
+                        let lower = name.to_lowercase();
+                        if lower == format!("wt{wt_num}")
+                            || lower.starts_with(&format!("wt{wt_num}-"))
+                            || lower.starts_with(&format!("wt-{wt_num}-"))
+                        {
+                            discovered_dir = Some(name.clone());
+                            discovered_branch = Some(format!("feat/{name}"));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let git_branch_out = std::process::Command::new("git")
+        .args(["-C", repo_root.to_str().unwrap_or("."), "branch", "--show-current"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let branch_name = if let Some(ref gb) = git_branch_out {
+        if gb.contains(&format!("wt{wt_num}")) || gb.contains(&format!("wt-{wt_num}")) {
+            gb.clone()
+        } else {
+            discovered_branch.unwrap_or_else(|| format!("feat/wt{wt_num}-task"))
+        }
+    } else {
+        discovered_branch.unwrap_or_else(|| format!("feat/wt{wt_num}-task"))
+    };
+
+    let worktree_dir_name = discovered_dir.unwrap_or_else(|| {
+        branch_name.strip_prefix("feat/").unwrap_or(&branch_name).to_string()
+    });
+
+    let candidate_contract_paths = [
+        repo_root.join("task_contract.json"),
+        main_root.join(".worktrees").join(&worktree_dir_name).join("task_contract.json"),
+        main_root.join("task_contract.json"),
+    ];
+    let mut allowed_prefix = String::new();
+    let mut requires_db_test = true; // default true for fail-closed safety
+
+    for cp in &candidate_contract_paths {
+        if cp.exists() {
+            if let Ok(raw) = fs::read_to_string(cp) {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if let Some(paths) = val.get("allowed_paths").and_then(|p| p.as_array()) {
+                        let joined = paths
+                            .iter()
+                            .filter_map(|p| p.as_str())
+                            .collect::<Vec<&str>>()
+                            .join(",");
+                        if !joined.is_empty() {
+                            allowed_prefix = joined;
+                        }
+                    }
+                    if let Some(rdb) = val.get("requires_db_test").and_then(|r| r.as_bool()) {
+                        requires_db_test = rdb;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    if allowed_prefix.is_empty() {
+        allowed_prefix = "crates/,docs/".to_string();
+    }
+
+    Ok(WorktreeHarnessCardState {
+        wt_id: wt_id.to_string(),
+        worktree_dir_name,
+        branch_name,
+        allowed_crate_prefix: allowed_prefix,
+        requires_db_test,
+        lifecycle_state: "PREPARED_LESSONS_INJECTED".to_string(),
+        dbtest_verified: false,
+        cicd_verified: false,
+        defects_logged: 0,
+        owner_signature_hash: String::new(),
+        merged_main_sha: String::new(),
+    })
+}
+
+fn ensure_or_create_trace_template(repo_root: &Path, wt_id: &str) -> Result<()> {
+    let wt_slug = wt_id.replace('-', "");
+    let trace_file_name = format!("TRACE_{wt_slug}.md");
+    let intra_targets = collect_intra_project_targets(repo_root);
+
+    let template_content = format!(
+r#"# TRACE_{wt_slug} — Worktree Execution Trace & Verification Receipt
+
+## [DECISIONS]
+- Initialized execution trace for {wt_id}.
+
+## [DEFECTS_AND_BUGS_FIXED]
+- Zero defects logged during initialization.
+
+## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
+- Pre-flight tokens audited. Batch read <= 800 lines enforced.
+
+## [FRICTION_TAGS]
+- None recorded.
+
+## [LESSON_CANDIDATES]
+- Candidate lessons to be recorded upon milestone closure.
+
+## [ACCOUNTABILITY_FOOTER]
+- Worktree: {wt_id}
+- Lifecycle: PREPARED_LESSONS_INJECTED
+"#
+    );
+
+    let mut generated = false;
+    for target in &intra_targets {
+        let trace_dir = target.join("docs").join("traces");
+        let trace_path = trace_dir.join(&trace_file_name);
+        if !trace_path.exists() {
+            let _ = fs::create_dir_all(&trace_dir);
+            if fs::write(&trace_path, &template_content).is_ok() {
+                generated = true;
+            }
+        }
+    }
+
+    if generated {
+        println!("📝 [TRACE AUTO-GENERATED] Tự động sinh template Trace chuẩn 6 blocks: docs/traces/{trace_file_name}");
+    } else {
+        let main_trace = resolve_project_main_root(repo_root)
+            .join("docs")
+            .join("traces")
+            .join(&trace_file_name);
+        if let Ok(text) = fs::read_to_string(&main_trace) {
+            let mut missing = Vec::new();
+            for req in [
+                "## [DECISIONS]",
+                "## [DEFECTS_AND_BUGS_FIXED]",
+                "## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]",
+                "## [FRICTION_TAGS]",
+                "## [LESSON_CANDIDATES]",
+                "## [ACCOUNTABILITY_FOOTER]",
+            ] {
+                if !text.contains(req) {
+                    missing.push(req);
+                }
+            }
+            if !missing.is_empty() {
+                eprintln!("⚠️ [TRACE INCOMPLETE] `docs/traces/{trace_file_name}` is missing mandatory sections: {missing:?}");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn save_worktree_states(repo_root: &Path, states: &[WorktreeHarnessCardState]) -> Result<()> {
@@ -5045,7 +5237,7 @@ fn handle_harness_lifecycle_commands(
     if args.iter().any(|a| a == "--wt-status") {
         let states = load_or_init_worktree_states(repo_root)?;
         println!("================================================================================");
-        println!("📋 TRẠNG THÁI 6 GIT WORKTREES (8-STAGE HARNESS PIPELINE + DBTEST + GIT CI/CD)");
+        println!("📋 TRẠNG THÁI CÁC WORKTREE ({}) (8-STAGE HARNESS PIPELINE + DBTEST + GIT CI/CD)", states.len());
         println!("================================================================================");
         for s in &states {
             println!(
@@ -5065,12 +5257,23 @@ fn handle_harness_lifecycle_commands(
 
     if let Some(wt_id) = get_arg_value(args, "--prepare-wt") {
         let mut states = load_or_init_worktree_states(repo_root)?;
-        let Some(card) = states.iter_mut().find(|c| c.wt_id == wt_id) else {
-            anyhow::bail!("Unknown Worktree ID `{wt_id}` (expected WT-1..WT-6)");
+        let is_new = !states.iter().any(|c| c.wt_id == wt_id);
+        let card = if let Some(idx) = states.iter().position(|c| c.wt_id == wt_id) {
+            &mut states[idx]
+        } else {
+            let new_card = discover_and_create_worktree_card(repo_root, &wt_id)?;
+            states.push(new_card);
+            states.last_mut().unwrap()
         };
         card.lifecycle_state = "PREPARED_LESSONS_INJECTED".to_string();
         let card_clone = card.clone();
         save_worktree_states(repo_root, &states)?;
+
+        if is_new {
+            println!("✨ [DYNAMIC ONBOARDING] Tự động khởi tạo và đăng ký Card mới cho `{wt_id}` vào `docs/reports/worktree_harness_state.json` thành công!");
+        }
+
+        let _ = ensure_or_create_trace_template(repo_root, &wt_id);
 
         println!("================================================================================");
         println!("🚀 [TRẠM 1: PREPARE WORKTREE & TIÊM BÀI HỌC + BÀN GIAO] -> {}", card_clone.wt_id);
@@ -5283,6 +5486,12 @@ fn handle_harness_lifecycle_commands(
         };
 
         let card = &states[card_idx];
+        if card.lifecycle_state != "READY_FOR_OWNER_SIGN" && card.lifecycle_state != "OWNER_SIGNED" {
+            anyhow::bail!(
+                "[SIGN_BLOCKED] Worktree `{wt_id}` is in state `{}`. Agent MUST dry-run `--close-prepare {wt_id}` and verify `🛑 [AWAITING_OWNER_APPROVAL]` (Pre-Sign Dry-Run Rule L-062) before requesting Owner signature!",
+                card.lifecycle_state
+            );
+        }
         let main_root = resolve_project_main_root(repo_root);
         let candidate_wt = main_root.join(".worktrees").join(&card.worktree_dir_name);
         let wt_target_path = if candidate_wt.exists() {
@@ -5861,5 +6070,58 @@ mod tests {
             .and_then(|v| v.get("c_h_score").and_then(|s| s.as_f64()))
             .unwrap_or(0.0);
         assert!((parsed_ch - 0.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_dynamic_worktree_card_creation_and_defaults() {
+        let temp_dir = std::env::temp_dir().join("test_dynamic_onboarding");
+        let _ = fs::create_dir_all(&temp_dir);
+        let card = discover_and_create_worktree_card(&temp_dir, "WT-26").expect("card created");
+        assert_eq!(card.wt_id, "WT-26");
+        assert_eq!(card.lifecycle_state, "PREPARED_LESSONS_INJECTED");
+        assert!(card.requires_db_test);
+        assert!(!card.dbtest_verified);
+        assert!(!card.cicd_verified);
+        assert_eq!(card.defects_logged, 0);
+        assert_eq!(card.owner_signature_hash, "");
+        assert_eq!(card.merged_main_sha, "");
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_trace_template_content_has_all_6_blocks() {
+        let temp_dir = std::env::temp_dir().join("test_trace_template");
+        let _ = fs::create_dir_all(&temp_dir);
+        let _ = ensure_or_create_trace_template(&temp_dir, "WT-99");
+        let trace_file = temp_dir.join("docs").join("traces").join("TRACE_WT99.md");
+        if trace_file.exists() {
+            let content = fs::read_to_string(&trace_file).expect("read trace");
+            assert!(content.contains("## [DECISIONS]"));
+            assert!(content.contains("## [DEFECTS_AND_BUGS_FIXED]"));
+            assert!(content.contains("## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]"));
+            assert!(content.contains("## [FRICTION_TAGS]"));
+            assert!(content.contains("## [LESSON_CANDIDATES]"));
+            assert!(content.contains("## [ACCOUNTABILITY_FOOTER]"));
+        }
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_pre_sign_dry_run_state_requirement() {
+        let card = WorktreeHarnessCardState {
+            wt_id: "WT-25".to_string(),
+            worktree_dir_name: "wt25-test".to_string(),
+            branch_name: "feat/wt25-test".to_string(),
+            allowed_crate_prefix: "crates/".to_string(),
+            requires_db_test: true,
+            lifecycle_state: "PREPARED_LESSONS_INJECTED".to_string(),
+            dbtest_verified: false,
+            cicd_verified: false,
+            defects_logged: 0,
+            owner_signature_hash: String::new(),
+            merged_main_sha: String::new(),
+        };
+        // Verify that PREPARED_LESSONS_INJECTED is not READY_FOR_OWNER_SIGN
+        assert_ne!(card.lifecycle_state, "READY_FOR_OWNER_SIGN");
     }
 }

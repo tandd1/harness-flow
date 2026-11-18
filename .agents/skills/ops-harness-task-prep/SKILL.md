@@ -50,6 +50,9 @@ Kích hoạt skill này **bắt buộc** mỗi khi:
 6. **Kỷ Luật Kiểm Thử Có Mục Tiêu (Anti-Sweep / Anti-Spam)**:
    - Trích xuất chính xác `task_contract.json["allowed_paths"]` và `task_contract.json["verification_command_ids"]`.
    - Agent thực thi chỉ được phép sửa trong `allowed_paths` và chỉ chạy các test trong `verification_command_ids` thông qua `command_manifest.yaml`. Cấm quét mù `pytest tests/`.
+7. **Đăng Ký Card Worktree Tại G-1 PREPARE (`worktree_harness_state.json`) & Template Trace (`TRACE_WT<X>.md`)**:
+   - Khi khởi tạo bất kỳ Worktree mới nào (`WT-X`), Agent bắt buộc phải đăng ký Card của Worktree đó vào `docs/reports/worktree_harness_state.json` (đầy đủ 11 trường: `wt_id`, `worktree_dir_name`, `branch_name`, `allowed_crate_prefix`, `requires_db_test`, `lifecycle_state: "PREPARED_LESSONS_INJECTED"`, `dbtest_verified: false`, `cicd_verified: false`, `defects_logged: 0`, `owner_signature_hash: ""`, `merged_main_sha: ""`) và tạo `docs/traces/TRACE_WT<X>.md` (6 block DO-178C).
+   - Từ phiên bản `NRH-1.2.12+`, lệnh `harness-cli --prepare-wt WT-X` tự động thực hiện Dynamic Onboarding cho Card và template Trace từ Git Branch.
 
 ---
 

@@ -28,18 +28,17 @@ Tài liệu này là Quy Tắc Quản Trị Cưỡng Chế (Enforcement Rule) tr
 
 ---
 
-## 3. BẢN ĐỒ 7 THƯ MỤC SSOT DUY NHẤT (Single Source of Truth)
-Toàn bộ tài liệu, kế hoạch và báo cáo trong `nautilus-v2` chỉ được phép lưu và đọc tại đúng **7 vị trí SSOT** sau:
+## 3. BẢN ĐỒ 6 THƯ MỤC `docs/` BẤT BIẾN & QUY TẮC ĐẶT TÊN ĐỐI XỨNG 1:1 `SPEC` ⟷ `PLAN`
+Toàn bộ tài liệu, đặc tả, kế hoạch và báo cáo trong `D:\harness-flow` và `D:\nautilus-rust-v2` chỉ được phép lưu và đọc tại đúng **6 thư mục con chữ thường trong `docs/`** (tuyệt đối cấm tạo lại các thư mục cũ như `docs/Specs/`, `docs/Implementation_Plans/`, `docs/Stories/`, `docs/Decisions/`, `docs/Traces/`):
 
-| Loại Artifact | Thư mục SSOT Duy nhất (Canonical Path) | Quy tắc Lưu Trữ |
-| :--- | :--- | :--- |
-| **1. Đặc tả Kỹ thuật (`SPEC`)** | `docs/Specs/` *(và `phase_packages/<PHASE>/SPEC.md`)* | Mỗi chủ đề chỉ có 1 file SPEC SSOT hiện hành. Khi sửa, cập nhật trực tiếp nâng version hoặc đánh dấu `SUPERSEDED`. |
-| **2. Kế hoạch Triển khai (`Plan`)** | `docs/Implementation_Plans/` | Lưu toàn bộ kế hoạch triển khai đã được Owner phê duyệt. |
-| **3. Kiến trúc & Quyết định (`Architecture & ADR`)** | `docs/architecture/canonical/` & `docs/Decisions/` | `docs/architecture/canonical/*.yaml` là SSOT kiến trúc; `architecture/diagrams/` chứa sơ đồ C4/Structurizr; `docs/Decisions/` chứa ADR. |
-| **4. Hồ sơ Công việc (`Story / Issue`)** | `docs/Stories/` | Lưu toàn bộ Story Packet chuẩn của Harness OS. |
-| **5. Nhật ký Nghiệm thu & Bài học (`Trace & Learning`)** | `docs/Traces/` *(đồng bộ vào DB HSM8)* | Mọi báo cáo kết thúc Task/Phase và Learning Record đều ghi vào `docs/Traces/<TASK_ID>.md`. |
-| **6. Quản trị & Vận hành (`Governance & Deployment`)** | `docs/governance/` & `docs/deployment/` | `docs/governance/` chứa Policy và bản mirror chỉ đọc 100% SHA-256 từ `harness/config/`; `docs/deployment/` chứa cấu hình vận hành. |
-| **7. Báo cáo Máy sinh & Quan sát (`Reports`)** | `reports/<TASK_ID>/` & `reports/architecture/` | Mọi receipt, impact report đặt tại `reports/<TASK_ID>/<RUN_ID>/`; dữ liệu Code Atlas đặt tại `reports/architecture/`. |
+| STT | Loại Artifact | Thư mục SSOT Duy nhất (`Canonical Path`) | Quy tắc Đặt Tên Chuẩn & Ràng Buộc Đối Xứng 1:1 |
+| :---: | :--- | :--- | :--- |
+| **1** | **Đặc tả Kỹ thuật (`SPEC`)** | `docs/specs/` | • Theo số thứ tự: `SPEC_<NN>_<TOPIC>.md`<br>• Theo Worktree / Phiếu: `SPEC_<WT_OR_ESC_ID>_<TOPIC>.md`<br>• **Bắt buộc khớp 1:1 chỉ số `<NN>` / `<ID>` và `<TOPIC>` với file `PLAN` tương ứng**. |
+| **2** | **Kế hoạch Thực thi (`PLAN`)** | `docs/plans/` | • Theo số thứ tự: `PLAN_<NN>_<TOPIC>.md`<br>• Theo Worktree / Phiếu: `PLAN_<WT_OR_ESC_ID>_<TOPIC>.md`<br>• **CẤM** tạo `PLAN` mà không có `SPEC` đi kèm; **CẤM** lệch chỉ số giữa `SPEC_<NN>` và `PLAN_<NN>` (khi tạo cặp mới по số thứ tự, lấy `<NN> = max(SPEC_NN, PLAN_NN) + 1`). |
+| **3** | **Kiến trúc Sống (`Architecture`)** | `docs/architecture/` & `docs/architecture/dossiers/` | • `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`, `<NN>_<TOPIC>.md`, `dossiers/<MODULE>_DOSSIER.md`. |
+| **4** | **Quyết định Kiến trúc (`ADR`)** | `docs/decisions/` | • `ADR_<NNN>_<TITLE>.md` (3 chữ số: `ADR_001_...`). |
+| **5** | **Nhật ký & Bài học (`Trace & Lessons`)** | `docs/traces/` | • Cú pháp ngắn bắt buộc: `TRACE_WT<X>.md` (ví dụ: `TRACE_WT25.md`) chứa đủ 6 block DO-178C (`[DECISIONS]`, `[DEFECTS_AND_BUGS_FIXED]`, `[EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]`, `[FRICTION_TAGS]`, `[LESSON_CANDIDATES]`, `[ACCOUNTABILITY_FOOTER]`); `ENGINEERING_LESSONS_LEDGER.md`, `HARNESS_INBOX_ESCALATIONS.md`. |
+| **6** | **Báo cáo Máy sinh (`Reports`)** | `docs/reports/` *(và `reports/<TASK_ID>/` cho runtime logs)* | • `<report_name>.json`, `REPORT_<TOPIC>.md`, `dbtest_canary_receipt_<wt>.json`, `ci_attestation_receipt_<wt>.json`. |
 
 ---
 
@@ -147,3 +146,9 @@ Khi sửa hoặc thêm bất kỳ Task/Phase/Code nào, Agent bắt buộc phả
   .\harness.cmd pipeline -TaskId <TASK_ID> -IssueId <ISSUE_ID>
   ```
   *(Pipeline tự động chạy verification, chờ Owner ký 2PC, tự động fast-forward merge vào `main`, tự động `git push origin main`, tự động đóng GitHub Issue, và tự động xóa dọn dẹp worktree!)*
+
+### 9.6 Giao Thức Đồng Bộ Đặc Tả Hai Chiều Main ⟷ Worktree (`harness sync-spec`)
+1. **Bất Biến Đồng Bộ Cả Hai Nơi**: Khi Người dùng yêu cầu *"cập nhật và đồng bộ spec/plan"* hoặc bổ sung yêu cầu phân tích, Agent **BẮT BUỘC PHẢI ĐỒNG BỘ VÀO CẢ HAI NƠI** (Main Repo và Active Worktree) thông qua lệnh `.\harness.cmd sync-spec`. Cấm tuyệt đối chỉ cập nhật 1 bên rồi bỏ rơi bên còn lại.
+2. **Quy Tắc Ghép Tích Lũy (Additive-Only Union)**: Mọi ý tưởng phân tích, checklist items `- [ ]` hay đoạn văn bản xuất hiện ở Main hoặc Worktree đều phải được hợp nhất theo phép hội (Union). Tuyệt đối cấm xóa bỏ các mục phân tích đã có nếu không có chỉ thị hủy bỏ tường minh từ Owner.
+3. **Red Line 5 (Chống Bịa Spec Từ Tên Nhánh)**: Cấm Agent tự suy diễn hoặc bịa spec dựa vào tên nhánh Git hay tên thư mục worktree. Nếu vào worktree mà thấy spec rỗng hoặc thiếu $\to$ **HALT NGAY LẬP TỨC**, chạy `.\harness.cmd sync-spec` kéo từ Main, hoặc hỏi Owner.
+4. **Tự Động Kích Hoạt (Pre-Hook Lifecycle)**: Trước mỗi bước `prepare`, `cycle`, `close`, `pipeline` hoặc khi vừa tạo worktree mới qua `harness flow`, hệ thống tự động chạy ngầm `sync_spec_worktree.py` để giữ 100% tính đồng nhất của SSOT.

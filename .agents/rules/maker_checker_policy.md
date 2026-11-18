@@ -24,3 +24,9 @@ At the end of every Worktree/Milestone (`--pipeline <WT-X>` Pass 1 & Pass 2), wr
 3. **Record Snapshot in CloudHarness MCP & Mandatory Skill Routing**:
    - Call `memories_write` (`wt<X>-<slug>-sealed-ledger`) on `cloud-harness` MCP (`workspaceId: "ws_local_bvP7Sv9RZkFsxNjV5F495YOR3k7P9xBo"` for `D:\nautilus-rust-v2`, or `"ws_local_vuWNoL4kclYpJtHhddYUQtQ3UOmUpwy4"` for `D:\harness-flow`).
    - **Mandatory Pre-Execution Skill Routing (`RC-01`)**: Before mutating `crates/**`, `sql/**`, or `configs/**` in any worktree (`WT-1..WT-N`), the Maker MUST read `.agents/skills/rust-aerospace-porting/SKILL.md` (and `D:\harness-flow\.agents\skills\platform-test-audit\SKILL.md` when authoring tests) and validate `task_contract.json.task_id == <WT-X>` without self-mutating `task_contract.json`.
+
+## 4. The 4 Invariant Worktree Rules & Pre-Sign Dry-Run (`L-062` / `ESC-011`)
+1. **Mandatory Card Registration at G-1 PREPARE**: In `docs/reports/worktree_harness_state.json`, schema must contain all 11 fields (`wt_id`, `worktree_dir_name`, `branch_name`, `allowed_crate_prefix`, `requires_db_test`, `lifecycle_state: "PREPARED_LESSONS_INJECTED"`, `dbtest_verified: false`, `cicd_verified: false`, `defects_logged: 0`, `owner_signature_hash: ""`, `merged_main_sha: ""`) before any code editing.
+2. **1:1 Naming Invariant From Day 1**: `SPEC_WT<X>_<TOPIC>.md`, `PLAN_WT<X>_<TOPIC>.md`, and short `TRACE_WT<X>.md` (containing all 6 standard DO-178C blocks).
+3. **Dynamic Onboarding & Trace Generation (`NRH-1.2.12+`)**: `harness-cli --prepare-wt WT-X` auto-detects git branch, derives card, and generates `TRACE_WT<X>.md` template if absent.
+4. **Pre-Sign Dry-Run Rule (`L-062`)**: Maker MUST execute `harness-cli --close-prepare <WT-X>` successfully displaying `🛑 [AWAITING_OWNER_APPROVAL]` before notifying Owner to sign. Any premature sign command fails closed with `[SIGN_BLOCKED]`.
