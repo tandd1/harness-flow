@@ -99,13 +99,15 @@ flowchart TD
 - Các file Markdown trên Git (`02_PHASE_TASK_EVOLUTION_LEDGER.md` và `NEXT_AGENT_HANDOVER_BRIEF.md`) **tuyệt đối không được dài vô tận**, mà bị giới hạn nghiêm ngặt bởi **Cửa Sổ Trượt (Rolling Window $\le 5$ tasks gần nhất)**.
 - Khi Task thứ 6 xuất hiện: Dữ liệu của task cũ nhất đã được bảo toàn trong PostgreSQL, file Markdown tự động cắt bỏ phần cũ để giữ dung lượng luôn $< 10$ KB (~2,000 tokens).
 
-#### 2. DDL Bảng Tiến Hóa Nhiệm Vụ Trên PostgreSQL `:5442`
+#### 2. DDL Bảng Tiến Hóa Nhiệm Vụ Trên PostgreSQL `:5442` (`harness.task_execution_ledger`)
+Bảng `harness.task_execution_ledger` liên kết trực tiếp với bảng chủ `harness.worktree_cards(wt_id)` qua khóa ngoại có ràng buộc toàn vẹn `ON DELETE CASCADE`, triệt tiêu hoàn toàn nguy cơ dữ liệu mồ côi:
+
 ```sql
 CREATE TABLE IF NOT EXISTS harness.task_execution_ledger (
-    task_id             VARCHAR(32) PRIMARY KEY, -- 'WT-25', 'TASK-014'
-    wt_id               VARCHAR(32) NOT NULL,
-    epoch               VARCHAR(32) NOT NULL DEFAULT 'EPOCH_01',
-    milestone           VARCHAR(32) NOT NULL,    -- 'NRH-1.2.13'
+    task_id             VARCHAR(64) PRIMARY KEY, -- 'WT-25', 'TASK-014'
+    wt_id               VARCHAR(32) NOT NULL REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE,
+    epoch               VARCHAR(32) NOT NULL DEFAULT 'epoch_01_wt01_wt20',
+    milestone           VARCHAR(32) NOT NULL,    -- 'NRH-1.2.15'
     story_id            VARCHAR(64),
     commit_sha          VARCHAR(40) NOT NULL,
     title               VARCHAR(255) NOT NULL,
@@ -113,7 +115,7 @@ CREATE TABLE IF NOT EXISTS harness.task_execution_ledger (
     decisions           JSONB NOT NULL DEFAULT '[]'::jsonb,
     friction_tags       TEXT[] NOT NULL DEFAULT '{}',
     lessons_produced    TEXT[] NOT NULL DEFAULT '{}',
-    rubric_score        INTEGER NOT NULL DEFAULT 100,
+    rubric_score        INTEGER NOT NULL DEFAULT 100 CHECK (rubric_score >= 0 AND rubric_score <= 100),
     executed_by         VARCHAR(64) NOT NULL,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -122,18 +124,24 @@ CREATE INDEX IF NOT EXISTS idx_task_ledger_epoch ON harness.task_execution_ledge
 CREATE INDEX IF NOT EXISTS idx_task_ledger_wt ON harness.task_execution_ledger(wt_id);
 ```
 
-#### 3. Bảng Biên Bản Bàn Giao Ca (Handovers)
+#### 3. Bảng Biên Bản Bàn Giao Ca (Handovers — `harness.session_handovers`)
+Bảng `harness.session_handovers` neo chặt vào từng Worktree cụ thể, không tạo luồng tách rời:
+
 ```sql
 CREATE TABLE IF NOT EXISTS harness.session_handovers (
     handover_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    wt_id               VARCHAR(32) NOT NULL REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE,
     session_id          VARCHAR(64) NOT NULL,
     outgoing_agent      VARCHAR(64) NOT NULL,
     incoming_role       VARCHAR(64) NOT NULL,
     current_focus       TEXT NOT NULL,
     pending_blockers    TEXT[] NOT NULL DEFAULT '{}',
     recommended_action  TEXT NOT NULL,
+    handover_payload    JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS idx_session_handovers_wt ON harness.session_handovers(wt_id);
 ```
 
 ---
@@ -170,27 +178,45 @@ docs/
             └── TRACE_WT20.md
 ```
 
-#### 3. Bảng Sổ Bộ Chỉ Mục Vết Thẩm Định (`harness.trace_registry`)
-Thay vì để Agent đọc hoặc grep hàng chục file Trace gây tốn kém token, bảng `trace_registry` cho phép tra cứu trong $O(1)$:
+#### 3. Chống Trùng Lặp Dữ Liệu & Bảo Toàn SSOT Tuyệt Đối: Mở Rộng `worktree_cards` và Tạo View `trace_registry`
+> [!IMPORTANT]
+> **Quy Tắc Chống Luồng Song Song (Anti-Parallel Stream & Anti-Patchwork)**:
+> Bảng `harness.worktree_cards` đã là **Chân lý Độc nhất (Single Source of Truth - SSOT)** quản lý toàn bộ vòng đời worktree, chứa sẵn `owner_signature_hash`, `merged_main_sha`, `defects_logged`, `lifecycle_state` và các receipt JSONB.
+> **TUYỆT ĐỐI KHÔNG TẠO BẢNG TRÙNG LẶP** lưu lại chữ ký hay mã băm merge. Thay vào đó, chúng ta:
+> 1. Mở rộng trực tiếp các trường vết thẩm định vào bảng chủ `harness.worktree_cards`.
+> 2. Cung cấp View chuẩn `harness.trace_registry` chiếu từ `worktree_cards` để phục vụ tra cứu $O(1)$ mà không nhân đôi dữ liệu!
 
 ```sql
-CREATE TABLE IF NOT EXISTS harness.trace_registry (
-    wt_id               VARCHAR(32) PRIMARY KEY,
-    epoch               VARCHAR(32) NOT NULL,
-    topic               VARCHAR(128) NOT NULL,
-    spec_path           TEXT NOT NULL,
-    plan_path           TEXT NOT NULL,
-    trace_path          TEXT NOT NULL,
-    rubric_score        INTEGER NOT NULL CHECK (rubric_score >= 0 AND rubric_score <= 100),
-    decisions_count     INTEGER NOT NULL DEFAULT 0,
-    bugs_fixed_count    INTEGER NOT NULL DEFAULT 0,
-    owner_signature     VARCHAR(128) NOT NULL,
-    merged_sha          VARCHAR(40) NOT NULL,
-    sealed_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- Bước 1: Mở rộng các cột chỉ mục vết thẩm định vào bảng chủ harness.worktree_cards
+ALTER TABLE harness.worktree_cards 
+    ADD COLUMN IF NOT EXISTS epoch VARCHAR(32) NOT NULL DEFAULT 'epoch_01_wt01_wt20',
+    ADD COLUMN IF NOT EXISTS topic VARCHAR(128) NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS spec_path TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS plan_path TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS trace_path TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS rubric_score INTEGER NOT NULL DEFAULT 100 CHECK (rubric_score >= 0 AND rubric_score <= 100),
+    ADD COLUMN IF NOT EXISTS decisions_count INTEGER NOT NULL DEFAULT 0;
 
-CREATE INDEX IF NOT EXISTS idx_trace_registry_topic ON harness.trace_registry USING gin (to_tsvector('english', topic));
-CREATE INDEX IF NOT EXISTS idx_trace_registry_epoch ON harness.trace_registry(epoch);
+CREATE INDEX IF NOT EXISTS idx_worktree_cards_epoch ON harness.worktree_cards(epoch);
+CREATE INDEX IF NOT EXISTS idx_worktree_cards_topic ON harness.worktree_cards USING gin (to_tsvector('english', topic));
+
+-- Bước 2: Tạo View harness.trace_registry phản chiếu 100% từ bảng chủ SSOT
+CREATE OR REPLACE VIEW harness.trace_registry AS
+SELECT 
+    wt_id,
+    epoch,
+    topic,
+    spec_path,
+    plan_path,
+    trace_path,
+    rubric_score,
+    decisions_count,
+    defects_logged AS bugs_fixed_count,
+    owner_signature_hash AS owner_signature,
+    merged_main_sha AS merged_sha,
+    lifecycle_state,
+    updated_at AS sealed_at
+FROM harness.worktree_cards;
 ```
 
 ---
@@ -243,8 +269,8 @@ Tất cả các định nghĩa chi tiết về struct, hàm, luồng dữ liệu
 sequenceDiagram
     autonumber
     Agent->>CLI: 1. harness-cli --complete-seal WT-X
-    CLI->>DB: 2. INSERT thông tin vết vào bảng harness.trace_registry
-    CLI->>DB: 3. INSERT tóm tắt nhiệm vụ vào harness.task_execution_ledger
+    CLI->>DB: 2. UPDATE thông tin vết & metadata vào bảng harness.worktree_cards (tự động phản chiếu qua View harness.trace_registry)
+    CLI->>DB: 3. INSERT chi tiết tiến hóa nhiệm vụ vào harness.task_execution_ledger
     CLI->>Git: 4. Cắt tỉa 02_PHASE_TASK_EVOLUTION_LEDGER.md giữ đúng Rolling Window <= 5 tasks
     CLI->>Git: 5. Đếm số lượng active worktrees trong docs/traces/
     alt Số lượng active worktrees > 20
@@ -259,36 +285,54 @@ sequenceDiagram
 ### Lệnh CLI Bổ Sung:
 1. `harness-cli archive-epoch`: Kích hoạt thủ công việc đóng gói các worktree đã seal vào thư mục lưu trữ `archive/epoch_<NN>`.
 2. `harness-cli export-history [--epoch <NAME>] [--limit <N>]`: Kết xuất toàn bộ lịch sử tiến hóa từ bảng `harness.task_execution_ledger` ra file Markdown báo cáo.
-3. `harness-cli query-trace <keyword>`: Tra cứu siêu nhanh các bài học và quyết định của các worktree quá khứ qua bảng `harness.trace_registry` mà không cần đọc file.
+3. `harness-cli query-trace <keyword>`: Tra cứu siêu nhanh các bài học và quyết định của các worktree quá khứ qua View `harness.trace_registry` mà không cần đọc file.
 
 ---
 
-## 5. Ranh Giới 5 Tầng ICD Hàng Không Vũ Trụ (`NASA SP-2016-6105 5-Layer ICD`)
+## 5. Đối Chiếu 6 Thành Phần Kiểm Soát Kiến Trúc SSOT (`Architecture Control Components`)
+
+| STT | Thành Phần Kiến Trúc | Hiện Thực Hóa Cụ Thể Trong SPEC_16 | Bảo Vệ Chống Luồng Song Song / Trùng Lặp (`Anti-Duplication`) |
+| :---: | :--- | :--- | :--- |
+| **1** | **Database Schema & Migrations** (`sql/02_harness_master_schema.sql`, Postgres :5442) | • Mở rộng trực tiếp các trường chỉ mục vết (`epoch`, `topic`, `spec_path`, `plan_path`, `trace_path`, `rubric_score`, `decisions_count`) vào bảng chủ `harness.worktree_cards`.<br>• Bảng `harness.task_execution_ledger` và `harness.session_handovers` neo trực tiếp bằng FK `wt_id REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE`.<br>• View `harness.trace_registry` chiếu dữ liệu từ `worktree_cards`. | **Triệt tiêu 100% duplicate table**: Không tạo bảng `trace_registry` độc lập gây lệch chữ ký Owner hay mã băm SHA. `worktree_cards` là SSOT duy nhất. |
+| **2** | **Domain Models & State Machines** (`WorktreeHarnessCardState`, Lifecycle FSM) | • Máy trạng thái vòng đời Worktree: `PREPARED` $\to$ `DBTEST_VERIFIED` $\to$ `READY_FOR_OWNER_SIGN` $\to$ `OWNER_SIGNED` $\to$ `CLOSED_WITH_EVIDENCE` $\to$ `ARCHIVED_EPOCH_01`.<br>• Cấu trúc Rust `WorktreeHarnessCardState` đồng bộ 100% với DDL mới. | Trạng thái lưu trữ (`epoch`) là thuộc tính của Card, không tách thành hệ thống trạng thái riêng biệt bên ngoài. |
+| **3** | **Business Service & Gate Logic** (`crates/nautilus-rust-harness/src/main.rs`) | • Trạm 6 (`--complete-seal`): Tự động sink vào DB và cắt tỉa `02_PHASE_TASK_EVOLUTION_LEDGER.md` (giữ $\le 5$ tasks).<br>• Doct Engine: `build_scoped_inventory_markdown` phân bổ dữ liệu về 7 Micro-Dossiers; `master_atlas` chỉ nhận Sitemap $< 3$ KB.<br>• Epoch Archiver: Di chuyển file đĩa khi active worktrees $> 20$. | Toàn bộ logic điều phối nằm tập trung trong CLI nhị phân canonical, cấm tạo wrapper script hay scratch tool mồ côi. |
+| **4** | **API Contracts & Micro-Dossiers** (`task_contract.json`, `docs/architecture/dossiers/`) | • 7 Micro-Dossiers chuyên biệt ($\le 15$ KB mỗi file) đại diện cho từng module/crate.<br>• Master Atlas ($\le 20$ KB) đóng vai trò Hiến pháp và Bản đồ điều hướng.<br>• Hợp đồng CLI chuẩn: `--complete-seal`, `--archive-epoch`, `--export-history`, `--query-trace`. | Cấm ghi nội dung trùng lặp giữa Master Atlas và các Dossiers; thông tin struct/fn chỉ nằm ở Dossier sở hữu. |
+| **5** | **Security, Auth & Boundary Isolation** (AK Vault, Ed25519 Signatures, Fail-Closed) | • Khóa chữ ký Owner Ed25519 (`owner_signature_hash` hex 128) không bao giờ bị ghi đè hay mất tính toàn vẹn.<br>• Cấm mọi thao tác di chuyển file vượt ra ngoài thư mục `docs/` (Directory Traversal Guard).<br>• Cấm xóa file đĩa khi chưa COMMIT DB thành công (`ATOMIC_ARCHIVE_OR_FAIL`). | Mọi thao tác đều thẩm định chữ ký và phân quyền; DB đóng vai trò chốt chặn cuối cùng trước khi thay đổi trạng thái file. |
+| **6** | **Runtime Containers & Storage Topology** (`nautilus-rust-v2-postgres` :5442, Windows Host) | • Rust CLI Host kết nối trực tiếp PostgreSQL container qua `127.0.0.1:5442`.<br>• Phân định rõ ràng: `D:\harness-flow` (chứa binary CLI & schema SSOT) $\leftrightarrow$ `D:\nautilus-rust-v2` (chứa code Rust thương mại & 7 Dossiers). | Zero cross-repo contamination; tài liệu dự án nào lưu trữ tại dự án đó, đồng bộ qua cơ chế chuẩn. |
+
+---
+
+## 6. Ranh Giới 5 Tầng ICD Hàng Không Vũ Trụ (`NASA SP-2016-6105 5-Layer ICD`)
 
 | Tầng ICD | Thành Phần Phân Định | Hợp Đồng Kỹ Thuật Bắt Buộc | Cơ Chế Kiểm Chứng & Chế Tài |
 | :---: | :--- | :--- | :--- |
-| **L1: AST Call-Graph** | `nautilus-rust-harness` CLI $\leftrightarrow$ Archival & Doct Engine | • `build_auto_inventory_markdown` phân rã theo `@module` thành 7 lát cắt nạp vào 7 Dossiers.<br>• `sync_lessons_and_handover_from_trace` cắt tỉa Rolling Window $\le 5$ tasks.<br>• Mọi hàm I/O và SQL trả về `Result<T, HarnessError>`, cấm tuyệt đối `unwrap()` hay `panic!`. | CodeGraph AST exploration, 0 unhandled panics, `cargo clippy` 0 warnings. |
+| **L1: AST Call-Graph** | `nautilus-rust-harness` CLI $\leftrightarrow$ Archival & Doct Engine | • `build_scoped_inventory_markdown` phân rã theo `@module` thành 7 lát cắt nạp vào 7 Dossiers.<br>• `build_master_atlas_sitemap_markdown` sinh Sitemap $< 3$ KB tiêm vào Master Atlas.<br>• `sync_lessons_and_handover_from_trace` cắt tỉa Rolling Window $\le 5$ tasks.<br>• Mọi hàm I/O và SQL trả về `Result<T, HarnessError>`, cấm tuyệt đối `unwrap()` hay `panic!`. | CodeGraph AST exploration, 0 unhandled panics, `cargo clippy` 0 warnings. |
 | **L2: Process & Storage** | Windows Host Process $\leftrightarrow$ Docker Container & File System | • Rust CLI chạy trên Host OS giao tiếp với PostgreSQL container qua loopback `127.0.0.1:5442`.<br>• Cấu trúc đĩa `docs/{traces,specs,plans}/archive/epoch_*/` tự động tạo nếu chưa có.<br>• Quyền ghi file atomic write qua temp file (`.tmp`) rồi rename. | Kiểm tra đường dẫn tồn tại trước khi di chuyển; xác thực port 5442 TCP reachable. |
-| **L3: Live DB Schema** | PostgreSQL :5442 (`harness` schema) | • Bảng `harness.task_execution_ledger` (PK `task_id`, `rubric_score` CHECK `[0, 100]`).<br>• Bảng `harness.trace_registry` (PK `wt_id`, `owner_signature` VARCHAR(128) hex).<br>• Bảng `harness.session_handovers` (UUID PK).<br>• Chỉ mục GIN FTS `idx_trace_registry_topic` và B-Tree `idx_task_ledger_epoch`. | Migration script đối chiếu `information_schema.columns` trước khi thực thi DDL. |
+| **L3: Live DB Schema** | PostgreSQL :5442 (`harness` schema) | • Bảng chủ `harness.worktree_cards` mở rộng 7 trường metadata chỉ mục vết.<br>• View `harness.trace_registry` chiếu trực tiếp từ `worktree_cards` (Zero Redundancy).<br>• Bảng `harness.task_execution_ledger` (PK `task_id`, FK `wt_id`, `rubric_score` CHECK `[0, 100]`).<br>• Bảng `harness.session_handovers` (UUID PK, FK `wt_id`).<br>• Chỉ mục GIN FTS `idx_worktree_cards_topic` và B-Tree `idx_task_ledger_epoch`. | Migration script đối chiếu `information_schema.columns` trước khi thực thi DDL. |
 | **L4: Serialization** | JSONB Payloads, Frontmatter & RFC 8785 | • Frontmatter YAML Header chuẩn (`id`, `module`, `pillar`, `status`, `created_at`).<br>• Serialization RFC 8785 JSONB determinism cho cột `decisions` và `friction_tags`.<br>• Đối chiếu cấu trúc dict/JSON giữa Producer và Consumer. | Trình phân tích cú pháp xác thực schema trước khi nạp; JSON schema validator. |
 | **L5: Fail-Closed Boundary** | An Toàn Dữ Liệu Lịch Sử & Giao Dịch Nguyên Tử | • **`ATOMIC_ARCHIVE_OR_FAIL`**: Bản ghi DB bắt buộc COMMIT thành công trước khi di chuyển file trên đĩa.<br>• Nếu DB không thể kết nối hoặc báo lỗi: CLI **dừng ngay lập tức (`FAIL-CLOSED`)**, cấm xóa file hay cắt tỉa Markdown khi chưa sink vào DB.<br>• Directory Traversal Guard: Cấm mọi thao tác file vượt ra ngoài ranh giới `docs/`. | Transactional rollback; SHA-256 pre/post move parity check. |
 
 ---
 
-## 6. Bốn Câu Hỏi Tác Giả (The 4 Mandatory Authoring Questions — `platform-test-audit`)
+## 7. Bốn Câu Hỏi Tác Giả & Tự Vấn Đối Soát Chéo (DO-178C §6.4.4.2 Cross-Check)
 
-1. **Q1: Observable Behavior (Hành vi quan sát được bảo vệ là gì?)**:
-   - Khi chạy `harness-cli --complete-seal WT-X`, nếu số task trong `02_PHASE_TASK_EVOLUTION_LEDGER.md` vượt quá 5, task thứ 6 cũ nhất bị cắt tỉa khỏi file Git nhưng toàn bộ dữ liệu lịch sử được chứng minh tồn tại vĩnh viễn trong `harness.task_execution_ledger`.
-   - File `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` sau khi chạy `arch_doc_sync` hoặc `atlas --sync` luôn có dung lượng $\le 20,000$ bytes (chỉ chứa High-Level SSOT & Sitemap).
-   - Truy vấn `harness.trace_registry` bằng SQL trả về thông tin vết của bất kỳ worktree nào trong $< 10$ ms.
-2. **Q2: Credible Regression (Tình huống hồi quy thực tế nào làm test FAIL?)**:
-   - *Hồi quy 1*: Lệnh `atlas --sync` bị sửa vô tình gọi lại hàm tiêm toàn bộ bảng inventory 133 KB vào Master Atlas $\to$ Test `test_master_atlas_size_ceiling` lập tức FAIL vì dung lượng $> 20$ KB.
-   - *Hồi quy 2*: Tiến trình archive di chuyển file trên đĩa nhưng DB bị timeout, làm thất thoát chứng từ audit DO-178C $\to$ Test `test_epoch_archival_fail_closed_on_db_error` bắt đúng và FAIL nếu file bị di chuyển trước khi DB commit.
-   - *Hồi quy 3*: Hàm cắt tỉa làm mất khối header hoặc làm hỏng cú pháp markdown $\to$ Test `test_evolution_ledger_header_intact` FAIL.
-3. **Q3: Existing Coverage (Tại sao bộ test hiện có chưa bắt được?)**:
-   - Bộ test hiện tại chỉ kiểm tra file có tồn tại (`exists()`) và kiểm tra doct tags (`@q1..@q4`), hoàn toàn không kiểm tra giới hạn trần kích thước (Size Ceiling) và trần số lượng task (Rolling Window). Do đó, sự phình to tích lũy không bị bất kỳ bài test nào ngăn chặn.
-4. **Q4: Wiring & Seam Check (Có tạo test-only seam, mock giả tạo hay wrapper mồ côi không?)**:
-   - Zero test seams: Toàn bộ các bài test sử dụng đường dẫn file thực tế trên workspace và kết nối trực tiếp đến PostgreSQL container (:5442). Không dùng Mock DB, không dùng mock filesystem, không tạo cờ `if is_testing` trong mã nguồn CLI.
+1. **Q1: Tính Đối Xứng (Symmetry) & Hành Vi Quan Sát Được**:
+   - *Tính Đối Xứng (Active $\leftrightarrow$ Archived)*: Mọi Worktree dù ở thư mục active hay đã chuyển vào `archive/epoch_01_wt01_wt20/` đều có thể tra cứu với cùng một độ trung thực và chữ ký qua View `harness.trace_registry` hoặc lệnh `harness-cli query-trace`.
+   - *Tính Đối Xứng (Export $\leftrightarrow$ Import)*: File `02_PHASE_TASK_EVOLUTION_LEDGER.md` bị cắt tỉa về 5 tasks có thể được tái tạo đầy đủ 100% lịch sử bất kỳ lúc nào bằng lệnh `harness-cli export-history`.
+   - *Hành vi quan sát được*: Khi chạy `harness-cli --complete-seal WT-X`, file Master Atlas luôn giữ kích thước $\le 20$ KB, Evolution Ledger $\le 10$ KB, và 7 Dossiers $\le 15$ KB mỗi file.
+2. **Q2: Tính Chắp Vá & Chống Luồng Song Song (Anti-Patchwork & Zero Redundant Streams)**:
+   - *Không tạo luồng song song*: Không tạo bảng `trace_registry` độc lập gây nguy cơ lệch dữ liệu chữ ký hoặc mã băm Git. Dữ liệu gốc nằm 100% tại `harness.worktree_cards`.
+   - *Không dùng cờ che triệu chứng*: Không tạo cờ bypass hay bỏ qua lỗi kiểm tra kích thước. Tái cấu trúc tận gốc hàm `build_auto_inventory_markdown` để giải quyết nguyên nhân cốt lõi gây phình to tài liệu.
+   - *Tình huống hồi quy bắt buộc FAIL*:
+     - Nếu lệnh `atlas --sync` tiêm lại bảng 133 KB vào Master Atlas $\to$ Test trần kích thước `test_master_atlas_size_ceiling` lập tức FAIL.
+     - Nếu DB mất kết nối trong quá trình lưu trữ $\to$ Test `test_epoch_archival_fail_closed_on_db_disconnect` lập tức FAIL vì file bị di chuyển khi DB chưa commit.
+3. **Q3: Bảo Toàn Luồng (Control Flow Integrity & Canonical Layer Purity)**:
+   - *Ai sở hữu luồng sinh tài liệu?* Toàn quyền thuộc về `nautilus-rust-harness` qua binary canonical. Không tạo script Python ngoài lề hay hook tạm bợ.
+   - *Dữ liệu bền vững thuộc về đâu?* PostgreSQL cổng 5442 là nơi lưu trữ trạng thái bền vững tác nghiệp; các file Markdown là các góc nhìn (views) có giới hạn dung lượng phục vụ đọc nhanh.
+   - *Tại sao test cũ chưa bắt được?* Test cũ chỉ kiểm tra sự tồn tại của file, hoàn toàn không kiểm tra Size Ceiling hay Rolling Window, dẫn đến hiện tượng phình to không kiểm soát.
+4. **Q4: Nợ Kỹ Thuật (Future Technical Debt) & Kiểm Tra Mối Nối (Wiring Check)**:
+   - *Khả năng mở rộng*: Thiết kế này hỗ trợ hệ thống mở rộng đến hàng trăm Worktree mà chi phí token nạp vào Agent luôn ổn định ở mức $< 3,500$ tokens/task.
+   - *Zero test seams*: 100% bài kiểm thử sử dụng đường dẫn thực và kết nối trực tiếp đến PostgreSQL container (:5442). Tuyệt đối không dùng Mock DB, không tạo cờ `if is_testing` trong mã nguồn CLI.
 
 ---
 
