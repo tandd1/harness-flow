@@ -43,18 +43,20 @@ Root Security Invariants, Credential Protection, Zero Secrets, and Fail-Closed R
   1. `harness.cmd start --issue <ID> --title "<T>" --risk-lane <lane> --objective "<OBJ>"`
   2. `harness.cmd analyze --issue <ID>` & `harness.cmd specify --issue <ID>`
   3. Bounded implementation within `allowed_paths` -> candidate commit clean to Git HEAD.
-  4. `harness.cmd prepare --task <TASK_ID>` (Enforces Card Invariant: Worktree Card registered in `docs/reports/worktree_harness_state.json`; auto-onboarded by `NRH-1.2.12+`).
+  4. `harness.cmd prepare --task <TASK_ID>` (Enforces Card Invariant: Worktree Card registered in PostgreSQL :5442 `harness.worktree_cards`; auto-onboarded by `NRH-1.2.12+`; JIT Memory injected from `harness.v_active_lessons` scoped strictly to `project_id`).
   5. `harness.cmd --non-interactive cycle --task <TASK_ID> --until READY_FOR_OWNER_REVIEW`
-  6. **2PC Close & Pre-Sign Dry-Run (`L-062`)**:
+  6. **Mandatory Post-Execution Quality Audit & 2PC Close (`L-062`)**:
+     - Pre-condition: Execute `harness-cli --audit-quality <WT_ID>` (Enforces 5 layers: Defect/Panic, Anti-Slop/Concurrent Duplication, SSOT Architecture Taxonomy, Token Waste & In-Codebase Reuse Gate).
      - Agent MUST execute `close --action prepare` (or `harness-cli --close-prepare <WT_ID>`) successfully displaying `🛑 [AWAITING_OWNER_APPROVAL]`. Never notify Owner to sign prior to a successful dry-run!
      - Once confirmed, prompt Owner to sign via `python scripts/sign_approval.py --task <TASK_ID>` (or `\vault\sign <WT_ID>`).
-     - Agent executes `close --action seal` (or `harness-cli --complete-seal <WT_ID>`).
+     - Agent executes `close --action seal` (or `harness-cli --complete-seal <WT_ID>`), automatically sinking lessons to `harness.lessons_learned` and sealing `harness.worktree_cards`.
   7. `harness.cmd --non-interactive complete --task <TASK_ID> --run-id <RUN_ID> --outcome completed`
   8. `harness.cmd score-trace --task <TASK_ID>` & `python tools/harness/import_trace.py docs/Traces/<TRACE>.md`
 
 ## 5. Maker–Checker Separation & Closure
 - Antigravity is Maker; Machine verifiers, CloudHarness, and Owner are Checker.
-- Phase closure requires: valid sealed run, matching Owner Ed25519 signature, passing phase validation, score-trace detailed (>= 3/3: Decisions, Friction tags, Lesson candidates), and Postgres HSM8 ingestion.
+- **Closed-Loop Memory SSOT**: PostgreSQL :5442 schema `harness` (`harness.lessons_learned`, `harness.worktree_cards`) is the Authoritative Durable SSOT. **Agents are strictly forbidden from manually modifying `ENGINEERING_LESSONS_LEDGER.md` or `worktree_harness_state.json`**. Markdown ledgers are generated read-only views via `harness-cli export-ledger`.
+- Phase closure requires: valid sealed run, matching Owner Ed25519 signature, passing phase validation, passing `--audit-quality`, score-trace detailed (>= 3/3: Decisions, Friction tags, Lesson candidates), and Postgres HSM8 ingestion.
 - Subagents execute bounded slices and report machine evidence; they never re-run preflight or pipeline.
 
 ## 6. Multi-Repository Target Boundary (`D:\harness-flow` <-> `D:\nautilus-rust-v2` <-> `D:\nautilus-v2`)
@@ -79,7 +81,7 @@ Whenever the User or Agent requests to update or synchronize specs/plans ("cập
 
 ## 9. The 4 Invariant Worktree Rules (ESC-011 / L-062)
 To eliminate worktree lifecycle drift and unvetted sign requests:
-1. **Mandatory Card Registration at G-1 PREPARE**: When provisioning any new Worktree (`WT-X`), the Agent MUST verify that its Card is registered in `docs/reports/worktree_harness_state.json` (with `wt_id`, `worktree_dir_name`, `branch_name`, `allowed_crate_prefix`, `requires_db_test`, `lifecycle_state: "PREPARED_LESSONS_INJECTED"`, `dbtest_verified: false`, `cicd_verified: false`, `defects_logged: 0`, `owner_signature_hash: ""`, `merged_main_sha: ""`) before any other operation.
+1. **Mandatory Card Registration at G-1 PREPARE**: When provisioning any new Worktree (`WT-X`), the Agent MUST verify that its Card is registered in PostgreSQL :5442 `harness.worktree_cards` (with `wt_id`, `worktree_dir_name`, `branch_name`, `allowed_crate_prefix`, `requires_db_test`, `lifecycle_state: "PREPARED_LESSONS_INJECTED"`, `dbtest_verified: false`, `cicd_verified: false`, `defects_logged: 0`, `owner_signature_hash: ""`, `merged_main_sha: ""`) before any other operation.
 2. **1:1 Naming Invariant From Day 1**: Every worktree MUST strictly enforce symmetric naming: `docs/specs/SPEC_WT<X>_<TOPIC>.md`, `docs/plans/PLAN_WT<X>_<TOPIC>.md`, and short `docs/traces/TRACE_WT<X>.md` (containing all 6 standard DO-178C sections).
 3. **Automated Dynamic Onboarding & Trace Generation (`NRH-1.2.12+`)**: `harness-cli --prepare-wt WT-X` automatically discovers the Git branch, registers the Card if absent, and auto-generates the `TRACE_WT<X>.md` template, eliminating bail errors and preventing resets to `WT-1..WT-6`.
 4. **Pre-Sign Dry-Run Rule (`L-062`)**: The Agent MUST execute `--close-prepare WT-X` (or `harness.cmd close --action prepare`) successfully displaying `🛑 [AWAITING_OWNER_APPROVAL]` before notifying the Owner with the sign command. Any attempt to invoke `--owner-sign` prior to this state fails closed with `[SIGN_BLOCKED]`.

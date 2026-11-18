@@ -36,4 +36,15 @@ harness/generated/
 # Code Intelligence & AST Graphs
 .codegraph/
 graphify-out/
+scratch/
+.harness/
+
+# Ephemeral Receipts & Static Scorecards (persisted to Postgres harness schema)
+docs/reports/dbtest_canary_receipt_*.json
+docs/reports/ci_attestation_receipt_*.json
+docs/reports/watchdog_cognitive_report_*.json
+docs/reports/settled_state_card_*.json
+docs/reports/learning_loop_scorecard.json
+docs/reports/harness_learning_scorecard.json
+
 

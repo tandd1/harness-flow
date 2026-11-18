@@ -25,13 +25,15 @@ Bridge operational experiences, failure modes, and architectural lessons into pe
 | **Full Historical Archive** | Access all consolidated legacy runbooks | [`references/full_hsm8_learning_archive.md`](./references/full_hsm8_learning_archive.md) |
 
 ## Core Operational Invariants
-1. **Regret Minimization**: Every critical test failure must reference or generate an HSM8 lesson trace.
-2. **Deterministic Linking**: Lessons must map to exact task IDs, commits, and affected crates/modules.
-3. **Evidence Closure**: A postmortem is incomplete without verification tests proving the regression is blocked.
+1. **Regret Minimization**: Every critical test failure must reference or generate an HSM8 lesson trace with full provenance (`trace_id`, `commit_sha`, or `source_trade_id`).
+2. **Deterministic Linking & Project Isolation**: Lessons are partitioned strictly by `project_id` (`harness-flow`, `nautilus-rust-v2`, `shared`) and `domain` (`ENGINEERING`, `QUANT_STRATEGY`).
+3. **Evidence Closure**: A postmortem is incomplete without verification tests proving the regression is blocked and automated sinking into PostgreSQL :5442 `harness.lessons_learned`.
+4. **Database SSOT**: PostgreSQL :5442 is the authoritative source; static Markdown files are read-only exports via `harness-cli export-ledger`.
 
 ## Prerequisites
-- Active Harness OS workspace with access to `docs/traces/` or lesson registries.
-- Python 3.10+ execution environment.
+- PostgreSQL 14+ instance on `127.0.0.1:5442` (`nautilus_trading_v2_clean`, schema `harness`).
+- Python 3.10+ execution environment with `psycopg2`.
+- Active Harness OS workspace with access to `tools/harness/hsm8_memory_retriever.py` and `harness-cli`.
 
 ## Limitations
 - Semantic memory retrieval requires valid embeddings or keyword taxonomy matches.
