@@ -90,18 +90,60 @@ def extract_keywords_from_files(files: List[str]) -> List[str]:
     return [k for k in keywords if len(k) > 2]
 
 
-def retrieve_top_lessons(
+def compute_conservative_skill(mu: float, sigma: float) -> float:
+    """Computes conservative rating R_conservative = mu - 2.0 * sigma (95% LCB)."""
+    if mu is None or sigma is None:
+        return 800.0
+    return float(mu) - 2.0 * float(sigma)
+
+
+def normalize_conservative_score(r_cons: float) -> float:
+    """Normalizes conservative rating into [0.0, 1.0] across baseline bounds [800.0, 2500.0]."""
+    if r_cons is None:
+        return 0.0
+    val = (float(r_cons) - 800.0) / (2500.0 - 800.0)
+    return max(0.0, min(1.0, val))
+
+
+def calculate_jit_score(
+    cosine_sim: float,
+    r_conservative_normalized: float,
+    regime_match: float,
+    age_days: float,
+) -> float:
+    """Calculates canonical JIT retrieval score (SPEC_15 / WP-04):
+
+    Final_Score = 0.40 * cosine_sim + 0.35 * R_conservative_normalized
+                  + 0.15 * regime_match + 0.10 * (1.0 / (1.0 + age_days / 30.0))
+    """
+    recency = 1.0 / (1.0 + max(0.0, float(age_days)) / 30.0)
+    return (
+        0.40 * max(0.0, min(1.0, float(cosine_sim)))
+        + 0.35 * max(0.0, min(1.0, float(r_conservative_normalized)))
+        + 0.15 * max(0.0, min(1.0, float(regime_match)))
+        + 0.10 * recency
+    )
+
+
+def retrieve_top_cognitive_lessons(
     project_id: Optional[str] = None,
     files: Optional[List[str]] = None,
     components: Optional[List[str]] = None,
-    limit: int = 3,
+    regime: Optional[str] = None,
+    query_text: Optional[str] = None,
+    query_embedding: Optional[List[float]] = None,
+    limit: int = 5,
 ) -> List[Dict[str, Any]]:
-    """Query PostgreSQL harness.lessons_learned for top applicable lessons."""
+    """Retrieves Top-K (max 5) lessons using Bayesian JIT Cognitive Memory Retrieval (WP-04).
+
+    Fail-closed: Excludes any lesson with R_conservative < 800.0.
+    """
     conn = get_db_connection()
     if not conn:
         return []
 
     target_project = project_id or auto_detect_project_id()
+    effective_limit = min(max(1, limit), 5)
 
     search_terms = set()
     if files:
@@ -109,61 +151,185 @@ def retrieve_top_lessons(
     if components:
         for c in components:
             search_terms.add(c.lower())
+    if query_text:
+        for w in query_text.lower().split():
+            if len(w) > 2:
+                search_terms.add(w)
 
     results: List[Dict[str, Any]] = []
     try:
         with conn:
             with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
-                # 1. Query with specific keywords if provided
-                if search_terms:
-                    likes = ["(title ILIKE %s OR category ILIKE %s OR summary ILIKE %s OR rule_text ILIKE %s)" for _ in search_terms]
-                    where_search = " OR ".join(likes)
-                    sql = f"""
-                    SELECT lesson_id, domain, project_id, category, severity, title, summary,
-                           rule_text AS advice, effectiveness_score AS elo
-                    FROM harness.lessons_learned
-                    WHERE validity_state = 'VALID'
-                      AND (project_id = %s OR project_id = 'shared')
-                      AND ({where_search})
-                    ORDER BY effectiveness_score DESC, hit_count DESC, created_at DESC
-                    LIMIT %s;
-                    """
-                    params: List[Any] = [target_project]
-                    for t in search_terms:
-                        p = f"%{t}%"
-                        params.extend([p, p, p, p])
-                    params.append(limit)
-                    cur.execute(sql, tuple(params))
-                    for r in cur.fetchall():
-                        results.append(dict(r))
+                sql = """
+                SELECT lesson_id, domain, project_id, category, severity, title, summary,
+                       rule_text AS advice, effectiveness_score,
+                       bayesian_skill_mu, bayesian_uncertainty_sigma, volatility_decay,
+                       lesson_tier, created_at, updated_at
+                FROM harness.lessons_learned
+                WHERE validity_state = 'VALID'
+                  AND (project_id = %s OR project_id = 'shared');
+                """
+                cur.execute(sql, (target_project,))
+                candidates = cur.fetchall()
 
-                # 2. Backfill with top project rules if insufficient keyword matches
-                if len(results) < limit:
-                    needed = limit - len(results)
-                    existing_ids = tuple(r["lesson_id"] for r in results) if results else ("__none__",)
-                    sql_top = """
-                    SELECT lesson_id, domain, project_id, category, severity, title, summary,
-                           rule_text AS advice, effectiveness_score AS elo
-                    FROM harness.lessons_learned
-                    WHERE validity_state = 'VALID'
-                      AND (project_id = %s OR project_id = 'shared')
-                      AND lesson_id NOT IN %s
-                    ORDER BY effectiveness_score DESC, hit_count DESC, created_at DESC
-                    LIMIT %s;
-                    """
-                    cur.execute(sql_top, (target_project, existing_ids, needed))
-                    for r in cur.fetchall():
-                        results.append(dict(r))
+                import datetime
+
+                now = datetime.datetime.now(datetime.timezone.utc)
+
+                scored: List[tuple[float, Dict[str, Any]]] = []
+                for row in candidates:
+                    d = dict(row)
+                    mu = d.get("bayesian_skill_mu") if d.get("bayesian_skill_mu") is not None else 1500.0
+                    sigma = d.get("bayesian_uncertainty_sigma") if d.get("bayesian_uncertainty_sigma") is not None else 350.0
+                    r_cons = compute_conservative_skill(mu, sigma)
+
+                    # Fail-closed: Only lessons with R_conservative >= 800.0 (TIER_A or TIER_B)
+                    if r_cons < 800.0:
+                        continue
+
+                    r_norm = normalize_conservative_score(r_cons)
+
+                    # Text similarity proxy (Jaccard / term overlap)
+                    lesson_text = f"{d.get('title', '')} {d.get('category', '')} {d.get('summary', '')} {d.get('advice', '')}".lower()
+                    if search_terms:
+                        hits = sum(1 for term in search_terms if term in lesson_text)
+                        cosine_sim = min(1.0, hits / max(1, len(search_terms)))
+                    else:
+                        cosine_sim = 0.50
+
+                    # Regime match
+                    regime_match = 0.0
+                    if regime:
+                        reg_lower = regime.lower()
+                        if reg_lower in (d.get("category") or "").lower() or reg_lower in lesson_text:
+                            regime_match = 1.0
+
+                    # Age in days
+                    updated_ts = d.get("updated_at") or d.get("created_at") or now
+                    if hasattr(updated_ts, "tzinfo") and updated_ts.tzinfo is None:
+                        updated_ts = updated_ts.replace(tzinfo=datetime.timezone.utc)
+                    age_days = (now - updated_ts).total_seconds() / 86400.0
+
+                    score = calculate_jit_score(cosine_sim, r_norm, regime_match, age_days)
+                    d["r_conservative"] = r_cons
+                    d["jit_score"] = score
+                    scored.append((score, d))
+
+                # Sort descending by JIT score
+                scored.sort(key=lambda x: x[0], reverse=True)
+                results = [item[1] for item in scored[:effective_limit]]
 
     except Exception as exc:
-        log.warning("Failed executing lesson query: %s", exc)
+        log.warning("Failed executing cognitive lesson query: %s", exc)
     finally:
         try:
             conn.close()
         except Exception as _close_err:
             log.debug("conn.close failed: %s", _close_err)
 
-    return results[:limit]
+    return results
+
+
+def update_lesson_bayesian_skill(
+    lesson_id: str,
+    outcome: str,
+    p_predicted: float,
+    actual_return: float,
+    timestamp: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    """Updates Bayesian skill parameters (mu, sigma, tier) of a lesson in PostgreSQL (WP-04)."""
+    conn = get_db_connection()
+    if not conn:
+        return None
+
+    outcome_upper = outcome.upper()
+    target_y = 1.0 if outcome_upper == "WIN" else (0.0 if outcome_upper == "LOSS" else 0.5)
+
+    try:
+        with conn:
+            with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
+                cur.execute(
+                    """
+                    SELECT lesson_id, bayesian_skill_mu, bayesian_uncertainty_sigma, volatility_decay
+                    FROM harness.lessons_learned
+                    WHERE lesson_id = %s;
+                    """,
+                    (lesson_id,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return None
+
+                mu = float(row.get("bayesian_skill_mu") or 1500.0)
+                sigma = float(row.get("bayesian_uncertainty_sigma") or 350.0)
+
+                # Conjugate Gaussian Bayesian update
+                p_clamped = max(0.01, min(0.99, float(p_predicted)))
+                prediction_error = target_y - p_clamped
+                obs_noise_var = 100.0**2
+                kalman_gain = (sigma**2) / (sigma**2 + obs_noise_var)
+
+                return_scale = max(0.5, min(2.0, 1.0 + min(abs(float(actual_return)), 0.10) * 10.0))
+                delta_mu = kalman_gain * prediction_error * 200.0 * return_scale
+                new_mu = max(0.0, min(3000.0, mu + delta_mu))
+
+                uncertainty_reduction = max(0.70, min(0.995, 1.0 - kalman_gain * 0.40))
+                new_sigma = max(10.0, min(1000.0, sigma * uncertainty_reduction))
+
+                r_cons = new_mu - 2.0 * new_sigma
+                if r_cons >= 1800.0:
+                    new_tier = "TIER_A_HARDENED"
+                elif r_cons >= 800.0:
+                    new_tier = "TIER_B_VERIFIED"
+                elif r_cons >= 500.0:
+                    new_tier = "TIER_C_CANDIDATE"
+                else:
+                    new_tier = "DEPRECATED"
+
+                import datetime
+
+                now = datetime.datetime.now(datetime.timezone.utc)
+                cur.execute(
+                    """
+                    UPDATE harness.lessons_learned
+                    SET bayesian_skill_mu = %s,
+                        bayesian_uncertainty_sigma = %s,
+                        lesson_tier = %s,
+                        last_scored_at = %s,
+                        updated_at = %s
+                    WHERE lesson_id = %s
+                    RETURNING lesson_id, bayesian_skill_mu, bayesian_uncertainty_sigma, lesson_tier;
+                    """,
+                    (new_mu, new_sigma, new_tier, now, now, lesson_id),
+                )
+                updated = cur.fetchone()
+                return dict(updated) if updated else None
+
+    except Exception as exc:
+        log.warning("Failed updating bayesian skill for lesson %s: %s", lesson_id, exc)
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception as _close_err:
+            log.debug("conn.close failed: %s", _close_err)
+
+
+def retrieve_top_lessons(
+    project_id: Optional[str] = None,
+    files: Optional[List[str]] = None,
+    components: Optional[List[str]] = None,
+    regime: Optional[str] = None,
+    limit: int = 5,
+) -> List[Dict[str, Any]]:
+    """Query PostgreSQL harness.lessons_learned for top applicable lessons with Bayesian cognitive scoring."""
+    return retrieve_top_cognitive_lessons(
+        project_id=project_id,
+        files=files,
+        components=components,
+        regime=regime,
+        limit=limit,
+    )
 
 
 def format_markdown(lessons: List[Dict[str, Any]], project_id: str) -> str:
