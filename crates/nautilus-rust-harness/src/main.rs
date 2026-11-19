@@ -1780,12 +1780,11 @@ fn build_master_atlas_sitemap_markdown(records: &[RustFileDoctRecord]) -> String
         let matching: Vec<&RustFileDoctRecord> = records.iter().filter(|r| r.rel_path.starts_with(prefix)).collect();
         let file_count = matching.len();
         let sym_count: usize = matching.iter().map(|r| r.symbols.len()).sum();
-        let dossier_file_name = dossier_path.split('/').last().unwrap_or(dossier_path);
-        let link = format!("[`{}`](file:///D:/nautilus-rust-v2/{})", dossier_file_name, dossier_path);
+        let dossier_file_name = dossier_path.split('/').next_back().unwrap_or(dossier_path);
+        let link = format!("[`{dossier_file_name}`](file:///D:/nautilus-rust-v2/{dossier_path})");
 
         out.push_str(&format!(
-            "| **`{}`** | {} | `{}` | `{}` | `{}` | `{}` |\n",
-            crate_name, link, file_count, sym_count, pillar, icd
+            "| **`{crate_name}`** | {link} | `{file_count}` | `{sym_count}` | `{pillar}` | `{icd}` |\n"
         ));
     }
 
