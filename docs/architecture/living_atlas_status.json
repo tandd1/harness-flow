@@ -1,10 +1,10 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 17,
+  "elapsed_ms": 126,
   "rust_files_scanned": 2,
   "public_symbols_indexed": 85,
   "config_files_count": 1,
-  "sql_files_count": 2,
+  "sql_files_count": 3,
   "markdown_links_verified": 0,
   "anchors_auto_healed": 0,
   "tier3_verified_files_count": 0,
@@ -12,6 +12,7 @@
   "tier1_skeleton_files_count": 1,
   "agent_directives": [
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `.benchmarks/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.benchmarks/`.",
+    "[FORBIDDEN_ROOT_DIRECTORY] Directory `.harness/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.harness/`.",
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `.pytest_cache/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.pytest_cache/`.",
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `.ruff_cache/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.ruff_cache/`.",
     "[FORBIDDEN_ROOT_DIRECTORY] Directory `bin/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `bin/`.",

@@ -47,14 +47,26 @@ Each `run_command` call costs one full LLM turn (re-sending the entire conversat
 
 ## 6. Shell, Worktree & Guardrail Execution Rules (Anti-Friction Protocol)
 
-1. **No Escaped Multi-Line `python -c` in PowerShell**:
-   - NEVER write complex inline `python -c "... \" ..."` commands containing double quotes, SQL queries, or JSON strings in PowerShell (causes `SyntaxError: unterminated string literal` and `ParameterBindingException`).
-   - Always pipe a single-quoted PowerShell Here-String to Python (`@' ... '@ | python -`) or write a helper script to `<artifactDir>/scratch/*.py`.
-2. **Worktree-First Mutation Boundary**:
+1. **Service Port & Credentials SSOT**:
+   - Control Plane PostgreSQL: strictly port `:5442`, user `nautilus_user`, db `nautilus_trading_v2_clean`, pass from `POSTGRES_PASSWORD` env or Docker hash `c0361d009a2fdffba625312e825f304d`. Cấm tuyệt đối thử cổng `5432` hoặc default user `postgres`.
+   - Data Plane TimescaleDB: strictly port `:5443`, user `nautilus_user`, db `nautilus_timescale`.
+   - Redis: strictly port `:6389`.
+2. **Anti-Hook-Rejection Heuristics**:
+   - Cấm `except: pass` (bắt buộc `except Exception as exc: logger.warning(...)` hoặc `raise`).
+   - Cấm biến 1 ký tự (`l`, `c`, `i`...) ở phạm vi module/comprehension vi phạm ruff/flake8.
+   - Bắt buộc chạy `uv run ruff check <files>` trước khi commit.
+3. **Living Doct Link-Preservation**:
+   - Khi dọn dẹp hoặc xóa file JSON/tài liệu tham khảo, PHẢI kiểm tra các liên kết markdown trong living atlas/docts. Chuyển link sang dạng code literal backtick (ví dụ `` `docs/specs/...` ``) thay vì để markdown link trỏ vào file đã xóa (`[Link](file.md)`), chống đứt gãy Living Architecture Doct.
+4. **Scratch Script First (No Complex Inline Scripts in PowerShell)**:
+   - Cấm nhúng inline script phức tạp qua `powershell -Command "python -c '...'"` trên Windows (gây `SyntaxError: unterminated string literal`, quote truncation và `ParameterBindingException`).
+   - 100% logic script nhiều dòng phải ghi thành file sạch trong `<artifact-dir>/scratch/*.py` rồi gọi trực tiếp `python <path>`.
+5. **Monolithic File Read Prohibition**:
+   - Cấm đọc lặp lại toàn văn các file lớn > 500 dòng nhiều lần trong phiên. Bắt buộc dùng `codegraph explore`, `Select-String`, hoặc truyền `StartLine`/`EndLine` cụ thể.
+6. **Worktree-First Mutation Boundary**:
    - NEVER call `edit_file` or `write_file` on production source files while on `main`. Verify `git branch --show-current` is on a dedicated worktree branch before making code edits.
-3. **Read-Before-Call (Zero Blind Introspection)**:
+7. **Read-Before-Call (Zero Blind Introspection)**:
    - NEVER guess internal function/method names in `scripts/` or `harness/src/` via `python -c "import ...; inspect.getsource(...)"`. Always use `read_file` or `codegraph_explore` first.
-4. **Pre-Commit 1-Turn Quality Triad**:
+8. **Pre-Commit 1-Turn Quality Triad**:
    - Before committing candidate code or invoking `.\harness.cmd pipeline -TaskId <TASK_ID>`, execute the 3 mandatory static gates in a single batched command:
      ```powershell
      python -m ruff check --fix <modified_files> ; python scripts/checklist_guard.py --base main ; python scripts/architecture_guard.py --verify

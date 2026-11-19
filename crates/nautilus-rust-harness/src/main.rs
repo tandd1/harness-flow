@@ -1723,6 +1723,85 @@ fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
     out
 }
 
+/// Generates the concise high-level architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (<= 5 KB).
+fn build_master_topology_mermaid() -> String {
+    let mut out = String::new();
+    out.push_str("```mermaid\nflowchart LR\n");
+    out.push_str("    ROOT[\"nautilus-rust-v2<br/>(Hệ Thống Giao Dịch Đa Luồng Pure-Rust SSOT)\"]\n");
+    out.push_str("    subgraph SG_CONTAINERS[\"A. 5 CONTAINER ỨNG DỤNG\"]\n        direction TB\n");
+    out.push_str("        C_V7[\"Container 1: nautilus-v7-live (25-Gate Mode)\"]\n");
+    out.push_str("        C_V11[\"Container 2: nautilus-v11-shadow (Multi-Coin Portfolio)\"]\n");
+    out.push_str("        C_SIDE[\"Container 3: v7-sidecar-workers (TickFeeder + BarWriter + HMM)\"]\n");
+    out.push_str("        C_RECON[\"Container 4: reconciliation-daemon (3-Way Position Recon)\"]\n");
+    out.push_str("        C_RES[\"Container 5: r7-research (HSM8 Regret + Walk-Forward)\"]\n");
+    out.push_str("    end\n");
+    out.push_str("    subgraph SG_CRATES[\"B. 7 CRATES PHÂN HỆ NỘI BỘ\"]\n        direction TB\n");
+    out.push_str("        CR_ICD[\"common-icd (L1..L5 Shared ICD Types)\"]\n");
+    out.push_str("        CR_A[\"module-a-data-plane (Bar Aggregator, WAL, TimescaleDB)\"]\n");
+    out.push_str("        CR_B[\"module-b-strategy-core (25-Gate Engine, Indicators, Stops)\"]\n");
+    out.push_str("        CR_C[\"module-c-learning-loop (Regret Matching, Online Calibration)\"]\n");
+    out.push_str("        CR_D[\"module-d-telemetry (Dashboard Views, Telegram Hub)\"]\n");
+    out.push_str("        CR_E[\"module-e-risk-recon (Portfolio Risk, Circuit Breakers)\"]\n");
+    out.push_str("        CR_NODE[\"nautilus-rust-node (System Assembly & Main Runner)\"]\n");
+    out.push_str("    end\n");
+    out.push_str("    subgraph SG_INFRA[\"C. 3 CONTAINER HẠ TẦNG & CƠ SỞ DỮ LIỆU\"]\n        direction TB\n");
+    out.push_str("        DB_PG[\"PostgreSQL :5442 (utif_trade_snapshot, 82 Tables, Audit Logs)\"]\n");
+    out.push_str("        DB_TS[\"TimescaleDB :5443 (26 Hypertables, Market Ticks, Features)\"]\n");
+    out.push_str("        DB_RD[\"Redis :6389 (Active Positions, Queue Streams)\"]\n");
+    out.push_str("        UI_DASH[\"Dashboard & FastAPI\"]\n");
+    out.push_str("        UI_TELE[\"Telegram Alerts Router\"]\n");
+    out.push_str("    end\n");
+    out.push_str("    ROOT --> SG_CONTAINERS\n");
+    out.push_str("    ROOT --> SG_CRATES\n");
+    out.push_str("    ROOT --> SG_INFRA\n");
+    out.push_str("    SG_CONTAINERS --> SG_CRATES\n");
+    out.push_str("    SG_CRATES --> SG_INFRA\n");
+    out.push_str("```\n");
+    out
+}
+
+/// Generates the auto-synced 7-Crate Micro-Dossier Sitemap table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
+fn build_master_atlas_sitemap_markdown(records: &[RustFileDoctRecord]) -> String {
+    let mut out = String::new();
+    out.push_str("| Crate / Phân Hệ | Hồ Sơ Chi Tiết (Micro-Dossier) | Files `.rs` | Public Symbols | Trụ Cột Kiến Trúc | Tầng ICD |\n");
+    out.push_str("| :--- | :--- | :---: | :---: | :--- | :--- |\n");
+
+    let crates_meta = [
+        ("common-icd", "crates/common-icd/", "docs/architecture/dossiers/COMMON_ICD_DOSSIER.md", "P2_DOMAIN_MODELS_AND_STATE_MACHINES", "L1..L5"),
+        ("module-a-data-plane", "crates/module-a-data-plane/", "docs/architecture/dossiers/MODULE_A_DATA_PLANE_DOSSIER.md", "P1_DATABASE_SCHEMA_AND_STORAGE", "L1, L2, L3, L5"),
+        ("module-b-strategy-core", "crates/module-b-strategy-core/", "docs/architecture/dossiers/MODULE_B_STRATEGY_CORE_DOSSIER.md", "P3_STRATEGY_AND_GATE_LOGIC", "L1, L3, L5"),
+        ("module-c-learning-loop", "crates/module-c-learning-loop/", "docs/architecture/dossiers/MODULE_C_LEARNING_LOOP_DOSSIER.md", "P3, P6", "L1, L3, L4, L5"),
+        ("module-d-telemetry", "crates/module-d-telemetry/", "docs/architecture/dossiers/MODULE_D_TELEMETRY_DOSSIER.md", "P4_API_CONTRACTS_AND_REDIS_EVENTS", "L1, L2, L4, L5"),
+        ("module-e-risk-recon", "crates/module-e-risk-recon/", "docs/architecture/dossiers/MODULE_E_RISK_RECON_DOSSIER.md", "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES", "L1, L2, L3, L5"),
+        ("nautilus-rust-node", "crates/nautilus-rust-node/", "docs/architecture/dossiers/MASTER_SYSTEM_ASSEMBLY_DOSSIER.md", "P6_RUNTIME_CONTAINERS_AND_WORKERS", "L1..L5"),
+    ];
+
+    for (crate_name, prefix, dossier_path, pillar, icd) in crates_meta {
+        let matching: Vec<&RustFileDoctRecord> = records.iter().filter(|r| r.rel_path.starts_with(prefix)).collect();
+        let file_count = matching.len();
+        let sym_count: usize = matching.iter().map(|r| r.symbols.len()).sum();
+        let dossier_file_name = dossier_path.split('/').last().unwrap_or(dossier_path);
+        let link = format!("[`{}`](file:///D:/nautilus-rust-v2/{})", dossier_file_name, dossier_path);
+
+        out.push_str(&format!(
+            "| **`{}`** | {} | `{}` | `{}` | `{}` | `{}` |\n",
+            crate_name, link, file_count, sym_count, pillar, icd
+        ));
+    }
+
+    out
+}
+
+/// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
+fn build_scoped_inventory_markdown(records: &[RustFileDoctRecord], target_crate_prefix: &str) -> String {
+    let scoped: Vec<RustFileDoctRecord> = records
+        .iter()
+        .filter(|r| r.rel_path.starts_with(target_crate_prefix))
+        .cloned()
+        .collect();
+    build_auto_inventory_markdown(&scoped)
+}
+
 /// Generates the auto-synced Python-to-Rust migration parity table for `01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`.
 fn build_auto_parity_markdown(records: &[RustFileDoctRecord]) -> String {
     let mut out = String::new();
@@ -5970,8 +6049,9 @@ fn main() -> Result<()> {
         let context_doc = arch_docs_dir.join("04_CONTEXT_ROUTING_AND_SKILL_TAXONOMY_SSOT.md");
         let taxonomy_guide = arch_docs_dir.join("05_SHARED_V7_V11_TAXONOMY_AND_NAMING_GUIDE.md");
 
+        let top_mermaid = build_master_topology_mermaid();
+        let sitemap_md = build_master_atlas_sitemap_markdown(&records);
         let mindmap_md = build_auto_mindmap_mermaid(&records);
-        let inv_md = build_auto_inventory_markdown(&records);
         let par_md = build_auto_parity_markdown(&records);
         let ssot_md = build_auto_migration_ssot_markdown(&records);
 
@@ -5979,7 +6059,7 @@ fn main() -> Result<()> {
             &master_atlas,
             "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:START -->",
             "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->",
-            &mindmap_md,
+            &top_mermaid,
         )?;
         let _ = replace_auto_block_in_file(
             &taxonomy_guide,
@@ -5991,7 +6071,7 @@ fn main() -> Result<()> {
             &master_atlas,
             "<!-- AUTO-GENERATED-DOCT-INVENTORY:START -->",
             "<!-- AUTO-GENERATED-DOCT-INVENTORY:END -->",
-            &inv_md,
+            &sitemap_md,
         )?;
         let _ = replace_auto_block_in_file(
             &parity_map,
@@ -6011,6 +6091,39 @@ fn main() -> Result<()> {
             "<!-- END_AUTO_CONTEXT_BUDGET_TABLE -->",
             &context_budget_md,
         )?;
+
+        let dossiers_dir = arch_docs_dir.join("dossiers");
+        let crate_dossier_pairs = [
+            ("crates/common-icd/", dossiers_dir.join("COMMON_ICD_DOSSIER.md")),
+            ("crates/module-a-data-plane/", dossiers_dir.join("MODULE_A_DATA_PLANE_DOSSIER.md")),
+            ("crates/module-b-strategy-core/", dossiers_dir.join("MODULE_B_STRATEGY_CORE_DOSSIER.md")),
+            ("crates/module-c-learning-loop/", dossiers_dir.join("MODULE_C_LEARNING_LOOP_DOSSIER.md")),
+            ("crates/module-d-telemetry/", dossiers_dir.join("MODULE_D_TELEMETRY_DOSSIER.md")),
+            ("crates/module-e-risk-recon/", dossiers_dir.join("MODULE_E_RISK_RECON_DOSSIER.md")),
+            ("crates/nautilus-rust-node/", dossiers_dir.join("MASTER_SYSTEM_ASSEMBLY_DOSSIER.md")),
+        ];
+
+        for (prefix, dossier_file) in &crate_dossier_pairs {
+            if dossier_file.exists() {
+                let scoped_inv = build_scoped_inventory_markdown(&records, prefix);
+                let _ = replace_auto_block_in_file(
+                    dossier_file,
+                    "<!-- AUTO-GENERATED-DOCT-INVENTORY:START -->",
+                    "<!-- AUTO-GENERATED-DOCT-INVENTORY:END -->",
+                    &scoped_inv,
+                )?;
+            }
+        }
+
+        let master_assembly = dossiers_dir.join("MASTER_SYSTEM_ASSEMBLY_DOSSIER.md");
+        if master_assembly.exists() {
+            let _ = replace_auto_block_in_file(
+                &master_assembly,
+                "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:START -->",
+                "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->",
+                &mindmap_md,
+            )?;
+        }
 
         let ssot_json_path = arch_docs_dir.join("migration_ssot_registry.json");
         fs::write(&ssot_json_path, serde_json::to_string_pretty(&records)?)?;
@@ -6477,5 +6590,86 @@ mod tests {
         assert_eq!(deserialized.wt_id, "WT-TEST");
         assert_eq!(deserialized.defects_logged, 2);
         assert!(deserialized.dbtest_verified);
+    }
+
+    #[test]
+    fn test_master_atlas_and_dossiers_budget() {
+        let mut tags = std::collections::BTreeMap::new();
+        tags.insert("@module".to_string(), "COMMON_ICD".to_string());
+        tags.insert("@pillar".to_string(), "P2_DOMAIN_MODELS_AND_STATE_MACHINES".to_string());
+        tags.insert("@q1_owner".to_string(), "ICD contracts".to_string());
+        tags.insert("@q2_coupling".to_string(), "Downstream".to_string());
+        tags.insert("@q3_bounds".to_string(), "0 bounds".to_string());
+        tags.insert("@q4_test".to_string(), "test_icd".to_string());
+
+        let dummy_records = vec![
+            RustFileDoctRecord {
+                rel_path: "crates/common-icd/src/lib.rs".to_string(),
+                taxonomy_scope: "SHARED_INFRA".to_string(),
+                total_lines: 180,
+                executable_code_lines: 120,
+                safety_guard_count: 5,
+                stub_violation_count: 0,
+                protecting_test_target: "tests/test_icd.rs".to_string(),
+                test_assertion_count: 10,
+                maturity_tier: "TIER_3_PRODUCTION_VERIFIED".to_string(),
+                legacy_origins_evidence: Vec::new(),
+                tags,
+                symbols: vec![SymbolMetadata {
+                    name: "verify_common_icd".to_string(),
+                    kind: "fn".to_string(),
+                    line: 39,
+                    doc_summary: "Verifies ICD contracts".to_string(),
+                }],
+                unit_tests: vec!["test_icd".to_string()],
+            },
+        ];
+
+        let sitemap = build_master_atlas_sitemap_markdown(&dummy_records);
+        assert!(sitemap.contains("COMMON_ICD_DOSSIER.md"));
+        assert!(sitemap.contains("common-icd"));
+
+        let top_mermaid = build_master_topology_mermaid();
+        assert!(top_mermaid.contains("SG_CONTAINERS"));
+        assert!(top_mermaid.contains("SG_CRATES"));
+        assert!(top_mermaid.len() < 5000, "Master topology must be <= 5 KB");
+
+        let scoped_inv = build_scoped_inventory_markdown(&dummy_records, "crates/common-icd/");
+        assert!(scoped_inv.contains("crates/common-icd/src/lib.rs"));
+    }
+
+    #[test]
+    fn test_living_atlas_and_dossiers_file_size_limits() {
+        for root in [Path::new(r"D:\nautilus-rust-v2"), Path::new(".")] {
+            let master_atlas = root.join("docs").join("architecture").join("00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
+            if master_atlas.exists() {
+                if let Ok(meta) = fs::metadata(&master_atlas) {
+                    assert!(
+                        meta.len() <= 48_000,
+                        "Master atlas {:?} must be <= 48 KB, got {} bytes",
+                        master_atlas,
+                        meta.len()
+                    );
+                }
+            }
+            let dossiers_dir = root.join("docs").join("architecture").join("dossiers");
+            if dossiers_dir.exists() {
+                if let Ok(entries) = fs::read_dir(&dossiers_dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.extension().and_then(|e| e.to_str()) == Some("md") {
+                            if let Ok(meta) = fs::metadata(&path) {
+                                assert!(
+                                    meta.len() <= 36_000,
+                                    "Dossier {:?} must be <= 36 KB, got {} bytes",
+                                    path.file_name(),
+                                    meta.len()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

@@ -152,12 +152,38 @@ CREATE TABLE IF NOT EXISTS harness.worktree_cards (
     watchdog_cognitive_card JSONB DEFAULT '{}',
     dbtest_canary_card      JSONB DEFAULT '{}',
     ci_attestation_card     JSONB DEFAULT '{}',
+    epoch                   VARCHAR(32) NOT NULL DEFAULT 'epoch_01_wt01_wt20',
+    topic                   VARCHAR(128) NOT NULL DEFAULT '',
+    spec_path               TEXT NOT NULL DEFAULT '',
+    plan_path               TEXT NOT NULL DEFAULT '',
+    trace_path              TEXT NOT NULL DEFAULT '',
+    rubric_score            INTEGER NOT NULL DEFAULT 100 CHECK (rubric_score >= 0 AND rubric_score <= 100),
+    decisions_count         INTEGER NOT NULL DEFAULT 0,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_worktree_cards_state ON harness.worktree_cards(lifecycle_state);
 CREATE INDEX IF NOT EXISTS idx_worktree_cards_branch ON harness.worktree_cards(branch_name);
+CREATE INDEX IF NOT EXISTS idx_worktree_cards_epoch ON harness.worktree_cards(epoch);
+
+-- 5.1 VIEW: harness.trace_registry (Chiếu từ SSOT worktree_cards phục vụ tra cứu O(1))
+CREATE OR REPLACE VIEW harness.trace_registry AS
+SELECT 
+    wt_id,
+    epoch,
+    topic,
+    spec_path,
+    plan_path,
+    trace_path,
+    rubric_score,
+    decisions_count,
+    defects_logged AS bugs_fixed_count,
+    owner_signature_hash AS owner_signature,
+    merged_main_sha AS merged_sha,
+    lifecycle_state,
+    updated_at AS sealed_at
+FROM harness.worktree_cards;
 
 -- 6. BẢNG 5: harness.defect_registry
 CREATE TABLE IF NOT EXISTS harness.defect_registry (
@@ -189,3 +215,42 @@ SELECT
     MAX(updated_at) AS last_compounding_timestamp
 FROM harness.lessons_learned
 GROUP BY project_id;
+
+-- 8. BẢNG 6: harness.session_handovers
+CREATE TABLE IF NOT EXISTS harness.session_handovers (
+    handover_id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id              VARCHAR(32) NOT NULL CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
+    wt_id                   VARCHAR(32) NOT NULL,
+    task_id                 VARCHAR(64),
+    defects_count           INTEGER NOT NULL DEFAULT 0,
+    verified_tier3_files    INTEGER NOT NULL DEFAULT 0,
+    c_h_score               DOUBLE PRECISION NOT NULL DEFAULT 100.0,
+    directives_summary      TEXT NOT NULL,
+    trace_path              VARCHAR(255),
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_handovers_proj_wt ON harness.session_handovers (project_id, wt_id);
+CREATE INDEX IF NOT EXISTS idx_handovers_created ON harness.session_handovers (created_at DESC);
+
+-- 9. BẢNG 7: harness.task_execution_ledger
+CREATE TABLE IF NOT EXISTS harness.task_execution_ledger (
+    task_id                 VARCHAR(64) PRIMARY KEY,
+    project_id              VARCHAR(32) NOT NULL CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
+    wt_id                   VARCHAR(32),
+    task_title              VARCHAR(255) NOT NULL,
+    risk_lane               VARCHAR(24) NOT NULL DEFAULT 'normal',
+    objective               TEXT NOT NULL,
+    lifecycle_state         VARCHAR(64) NOT NULL,
+    commit_sha              VARCHAR(40),
+    files_changed_count     INTEGER DEFAULT 0,
+    test_suite_passed       BOOLEAN DEFAULT FALSE,
+    owner_sign_hash         VARCHAR(128) DEFAULT '',
+    execution_time_seconds  INTEGER DEFAULT 0,
+    created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_proj_wt ON harness.task_execution_ledger (project_id, wt_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_lifecycle ON harness.task_execution_ledger (lifecycle_state);
+
