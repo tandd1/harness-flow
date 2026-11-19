@@ -381,8 +381,10 @@ class WorktreeSpecSyncEngine:
                     raise ValueError(f"SECRET_LEAK_PREVENTED: Credential detected in {rel}: {leaks[0][:8]}***")
 
                 if not dry_run:
-                    path_m.write_text(merged_content, encoding="utf-8")
-                    path_w.write_text(merged_content, encoding="utf-8")
+                    if direction in ("both", "to-root"):
+                        path_m.write_text(content_w if direction == "to-root" else merged_content, encoding="utf-8")
+                    if direction in ("both", "to-worktree"):
+                        path_w.write_text(content_m if direction == "to-worktree" else merged_content, encoding="utf-8")
 
                 synced_records.append({
                     "path": str(rel),
@@ -405,7 +407,7 @@ class WorktreeSpecSyncEngine:
         }
 
         if not dry_run and synced_records:
-            receipts_dir = self.root_repo / "reports" / "sync"
+            receipts_dir = self.root_repo / "docs" / "reports" / "sync"
             receipts_dir.mkdir(parents=True, exist_ok=True)
             receipt_file = receipts_dir / f"{receipt['sync_id']}.json"
             receipt_file.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
