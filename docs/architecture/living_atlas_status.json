@@ -1,69 +1,26 @@
 {
-  "repository_root": "D:/harness-flow",
-  "elapsed_ms": 18,
+  "repository_root": "D:/harness-flow/.worktrees/wt28-enterprise-ai-agent-platform",
+  "elapsed_ms": 59,
   "rust_files_scanned": 2,
-  "public_symbols_indexed": 85,
+  "public_symbols_indexed": 102,
   "config_files_count": 1,
-  "sql_files_count": 3,
+  "sql_files_count": 4,
   "markdown_links_verified": 0,
   "anchors_auto_healed": 0,
   "tier3_verified_files_count": 0,
   "tier2_ported_files_count": 1,
   "tier1_skeleton_files_count": 1,
   "agent_directives": [
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `.benchmarks/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.benchmarks/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `.harness/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.harness/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `.pytest_cache/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.pytest_cache/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `.ruff_cache/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `.ruff_cache/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `bin/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `bin/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `build/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `build/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `harness/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `harness/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `scratch/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `scratch/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `scripts/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `scripts/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `tests/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `tests/`.",
-    "[FORBIDDEN_ROOT_DIRECTORY] Directory `tools/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `tools/`.",
-    "[INVALID_FILE_TAXONOMY_PREFIX] File `crates/nautilus-rust-harness/src/archify_html_compiler.rs` must start with `shared_` (strategy orchestration belongs only in `main.rs` and `module-b-strategy-core/src/lib.rs`).\n  👉 AGENT ACTION: Rename `crates/nautilus-rust-harness/src/archify_html_compiler.rs` according to `docs/architecture/05_SHARED_V7_V11_TAXONOMY_AND_NAMING_GUIDE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/tools.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/tools.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/rustfmt.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/rustfmt.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/taplo.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/taplo.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/deny.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/deny.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/security-audit.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/security-audit.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/clippy.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/clippy.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/yamllint.yaml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/yamllint.yaml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/markdownlint.jsonc` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/markdownlint.jsonc` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `.nautilus-engineering/lock.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `.nautilus-engineering/lock.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[MISSING_NAUTILUS_ENGINEERING_BASELINE] Required engineering standard file `rust-toolchain.toml` does NOT exist.\n  👉 AGENT ACTION: Restore `rust-toolchain.toml` according to `docs/specs/SPEC_NAUTILUS_AGENT_INTENT_AND_ENGINEERING_GATE.md`.",
-    "[CONTEXT_BUDGET_EXCEEDED] Tier-0 Always-On rules consume `~15624` tokens (limit: `8000` tokens).\n  👉 AGENT ACTION: Offload module-specific rules to `crates/<crate>/AGENTS.md` (Tier 1) or workflows to `.agents/skills/<name>/SKILL.md` (Tier 2).",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `common-icd` is missing its Tier-1 spatial rule file `crates/common-icd/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/common-icd/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `module-a-data-plane` is missing its Tier-1 spatial rule file `crates/module-a-data-plane/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-a-data-plane/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `module-b-strategy-core` is missing its Tier-1 spatial rule file `crates/module-b-strategy-core/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-b-strategy-core/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `module-c-learning-loop` is missing its Tier-1 spatial rule file `crates/module-c-learning-loop/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-c-learning-loop/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `module-d-telemetry` is missing its Tier-1 spatial rule file `crates/module-d-telemetry/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-d-telemetry/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `module-e-risk-recon` is missing its Tier-1 spatial rule file `crates/module-e-risk-recon/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/module-e-risk-recon/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[MISSING_SPATIAL_CRATE_RULE] Crate `nautilus-rust-node` is missing its Tier-1 spatial rule file `crates/nautilus-rust-node/AGENTS.md`.\n  👉 AGENT ACTION: Create `crates/nautilus-rust-node/AGENTS.md` (`<= 4000` bytes) with module-specific invariants.",
-    "[OVERSIZED_SKILL_FILE] Skill `.agents/skills/harness-core/SKILL.md` has `255` lines (limit: `150` lines).\n  👉 AGENT ACTION: Offload bulky examples or tables into a `references/*.md` file inside that skill directory.",
-    "[OVERSIZED_SKILL_FILE] Skill `.agents/skills/platform-aerospace-assurance/SKILL.md` has `228` lines (limit: `150` lines).\n  👉 AGENT ACTION: Offload bulky examples or tables into a `references/*.md` file inside that skill directory.",
-    "[OVERSIZED_SKILL_FILE] Skill `.agents/skills/platform-infra-readiness/SKILL.md` has `220` lines (limit: `150` lines).\n  👉 AGENT ACTION: Offload bulky examples or tables into a `references/*.md` file inside that skill directory.",
-    "[OVERSIZED_SKILL_FILE] Skill `.agents/skills/quant-diagnostic-triage/SKILL.md` has `409` lines (limit: `150` lines).\n  👉 AGENT ACTION: Offload bulky examples or tables into a `references/*.md` file inside that skill directory.",
-    "[OVERSIZED_SKILL_FILE] Skill `.agents/skills/quant-symbol-onboarding/SKILL.md` has `215` lines (limit: `150` lines).\n  👉 AGENT ACTION: Offload bulky examples or tables into a `references/*.md` file inside that skill directory.",
-    "[ANTI_CHEAT_VACUOUS_ASSERT] File `crates/nautilus-rust-harness/src/main.rs` Line 3822 contains vacuous assertion (`if trimmed.contains(\"assert!(true)\")`).\n  👉 AGENT ACTION: Replace with genuine state or boundary assertion.",
-    "[ANTI_CHEAT_VACUOUS_ASSERT] File `crates/nautilus-rust-harness/src/main.rs` Line 3823 contains vacuous assertion (`|| trimmed.contains(\"assert!(1 == 1)\")`).\n  👉 AGENT ACTION: Replace with genuine state or boundary assertion.",
-    "[ANTI_CHEAT_VACUOUS_ASSERT] File `crates/nautilus-rust-harness/src/main.rs` Line 3824 contains vacuous assertion (`|| trimmed.contains(\"assert_eq!(1, 1)\")`).\n  👉 AGENT ACTION: Replace with genuine state or boundary assertion.",
-    "[ANTI_CHEAT_VACUOUS_ASSERT] File `crates/nautilus-rust-harness/src/main.rs` Line 3825 contains vacuous assertion (`|| trimmed.contains(\"assert_eq!(0, 0)\")`).\n  👉 AGENT ACTION: Replace with genuine state or boundary assertion.",
-    "[UNSLOP_NAKED_UNWRAP] File `crates/nautilus-rust-harness/src/main.rs` Line 3846 calls `.unwrap()` in production code.\n  👉 AGENT ACTION: Use `?`, `ok_or_else()`, or explicit match handling.",
-    "[UNSLOP_NAKED_UNWRAP] File `crates/nautilus-rust-harness/src/main.rs` Line 3850 calls `.unwrap()` in production code.\n  👉 AGENT ACTION: Use `?`, `ok_or_else()`, or explicit match handling.",
-    "[DESTRUCTIVE_COMMAND_VIOLATION] File `crates/nautilus-rust-harness/src/main.rs` Line 3867 contains forbidden destructive command.\n  👉 AGENT ACTION: Remove destructive statements; preserve durability invariants.",
-    "[DESTRUCTIVE_COMMAND_VIOLATION] File `crates/nautilus-rust-harness/src/main.rs` Line 3868 contains forbidden destructive command.\n  👉 AGENT ACTION: Remove destructive statements; preserve durability invariants.",
-    "[DESTRUCTIVE_COMMAND_VIOLATION] File `crates/nautilus-rust-harness/src/main.rs` Line 3869 contains forbidden destructive command.\n  👉 AGENT ACTION: Remove destructive statements; preserve durability invariants.",
-    "[DESTRUCTIVE_COMMAND_VIOLATION] File `crates/nautilus-rust-harness/src/main.rs` Line 3870 contains forbidden destructive command.\n  👉 AGENT ACTION: Remove destructive statements; preserve durability invariants.",
-    "[DESTRUCTIVE_COMMAND_VIOLATION] File `crates/nautilus-rust-harness/src/main.rs` Line 3871 contains forbidden destructive command.\n  👉 AGENT ACTION: Remove destructive statements; preserve durability invariants.",
-    "[ZERO_SECRETS_VIOLATION] File `crates/nautilus-rust-harness/src/main.rs` Line 3879 appears to leak credentials/tokens.\n  👉 AGENT ACTION: Mask secrets as `***` or use environment variables (`${VAR}`).",
-    "[UNSLOP_NAKED_UNWRAP] File `crates/nautilus-rust-harness/src/main.rs` Line 4950 calls `.unwrap()` in production code.\n  👉 AGENT ACTION: Use `?`, `ok_or_else()`, or explicit match handling.",
-    "[UNSLOP_NAKED_UNWRAP] File `crates/nautilus-rust-harness/src/main.rs` Line 5643 calls `.unwrap()` in production code.\n  👉 AGENT ACTION: Use `?`, `ok_or_else()`, or explicit match handling.",
-    "[MISSING_TELEMETRY_CONFIG] `configs/telemetry/telegram_routing.json` does not exist.\n  👉 AGENT ACTION: Create the canonical Telegram routing configuration.",
     "[MISSING_PROTECTING_TEST_FUNCTION] In `crates/nautilus-rust-harness/src/archify_html_compiler.rs`: `@q4_test` references function `tests::test_archify_delta_and_html_compiler`, which does NOT exist in `crates/nautilus-rust-harness/src/archify_html_compiler.rs`.\n  👉 AGENT ACTION: Implement `#[test] fn tests::test_archify_delta_and_html_compiler()` in `crates/nautilus-rust-harness/src/archify_html_compiler.rs`.",
-    "[FORBIDDEN_STUB_MACRO] File `crates/nautilus-rust-harness/src/main.rs` Line 1357 invokes `todo!()` or `unimplemented!()`.\n  👉 AGENT ACTION: Implement complete production logic at line 1357 in `crates/nautilus-rust-harness/src/main.rs`.",
-    "[FORBIDDEN_STUB_MACRO] File `crates/nautilus-rust-harness/src/main.rs` Line 1360 invokes `todo!()` or `unimplemented!()`.\n  👉 AGENT ACTION: Implement complete production logic at line 1360 in `crates/nautilus-rust-harness/src/main.rs`.",
+    "[FORBIDDEN_STUB_MACRO] File `crates/nautilus-rust-harness/src/main.rs` Line 1361 invokes `todo!()` or `unimplemented!()`.\n  👉 AGENT ACTION: Implement complete production logic at line 1361 in `crates/nautilus-rust-harness/src/main.rs`.",
+    "[FORBIDDEN_STUB_MACRO] File `crates/nautilus-rust-harness/src/main.rs` Line 1364 invokes `todo!()` or `unimplemented!()`.\n  👉 AGENT ACTION: Implement complete production logic at line 1364 in `crates/nautilus-rust-harness/src/main.rs`.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5114: `pub struct VectorDocument` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5114 in `crates/nautilus-rust-harness/src/main.rs` explaining what `VectorDocument` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5124: `pub struct DocumentChunk` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5124 in `crates/nautilus-rust-harness/src/main.rs` explaining what `DocumentChunk` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5134: `pub struct RrfSearchResult` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5134 in `crates/nautilus-rust-harness/src/main.rs` explaining what `RrfSearchResult` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5258: `pub fn sanitize_input_rails` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5258 in `crates/nautilus-rust-harness/src/main.rs` explaining what `sanitize_input_rails` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5284: `pub fn sanitize_retrieval_rails` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5284 in `crates/nautilus-rust-harness/src/main.rs` explaining what `sanitize_retrieval_rails` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5305: `pub fn sanitize_output_rails` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5305 in `crates/nautilus-rust-harness/src/main.rs` explaining what `sanitize_output_rails` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 5326: `pub fn mask_pii` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 5326 in `crates/nautilus-rust-harness/src/main.rs` explaining what `mask_pii` does, its parameters, units, and fail-closed bounds.",
     "[MISSING_PROTECTING_TEST_FILE] In `crates/nautilus-rust-harness/src/main.rs`: `@q4_test` points to non-existent file `crates/nautilus-rust-node/tests/living_doct_gate.rs`.\n  👉 AGENT ACTION: Fix the test file path in `//! @q4_test:` of `crates/nautilus-rust-harness/src/main.rs`."
   ],
   "overall_status": "FAIL_AGENT_ACTION_REQUIRED",
@@ -71,8 +28,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1804,
-      "executable_code_lines": 1650,
+      "total_lines": 1809,
+      "executable_code_lines": 1655,
       "safety_guard_count": 1,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/archify_html_compiler.rs::tests::test_archify_delta_and_html_compiler",
@@ -173,25 +130,25 @@
         {
           "kind": "fn",
           "name": "render_archify_interactive_html",
-          "line": 700,
+          "line": 705,
           "doc_summary": "Renders the primary `Workflow 7-Step Strategy & 4 Fail-Closed Risk Gates` interactive HTML (`living_architecture_interactive.html`)."
         },
         {
           "kind": "fn",
           "name": "render_archify_6pillars_html",
-          "line": 1252,
+          "line": 1257,
           "doc_summary": "Renders the `6-Pillar × 38-Module System Architecture Map` (`living_architecture_6pillars.html`)."
         },
         {
           "kind": "fn",
           "name": "render_archify_dataflow_html",
-          "line": 1480,
+          "line": 1485,
           "doc_summary": "Renders the `Data-Flow (14 Configs × 5 SQL Schemas) & Phase Delta` (`living_architecture_dataflow.html`)."
         },
         {
           "kind": "fn",
           "name": "sync_archify_interactive_atlas",
-          "line": 1633,
+          "line": 1638,
           "doc_summary": "Synchronizes the Archify v3.2.0 Interactive HTML suite (`living_architecture_interactive.html`,"
         }
       ],
@@ -202,9 +159,9 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/main.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 6674,
-      "executable_code_lines": 5845,
-      "safety_guard_count": 55,
+      "total_lines": 7106,
+      "executable_code_lines": 6227,
+      "safety_guard_count": 56,
       "stub_violation_count": 2,
       "protecting_test_target": "crates/nautilus-rust-node/tests/living_doct_gate.rs::test_living_architecture_doct_integrity",
       "test_assertion_count": 0,
@@ -459,259 +416,361 @@
         {
           "kind": "fn",
           "name": "classify_file_taxonomy_scope",
-          "line": 1107,
+          "line": 1111,
           "doc_summary": "Classifies a Rust file into its canonical pipeline layer and Filter/Gate execution order."
         },
         {
           "kind": "struct",
           "name": "WorktreeHarnessCardState",
-          "line": 2217,
+          "line": 2221,
           "doc_summary": "Canonical definition of one Worktree Execution Card (`WT-1` .. `WT-6`) in the 8-Stage Harness Pipeline."
         },
         {
           "kind": "struct",
           "name": "DefectRegistryEntry",
-          "line": 2244,
+          "line": 2248,
           "doc_summary": "Defect / Bug entry persisted in `docs/reports/defect_and_bug_registry.json`."
         },
         {
           "kind": "struct",
           "name": "DbTestCanaryReceipt",
-          "line": 2263,
+          "line": 2267,
           "doc_summary": "DBTest Canary & SQL Schema Parity Receipt emitted by `--dbtest-verify <WT-X>`."
         },
         {
           "kind": "struct",
           "name": "CiCdAttestationReceipt",
-          "line": 2288,
+          "line": 2292,
           "doc_summary": "Git CI/CD Attestation Receipt emitted by `--cicd-verify <WT-X>`."
         },
         {
           "kind": "struct",
           "name": "RustRuntimeRegistry",
-          "line": 2309,
+          "line": 2313,
           "doc_summary": "Global Rust Runtime Registry stored in `D:\\harness-flow\\harness\\config\\rust_runtime_registry.json`."
         },
         {
           "kind": "struct",
           "name": "ProjectRuntimePin",
-          "line": 2321,
+          "line": 2325,
           "doc_summary": "Per-project version pin stored in `<PROJECT>\\configs\\runtime\\runtime_registry.json` (~1 KB)."
         },
         {
           "kind": "struct",
           "name": "RustBinaryReleaseManifest",
-          "line": 2332,
+          "line": 2336,
           "doc_summary": "Detailed release manifest for SLSA Level 3 provenance."
         },
         {
           "kind": "struct",
           "name": "WatchdogCognitiveReport",
-          "line": 2345,
+          "line": 2349,
           "doc_summary": "Cognitive contamination report emitted by `--watchdog-check <WT-X>`."
         },
         {
           "kind": "struct",
           "name": "SettledStateCard",
-          "line": 2364,
+          "line": 2368,
           "doc_summary": "Compact settled state card emitted before/after `/compact` (<= 2048 bytes)."
         },
         {
           "kind": "struct",
           "name": "AerrCheckpoint",
-          "line": 2377,
+          "line": 2381,
           "doc_summary": "Circuit-breaker AERR checkpoint emitted when C_h >= 0.75 (<= 2048 bytes)."
         },
         {
           "kind": "struct",
           "name": "LessonScoreItem",
-          "line": 2394,
+          "line": 2398,
           "doc_summary": "Quantitative evaluation of a single engineering or Harness OS lesson (0..100 points)."
         },
         {
           "kind": "struct",
           "name": "LearningLoopScorecard",
-          "line": 2416,
+          "line": 2420,
           "doc_summary": "Machine-generated Learning Loop Scorecard emitted to `docs/reports/learning_loop_scorecard.json` (Project)"
         },
         {
           "kind": "fn",
           "name": "score_single_lesson_row",
-          "line": 2438,
+          "line": 2442,
           "doc_summary": "Evaluates a single Markdown table row from a Lessons Ledger on the 4x25=100 point rubric."
         },
         {
           "kind": "fn",
           "name": "count_open_harness_escalations",
-          "line": 2529,
+          "line": 2533,
           "doc_summary": "Counts open `OPEN_NEEDS_HARNESS_BUILD` tickets in `D:\\harness-flow\\docs\\traces\\HARNESS_INBOX_ESCALATIONS.md`."
         },
         {
           "kind": "fn",
           "name": "append_harness_escalation_ticket",
-          "line": 2545,
+          "line": 2549,
           "doc_summary": "Appends a new Harness escalation ticket into `D:\\harness-flow\\docs\\traces\\HARNESS_INBOX_ESCALATIONS.md`."
         },
         {
           "kind": "fn",
           "name": "resolve_all_open_harness_escalations",
-          "line": 2574,
+          "line": 2578,
           "doc_summary": "Marks all `OPEN_NEEDS_HARNESS_BUILD` or `PENDING_EXECUTION_` tickets in `HARNESS_INBOX_ESCALATIONS.md` as `RESOLVED_BY_<release_id>`."
         },
         {
           "kind": "fn",
           "name": "evaluate_and_save_learning_scorecards",
-          "line": 2613,
+          "line": 2617,
           "doc_summary": "Evaluates and writes independent Learning Loop Scorecards (`0..100` rubric) for both `D:\\harness-flow` and the target project."
         },
         {
           "kind": "fn",
           "name": "find_latest_transcript",
-          "line": 2729,
+          "line": 2733,
           "doc_summary": "Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders."
         },
         {
           "kind": "fn",
           "name": "resolve_project_main_root",
-          "line": 2774,
+          "line": 2778,
           "doc_summary": "Resolves the main project root if `repo_root` is inside `.worktrees/<wt_name>`."
         },
         {
           "kind": "fn",
           "name": "collect_intra_project_targets",
-          "line": 2786,
+          "line": 2790,
           "doc_summary": "Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization."
         },
         {
           "kind": "fn",
           "name": "ensure_runtime_binary_auto_synced",
-          "line": 2818,
+          "line": 2822,
           "doc_summary": "Ensures the local repository and all worktrees have synchronized version pins (< 5ms)."
         },
         {
           "kind": "fn",
           "name": "push_runtime_to_project",
-          "line": 2872,
+          "line": 2876,
           "doc_summary": "Pushes runtime version pin (`.agents/harness_runtime_lock.json`) and release manifest into a project and all its worktrees."
         },
         {
           "kind": "fn",
           "name": "verify_candidate_diff_and_halt_gates",
-          "line": 2921,
+          "line": 2925,
           "doc_summary": "Interactive Halt Gate: Verifies that working tree modifications do NOT violate the 4 Red Lines."
         },
         {
           "kind": "fn",
           "name": "sync_governance_to_all_projects",
-          "line": 3088,
+          "line": 3092,
           "doc_summary": "Synchronizes AGENTS.md 4 Red Lines, maker_checker_policy.md, and task_contract schemas"
         },
         {
           "kind": "fn",
           "name": "execute_build_release_binary",
-          "line": 3262,
+          "line": 3266,
           "doc_summary": "Builds release binary strictly from `D:\\harness-flow`, packages into Central Vault, and auto-pushes across projects."
         },
         {
           "kind": "fn",
           "name": "execute_watchdog_check",
-          "line": 3452,
+          "line": 3456,
           "doc_summary": "Executes `--watchdog-check <WT-X>`: scans transcript.jsonl and assesses cognitive contamination C_h."
         },
         {
           "kind": "fn",
           "name": "audit_code_hygiene_and_safety_boundaries",
-          "line": 3784,
+          "line": 3788,
           "doc_summary": "Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), Anti-Patchwork (TODO/FIXME), GAP-08, and 4-Layer Boundary."
         },
         {
           "kind": "fn",
           "name": "audit_observability_telemetry",
-          "line": 3896,
+          "line": 3900,
           "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity."
         },
         {
           "kind": "fn",
           "name": "audit_worktree_maturity_and_trace",
-          "line": 3937,
+          "line": 3941,
           "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections."
         },
         {
           "kind": "fn",
           "name": "sync_lessons_and_handover_from_trace",
-          "line": 3989,
+          "line": 3993,
           "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md` and appends new `L-XXX` entries to `ENGINEERING_LESSONS_LEDGER.md` and `NEXT_AGENT_HANDOVER_BRIEF.md` across repositories."
         },
         {
           "kind": "fn",
           "name": "print_mandatory_post_milestone_chat_directive",
-          "line": 4204,
+          "line": 4208,
           "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP."
         },
         {
           "kind": "fn",
           "name": "execute_pipeline_ssot",
-          "line": 4217,
+          "line": 4221,
           "doc_summary": "Coordinates the Single-Flow SSOT Pipeline (`--pipeline <WT-X>`) as a deterministic 2-Pass State Machine."
         },
         {
           "kind": "fn",
           "name": "default_worktree_cards",
-          "line": 4495,
+          "line": 4499,
           "doc_summary": "Returns the default 6 Worktree cards (`WT-1` .. `WT-6`) with their canonical `requires_db_test` flags."
         },
         {
           "kind": "fn",
           "name": "auto_detect_project_id",
-          "line": 4821,
+          "line": 4825,
           "doc_summary": "Auto-detects project ID based on repository root."
         },
         {
           "kind": "fn",
           "name": "execute_harness_sql",
-          "line": 4831,
+          "line": 4835,
           "doc_summary": "Executes arbitrary SQL statement against PostgreSQL 5442 (nautilus_trading_v2_clean)."
         },
         {
           "kind": "fn",
           "name": "sync_worktree_card_to_db",
-          "line": 4899,
+          "line": 4903,
           "doc_summary": "Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL."
         },
         {
           "kind": "fn",
           "name": "fetch_jit_lessons_from_db",
-          "line": 4919,
+          "line": 4923,
           "doc_summary": "Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`."
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 4939,
+          "line": 4943,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Token & Anti-Slop Audit Gate (`--audit-quality <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 5028,
+          "line": 5032,
           "doc_summary": "Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger."
         },
         {
           "kind": "fn",
           "name": "export_state_to_json",
-          "line": 5066,
+          "line": 5070,
           "doc_summary": "Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON."
+        },
+        {
+          "kind": "struct",
+          "name": "VectorDocument",
+          "line": 5114,
+          "doc_summary": ""
+        },
+        {
+          "kind": "struct",
+          "name": "DocumentChunk",
+          "line": 5124,
+          "doc_summary": ""
+        },
+        {
+          "kind": "struct",
+          "name": "RrfSearchResult",
+          "line": 5134,
+          "doc_summary": ""
+        },
+        {
+          "kind": "fn",
+          "name": "compute_rrf_score",
+          "line": 5146,
+          "doc_summary": "Computes Reciprocal Rank Fusion (RRF) score for hybrid search."
+        },
+        {
+          "kind": "fn",
+          "name": "chunk_text",
+          "line": 5163,
+          "doc_summary": "Chunks text into bounded windows with token overlap."
+        },
+        {
+          "kind": "fn",
+          "name": "contextualize_chunk",
+          "line": 5188,
+          "doc_summary": "Applies Anthropic Contextual Retrieval enrichment to a chunk."
+        },
+        {
+          "kind": "fn",
+          "name": "convert_gdocs_to_markdown",
+          "line": 5193,
+          "doc_summary": "Google Drive SaaS Adapter: Converts Google Docs JSON to clean Markdown."
+        },
+        {
+          "kind": "fn",
+          "name": "convert_gsheets_to_csv",
+          "line": 5220,
+          "doc_summary": "Google Drive SaaS Adapter: Converts Google Sheets JSON to RFC 4180 CSV."
+        },
+        {
+          "kind": "enum",
+          "name": "SecurityScanVerdict",
+          "line": 5249,
+          "doc_summary": "Semantic Security Firewall Verdict."
+        },
+        {
+          "kind": "struct",
+          "name": "SemanticSecurityFirewall",
+          "line": 5255,
+          "doc_summary": "Semantic Security Firewall (3-Tier Defense: Input, Retrieval, Output Rails)."
+        },
+        {
+          "kind": "fn",
+          "name": "sanitize_input_rails",
+          "line": 5258,
+          "doc_summary": ""
+        },
+        {
+          "kind": "fn",
+          "name": "sanitize_retrieval_rails",
+          "line": 5284,
+          "doc_summary": ""
+        },
+        {
+          "kind": "fn",
+          "name": "sanitize_output_rails",
+          "line": 5305,
+          "doc_summary": ""
+        },
+        {
+          "kind": "fn",
+          "name": "mask_pii",
+          "line": 5326,
+          "doc_summary": ""
+        },
+        {
+          "kind": "struct",
+          "name": "OtelGenAiSpan",
+          "line": 5351,
+          "doc_summary": "OpenTelemetry GenAI Semantic Conventions Span."
+        },
+        {
+          "kind": "struct",
+          "name": "RagasTriadScores",
+          "line": 5364,
+          "doc_summary": "Ragas RAG Triad Evaluation Scores."
+        },
+        {
+          "kind": "fn",
+          "name": "evaluate_ragas_triad",
+          "line": 5371,
+          "doc_summary": "Evaluates RAG Triad (Faithfulness >= 0.85, Answer Relevance >= 0.85, Context Precision >= 0.80)."
         },
         {
           "kind": "fn",
           "name": "execute_dbtest_verification",
-          "line": 5105,
+          "line": 5400,
           "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
         },
         {
           "kind": "fn",
           "name": "execute_cicd_verification",
-          "line": 5397,
+          "line": 5706,
           "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
         }
       ],
@@ -738,7 +797,12 @@
         "test_quality_audit_five_layers_execution",
         "test_worktree_card_sync_and_persistence",
         "test_master_atlas_and_dossiers_budget",
-        "test_living_atlas_and_dossiers_file_size_limits"
+        "test_living_atlas_and_dossiers_file_size_limits",
+        "test_pgvector_hybrid_search_rrf",
+        "test_mcp_gdrive_tool_format_conversion",
+        "test_security_firewall_prompt_injection_block",
+        "test_security_firewall_pii_masking_roundtrip",
+        "test_opentelemetry_genai_span_attributes"
       ]
     }
   ]
