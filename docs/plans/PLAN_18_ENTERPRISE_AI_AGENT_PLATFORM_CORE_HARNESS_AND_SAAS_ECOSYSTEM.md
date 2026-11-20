@@ -49,12 +49,18 @@ flowchart TD
 ---
 
 ### WP-01: Kích Hoạt `pgvector` & Khởi Tạo Schema Hybrid RAG Trên PostgreSQL :5442
-1. **Kiểm tra và kích hoạt Extension `vector`**:
-   - Kết nối vào PostgreSQL container `:5442` (`nautilus-rust-v2-postgres`, db `nautilus_trading_v2_clean`).
-   - Chạy `CREATE EXTENSION IF NOT EXISTS vector;` và kiểm tra version `pgvector`.
+
+> [!IMPORTANT]
+> **Bất Biến Bảo Toàn Dữ Liệu Tuyệt Đối (Zero-Data-Loss Invariant)**:
+> Container `nautilus-rust-v2-postgres` gắn volume vật lý `postgres_v2_data:/var/lib/postgresql/data`. Dữ liệu các bảng (`harness.*`, `public.*`, `mdg.*`,...) nằm hoàn toàn trên Docker host volume này. Việc nâng cấp image từ `postgres:16-alpine` sang `pgvector/pgvector:pg16-alpine` (cùng nền tảng PostgreSQL 16 Alpine) giữ nguyên 100% volume và system catalogs, tuyệt đối không làm mất mát hay sai lệch dữ liệu hiện có.
+
+1. **Quy trình Bảo hiểm 3 Bước Nâng cấp Image & Kích hoạt Extension**:
+   - **Bước 1 (Pre-Flight Snapshot Backup)**: Chạy `pg_dump` snapshot xuất toàn bộ schema và data của `nautilus_trading_v2_clean` ra file backup độc lập `backups/pre_pgvector_snapshot.sql` trước khi chạm vào bất kỳ cấu hình nào.
+   - **Bước 2 (Recreate Container Giữ Nguyên Volume)**: Cập nhật image sang `pgvector/pgvector:pg16-alpine` trong [`D:\nautilus-rust-v2\docker-compose.yml`](file:///D:/nautilus-rust-v2/docker-compose.yml#L6-L20) và chạy `docker compose up -d --no-deps --force-recreate nautilus-rust-v2-postgres`.
+   - **Bước 3 (Kiểm chứng & Kích hoạt `vector`)**: Kiểm tra container đạt trạng thái healthy qua `pg_isready -p 5442`, chạy `CREATE EXTENSION IF NOT EXISTS vector;`, kiểm tra version `pgvector`, và đối soát số lượng bản ghi trên các bảng `harness.*` đảm bảo toàn vẹn 100%.
 2. **Khởi tạo DDL bảng tài liệu và chunk vector**:
    - Bổ sung migration `04_enterprise_platform_rag_and_mcp.sql` vào `sql/`.
-   - Tạo bảng `harness.vector_documents` và `harness.document_chunks` (vector 1536 dim, chỉ mục `ivfflat`, cột `tsv_content` FTS).
+   - Tạo bảng `harness.vector_documents` và `harness.document_chunks` (vector 1536 dim, chỉ mục `ivfflat`, cột `tsv_content` FTS) có khóa ngoại `wt_id REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE`.
 3. **Triển khai Pipeline Chunking & Contextual Enrichment**:
    - Viết module Rust/Python nội bộ thực hiện cắt nhỏ văn bản (max 800 tokens, overlap 200 tokens).
    - Tích hợp kỹ thuật **Contextual Retrieval** của Anthropic: tự động tiền tố ngữ cảnh tóm tắt vào mỗi chunk.

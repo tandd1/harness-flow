@@ -86,6 +86,11 @@ flowchart TD
 
 ### 3.1 Khối Context & Hybrid Vector RAG (Dựa trên Anthropic Contextual Retrieval & pgvector)
 
+#### 0. Bất Biến Nâng Cấp Không Làm Mất Dữ Liệu (Zero-Data-Loss Container Upgrade Invariant)
+* **Bảo toàn Volume Dữ liệu**: Dữ liệu toàn bộ các schema (`harness`, `public`, `mdg`, `dashboard`) nằm trên Docker volume vật lý độc lập `postgres_v2_data` gắn vào `/var/lib/postgresql/data`.
+* **Tính tương thích Binary**: Nâng cấp drop-in từ `postgres:16-alpine` sang `pgvector/pgvector:pg16-alpine` (cùng PostgreSQL 16 trên Alpine) giữ nguyên 100% cấu trúc disk và System Catalog.
+* **Giao thức Bảo hiểm 3 Bước**: Bắt buộc snapshot `pg_dump` trước khi recreate container $\longrightarrow$ Recreate với `--no-deps --force-recreate` bảo toàn volume $\longrightarrow$ Kiểm tra health và kích hoạt `CREATE EXTENSION IF NOT EXISTS vector;`.
+
 #### 1. Nguyên lý Kỹ thuật
 * Sử dụng extension `pgvector` ngay trên container PostgreSQL `:5442` (`nautilus_trading_v2_clean`, schema `harness`), triệt tiêu việc phải vận hành thêm một cụm Vector DB độc lập.
 * **Quy trình Contextual Ingestion (Chuẩn Anthropic)**:
