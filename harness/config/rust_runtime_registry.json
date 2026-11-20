@@ -8,6 +8,7 @@
   "registered_projects": [
     "D:/nautilus-rust-v2",
     "D:/nautilus-v2",
-    "D:/harness-flow"
+    "D:/harness-flow",
+    "."
   ]
 }
