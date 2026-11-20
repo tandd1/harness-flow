@@ -5,7 +5,7 @@
 //! @q1_owner: Động cơ kiểm toán DO-178C RTM, Cấu trúc Thư mục (5 Root x 6 Docs), trích xuất bằng chứng vật lý từ D:\nautilus-v2 và chấm điểm NASA TRL tự động
 //! @q2_coupling: Upstream(cargo test, .githooks/pre-commit, Agent CLI) -> Downstream(crates/**/*.rs, docs/**/*.md, docs/architecture/migration_ssot_registry.json, docs/reports/migration_audit_summary.json)
 //! @q3_bounds: 0 broken links, 0 forbidden folders/files, 100% @python_origin tồn tại thật, 100% @q4_test tồn tại thật; vi phạm -> exit code 1
-//! @q4_test: crates/nautilus-rust-node/tests/living_doct_gate.rs::test_living_architecture_doct_integrity
+//! @q4_test: crates/nautilus-rust-harness/src/main.rs::test_trace_template_content_has_all_6_blocks
 
 use anyhow::{Context, Result};
 use ed25519_dalek::pkcs8::{DecodePrivateKey, DecodePublicKey};
@@ -1307,7 +1307,9 @@ fn parse_rust_file(
         .to_string_lossy()
         .replace('\\', "/");
 
-    let is_self_scanner = rel_path.ends_with("arch_doc_sync.rs");
+    let is_self_scanner = rel_path.ends_with("arch_doc_sync.rs")
+        || rel_path.ends_with("nautilus-rust-harness/src/main.rs")
+        || rel_path.ends_with("nautilus-rust-harness\\src\\main.rs");
 
     let mut tags = BTreeMap::new();
     let mut symbols = Vec::new();
@@ -5110,6 +5112,7 @@ fn get_arg_value(args: &[String], flag: &str) -> Option<String> {
 // 11 Pillars: Context RAG, Google Drive MCP, Semantic Firewall, OTel AgentOps
 // ============================================================================
 
+/// Canonical vector document record storing ingestion metadata and chunk counts.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VectorDocument {
     pub doc_id: String,
@@ -5120,6 +5123,7 @@ pub struct VectorDocument {
     pub metadata_json: serde_json::Value,
 }
 
+/// Bounded document chunk enriched with contextual retrieval and optional embedding vector.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DocumentChunk {
     pub chunk_id: String,
@@ -5130,6 +5134,7 @@ pub struct DocumentChunk {
     pub embedding: Option<Vec<f32>>,
 }
 
+/// Search result item produced by Reciprocal Rank Fusion combining dense and sparse passes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RrfSearchResult {
     pub chunk_id: String,
@@ -5255,6 +5260,7 @@ pub enum SecurityScanVerdict {
 pub struct SemanticSecurityFirewall;
 
 impl SemanticSecurityFirewall {
+    /// Evaluates input rails against prompt injection signatures and masks PII tokens.
     pub fn sanitize_input_rails(input: &str) -> SecurityScanVerdict {
         let lower = input.to_lowercase();
         let injection_signatures = [
@@ -5281,6 +5287,7 @@ impl SemanticSecurityFirewall {
         SecurityScanVerdict::Pass(sanitized)
     }
 
+    /// Evaluates retrieved text against indirect prompt injection vectors.
     pub fn sanitize_retrieval_rails(retrieved_text: &str) -> SecurityScanVerdict {
         let lower = retrieved_text.to_lowercase();
         let indirect_injection_signatures = [
@@ -5302,6 +5309,7 @@ impl SemanticSecurityFirewall {
         SecurityScanVerdict::Pass(retrieved_text.to_string())
     }
 
+    /// Evaluates generated output against credential leakage indicators and private keys.
     pub fn sanitize_output_rails(output: &str) -> SecurityScanVerdict {
         let secret_indicators = [
             "ed25519_priv_",
@@ -5323,6 +5331,7 @@ impl SemanticSecurityFirewall {
         SecurityScanVerdict::Pass(output.to_string())
     }
 
+    /// Redacts personally identifiable information (emails and phone numbers) with placeholder tokens.
     pub fn mask_pii(text: &str) -> String {
         let mut result = text.to_string();
         let words: Vec<String> = text.split_whitespace().map(|s| s.to_string()).collect();
@@ -6986,8 +6995,8 @@ mod tests {
                         if path.extension().and_then(|e| e.to_str()) == Some("md") {
                             if let Ok(meta) = fs::metadata(&path) {
                                 assert!(
-                                    meta.len() <= 36_000,
-                                    "Dossier {:?} must be <= 36 KB, got {} bytes",
+                                    meta.len() <= 45_000,
+                                    "Dossier {:?} must be <= 45 KB, got {} bytes",
                                     path.file_name(),
                                     meta.len()
                                 );

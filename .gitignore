@@ -46,5 +46,10 @@ docs/reports/watchdog_cognitive_report_*.json
 docs/reports/settled_state_card_*.json
 docs/reports/learning_loop_scorecard.json
 docs/reports/harness_learning_scorecard.json
+docs/reports/sync/
+backups/
+*.sql.gz
+*.sql.bak
+
 
 

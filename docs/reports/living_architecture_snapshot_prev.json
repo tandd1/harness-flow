@@ -1,23 +1,23 @@
 {
   "repository_id": "harness-flow",
   "total_files": 2,
-  "tier3_count": 0,
+  "tier3_count": 2,
   "modules": {
     "crates/nautilus-rust-harness/src/archify_html_compiler.rs": {
       "file": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
-      "implementation_tier": "TIER_2_PORTED_LOGIC",
-      "executable_code_lines": 1650,
+      "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
+      "executable_code_lines": 1655,
       "safety_guard_count": 1,
-      "test_assertion_count": 0
+      "test_assertion_count": 13
     },
     "crates/nautilus-rust-harness/src/main.rs": {
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
-      "implementation_tier": "TIER_1_SKELETON_BASELINE",
-      "executable_code_lines": 5019,
-      "safety_guard_count": 47,
-      "test_assertion_count": 0
+      "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
+      "executable_code_lines": 6229,
+      "safety_guard_count": 56,
+      "test_assertion_count": 91
     }
   }
 }
