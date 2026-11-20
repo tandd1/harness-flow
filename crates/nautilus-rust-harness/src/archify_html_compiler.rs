@@ -579,9 +579,14 @@ fn assemble_archify_document(
     let evidence_json = serde_json::to_string(evidence_payload).unwrap_or_else(|_| "{}".to_string());
     let switcher = build_view_switcher_html(active_file, delta, tier3_count, total_files);
 
-    let customized_prefix = ARCHIFY_RUNTIME_PREFIX
+    let raw_prefix = ARCHIFY_RUNTIME_PREFIX.replace("\r\n", "\n");
+    let customized_prefix = raw_prefix
         .replacen(
-            "<title>Agent Tool Call Workflow</title>",
+            if raw_prefix.contains("<title>Agent Tool Call Workflow Diagram</title>") {
+                "<title>Agent Tool Call Workflow Diagram</title>"
+            } else {
+                "<title>Agent Tool Call Workflow</title>"
+            },
             &format!("<title>{} — Living Architecture</title>", escape_html(page_title)),
             1,
         )
