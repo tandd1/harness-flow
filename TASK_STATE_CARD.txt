@@ -1,0 +1,44 @@
+================================================================================
+                      NAUTILUS HARNESS OS — TASK STATE CARD
+================================================================================
+TASK_ID:               WT-28
+TOPIC:                 Enterprise AI Agent Platform Core Harness & SaaS Ecosystem
+SPEC_ID:               SPEC_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM
+PLAN_ID:               PLAN_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM
+RISK_LANE:             high_risk
+BRANCH:                feat/wt28-enterprise-ai-agent-platform
+WORKTREE:              D:\harness-flow\.worktrees\wt28-enterprise-ai-agent-platform
+ACTIVE_RUNTIME:        NRH-1.2.15 (FNV1a-64: bef94052367eb71f)
+TARGET_RELEASE:        NRH-1.3.0
+LIFECYCLE_STATE:       PREPARED_LESSONS_INJECTED
+POSTGRES_PORT:         127.0.0.1:5442 (schema: harness)
+
+[MUTATION BOUNDARY - ALLOWED PATHS]
+  - crates/nautilus-rust-harness/**
+  - sql/**
+  - docs/specs/SPEC_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM.md
+  - docs/plans/PLAN_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM.md
+  - docs/traces/TRACE_WT28.md
+  - AGENTS.md
+  - .agents/**
+  - Cargo.toml
+  - Cargo.lock
+
+[REQUIRED SQL OBJECTS - DBTEST CANARY]
+  - vector_documents
+  - document_chunks
+  - mcp_tool_registry
+  - security_audit_events
+  - otel_trace_summaries
+
+[JIT SCOPED LESSONS INJECTED FROM POSTGRESQL :5442]
+  1. **[HARNESS_OS/HIGH]** (`HL-002`): Nguyên nhân: Lưu file khóa phiên bản runtime vào `configs/runtime/` của project
+  2. **[HARNESS_OS/HIGH]** (`HL-003`): Nguyên nhân: Ghi đè `worktree_harness_state.json` và `NEXT_AGENT_HANDOVER_BRIEF.
+  3. **[HARNESS_OS/HIGH]** (`HL-004`): Nguyên nhân: Ở Pass 2 (`OWNER_SIGNED`) của `execute_pipeline_ssot`, biến `states
+  4. **[HARNESS_OS/HIGH]** (`HL-005`): Nguyên nhân: File quy tắc `maker_checker_policy.md` dài quá 200 dòng khi đồng bộ
+  5. **[HARNESS_OS/HIGH]** (`HL-001`): Nguyên nhân: Đặt mã nguồn bộ máy `arch_doc_sync.rs` bên trong project con (`naut
+
+[INSTRUCTIONS FOR OWNER / IMPLEMENTATION AGENT]
+  1. Worktree đã được chuẩn bị đầy đủ: Junctions, Trace, Contract, và Card DB đã niêm phong.
+  2. DỪNG LẠI TẠI ĐÂY — CHỜ OWNER PHÁT LỆNH BẮT ĐẦU THỰC THI (DO NOT WRITE CODE YET).
+================================================================================
