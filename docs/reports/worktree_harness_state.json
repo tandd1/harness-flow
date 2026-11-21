@@ -356,11 +356,11 @@
     "branch_name": "feat/wt29-execution-contract-and-verifiable-governance-gate",
     "allowed_crate_prefix": "crates/nautilus-rust-harness/**,scripts/guards/**,sql/**,reports/WP-19/**,docs/specs/SPEC_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE.md,docs/plans/PLAN_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE.md,docs/traces/TRACE_WT29.md,AGENTS.md,.agents/**,Cargo.toml,Cargo.lock,task_contract.json,TASK_STATE_CARD.txt",
     "requires_db_test": true,
-    "lifecycle_state": "READY_FOR_OWNER_SIGN",
+    "lifecycle_state": "OWNER_SIGNED",
     "dbtest_verified": true,
     "cicd_verified": false,
     "defects_logged": 0,
-    "owner_signature_hash": "",
+    "owner_signature_hash": "4ba4dce52f5776128726ae069a846c48622450631f103769e9b41b07d9c0bb4757a7e4613389cf1d38a9f93621b2fada35d83a87e9e07a0710f55a5a6b13900a",
     "merged_main_sha": ""
   }
 ]
