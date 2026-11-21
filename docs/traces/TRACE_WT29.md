@@ -5,7 +5,8 @@
 **Git Branch**: `feat/wt29-execution-contract-and-verifiable-governance-gate`  
 **Milestone**: `NRH-1.3.1`  
 **Repository**: `D:\harness-flow`  
-**Lifecycle State**: `READY_FOR_OWNER_SIGN`  
+**Lifecycle State**: `CLOSED_WITH_EVIDENCE`  
+**Status**: completed  
 **Created At**: 2026-11-21  
 
 ---
