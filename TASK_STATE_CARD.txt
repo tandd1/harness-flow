@@ -8,9 +8,9 @@ PLAN_ID:               PLAN_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE
 RISK_LANE:             high_risk
 BRANCH:                feat/wt29-execution-contract-and-verifiable-governance-gate
 WORKTREE:              D:\harness-flow\.worktrees\wt29-execution-contract-and-verifiable-governance-gate
-ACTIVE_RUNTIME:        NRH-1.3.0 (FNV1a-64: 11210554ee74bb99)
+ACTIVE_RUNTIME:        NRH-1.3.1 (FNV1a-64: 2702bb72536dcf43)
 TARGET_RELEASE:        NRH-1.3.1
-LIFECYCLE_STATE:       PREPARED_LESSONS_INJECTED
+LIFECYCLE_STATE:       CLOSED_WITH_EVIDENCE
 POSTGRES_PORT:         127.0.0.1:5442 (schema: harness)
 
 [MUTATION BOUNDARY - ALLOWED PATHS]
