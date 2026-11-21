@@ -1,10 +1,10 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 89,
+  "elapsed_ms": 9,
   "rust_files_scanned": 2,
-  "public_symbols_indexed": 102,
+  "public_symbols_indexed": 107,
   "config_files_count": 1,
-  "sql_files_count": 4,
+  "sql_files_count": 5,
   "markdown_links_verified": 0,
   "anchors_auto_healed": 0,
   "tier3_verified_files_count": 2,
@@ -147,12 +147,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/main.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 7115,
-      "executable_code_lines": 6229,
-      "safety_guard_count": 56,
+      "total_lines": 7483,
+      "executable_code_lines": 6563,
+      "safety_guard_count": 62,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_trace_template_content_has_all_6_blocks",
-      "test_assertion_count": 91,
+      "test_assertion_count": 99,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
@@ -630,135 +630,165 @@
           "doc_summary": "Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`."
         },
         {
+          "kind": "struct",
+          "name": "AcceptanceCriterion",
+          "line": 4946,
+          "doc_summary": "Individual acceptance criterion linked to an exact evidence path and expected SHA-256 hash."
+        },
+        {
+          "kind": "struct",
+          "name": "ExecutionContract",
+          "line": 4958,
+          "doc_summary": "Hardened execution contract binding a work package to allowed files, ACs and terminal state."
+        },
+        {
+          "kind": "const",
+          "name": "VALID_EXECUTION_CONTRACT_TERMINAL_STATES",
+          "line": 4970,
+          "doc_summary": "The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1)."
+        },
+        {
+          "kind": "fn",
+          "name": "validate_execution_contract_terminal_state",
+          "line": 4978,
+          "doc_summary": "Validates that a contract terminal state strictly belongs to the 4 standardized outcomes."
+        },
+        {
+          "kind": "fn",
+          "name": "audit_execution_contract_and_evidence",
+          "line": 4988,
+          "doc_summary": "Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files."
+        },
+        {
           "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 4945,
+          "line": 5141,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Token & Anti-Slop Audit Gate (`--audit-quality <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 5034,
+          "line": 5299,
           "doc_summary": "Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger."
         },
         {
           "kind": "fn",
           "name": "export_state_to_json",
-          "line": 5072,
+          "line": 5337,
           "doc_summary": "Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON."
         },
         {
           "kind": "struct",
           "name": "VectorDocument",
-          "line": 5117,
+          "line": 5382,
           "doc_summary": "Canonical vector document record storing ingestion metadata and chunk counts."
         },
         {
           "kind": "struct",
           "name": "DocumentChunk",
-          "line": 5128,
+          "line": 5393,
           "doc_summary": "Bounded document chunk enriched with contextual retrieval and optional embedding vector."
         },
         {
           "kind": "struct",
           "name": "RrfSearchResult",
-          "line": 5139,
+          "line": 5404,
           "doc_summary": "Search result item produced by Reciprocal Rank Fusion combining dense and sparse passes."
         },
         {
           "kind": "fn",
           "name": "compute_rrf_score",
-          "line": 5151,
+          "line": 5416,
           "doc_summary": "Computes Reciprocal Rank Fusion (RRF) score for hybrid search."
         },
         {
           "kind": "fn",
           "name": "chunk_text",
-          "line": 5168,
+          "line": 5433,
           "doc_summary": "Chunks text into bounded windows with token overlap."
         },
         {
           "kind": "fn",
           "name": "contextualize_chunk",
-          "line": 5193,
+          "line": 5458,
           "doc_summary": "Applies Anthropic Contextual Retrieval enrichment to a chunk."
         },
         {
           "kind": "fn",
           "name": "convert_gdocs_to_markdown",
-          "line": 5198,
+          "line": 5463,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Docs JSON to clean Markdown."
         },
         {
           "kind": "fn",
           "name": "convert_gsheets_to_csv",
-          "line": 5225,
+          "line": 5490,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Sheets JSON to RFC 4180 CSV."
         },
         {
           "kind": "enum",
           "name": "SecurityScanVerdict",
-          "line": 5254,
+          "line": 5519,
           "doc_summary": "Semantic Security Firewall Verdict."
         },
         {
           "kind": "struct",
           "name": "SemanticSecurityFirewall",
-          "line": 5260,
+          "line": 5525,
           "doc_summary": "Semantic Security Firewall (3-Tier Defense: Input, Retrieval, Output Rails)."
         },
         {
           "kind": "fn",
           "name": "sanitize_input_rails",
-          "line": 5264,
+          "line": 5529,
           "doc_summary": "Evaluates input rails against prompt injection signatures and masks PII tokens."
         },
         {
           "kind": "fn",
           "name": "sanitize_retrieval_rails",
-          "line": 5291,
+          "line": 5556,
           "doc_summary": "Evaluates retrieved text against indirect prompt injection vectors."
         },
         {
           "kind": "fn",
           "name": "sanitize_output_rails",
-          "line": 5313,
+          "line": 5578,
           "doc_summary": "Evaluates generated output against credential leakage indicators and private keys."
         },
         {
           "kind": "fn",
           "name": "mask_pii",
-          "line": 5335,
+          "line": 5600,
           "doc_summary": "Redacts personally identifiable information (emails and phone numbers) with placeholder tokens."
         },
         {
           "kind": "struct",
           "name": "OtelGenAiSpan",
-          "line": 5360,
+          "line": 5625,
           "doc_summary": "OpenTelemetry GenAI Semantic Conventions Span."
         },
         {
           "kind": "struct",
           "name": "RagasTriadScores",
-          "line": 5373,
+          "line": 5638,
           "doc_summary": "Ragas RAG Triad Evaluation Scores."
         },
         {
           "kind": "fn",
           "name": "evaluate_ragas_triad",
-          "line": 5380,
+          "line": 5645,
           "doc_summary": "Evaluates RAG Triad (Faithfulness >= 0.85, Answer Relevance >= 0.85, Context Precision >= 0.80)."
         },
         {
           "kind": "fn",
           "name": "execute_dbtest_verification",
-          "line": 5409,
+          "line": 5674,
           "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
         },
         {
           "kind": "fn",
           "name": "execute_cicd_verification",
-          "line": 5715,
+          "line": 5995,
           "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
         }
       ],
@@ -790,7 +820,9 @@
         "test_mcp_gdrive_tool_format_conversion",
         "test_security_firewall_prompt_injection_block",
         "test_security_firewall_pii_masking_roundtrip",
-        "test_opentelemetry_genai_span_attributes"
+        "test_opentelemetry_genai_span_attributes",
+        "test_execution_contract_terminal_states",
+        "test_audit_execution_contract_ac_verification"
       ]
     }
   ]

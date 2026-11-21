@@ -2,182 +2,269 @@
 """
 scripts/guards/plan_quality_guard.py
 ────────────────────────────────────
-Plan Quality Gate (WP5).
-Governed by SPEC-2026-10-27-MASTER-COGNITIVE-ECOSYSTEM (INV-MASTER-3)
-and SPEC-2026-10-27-CH-HSM8-BRIDGE Revision 3.0.0.
+Plan Quality & Acceptance Criteria Verifiable Gate (NRH-1.3.1).
+Governed by SPEC_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE.md.
 
-Evaluates an Implementation Plan (PLAN.md) against 8 quantitative criteria.
-Calculates Q_plan in [0, 100]. Rejects transition to PREPARED if Q_plan < 80.
+Completely eliminates keyword counting and subjective heuristic scoring.
+Enforces an unbreakable fail-closed linkage:
+  AC -> Target File -> Verification Method -> Executable Command -> Physical Evidence Path.
 """
 
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
+import re
 import sys
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 
 @dataclass
-class CriterionResult:
-    name: str
-    weight: int
-    score: int
-    passed: bool
-    evidence: str
+class ParsedAcceptanceCriteria:
+    ac_id: str
+    description: str
+    target_file: str
+    verification_method: str
+    command: str
+    evidence_path: str
 
 
 @dataclass
 class PlanQualityReport:
     plan_path: str
-    q_plan: int
-    threshold: int
     passed: bool
-    criteria: list[CriterionResult]
+    total_acs: int
+    acceptance_criteria: List[ParsedAcceptanceCriteria] = field(default_factory=list)
+    violations: List[str] = field(default_factory=list)
+    metadata: Dict[str, Any] = field(default_factory=dict)
 
 
 class PlanQualityGuard:
-    THRESHOLD = 80
+    FORBIDDEN_COMMAND_PATTERNS = ["manual", "todo", "n/a", "later", "verify later", "none"]
+    VALID_COMMAND_PREFIXES = [
+        "cargo test",
+        "cargo run",
+        "cargo clippy",
+        "python",
+        "pytest",
+        "docker exec",
+        "curl",
+        "arch_doc_sync",
+        "Get-Content",
+        "psql",
+        "nautilus-rust-harness",
+        "harness-cli",
+        ".\\harness.cmd",
+        "./harness.cmd",
+    ]
 
-    CRITERIA_WEIGHTS = {
-        "problem_and_root_cause": 15,
-        "ast_boundary_and_impact": 15,
-        "math_or_algorithm_spec": 15,
-        "allowed_paths_defined": 10,
-        "acceptance_test_matrix": 15,
-        "non_goals_and_rollback": 10,
-        "hsm8_lesson_supersession": 10,
-        "secret_and_invariant_safety": 10,
-    }
+    def extract_frontmatter_target_files(self, content: str) -> List[str]:
+        """Extracts target_files from YAML frontmatter if present."""
+        target_files = []
+        if content.startswith("---"):
+            parts = content.split("---", 2)
+            if len(parts) >= 3:
+                frontmatter = parts[1]
+                in_target_files = False
+                for line in frontmatter.splitlines():
+                    trimmed = line.strip()
+                    if trimmed.startswith("target_files:"):
+                        in_target_files = True
+                        continue
+                    if in_target_files:
+                        if trimmed.startswith("-"):
+                            tf = trimmed.lstrip("-").strip().strip('"').strip("'")
+                            target_files.append(tf.replace("\\", "/"))
+                        elif trimmed and not trimmed.startswith("#"):
+                            break
+        return target_files
 
-    def evaluate_plan(self, plan_content: str, plan_path: str = "PLAN.md") -> PlanQualityReport:
-        results = []
-        text_lower = plan_content.lower()
+    def parse_markdown_ac_table(self, content: str) -> List[ParsedAcceptanceCriteria]:
+        """Bóc tách từng dòng trong bảng Markdown AC Matrix hỗ trợ cả bảng 5 cột và 6 cột."""
+        criteria: List[ParsedAcceptanceCriteria] = []
+        in_ac_section = False
 
-        # 1. Problem statement & root cause (15 pts)
-        has_problem = any(k in text_lower for k in ["problem", "root cause", "vấn đề", "nguyên nhân", "mục tiêu", "tổng quan"])
-        c1_score = 15 if has_problem else 0
-        results.append(CriterionResult(
-            name="problem_and_root_cause",
-            weight=15,
-            score=c1_score,
-            passed=c1_score > 0,
-            evidence="Identified problem statement / root cause markers" if c1_score > 0 else "Missing root cause"
-        ))
+        for line in content.splitlines():
+            trimmed = line.strip()
+            if not trimmed:
+                continue
 
-        # 2. Architecture & AST boundary defined (15 pts)
-        has_ast = any(k in text_lower for k in ["ast", "boundary", "architecture", "caller", "callee", "d=1", "d<=2", "impact", "7 miền", "kiến trúc"])
-        c2_score = 15 if has_ast else 0
-        results.append(CriterionResult(
-            name="ast_boundary_and_impact",
-            weight=15,
-            score=c2_score,
-            passed=c2_score > 0,
-            evidence="Identified AST boundary / impact analysis markers" if c2_score > 0 else "Missing AST boundary"
-        ))
+            # Detect AC section headers
+            if re.search(r"##\s*.*(Acceptance Criteria|Ma Tr\u1eadn Nghi\u1ec7m Thu|Traceability Matrix)", trimmed, re.IGNORECASE):
+                in_ac_section = True
+                continue
+            elif in_ac_section and trimmed.startswith("## ") and not re.search(r"(Acceptance|Nghi\u1ec7m Thu|Matrix)", trimmed, re.IGNORECASE):
+                in_ac_section = False
+                continue
 
-        # 3. Mathematical, algorithmic, or formal gate/SLA specification (15 pts)
-        has_math = any(k in plan_content for k in ["$", "Score", "lambda", "decay", "formula", "algorithm", "ELO", "SLA", "SemIf", "Ponytail", "L1_AST", "L5_FAIL_CLOSED"])
-        c3_score = 15 if has_math else 0
-        results.append(CriterionResult(
-            name="math_or_algorithm_spec",
-            weight=15,
-            score=c3_score,
-            passed=c3_score > 0,
-            evidence="Identified mathematical formula / algorithm / formal SLA specification" if c3_score > 0 else "Missing algorithmic formulation"
-        ))
+            if not in_ac_section:
+                continue
 
-        # 4. Allowed paths strictly defined (10 pts)
-        has_paths = ("allowed_paths" in text_lower or "allowed paths" in text_lower or "target_files" in text_lower or "file" in text_lower)
-        c4_score = 10 if has_paths else 0
-        results.append(CriterionResult(
-            name="allowed_paths_defined",
-            weight=10,
-            score=c4_score,
-            passed=c4_score > 0,
-            evidence="Identified allowed paths specification" if c4_score > 0 else "Missing allowed paths"
-        ))
+            if not (trimmed.startswith("|") and trimmed.endswith("|")):
+                continue
 
-        # 5. Acceptance test matrix with executable commands (15 pts)
-        has_tests = any(k in text_lower for k in ["pytest", "test id", "acceptance criteria", "test matrix", "tiêu chuẩn pass", "tiêu chí nghiệm thu", "cargo test", "arch_doc_sync"])
-        c5_score = 15 if has_tests else 0
-        results.append(CriterionResult(
-            name="acceptance_test_matrix",
-            weight=15,
-            score=c5_score,
-            passed=c5_score > 0,
-            evidence="Identified test matrix with verification commands" if c5_score > 0 else "Missing acceptance test matrix"
-        ))
+            # Extract cells
+            cells = [c.strip().replace("`", "") for c in trimmed.strip("|").split("|")]
+            if len(cells) < 4:
+                continue
 
-        # 6. Non-goals / rollback / fail-closed strategy (10 pts)
-        has_rollback = any(k in text_lower for k in ["rollback", "non-goal", "phục hồi", "không thay đổi", "fail closed", "fail-closed", "halt", "bảo toàn"])
-        c6_score = 10 if has_rollback else 0
-        results.append(CriterionResult(
-            name="non_goals_and_rollback",
-            weight=10,
-            score=c6_score,
-            passed=c6_score > 0,
-            evidence="Identified rollback strategy / non-goals" if c6_score > 0 else "Missing rollback strategy"
-        ))
+            # Skip header or divider rows
+            col0 = cells[0].lower()
+            if any(h in col0 for h in ["gói", "work package", "ac id", "ac-", "---", ":---"]):
+                if "---" in col0 or ":---" in col0 or "gói" in col0 or "work package" in col0 or col0 == "ac id":
+                    continue
 
-        # 7. HSM8 memory/lesson citation & supersession or WT traceability (10 pts)
-        has_lessons = any(k in text_lower for k in ["hsm8", "lesson", "supersede", "supersession", "bãi bỏ", "tri thức", "l-0", "wt-17", "ssot"])
-        c7_score = 10 if has_lessons else 0
-        results.append(CriterionResult(
-            name="hsm8_lesson_supersession",
-            weight=10,
-            score=c7_score,
-            passed=c7_score > 0,
-            evidence="Identified HSM8 lesson citations / SSOT traceability" if c7_score > 0 else "Missing lesson supersession"
-        ))
+            # Check if this row represents an AC
+            row_text = " ".join(cells)
+            ac_match = re.search(r"\b(AC[-_][a-zA-Z0-9_\-]+)\b", row_text, re.IGNORECASE) or re.search(r"\b(WP[-_]\d+)\b", cells[0], re.IGNORECASE)
+            if not ac_match:
+                continue
 
-        # 8. Secret isolation & invariant compliance (10 pts)
-        has_invariants = any(k in text_lower for k in ["secret", "invariant", "bất biến", "security", "mask", "tier-0", "guard", "chốt chặn"])
-        c8_score = 10 if has_invariants else 0
-        results.append(CriterionResult(
-            name="secret_and_invariant_safety",
-            weight=10,
-            score=c8_score,
-            passed=c8_score > 0,
-            evidence="Identified secret isolation / core invariants" if c8_score > 0 else "Missing safety invariants"
-        ))
+            clean_ac_id = ac_match.group(1).upper()
 
-        total_score = sum(r.score for r in results)
-        passed = total_score >= self.THRESHOLD
+            if len(cells) == 5:
+                # 5-column layout: | Work Package | Target Files | AC Description | Command | Evidence |
+                target_file = cells[1].strip()
+                desc = cells[2].strip()
+                cmd = cells[3].strip()
+                evidence = cells[4].strip()
+                method = "automated_test"
+            elif len(cells) >= 6:
+                # 6-column layout: | AC ID | Description | Target File | Method | Command | Evidence |
+                desc = cells[1].strip()
+                target_file = cells[2].strip()
+                method = cells[3].strip()
+                cmd = cells[4].strip()
+                evidence = cells[5].strip()
+            else:
+                continue
 
+            criteria.append(
+                ParsedAcceptanceCriteria(
+                    ac_id=clean_ac_id,
+                    description=desc,
+                    target_file=target_file,
+                    verification_method=method,
+                    command=cmd,
+                    evidence_path=evidence,
+                )
+            )
+
+        return criteria
+
+    def is_path_contained(self, target_path: str, allowed_paths: List[str]) -> bool:
+        """Kiểm tra target_path có nằm trong allowed_paths không."""
+        norm_target = target_path.replace("\\", "/").strip()
+        # Normalization for relative doc paths (e.g. living-architecture-doct.md -> .agents/rules/...)
+        for allowed in allowed_paths:
+            norm_allowed = allowed.replace("\\", "/").strip()
+            if norm_allowed.endswith("/**"):
+                base = norm_allowed[:-3]
+                if norm_target == base or norm_target.startswith(base + "/"):
+                    return True
+            elif fnmatch.fnmatch(norm_target, norm_allowed):
+                return True
+            elif norm_target == norm_allowed or norm_allowed.endswith("/" + norm_target):
+                return True
+        return False
+
+    def evaluate_plan(
+        self,
+        plan_content: str,
+        plan_path: str = "PLAN.md",
+        allowed_paths: Optional[List[str]] = None,
+    ) -> PlanQualityReport:
+        acs = self.parse_markdown_ac_table(plan_content)
+        violations: List[str] = []
+
+        frontmatter_targets = self.extract_frontmatter_target_files(plan_content)
+        effective_allowed = list(allowed_paths) if allowed_paths else frontmatter_targets
+
+        # Rule 1: Zero Empty ACs
+        if not acs:
+            violations.append(f"Không tìm thấy bảng Acceptance Criteria Matrix hợp lệ trong {plan_path}!")
+
+        for ac in acs:
+            # Rule 2: Executable Command Check
+            cmd_lower = ac.command.lower()
+            if any(forbidden == cmd_lower or forbidden in cmd_lower for forbidden in self.FORBIDDEN_COMMAND_PATTERNS):
+                violations.append(f"[{ac.ac_id}] Lệnh kiểm chứng chứa từ cấm ('{ac.command}') - Không thể kiểm chứng tự động!")
+            
+            has_valid_prefix = any(cmd_lower.startswith(prefix.lower()) for prefix in self.VALID_COMMAND_PREFIXES)
+            if not has_valid_prefix:
+                violations.append(f"[{ac.ac_id}] Lệnh kiểm chứng ('{ac.command}') không bắt đầu bằng công cụ thực thi hợp lệ!")
+
+            # Rule 3: Evidence File Specified
+            if not ac.evidence_path.replace("\\", "/").startswith("reports/"):
+                violations.append(f"[{ac.ac_id}] File bằng chứng ('{ac.evidence_path}') bắt buộc phải lưu trong thư mục `reports/`!")
+
+            # Rule 4: Allowed Paths Containment
+            if effective_allowed:
+                targets = [t.strip() for t in ac.target_file.split(",") if t.strip()]
+                for tgt in targets:
+                    if not self.is_path_contained(tgt, effective_allowed):
+                        violations.append(f"[{ac.ac_id}] File đích ('{tgt}') không nằm trong target_files/allowed_paths!")
+
+        passed = len(violations) == 0
         return PlanQualityReport(
             plan_path=str(plan_path),
-            q_plan=total_score,
-            threshold=self.THRESHOLD,
             passed=passed,
-            criteria=results,
+            total_acs=len(acs),
+            acceptance_criteria=acs,
+            violations=violations,
+            metadata={
+                "frontmatter_target_files": frontmatter_targets,
+                "effective_allowed_paths": effective_allowed,
+            },
         )
 
-    def evaluate_file(self, plan_path: Path) -> PlanQualityReport:
+    def evaluate_file(self, plan_path: Path, allowed_paths: Optional[List[str]] = None) -> PlanQualityReport:
         content = plan_path.read_text(encoding="utf-8")
-        return self.evaluate_plan(content, str(plan_path))
+        return self.evaluate_plan(content, str(plan_path), allowed_paths)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Plan Quality Guard")
+    parser = argparse.ArgumentParser(description="Plan Quality Guard (AC-Verify Linkage)")
     parser.add_argument("plan_path", type=Path, help="Path to PLAN.md")
+    parser.add_argument("--allowed-paths", nargs="*", default=None, help="Explicit allowed paths list")
     parser.add_argument("--json", action="store_true", help="Output JSON report")
     args = parser.parse_args()
 
     guard = PlanQualityGuard()
-    report = guard.evaluate_file(args.plan_path)
+    report = guard.evaluate_file(args.plan_path, args.allowed_paths)
 
     if args.json:
         print(json.dumps(asdict(report), indent=2))
-    else:
-        print(f"Plan Quality Score: {report.q_plan}/100 (Threshold: {report.threshold})")
-        print(f"Verdict: {'PASSED' if report.passed else 'FAILED'}")
-        for c in report.criteria:
-            status = "✓" if c.passed else "✗"
-            print(f"  {status} {c.name}: {c.score}/{c.weight} ({c.evidence})")
+        return 0 if report.passed else 1
 
-    return 0 if report.passed else 1
+    print("=" * 80)
+    print("HARNESS OS PLAN QUALITY GUARD (AC-VERIFY LINKAGE GATE)")
+    print("=" * 80)
+    print(f"Plan Path   : {report.plan_path}")
+    print(f"Total ACs   : {report.total_acs}")
+    print(f"Gate Status : {'✅ APPROVED' if report.passed else '🚨 REJECTED'}")
+    print("-" * 80)
+
+    if report.acceptance_criteria:
+        print("Detected Acceptance Criteria:")
+        for ac in report.acceptance_criteria:
+            print(f"  • {ac.ac_id:<8} | Target: {ac.target_file:<35} | Evidence: {ac.evidence_path}")
+            print(f"    Command: {ac.command}")
+
+    if report.violations:
+        print("\n🚨 Violations Detected (Fail-Closed):")
+        for v in report.violations:
+            print(f"  ❌ {v}")
+        print("=" * 80)
+        return 1
+
+    print("=" * 80)
+    print(f"✅ [PLAN APPROVED] Phát hiện {report.total_acs} Acceptance Criteria liên kết hoàn hảo với lệnh thực thi và bằng chứng vật lý.")
+    print("=" * 80)
+    return 0
 
 
 if __name__ == "__main__":

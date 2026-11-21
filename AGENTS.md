@@ -86,6 +86,12 @@ To eliminate worktree lifecycle drift and unvetted sign requests:
 3. **Automated Dynamic Onboarding & Trace Generation (`NRH-1.2.12+`)**: `harness-cli --prepare-wt WT-X` automatically discovers the Git branch, registers the Card if absent, and auto-generates the `TRACE_WT<X>.md` template, eliminating bail errors and preventing resets to `WT-1..WT-6`.
 4. **Pre-Sign Dry-Run Rule (`L-062`)**: The Agent MUST execute `--close-prepare WT-X` (or `harness.cmd close --action prepare`) successfully displaying `🛑 [AWAITING_OWNER_APPROVAL]` before notifying the Owner with the sign command. Any attempt to invoke `--owner-sign` prior to this state fails closed with `[SIGN_BLOCKED]`.
 
+## 10. Execution Contract & Verifiable Governance Gate (`NRH-1.3.1` / `SPEC_19`)
+- **Unbreakable Governance Chain**: `Locked Spec` $\to$ `Locked Plan` $\to$ `Execution Contract` $\to$ `Implementation` $\to$ `AC Verification` $\to$ `Physical Evidence` $\to$ `Owner Close`.
+- **4 Deterministic Terminal States**: Execution Contracts and Work Packages must end in exactly one of 4 standardized terminal states: `ACCEPTED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, `BLOCKED`, `REJECTED`. Ambiguous claims ("almost complete", "fake pass") are strictly rejected.
+- **Physical Evidence Hash Linking**: Every Acceptance Criterion (AC) must specify `evidence_path` within `reports/` and a verifiable SHA-256 hash. Station 5 `--close-prepare` and `--audit-quality` fail closed if any evidence file is missing, empty (0 bytes), or has mismatched hash.
+- **Surgical Diff & Soft Blast Radius Boundary**: Mutation boundary is strictly bounded to `task_contract.json.allowed_paths`. Touching > 7 source files mandates an explicit `## Impact Analysis` in `PLAN.md` with Architectural Justification, AST Blast Radius, and Owner Approval.
+
 <!-- BEGIN GENERATED HARNESS POLICY -->
 
 ## Harness Runtime

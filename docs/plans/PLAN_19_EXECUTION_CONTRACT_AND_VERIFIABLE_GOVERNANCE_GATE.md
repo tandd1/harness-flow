@@ -9,6 +9,7 @@ target_files:
   - scripts/guards/plan_quality_guard.py
   - scripts/guards/anti_patchwork_diff_scanner.py
   - scripts/guards/ast_blast_radius_guard.py
+  - scripts/guards/dead_code_ast_guard.py
   - crates/nautilus-rust-harness/src/main.rs
   - sql/05_execution_contract_and_evidence_ledger.sql
   - AGENTS.md

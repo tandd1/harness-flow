@@ -349,5 +349,18 @@
     "defects_logged": 0,
     "owner_signature_hash": "a870e1d9b325f01b73d00aeef012784f910620a897898eebb4a99dd41e0ca10f6741d6e7b2009317e9f135d6bdb675959f0b2121bbb2122be23bf02bb93aa706",
     "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+  },
+  {
+    "wt_id": "WT-29",
+    "worktree_dir_name": "wt29-execution-contract-and-verifiable-governance-gate",
+    "branch_name": "feat/wt29-execution-contract-and-verifiable-governance-gate",
+    "allowed_crate_prefix": "crates/nautilus-rust-harness/**,scripts/guards/**,sql/**,reports/WP-19/**,docs/specs/SPEC_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE.md,docs/plans/PLAN_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE.md,docs/traces/TRACE_WT29.md,AGENTS.md,.agents/**,Cargo.toml,Cargo.lock,task_contract.json,TASK_STATE_CARD.txt",
+    "requires_db_test": true,
+    "lifecycle_state": "READY_FOR_OWNER_SIGN",
+    "dbtest_verified": true,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
   }
 ]

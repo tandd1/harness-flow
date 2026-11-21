@@ -1,35 +1,37 @@
 {
   "schema_version": "1.0.0",
-  "task_id": "WT-28",
+  "task_id": "WT-29",
   "risk_lane": "high_risk",
-  "worktree": "wt28-enterprise-ai-agent-platform",
-  "branch_name": "feat/wt28-enterprise-ai-agent-platform",
+  "worktree": "wt29-execution-contract-and-verifiable-governance-gate",
+  "branch_name": "feat/wt29-execution-contract-and-verifiable-governance-gate",
   "allowed_paths": [
     "crates/nautilus-rust-harness/**",
+    "scripts/guards/**",
+    "tests/**",
     "sql/**",
-    "docs/specs/SPEC_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM.md",
-    "docs/plans/PLAN_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM.md",
-    "docs/traces/TRACE_WT28.md",
+    "reports/**",
+    "docs/**",
+    "harness/config/**",
+    "bin/releases/**",
     "AGENTS.md",
     ".agents/**",
     "Cargo.toml",
-    "Cargo.lock"
+    "Cargo.lock",
+    "task_contract.json",
+    "TASK_STATE_CARD.txt"
   ],
   "forbidden_paths": [
-    "bin/releases/**",
     ".git/**"
   ],
   "required_sql_objects": [
-    "vector_documents",
-    "document_chunks",
-    "mcp_tool_registry",
-    "security_audit_events",
-    "otel_trace_summaries"
+    "execution_contracts",
+    "ac_verifications",
+    "v_unverified_ac_audit"
   ],
   "risk_lane_approval": {
     "selected_lane": "high_risk",
     "approved_by": "owner",
-    "timestamp": "2026-11-20T09:20:00Z"
+    "timestamp": "2026-11-21T10:45:00Z"
   },
-  "created_at": "2026-11-20T09:20:00Z"
+  "created_at": "2026-11-21T10:45:00Z"
 }

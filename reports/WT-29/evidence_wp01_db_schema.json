@@ -1,0 +1,17 @@
+{
+  "work_package_id": "WP-01",
+  "task_id": "WT-29",
+  "spec_id": "SPEC_19_EXECUTION_CONTRACT_AND_VERIFIABLE_GOVERNANCE_GATE",
+  "status": "PASSED",
+  "timestamp": "2026-11-21T11:04:35Z",
+  "ddl_file": "sql/05_execution_contract_and_evidence_ledger.sql",
+  "database": "nautilus_trading_v2_clean",
+  "port": 5442,
+  "objects_created": [
+    "harness.execution_contracts",
+    "harness.ac_verifications",
+    "harness.v_unverified_ac_audit"
+  ],
+  "verification_command": "Get-Content sql/05_execution_contract_and_evidence_ledger.sql | docker exec -i nautilus-rust-v2-postgres psql -U nautilus_user -d nautilus_trading_v2_clean",
+  "exit_code": 0
+}
