@@ -4608,16 +4608,456 @@ fn load_or_init_worktree_states(repo_root: &Path) -> Result<Vec<WorktreeHarnessC
     Ok(defaults)
 }
 
+fn normalize_wt_id_parts(wt_id: &str) -> (String, String, String) {
+    let wt_num = wt_id
+        .trim()
+        .trim_start_matches("WT-")
+        .trim_start_matches("wt-")
+        .trim_start_matches("WT")
+        .trim_start_matches("wt")
+        .to_string();
+    let wt_upper = format!("WT-{wt_num}");
+    let wt_slug = format!("WT{wt_num}");
+    (wt_num, wt_upper, wt_slug)
+}
+
+fn find_spec_and_plan_paths(main_root: &Path, wt_id: &str) -> (Option<PathBuf>, Option<PathBuf>) {
+    let (_, wt_upper, wt_slug) = normalize_wt_id_parts(wt_id);
+    let find_matching = |subdir: &str, prefix_kind: &str| -> Option<PathBuf> {
+        let dir = main_root.join("docs").join(subdir);
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return None;
+        };
+        let p1 = format!("{prefix_kind}_{wt_slug}_").to_ascii_uppercase();
+        let p2 = format!("{prefix_kind}_{wt_slug}.").to_ascii_uppercase();
+        let p3 = format!("{prefix_kind}_{wt_upper}_").to_ascii_uppercase();
+        let p4 = format!("{prefix_kind}_{wt_upper}.").to_ascii_uppercase();
+        let mut matches: Vec<PathBuf> = entries
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_file() {
+                    return None;
+                }
+                let name = p.file_name()?.to_string_lossy().to_ascii_uppercase();
+                if name.ends_with(".MD")
+                    && (name.starts_with(&p1)
+                        || name.starts_with(&p2)
+                        || name.starts_with(&p3)
+                        || name.starts_with(&p4))
+                {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        matches.sort();
+        matches.into_iter().next()
+    };
+    (find_matching("specs", "SPEC"), find_matching("plans", "PLAN"))
+}
+
+fn extract_yaml_target_files_from_spec(spec_path: &Path) -> Vec<String> {
+    let Ok(raw) = fs::read_to_string(spec_path) else {
+        return Vec::new();
+    };
+    let mut lines = raw.lines();
+    let Some(first) = lines.next() else {
+        return Vec::new();
+    };
+    if first.trim() != "---" {
+        return Vec::new();
+    }
+    let mut in_target_files = false;
+    let mut targets = Vec::new();
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed == "---" {
+            break;
+        }
+        if trimmed == "target_files:" || trimmed.starts_with("target_files:") {
+            in_target_files = true;
+            if let Some(inline) = trimmed.strip_prefix("target_files:") {
+                let inline_trimmed = inline.trim();
+                if inline_trimmed.starts_with('[') && inline_trimmed.ends_with(']') {
+                    let inner = &inline_trimmed[1..inline_trimmed.len() - 1];
+                    for item in inner.split(',') {
+                        let cleaned = item.trim().trim_matches('"').trim_matches('\'').replace('\\', "/");
+                        if !cleaned.is_empty() {
+                            targets.push(cleaned);
+                        }
+                    }
+                    in_target_files = false;
+                }
+            }
+            continue;
+        }
+        if in_target_files {
+            if !line.starts_with(' ') && !line.starts_with('\t') && !trimmed.is_empty() {
+                in_target_files = false;
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("- ") {
+                let cleaned = rest
+                    .trim()
+                    .trim_matches('"')
+                    .trim_matches('\'')
+                    .replace('\\', "/");
+                if !cleaned.is_empty() {
+                    targets.push(cleaned);
+                }
+            }
+        }
+    }
+    targets
+}
+
+fn derive_allowed_paths_from_spec_targets(targets: &[String]) -> (Vec<String>, Vec<String>) {
+    let mut allowed_paths = vec!["task_contract.json".to_string()];
+    let mut allowed_source_files: Vec<String> = Vec::new();
+    let push_unique = |list: &mut Vec<String>, item: String| {
+        if !list.iter().any(|x| x == &item) {
+            list.push(item);
+        }
+    };
+
+    for t in targets {
+        let norm = t.trim().trim_start_matches("./").replace('\\', "/");
+        if norm.is_empty() {
+            continue;
+        }
+        if let Some(rest) = norm.strip_prefix("crates/") {
+            if let Some(crate_name) = rest.split('/').next()
+                && !crate_name.is_empty()
+            {
+                let glob = format!("crates/{crate_name}/**");
+                push_unique(&mut allowed_paths, glob.clone());
+                push_unique(&mut allowed_source_files, glob);
+                continue;
+            }
+        }
+        if norm.starts_with("configs/") {
+            push_unique(&mut allowed_paths, "configs/**".to_string());
+        } else if norm.starts_with("sql/") {
+            push_unique(&mut allowed_paths, "sql/**".to_string());
+        } else if norm.starts_with("docs/") {
+            push_unique(&mut allowed_paths, "docs/**".to_string());
+        } else {
+            push_unique(&mut allowed_paths, norm);
+        }
+    }
+
+    if allowed_paths.len() == 1 {
+        push_unique(&mut allowed_paths, "crates/**".to_string());
+        push_unique(&mut allowed_source_files, "crates/**".to_string());
+    }
+    push_unique(&mut allowed_paths, "docs/**".to_string());
+    (allowed_paths, allowed_source_files)
+}
+
+fn derive_worktree_dir_from_spec(wt_num: &str, spec_path: Option<&Path>) -> String {
+    if let Some(sp) = spec_path
+        && let Some(stem) = sp.file_stem().and_then(|s| s.to_str())
+    {
+        let upper = stem.to_ascii_uppercase();
+        let p_nodash = format!("SPEC_WT{wt_num}_");
+        let p_dash = format!("SPEC_WT-{wt_num}_");
+        let topic_raw = if upper.starts_with(&p_nodash) {
+            &stem[p_nodash.len()..]
+        } else if upper.starts_with(&p_dash) {
+            &stem[p_dash.len()..]
+        } else {
+            ""
+        };
+        let topic_slug = topic_raw
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .split('-')
+            .filter(|seg| !seg.is_empty())
+            .collect::<Vec<&str>>()
+            .join("-");
+        if !topic_slug.is_empty() {
+            return format!("wt{wt_num}-{topic_slug}");
+        }
+    }
+    format!("wt{wt_num}-task")
+}
+
+fn contract_matches_wt_id(val: &serde_json::Value, wt_id: &str) -> bool {
+    let (_, wt_upper, _) = normalize_wt_id_parts(wt_id);
+    let tid = val
+        .get("task_id")
+        .or_else(|| val.get("work_package_id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if tid.is_empty() {
+        return false;
+    }
+    normalize_wt_id_parts(tid).1 == wt_upper
+}
+
+fn infer_requires_db_test_from_spec(
+    targets: &[String],
+    spec_path: Option<&Path>,
+    no_db_flag: bool,
+) -> bool {
+    if no_db_flag {
+        return false;
+    }
+    if targets.iter().any(|t| {
+        t.starts_with("sql/")
+            || t.contains("module-a-data-plane")
+            || t.contains("module-e-risk-recon")
+            || t.contains("module-d-telemetry")
+            || t.contains("nautilus-rust-node")
+    }) {
+        return true;
+    }
+    if let Some(sp) = spec_path
+        && let Ok(text) = fs::read_to_string(sp)
+    {
+        let lower = text.to_ascii_lowercase();
+        return lower.contains("5442")
+            || lower.contains("5443")
+            || lower.contains("6389")
+            || lower.contains("postgres")
+            || lower.contains("timescale")
+            || lower.contains("redis");
+    }
+    true
+}
+
+fn provision_worktree_contract_and_git_dir(
+    repo_root: &Path,
+    card: &WorktreeHarnessCardState,
+    risk_lane: &str,
+    permitted_deps: &[String],
+    spec_path: Option<&Path>,
+    plan_path: Option<&Path>,
+    force_contract: bool,
+) -> Result<Option<(PathBuf, String, Vec<String>)>> {
+    let main_root = resolve_project_main_root(repo_root);
+    let wt_dir = main_root.join(".worktrees").join(&card.worktree_dir_name);
+
+    // Ensure isolated git worktree directory exists if main_root is a git repository
+    if !wt_dir.exists() && main_root.join(".git").exists() {
+        let _ = fs::create_dir_all(main_root.join(".worktrees"));
+        let branch_exists = std::process::Command::new("git")
+            .args([
+                "-C",
+                main_root.to_str().unwrap_or("."),
+                "rev-parse",
+                "--verify",
+                &format!("refs/heads/{}", card.branch_name),
+            ])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        let wt_out = if branch_exists {
+            std::process::Command::new("git")
+                .args([
+                    "-C",
+                    main_root.to_str().unwrap_or("."),
+                    "worktree",
+                    "add",
+                    wt_dir.to_str().unwrap_or("."),
+                    &card.branch_name,
+                ])
+                .output()?
+        } else {
+            std::process::Command::new("git")
+                .args([
+                    "-C",
+                    main_root.to_str().unwrap_or("."),
+                    "worktree",
+                    "add",
+                    "-b",
+                    &card.branch_name,
+                    wt_dir.to_str().unwrap_or("."),
+                    "HEAD",
+                ])
+                .output()?
+        };
+        if !wt_out.status.success() {
+            anyhow::bail!(
+                "[PREPARE_WORKTREE_GIT_FAILED] Could not create worktree `{}`: {}",
+                wt_dir.display(),
+                String::from_utf8_lossy(&wt_out.stderr)
+            );
+        }
+        println!(
+            "🌿 [GIT WORKTREE CREATED] {} (branch `{}`)",
+            wt_dir.display(),
+            card.branch_name
+        );
+    }
+
+    let target_contract_dir = if wt_dir.exists() {
+        wt_dir
+    } else if !main_root.join(".git").exists() {
+        repo_root.to_path_buf()
+    } else {
+        return Ok(None);
+    };
+    let contract_path = target_contract_dir.join("task_contract.json");
+
+    if contract_path.exists()
+        && !force_contract
+        && let Ok(raw) = fs::read_to_string(&contract_path)
+        && let Ok(existing_val) = serde_json::from_str::<serde_json::Value>(&raw)
+        && contract_matches_wt_id(&existing_val, &card.wt_id)
+    {
+        let mut hasher = Sha256::new();
+        hasher.update(raw.as_bytes());
+        let sha = format!("{:x}", hasher.finalize());
+        let existing_paths = existing_val
+            .get("allowed_paths")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        return Ok(Some((contract_path, sha, existing_paths)));
+    }
+
+    let (_, wt_upper, wt_slug) = normalize_wt_id_parts(&card.wt_id);
+    let wt_lower = wt_slug.to_ascii_lowercase();
+    let targets = spec_path
+        .map(extract_yaml_target_files_from_spec)
+        .unwrap_or_default();
+    let (mut allowed_paths, mut allowed_source_files) = if !targets.is_empty() {
+        derive_allowed_paths_from_spec_targets(&targets)
+    } else {
+        let from_prefix: Vec<String> = card
+            .allowed_crate_prefix
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let src: Vec<String> = from_prefix
+            .iter()
+            .filter(|p| p.starts_with("crates/"))
+            .cloned()
+            .collect();
+        (from_prefix, src)
+    };
+    if !allowed_paths.iter().any(|p| p == "task_contract.json") {
+        allowed_paths.insert(0, "task_contract.json".to_string());
+    }
+    if allowed_source_files.is_empty() {
+        allowed_source_files = allowed_paths
+            .iter()
+            .filter(|p| p.starts_with("crates/"))
+            .cloned()
+            .collect();
+    }
+
+    let mut acceptance_criteria = vec![
+        serde_json::json!({
+            "ac_id": format!("AC-TRACE-{wt_slug}"),
+            "description": format!("Maintain DO-178C 6-section execution trace for {wt_upper}"),
+            "target_file": format!("docs/traces/TRACE_{wt_slug}.md"),
+            "verification_command": format!("D:\\harness-flow\\harness-rust.cmd --audit-quality {wt_upper}"),
+            "evidence_path": format!("docs/traces/TRACE_{wt_slug}.md"),
+            "evidence_sha256": serde_json::Value::Null
+        }),
+        serde_json::json!({
+            "ac_id": format!("AC-DOCT-SSOT-{wt_slug}"),
+            "description": format!("Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for {wt_upper}"),
+            "target_file": "docs/",
+            "verification_command": "cargo run --bin arch_doc_sync -- --sync --verify",
+            "evidence_path": "docs/reports/migration_audit_summary.json",
+            "evidence_sha256": serde_json::Value::Null
+        }),
+    ];
+    let required_sql_objects: Vec<&str> = if card.requires_db_test {
+        acceptance_criteria.push(serde_json::json!({
+            "ac_id": format!("AC-SQL-CANARY-{wt_slug}"),
+            "description": format!("Verify PostgreSQL 5442 and TimescaleDB 5443 canary via Harness --dbtest-verify {wt_upper}"),
+            "target_file": "sql/",
+            "verification_command": format!("D:\\harness-flow\\harness-rust.cmd --dbtest-verify {wt_upper}"),
+            "evidence_path": format!("docs/reports/dbtest_canary_receipt_{wt_lower}.json"),
+            "evidence_sha256": serde_json::Value::Null
+        }));
+        vec!["utif_trade_snapshot", "canonical_position_state"]
+    } else {
+        Vec::new()
+    };
+
+    let rel_or_empty = |opt_p: Option<&Path>| -> serde_json::Value {
+        match opt_p {
+            Some(p) => {
+                let rel = p
+                    .strip_prefix(&main_root)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                serde_json::Value::String(rel)
+            }
+            None => serde_json::Value::Null,
+        }
+    };
+
+    let now_epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let contract_json = serde_json::json!({
+        "schema_version": "1.0.0",
+        "task_id": wt_upper,
+        "work_package_id": wt_upper,
+        "status": "PREPARED_AUTO_CONTRACT",
+        "risk_lane": risk_lane,
+        "worktree": card.worktree_dir_name,
+        "branch_name": card.branch_name,
+        "requires_db_test": card.requires_db_test,
+        "allowed_paths": allowed_paths,
+        "allowed_source_files": allowed_source_files,
+        "permitted_dependencies": permitted_deps,
+        "forbidden_paths": [
+            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs",
+            "docs/architecture/migration_ssot_registry.json"
+        ],
+        "required_sql_objects": required_sql_objects,
+        "spec_path": rel_or_empty(spec_path),
+        "plan_path": rel_or_empty(plan_path),
+        "acceptance_criteria": acceptance_criteria,
+        "risk_lane_approval": {
+            "selected_lane": risk_lane,
+            "approved_by": "owner_via_prepare_wt",
+            "epoch_secs": now_epoch
+        },
+        "created_epoch_secs": now_epoch
+    });
+
+    let serialized = serde_json::to_string_pretty(&contract_json)?;
+    fs::write(&contract_path, format!("{serialized}\n"))?;
+    let mut hasher = Sha256::new();
+    hasher.update(serialized.as_bytes());
+    let sha = format!("{:x}", hasher.finalize());
+
+    Ok(Some((contract_path, sha, allowed_paths)))
+}
+
 fn discover_and_create_worktree_card(
     repo_root: &Path,
     wt_id: &str,
 ) -> Result<WorktreeHarnessCardState> {
     let main_root = resolve_project_main_root(repo_root);
-    let wt_num = wt_id
-        .trim_start_matches("WT-")
-        .trim_start_matches("wt-")
-        .trim_start_matches("WT")
-        .trim_start_matches("wt");
+    let (wt_num, _, _) = normalize_wt_id_parts(wt_id);
+    let (spec_opt, _) = find_spec_and_plan_paths(&main_root, wt_id);
+    let spec_targets = spec_opt
+        .as_deref()
+        .map(extract_yaml_target_files_from_spec)
+        .unwrap_or_default();
 
     let wt_parent = main_root.join(".worktrees");
     let mut discovered_dir: Option<String> = None;
@@ -4652,18 +5092,22 @@ fn discover_and_create_worktree_card(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
+    let fallback_dir = derive_worktree_dir_from_spec(&wt_num, spec_opt.as_deref());
     let branch_name = if let Some(ref gb) = git_branch_out {
         if gb.contains(&format!("wt{wt_num}")) || gb.contains(&format!("wt-{wt_num}")) {
             gb.clone()
         } else {
-            discovered_branch.unwrap_or_else(|| format!("feat/wt{wt_num}-task"))
+            discovered_branch.unwrap_or_else(|| format!("feat/{fallback_dir}"))
         }
     } else {
-        discovered_branch.unwrap_or_else(|| format!("feat/wt{wt_num}-task"))
+        discovered_branch.unwrap_or_else(|| format!("feat/{fallback_dir}"))
     };
 
     let worktree_dir_name = discovered_dir.unwrap_or_else(|| {
-        branch_name.strip_prefix("feat/").unwrap_or(&branch_name).to_string()
+        branch_name
+            .strip_prefix("feat/")
+            .unwrap_or(&fallback_dir)
+            .to_string()
     });
 
     let candidate_contract_paths = [
@@ -4672,12 +5116,16 @@ fn discover_and_create_worktree_card(
         main_root.join("task_contract.json"),
     ];
     let mut allowed_prefix = String::new();
-    let mut requires_db_test = true; // default true for fail-closed safety
+    let mut requires_db_test =
+        infer_requires_db_test_from_spec(&spec_targets, spec_opt.as_deref(), false);
 
     for cp in &candidate_contract_paths {
         if cp.exists() {
             if let Ok(raw) = fs::read_to_string(cp) {
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                    if !contract_matches_wt_id(&val, wt_id) {
+                        continue;
+                    }
                     if let Some(paths) = val.get("allowed_paths").and_then(|p| p.as_array()) {
                         let joined = paths
                             .iter()
@@ -4697,8 +5145,12 @@ fn discover_and_create_worktree_card(
         }
     }
 
+    if allowed_prefix.is_empty() && !spec_targets.is_empty() {
+        let (derived_paths, _) = derive_allowed_paths_from_spec_targets(&spec_targets);
+        allowed_prefix = derived_paths.join(",");
+    }
     if allowed_prefix.is_empty() {
-        allowed_prefix = "crates/,docs/".to_string();
+        allowed_prefix = "task_contract.json,crates/**,docs/**".to_string();
     }
 
     Ok(WorktreeHarnessCardState {
@@ -4904,7 +5356,7 @@ pub fn execute_harness_sql(sql: &str) -> Result<String> {
 /// Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL.
 pub fn sync_worktree_card_to_db(card: &WorktreeHarnessCardState) -> Result<()> {
     let sql = format!(
-        "INSERT INTO harness.worktree_cards (wt_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, updated_at) VALUES ('{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', NOW()) ON CONFLICT (wt_id) DO UPDATE SET lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = EXCLUDED.merged_main_sha, updated_at = NOW();",
+        "INSERT INTO harness.worktree_cards (wt_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, updated_at) VALUES ('{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', NOW()) ON CONFLICT (wt_id) DO UPDATE SET worktree_dir_name = EXCLUDED.worktree_dir_name, branch_name = EXCLUDED.branch_name, allowed_crate_prefix = EXCLUDED.allowed_crate_prefix, requires_db_test = EXCLUDED.requires_db_test, lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = EXCLUDED.merged_main_sha, updated_at = NOW();",
         card.wt_id,
         card.worktree_dir_name,
         card.branch_name,
@@ -5185,6 +5637,36 @@ pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
         println!("  ⚠️ Phát hiện {unwrap_violations} điểm unwrap/expect (L5_FAIL_CLOSED warning).");
     } else {
         println!("  ✅ PASS: 0 unwrap/expect vi phạm trong production code.");
+    }
+
+    let (unbounded_queries, silent_error_risks) = audit_silent_error_and_unbounded_queries(&crates_dir);
+    if !unbounded_queries.is_empty() {
+        audit_pass = false;
+        for uq in &unbounded_queries {
+            println!("  ❌ [AUDIT_FAIL: UNBOUNDED_QUERY_RISK] {uq}");
+        }
+    } else {
+        println!("  ✅ PASS: 0 truy vấn backfill thiếu LIMIT/time-bound gây treo bảng lớn.");
+    }
+    if !silent_error_risks.is_empty() {
+        println!(
+            "  ⚠️ [SILENT_ERROR_RISK] Phát hiện {} điểm nuốt lỗi async DB/WS (cần log tracing::warn!):",
+            silent_error_risks.len()
+        );
+        for se in silent_error_risks.iter().take(5) {
+            println!("    - {se}");
+        }
+    } else {
+        println!("  ✅ PASS: 0 điểm nuốt lỗi async DB/WS trong production code.");
+    }
+
+    let norm_root_lower = repo_root.to_string_lossy().to_ascii_lowercase();
+    if norm_root_lower.contains("nautilus-rust-v2") {
+        if let Ok(rt_ok) = execute_bounded_runtime_verification(repo_root, wt_id, false) {
+            if !rt_ok {
+                audit_pass = false;
+            }
+        }
     }
 
     // Layer 2: Execution Contract & Verifiable Evidence Hash Audit (NRH-1.3.1)
@@ -5818,6 +6300,23 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
         verified_sql_objects.push(obj.clone());
     }
 
+    // Layer A (Anti-Regression): Cross-check Rust INSERT/UPDATE public.<table> references against canonical DDL schemas
+    let crates_dir = repo_root.join("crates");
+    if crates_dir.exists() && !is_harness_flow {
+        let sql_refs = extract_rust_sql_table_references(&crates_dir);
+        for (file_rel, line_no, tbl_name) in &sql_refs {
+            let ddl_has_table = combined_sql.contains(&format!("CREATE TABLE public.{tbl_name}"))
+                || combined_sql.contains(&format!("CREATE TABLE IF NOT EXISTS public.{tbl_name}"))
+                || combined_sql.contains(&format!("CREATE TABLE {tbl_name}"))
+                || combined_sql.contains(&format!("CREATE TABLE IF NOT EXISTS {tbl_name}"));
+            if !ddl_has_table {
+                anyhow::bail!(
+                    "[DBTEST_SQL_TABLE_MISMATCH] `{file_rel}:{line_no}` writes to `public.{tbl_name}` which does not exist in `sql/` DDL!"
+                );
+            }
+        }
+    }
+
     let schema_digest = compute_fnv1a64_hex(combined_sql.as_bytes());
     let state_before_hash = format!("SCHEMA_DDL_{schema_digest}");
     let state_after_hash = state_before_hash.clone();
@@ -6232,6 +6731,14 @@ fn handle_harness_lifecycle_commands(
         return Ok(true);
     }
 
+    if let Some(wt_id) = get_arg_value(args, "--runtime-verify") {
+        let passed = execute_bounded_runtime_verification(repo_root, &wt_id, true)?;
+        if !passed {
+            anyhow::bail!("[RUNTIME_VERIFY_FAILED] Worktree `{wt_id}` failed bounded runtime verification!");
+        }
+        return Ok(true);
+    }
+
     if args.iter().any(|a| a == "export-ledger" || a == "--export-ledger") {
         let proj = auto_detect_project_id(repo_root);
         let _ = export_ledger_to_markdown(repo_root, proj)?;
@@ -6244,21 +6751,77 @@ fn handle_harness_lifecycle_commands(
     }
 
     if let Some(wt_id) = get_arg_value(args, "--prepare-wt") {
+        let force_contract = args.iter().any(|a| a == "--force-contract");
+        let no_db_flag = args.iter().any(|a| a == "--no-db-test");
+        let risk_lane_arg = get_arg_value(args, "--risk-lane");
+        let deps_arg: Vec<String> = get_arg_value(args, "--deps")
+            .map(|s| {
+                s.split(',')
+                    .map(|x| x.trim().to_string())
+                    .filter(|x| !x.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let main_root = resolve_project_main_root(repo_root);
+        let (spec_opt, plan_opt) = find_spec_and_plan_paths(&main_root, &wt_id);
+        let fresh_card = discover_and_create_worktree_card(repo_root, &wt_id)?;
         let mut states = load_or_init_worktree_states(repo_root)?;
         let is_new = !states.iter().any(|c| c.wt_id == wt_id);
         let card = if let Some(idx) = states.iter().position(|c| c.wt_id == wt_id) {
+            if force_contract || states[idx].allowed_crate_prefix.contains("crates/common-icd/**,crates/module-a-data-plane/**") {
+                states[idx].worktree_dir_name = fresh_card.worktree_dir_name.clone();
+                states[idx].branch_name = fresh_card.branch_name.clone();
+                states[idx].allowed_crate_prefix = fresh_card.allowed_crate_prefix.clone();
+                states[idx].requires_db_test = if no_db_flag {
+                    false
+                } else {
+                    fresh_card.requires_db_test
+                };
+            }
             &mut states[idx]
         } else {
-            let new_card = discover_and_create_worktree_card(repo_root, &wt_id)?;
+            let mut new_card = fresh_card;
+            if no_db_flag {
+                new_card.requires_db_test = false;
+            }
             states.push(new_card);
             states.last_mut().unwrap()
         };
         card.lifecycle_state = "PREPARED_LESSONS_INJECTED".to_string();
+        let resolved_risk_lane = risk_lane_arg.unwrap_or_else(|| {
+            if card.requires_db_test || card.allowed_crate_prefix.contains("crates/") {
+                "high_risk".to_string()
+            } else {
+                "normal".to_string()
+            }
+        });
+        let provisioned_contract = provision_worktree_contract_and_git_dir(
+            repo_root,
+            card,
+            &resolved_risk_lane,
+            &deps_arg,
+            spec_opt.as_deref(),
+            plan_opt.as_deref(),
+            force_contract,
+        )?;
+        if let Some((_, _, ref prov_paths)) = provisioned_contract
+            && !prov_paths.is_empty()
+        {
+            card.allowed_crate_prefix = prov_paths.join(",");
+        }
         let card_clone = card.clone();
         save_worktree_states(repo_root, &states)?;
 
         if is_new {
             println!("✨ [DYNAMIC ONBOARDING] Tự động khởi tạo và đăng ký Card mới cho `{wt_id}` vào `docs/reports/worktree_harness_state.json` thành công!");
+        }
+        if let Some((ref cpath, ref csha, _)) = provisioned_contract {
+            println!(
+                "📜 [AUTO CONTRACT PROVISIONED] {} (SHA-256: {})",
+                cpath.display(),
+                &csha[..16.min(csha.len())]
+            );
         }
 
         let _ = ensure_or_create_trace_template(repo_root, &wt_id);
@@ -6904,6 +7467,273 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// Anti-Full-Table-Scan guard for Harness DB probes (`L3_NO_FULL_TABLE_SCAN`).
+/// Ensures every probe touching partitioned/high-volume tables carries a `statement_timeout` and `WHERE`/`LIMIT`.
+pub fn validate_bounded_sql_query(sql: &str) -> Result<(), String> {
+    let lower = sql.to_ascii_lowercase();
+    let high_vol_tables = [
+        "market_bars_1m",
+        "market_ticks",
+        "rejected_signals",
+        "positioning_snapshots",
+        "utif_trade_snapshot",
+    ];
+    let touches_large = high_vol_tables.iter().any(|t| lower.contains(t));
+    if !touches_large {
+        return Ok(());
+    }
+    if !lower.contains("statement_timeout") {
+        return Err("L3_NO_FULL_TABLE_SCAN: probe touching large table must set statement_timeout".to_string());
+    }
+    let has_limit = lower.contains(" limit ");
+    let has_bound = lower.contains(" where ") || lower.contains("order by");
+    if lower.contains("select *") && !has_limit {
+        return Err("L3_NO_FULL_TABLE_SCAN: unbounded SELECT * prohibited on large table".to_string());
+    }
+    if !has_limit || !has_bound {
+        return Err("L3_NO_FULL_TABLE_SCAN: probe on large table requires both WHERE/ORDER BY and LIMIT".to_string());
+    }
+    Ok(())
+}
+
+/// Extracts literal `INSERT INTO [public.]<table>` and `UPDATE [public.]<table>` targets from Rust production files.
+pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usize, String)> {
+    let mut out = Vec::new();
+    let mut rs_files = Vec::new();
+    let _ = collect_files_with_ext(crates_dir, "rs", &mut rs_files);
+    for entry in rs_files {
+        let path_str = entry.to_string_lossy().replace('\\', "/");
+        if path_str.contains("/tests/") || path_str.contains("mock") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&entry) else {
+            continue;
+        };
+        for (idx, line) in content.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed == "#[cfg(test)]" {
+                break;
+            }
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            for marker in ["INSERT INTO public.", "UPDATE public."] {
+                if let Some(pos) = line.find(marker) {
+                    let rest = &line[pos + marker.len()..];
+                    let tbl: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .collect();
+                    if !tbl.is_empty() && !rest[tbl.len()..].starts_with('{') {
+                        out.push((path_str.clone(), idx + 1, tbl));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Scans production Rust files for silent async DB/WS error swallowing and unbounded queries on large tables.
+pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<String>, Vec<String>) {
+    let mut unbounded = Vec::new();
+    let mut silent_errors = Vec::new();
+    let mut rs_files = Vec::new();
+    let _ = collect_files_with_ext(crates_dir, "rs", &mut rs_files);
+    for entry in rs_files {
+        let path_str = entry.to_string_lossy().replace('\\', "/");
+        if path_str.contains("/tests/") || path_str.contains("mock") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&entry) else {
+            continue;
+        };
+        let lines: Vec<&str> = content.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if trimmed == "#[cfg(test)]" {
+                break;
+            }
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if (trimmed.contains("let _ = ") && trimmed.contains("batch_execute_async"))
+                || (trimmed.contains("if let Ok(") && trimmed.contains("connect_async"))
+            {
+                silent_errors.push(format!("{}:{}: {}", path_str, idx + 1, trimmed));
+            }
+            if trimmed.contains("FROM public.rejected_signals") && !trimmed.contains("COUNT(*)") {
+                let start = idx.saturating_sub(4);
+                let end = (idx + 8).min(lines.len());
+                let stmt_window = lines[start..end].join(" ");
+                let is_delete_or_count = stmt_window.contains("DELETE FROM") || stmt_window.contains("COUNT(*)");
+                let has_limit = stmt_window.contains("LIMIT");
+                let has_where = stmt_window.contains("WHERE");
+                if !is_delete_or_count && (!has_limit || !has_where) {
+                    unbounded.push(format!("{}:{}: {}", path_str, idx + 1, trimmed));
+                }
+            }
+        }
+    }
+    (unbounded, silent_errors)
+}
+
+fn run_bounded_docker_psql_probe(container: &str, port: u16, db: &str, sql: &str) -> Result<String, String> {
+    validate_bounded_sql_query(sql)?;
+    let out = std::process::Command::new("docker")
+        .args([
+            "exec",
+            container,
+            "psql",
+            "-U",
+            "nautilus_user",
+            "-d",
+            db,
+            "-p",
+            &port.to_string(),
+            "-t",
+            "-A",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            sql,
+        ])
+        .output()
+        .map_err(|e| format!("docker exec failed: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let raw_stdout = String::from_utf8_lossy(&out.stdout);
+    let filtered: Vec<&str> = raw_stdout
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && *l != "SET")
+        .collect();
+    Ok(filtered.join("\n"))
+}
+
+/// Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`).
+/// Strictly avoids full-table scans via 2000ms timeouts, 15m chunk pruning, and indexed LIMIT 1/10 queries.
+pub fn execute_bounded_runtime_verification(_repo_root: &Path, wt_id: &str, fail_if_down: bool) -> Result<bool> {
+    let ps_out = std::process::Command::new("docker")
+        .args([
+            "ps",
+            "--filter",
+            "name=nautilus-rust-",
+            "--format",
+            "{{.Names}}|{{.Status}}",
+        ])
+        .output();
+    let Ok(ps) = ps_out else {
+        if fail_if_down {
+            anyhow::bail!("[RUNTIME_VERIFY_FAIL] Docker daemon unavailable for `{wt_id}`");
+        }
+        return Ok(true);
+    };
+    let ps_text = String::from_utf8_lossy(&ps.stdout);
+    let live_up = ps_text.lines().any(|l| l.starts_with("nautilus-rust-live-node|Up"));
+    let worker_up = ps_text.lines().any(|l| l.starts_with("nautilus-rust-research-worker|Up"));
+    if !live_up {
+        if fail_if_down {
+            anyhow::bail!("[RUNTIME_VERIFY_FAIL] `nautilus-rust-live-node` container is not Up");
+        }
+        return Ok(true);
+    }
+
+    println!("\n[Lớp Runtime/Bounded] Live Container, Indexed DB Tail Freshness & HTTP :8089 Probe...");
+    let mut ok = true;
+    println!("  • Containers: live-node={live_up}, research-worker={worker_up}");
+
+    // 1. Tail-80 log scan (no full log dump)
+    for cname in ["nautilus-rust-live-node", "nautilus-rust-research-worker"] {
+        if let Ok(log_out) = std::process::Command::new("docker")
+            .args(["logs", "--tail", "80", cname])
+            .output()
+        {
+            let combined = format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&log_out.stdout),
+                String::from_utf8_lossy(&log_out.stderr)
+            );
+            let fatal_lines = combined
+                .lines()
+                .filter(|l| l.contains("ERROR ") || l.contains("does not exist"))
+                .count();
+            if fatal_lines > 0 {
+                ok = false;
+                println!("  ❌ [{cname}] Phát hiện {fatal_lines} dòng ERROR/schema failure trong 80 dòng log gần nhất!");
+            } else {
+                println!("  ✅ [{cname}] 80 dòng log gần nhất sạch (0 ERROR / 0 schema failure).");
+            }
+        }
+    }
+
+    // 2. Indexed tail check on :5442 dashboard_command_center_snapshot
+    let cc_sql = "SET statement_timeout = '2000ms'; SELECT key || '|' || ((NOW() - updated_at) <= INTERVAL '180 seconds')::text FROM public.dashboard_command_center_snapshot ORDER BY updated_at DESC LIMIT 1;";
+    match run_bounded_docker_psql_probe("nautilus-rust-v2-postgres", 5442, "nautilus_trading_v2_clean", cc_sql) {
+        Ok(res) if res.ends_with("|t") || res.ends_with("|true") => {
+            println!("  ✅ [:5442 dashboard_command_center_snapshot] Fresh (<= 180s): {res}");
+        }
+        Ok(res) => {
+            ok = false;
+            println!("  ❌ [:5442 dashboard_command_center_snapshot] Stale hoặc rỗng: `{res}`");
+        }
+        Err(e) => {
+            ok = false;
+            println!("  ❌ [:5442 dashboard_command_center_snapshot] Query error: {e}");
+        }
+    }
+
+    // 3. Chunk-pruned 15m check on :5443 market_bars_1m (zero full-table scan)
+    let ts_sql = "SET statement_timeout = '2000ms'; SELECT symbol || '|' || (MAX(\"time\") >= NOW() - INTERVAL '180 seconds')::text FROM public.market_bars_1m WHERE \"time\" >= NOW() - INTERVAL '15 minutes' GROUP BY symbol LIMIT 10;";
+    match run_bounded_docker_psql_probe("nautilus-rust-v2-timescale", 5443, "nautilus_ticks_v2_clean", ts_sql) {
+        Ok(res) if !res.is_empty() && res.lines().all(|l| l.ends_with("|t") || l.ends_with("|true")) => {
+            println!("  ✅ [:5443 market_bars_1m] Chunk-pruned 15m fresh ({} symbols <= 180s).", res.lines().count());
+        }
+        Ok(res) => {
+            ok = false;
+            println!("  ❌ [:5443 market_bars_1m] Stale hoặc thiếu nến mới: `{res}`");
+        }
+        Err(e) => {
+            ok = false;
+            println!("  ❌ [:5443 market_bars_1m] Query error: {e}");
+        }
+    }
+
+    // 4. Bounded counterfactual progress check on :5442 rejected_signals
+    let rej_sql = "SET statement_timeout = '2000ms'; SELECT EXISTS (SELECT 1 FROM public.rejected_signals WHERE evaluated_at >= NOW() - INTERVAL '2 hours' LIMIT 1)::text;";
+    if let Ok(res) = run_bounded_docker_psql_probe("nautilus-rust-v2-postgres", 5442, "nautilus_trading_v2_clean", rej_sql) {
+        println!("  ℹ️  [:5442 rejected_signals] Recent 2h backfill evaluated_exists={res}");
+    }
+
+    // 5. HTTP :8089 API klines probe
+    if let Ok(mut stream) = std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], 8089)),
+        std::time::Duration::from_millis(1500),
+    ) {
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(1500)));
+        use std::io::{Read, Write};
+        let req = b"GET /api/klines?symbol=BTCUSDT&interval=1m&limit=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        if stream.write_all(req).is_ok() {
+            let mut buf = [0_u8; 512];
+            if let Ok(n) = stream.read(&mut buf) {
+                let head = String::from_utf8_lossy(&buf[..n]);
+                if head.contains("200 OK") {
+                    println!("  ✅ [:8089 /api/klines] HTTP 200 OK.");
+                } else {
+                    ok = false;
+                    println!("  ❌ [:8089 /api/klines] Unexpected HTTP status.");
+                }
+            }
+        }
+    } else {
+        ok = false;
+        println!("  ❌ [:8089] Port 8089 unreachable.");
+    }
+
+    Ok(ok)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -7477,6 +8307,102 @@ mod tests {
         let fail = audit_execution_contract_and_evidence(&tmp_dir, "WT-99", &mut mismatch_errors).unwrap();
         assert!(!fail);
         assert!(mismatch_errors.iter().any(|e| e.contains("EVIDENCE_HASH_MISMATCH")));
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_bounded_sql_guard_and_rust_ddl_table_scanner() {
+        // Must reject full-table scan probes missing statement_timeout or WHERE/LIMIT on large tables
+        assert!(validate_bounded_sql_query("SELECT * FROM public.market_bars_1m;").is_err());
+        assert!(validate_bounded_sql_query("SET statement_timeout = '2000ms'; SELECT * FROM public.rejected_signals;").is_err());
+        assert!(validate_bounded_sql_query("SELECT symbol FROM public.market_bars_1m WHERE time >= NOW() - INTERVAL '15 minutes' LIMIT 10;").is_err());
+
+        // Must allow indexed / chunk-pruned / timeout-bounded probes
+        assert!(validate_bounded_sql_query(
+            "SET statement_timeout = '2000ms'; SELECT symbol, MAX(\"time\") FROM public.market_bars_1m WHERE \"time\" >= NOW() - INTERVAL '15 minutes' GROUP BY symbol LIMIT 10;"
+        ).is_ok());
+        assert!(validate_bounded_sql_query(
+            "SET statement_timeout = '2000ms'; SELECT key FROM public.dashboard_command_center_snapshot ORDER BY updated_at DESC LIMIT 1;"
+        ).is_ok());
+
+        let tmp_dir = std::env::temp_dir().join(format!("harness_sql_scan_{}", Instant::now().elapsed().as_nanos()));
+        let src_dir = tmp_dir.join("crates").join("node").join("src");
+        let _ = fs::create_dir_all(&src_dir);
+        let sample_rs = r#"
+async fn bad_fn() {
+    let q = "INSERT INTO public.command_center_state (key, value) VALUES ('a', '{}');";
+    let _ = pg_pool.batch_execute_async(q).await;
+    let q2 = "SELECT id FROM public.rejected_signals ORDER BY id ASC;";
+}
+"#;
+        fs::write(src_dir.join("main.rs"), sample_rs).unwrap();
+        let refs = extract_rust_sql_table_references(&tmp_dir.join("crates"));
+        assert!(refs.iter().any(|(_, _, t)| t == "command_center_state"));
+        let (unbounded, silent) = audit_silent_error_and_unbounded_queries(&tmp_dir.join("crates"));
+        assert!(!unbounded.is_empty(), "Expected unbounded query violation");
+        assert!(!silent.is_empty(), "Expected silent error swallowing warning");
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_prepare_wt_auto_spec_contract_derivation_and_provisioning() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "harness_auto_contract_{}",
+            Instant::now().elapsed().as_nanos()
+        ));
+        let specs_dir = tmp_dir.join("docs").join("specs");
+        let plans_dir = tmp_dir.join("docs").join("plans");
+        let wt_dir = tmp_dir.join(".worktrees").join("wt99-redis-auto-test");
+        fs::create_dir_all(&specs_dir).unwrap();
+        fs::create_dir_all(&plans_dir).unwrap();
+        fs::create_dir_all(&wt_dir).unwrap();
+
+        // Stale root contract from another WT must NOT bleed into WT-99
+        fs::write(
+            tmp_dir.join("task_contract.json"),
+            r#"{"task_id":"WT-32","allowed_paths":["crates/module-a-data-plane/**"]}"#,
+        )
+        .unwrap();
+
+        let spec_path = specs_dir.join("SPEC_WT99_REDIS_AUTO_TEST.md");
+        let plan_path = plans_dir.join("PLAN_WT99_REDIS_AUTO_TEST.md");
+        fs::write(
+            &spec_path,
+            "---\nid: SPEC_WT99_REDIS_AUTO_TEST\nmilestone: WT-99\ntarget_files:\n  - crates/module-d-telemetry/src/lib.rs\n  - crates/nautilus-rust-node/src/main.rs\n  - configs/gates/v7_gate_config_registry.json\n  - docs/architecture/MODULAR_HANDOVER_AND_INTERFACE_SSOT.md\n---\n# Test Redis 6389\n",
+        )
+        .unwrap();
+        fs::write(&plan_path, "# Plan WT-99\n").unwrap();
+
+        let card = discover_and_create_worktree_card(&tmp_dir, "WT-99").unwrap();
+        assert_eq!(card.worktree_dir_name, "wt99-redis-auto-test");
+        assert_eq!(card.branch_name, "feat/wt99-redis-auto-test");
+        assert!(card.requires_db_test);
+        assert!(!card.allowed_crate_prefix.contains("module-a-data-plane"));
+        assert!(card.allowed_crate_prefix.contains("crates/module-d-telemetry/**"));
+        assert!(card.allowed_crate_prefix.contains("crates/nautilus-rust-node/**"));
+
+        let prov = provision_worktree_contract_and_git_dir(
+            &tmp_dir,
+            &card,
+            "high_risk",
+            &[],
+            Some(&spec_path),
+            Some(&plan_path),
+            true,
+        )
+        .unwrap()
+        .expect("contract provisioned");
+        assert!(prov.0.ends_with("wt99-redis-auto-test\\task_contract.json") || prov.0.ends_with("wt99-redis-auto-test/task_contract.json"));
+        assert!(!prov.1.is_empty());
+
+        let raw = fs::read_to_string(&prov.0).unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(parsed["task_id"], "WT-99");
+        assert_eq!(parsed["status"], "PREPARED_AUTO_CONTRACT");
+        let exec: ExecutionContract = serde_json::from_str(&raw).unwrap();
+        assert!(!exec.acceptance_criteria.is_empty());
+        assert_eq!(exec.allowed_source_files, vec!["crates/module-d-telemetry/**", "crates/nautilus-rust-node/**"]);
 
         let _ = fs::remove_dir_all(&tmp_dir);
     }
