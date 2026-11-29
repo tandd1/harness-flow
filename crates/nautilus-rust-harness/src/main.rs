@@ -5336,39 +5336,50 @@ pub fn execute_harness_sql(sql: &str) -> Result<String> {
         }
     }
 
-    // 3. Fallback to Python runner
-    let py_cmd = format!(
-        "import os, psycopg2; conn = psycopg2.connect(host='127.0.0.1', port=5442, user='nautilus_user', password=os.getenv('POSTGRES_PASSWORD', 'c0361d009a2fdffba625312e825f304d'), dbname='nautilus_trading_v2_clean'); cur = conn.cursor(); cur.execute('''{}'''); conn.commit(); conn.close()",
-        sql.replace("'", "''")
-    );
-    let py_res = std::process::Command::new("python")
-        .args(["-c", &py_cmd])
-        .output();
-    if let Ok(out) = py_res {
-        if out.status.success() {
-            return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+    // 3. Fallback to Python runner (stream SQL via stdin to avoid fragile quote escaping)
+    let py_cmd = "import os, sys, psycopg2; conn = psycopg2.connect(host='127.0.0.1', port=5442, user='nautilus_user', password=os.getenv('POSTGRES_PASSWORD', 'c0361d009a2fdffba625312e825f304d'), dbname='nautilus_trading_v2_clean'); cur = conn.cursor(); cur.execute(sys.stdin.read()); conn.commit(); conn.close()";
+    if let Ok(mut child) = std::process::Command::new("python")
+        .args(["-c", py_cmd])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = std::io::Write::write_all(&mut stdin, sql.as_bytes());
+        }
+        if let Ok(out) = child.wait_with_output() {
+            if out.status.success() {
+                return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+            }
         }
     }
 
     Err(anyhow::anyhow!("PostgreSQL 5442 unreachable"))
 }
 
-/// Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL.
-pub fn sync_worktree_card_to_db(card: &WorktreeHarnessCardState) -> Result<()> {
-    let sql = format!(
+/// Builds an idempotent SQL upsert for `harness.worktree_cards` with safe single-quote escaping.
+pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
+    let esc = |s: &str| s.replace('\'', "''");
+    format!(
         "INSERT INTO harness.worktree_cards (wt_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, updated_at) VALUES ('{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', NOW()) ON CONFLICT (wt_id) DO UPDATE SET worktree_dir_name = EXCLUDED.worktree_dir_name, branch_name = EXCLUDED.branch_name, allowed_crate_prefix = EXCLUDED.allowed_crate_prefix, requires_db_test = EXCLUDED.requires_db_test, lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = EXCLUDED.merged_main_sha, updated_at = NOW();",
-        card.wt_id,
-        card.worktree_dir_name,
-        card.branch_name,
-        card.allowed_crate_prefix,
+        esc(&card.wt_id),
+        esc(&card.worktree_dir_name),
+        esc(&card.branch_name),
+        esc(&card.allowed_crate_prefix),
         card.requires_db_test,
-        card.lifecycle_state,
+        esc(&card.lifecycle_state),
         card.dbtest_verified,
         card.cicd_verified,
         card.defects_logged,
-        card.owner_signature_hash,
-        card.merged_main_sha
-    );
+        esc(&card.owner_signature_hash),
+        esc(&card.merged_main_sha)
+    )
+}
+
+/// Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL.
+pub fn sync_worktree_card_to_db(card: &WorktreeHarnessCardState) -> Result<()> {
+    let sql = build_sync_worktree_card_sql(card);
     let _ = execute_harness_sql(&sql);
     Ok(())
 }
@@ -8405,5 +8416,28 @@ async fn bad_fn() {
         assert_eq!(exec.allowed_source_files, vec!["crates/module-d-telemetry/**", "crates/nautilus-rust-node/**"]);
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_sync_worktree_card_sql_long_prefix_and_quotes() {
+        let long_prefix = "task_contract.json,crates/module-a-data-plane/**,crates/nautilus-rust-node/**,sql/postgres_trading/**,docs/specs/SPEC_WT30_ZERO_JOIN_UNIFIED_VIEWS_AND_DATABASE_SSOT_PARITY.md,docs/plans/PLAN_WT30_ZERO_JOIN_UNIFIED_VIEWS_AND_DATABASE_SSOT_PARITY.md,docs/traces/TRACE_WT30.md";
+        assert!(long_prefix.len() > 256);
+        let card = WorktreeHarnessCardState {
+            wt_id: "WT-31".to_string(),
+            worktree_dir_name: "wt31-entry-deadlock".to_string(),
+            branch_name: "feat/wt31-entry-deadlock".to_string(),
+            allowed_crate_prefix: format!("{long_prefix},o'malley"),
+            requires_db_test: true,
+            lifecycle_state: "CLOSED_WITH_EVIDENCE".to_string(),
+            dbtest_verified: true,
+            cicd_verified: true,
+            defects_logged: 0,
+            owner_signature_hash: "sig".to_string(),
+            merged_main_sha: "abc1234".to_string(),
+        };
+        let sql = build_sync_worktree_card_sql(&card);
+        assert!(sql.contains("VALUES ('WT-31',"));
+        assert!(sql.contains("o''malley"));
+        assert!(sql.len() > 400);
     }
 }

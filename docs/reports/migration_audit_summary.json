@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 72,
+  "elapsed_ms": 167,
   "rust_files_scanned": 2,
-  "public_symbols_indexed": 111,
+  "public_symbols_indexed": 112,
   "config_files_count": 1,
   "sql_files_count": 5,
   "markdown_links_verified": 0,
@@ -147,12 +147,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/main.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 8409,
-      "executable_code_lines": 7426,
+      "total_lines": 8443,
+      "executable_code_lines": 7457,
       "safety_guard_count": 72,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_trace_template_content_has_all_6_blocks",
-      "test_assertion_count": 119,
+      "test_assertion_count": 123,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
@@ -619,200 +619,206 @@
         },
         {
           "kind": "fn",
+          "name": "build_sync_worktree_card_sql",
+          "line": 5362,
+          "doc_summary": "Builds an idempotent SQL upsert for `harness.worktree_cards` with safe single-quote escaping."
+        },
+        {
+          "kind": "fn",
           "name": "sync_worktree_card_to_db",
-          "line": 5357,
+          "line": 5381,
           "doc_summary": "Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL."
         },
         {
           "kind": "fn",
           "name": "fetch_jit_lessons_from_db",
-          "line": 5377,
+          "line": 5388,
           "doc_summary": "Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`."
         },
         {
           "kind": "struct",
           "name": "AcceptanceCriterion",
-          "line": 5398,
+          "line": 5409,
           "doc_summary": "Individual acceptance criterion linked to an exact evidence path and expected SHA-256 hash."
         },
         {
           "kind": "struct",
           "name": "ExecutionContract",
-          "line": 5410,
+          "line": 5421,
           "doc_summary": "Hardened execution contract binding a work package to allowed files, ACs and terminal state."
         },
         {
           "kind": "const",
           "name": "VALID_EXECUTION_CONTRACT_TERMINAL_STATES",
-          "line": 5422,
+          "line": 5433,
           "doc_summary": "The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1)."
         },
         {
           "kind": "fn",
           "name": "validate_execution_contract_terminal_state",
-          "line": 5430,
+          "line": 5441,
           "doc_summary": "Validates that a contract terminal state strictly belongs to the 4 standardized outcomes."
         },
         {
           "kind": "fn",
           "name": "audit_execution_contract_and_evidence",
-          "line": 5440,
+          "line": 5451,
           "doc_summary": "Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files."
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 5593,
+          "line": 5604,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Token & Anti-Slop Audit Gate (`--audit-quality <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 5781,
+          "line": 5792,
           "doc_summary": "Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger."
         },
         {
           "kind": "fn",
           "name": "export_state_to_json",
-          "line": 5819,
+          "line": 5830,
           "doc_summary": "Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON."
         },
         {
           "kind": "struct",
           "name": "VectorDocument",
-          "line": 5864,
+          "line": 5875,
           "doc_summary": "Canonical vector document record storing ingestion metadata and chunk counts."
         },
         {
           "kind": "struct",
           "name": "DocumentChunk",
-          "line": 5875,
+          "line": 5886,
           "doc_summary": "Bounded document chunk enriched with contextual retrieval and optional embedding vector."
         },
         {
           "kind": "struct",
           "name": "RrfSearchResult",
-          "line": 5886,
+          "line": 5897,
           "doc_summary": "Search result item produced by Reciprocal Rank Fusion combining dense and sparse passes."
         },
         {
           "kind": "fn",
           "name": "compute_rrf_score",
-          "line": 5898,
+          "line": 5909,
           "doc_summary": "Computes Reciprocal Rank Fusion (RRF) score for hybrid search."
         },
         {
           "kind": "fn",
           "name": "chunk_text",
-          "line": 5915,
+          "line": 5926,
           "doc_summary": "Chunks text into bounded windows with token overlap."
         },
         {
           "kind": "fn",
           "name": "contextualize_chunk",
-          "line": 5940,
+          "line": 5951,
           "doc_summary": "Applies Anthropic Contextual Retrieval enrichment to a chunk."
         },
         {
           "kind": "fn",
           "name": "convert_gdocs_to_markdown",
-          "line": 5945,
+          "line": 5956,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Docs JSON to clean Markdown."
         },
         {
           "kind": "fn",
           "name": "convert_gsheets_to_csv",
-          "line": 5972,
+          "line": 5983,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Sheets JSON to RFC 4180 CSV."
         },
         {
           "kind": "enum",
           "name": "SecurityScanVerdict",
-          "line": 6001,
+          "line": 6012,
           "doc_summary": "Semantic Security Firewall Verdict."
         },
         {
           "kind": "struct",
           "name": "SemanticSecurityFirewall",
-          "line": 6007,
+          "line": 6018,
           "doc_summary": "Semantic Security Firewall (3-Tier Defense: Input, Retrieval, Output Rails)."
         },
         {
           "kind": "fn",
           "name": "sanitize_input_rails",
-          "line": 6011,
+          "line": 6022,
           "doc_summary": "Evaluates input rails against prompt injection signatures and masks PII tokens."
         },
         {
           "kind": "fn",
           "name": "sanitize_retrieval_rails",
-          "line": 6038,
+          "line": 6049,
           "doc_summary": "Evaluates retrieved text against indirect prompt injection vectors."
         },
         {
           "kind": "fn",
           "name": "sanitize_output_rails",
-          "line": 6060,
+          "line": 6071,
           "doc_summary": "Evaluates generated output against credential leakage indicators and private keys."
         },
         {
           "kind": "fn",
           "name": "mask_pii",
-          "line": 6082,
+          "line": 6093,
           "doc_summary": "Redacts personally identifiable information (emails and phone numbers) with placeholder tokens."
         },
         {
           "kind": "struct",
           "name": "OtelGenAiSpan",
-          "line": 6107,
+          "line": 6118,
           "doc_summary": "OpenTelemetry GenAI Semantic Conventions Span."
         },
         {
           "kind": "struct",
           "name": "RagasTriadScores",
-          "line": 6120,
+          "line": 6131,
           "doc_summary": "Ragas RAG Triad Evaluation Scores."
         },
         {
           "kind": "fn",
           "name": "evaluate_ragas_triad",
-          "line": 6127,
+          "line": 6138,
           "doc_summary": "Evaluates RAG Triad (Faithfulness >= 0.85, Answer Relevance >= 0.85, Context Precision >= 0.80)."
         },
         {
           "kind": "fn",
           "name": "execute_dbtest_verification",
-          "line": 6156,
+          "line": 6167,
           "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
         },
         {
           "kind": "fn",
           "name": "execute_cicd_verification",
-          "line": 6494,
+          "line": 6505,
           "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
         },
         {
           "kind": "fn",
           "name": "validate_bounded_sql_query",
-          "line": 7472,
+          "line": 7483,
           "doc_summary": "Anti-Full-Table-Scan guard for Harness DB probes (`L3_NO_FULL_TABLE_SCAN`)."
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_table_references",
-          "line": 7500,
+          "line": 7511,
           "doc_summary": "Extracts literal `INSERT INTO [public.]<table>` and `UPDATE [public.]<table>` targets from Rust production files."
         },
         {
           "kind": "fn",
           "name": "audit_silent_error_and_unbounded_queries",
-          "line": 7538,
+          "line": 7549,
           "doc_summary": "Scans production Rust files for silent async DB/WS error swallowing and unbounded queries on large tables."
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_verification",
-          "line": 7617,
+          "line": 7628,
           "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`)."
         }
       ],
@@ -848,7 +854,8 @@
         "test_execution_contract_terminal_states",
         "test_audit_execution_contract_ac_verification",
         "test_bounded_sql_guard_and_rust_ddl_table_scanner",
-        "test_prepare_wt_auto_spec_contract_derivation_and_provisioning"
+        "test_prepare_wt_auto_spec_contract_derivation_and_provisioning",
+        "test_sync_worktree_card_sql_long_prefix_and_quotes"
       ]
     }
   ]

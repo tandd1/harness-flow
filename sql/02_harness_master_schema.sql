@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS harness.worktree_cards (
     wt_id                   VARCHAR(32) PRIMARY KEY,
     worktree_dir_name       VARCHAR(128) NOT NULL,
     branch_name             VARCHAR(128) NOT NULL,
-    allowed_crate_prefix    VARCHAR(256) NOT NULL,
+    allowed_crate_prefix    TEXT NOT NULL,
     requires_db_test        BOOLEAN NOT NULL DEFAULT FALSE,
     lifecycle_state         VARCHAR(64) NOT NULL,
     dbtest_verified         BOOLEAN NOT NULL DEFAULT FALSE,
