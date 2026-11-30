@@ -24,6 +24,10 @@ nonstandard_style = { level = "deny", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
+await_holding_lock = "deny"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

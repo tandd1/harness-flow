@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub mod archify_html_compiler;
+pub mod universal_gates;
 
 /// Mandatory architectural metadata tags required at the top of every `.rs` source file.
 pub const REQUIRED_FILE_TAGS: [&str; 8] = [
@@ -4752,6 +4753,9 @@ fn derive_allowed_paths_from_spec_targets(targets: &[String]) -> (Vec<String>, V
         push_unique(&mut allowed_paths, "crates/**".to_string());
         push_unique(&mut allowed_source_files, "crates/**".to_string());
     }
+    if allowed_paths.iter().any(|p| p == "Cargo.toml") {
+        push_unique(&mut allowed_paths, "Cargo.lock".to_string());
+    }
     push_unique(&mut allowed_paths, "docs/**".to_string());
     (allowed_paths, allowed_source_files)
 }
@@ -5010,10 +5014,32 @@ fn provision_worktree_contract_and_git_dir(
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
+    let touches_code_or_config = allowed_paths
+        .iter()
+        .any(|p| p.starts_with("crates/") || p.starts_with("configs/"));
+    let mut behavioral_acs: Vec<serde_json::Value> = Vec::new();
+    if touches_code_or_config {
+        behavioral_acs.push(serde_json::json!({
+            "ac_id": format!("AC-BEHAVIOR-{wt_slug}"),
+            "description": format!("Execute Pure-Rust workspace tests & clippy parity for {wt_upper}"),
+            "target_file": allowed_source_files.first().cloned().unwrap_or_else(|| "crates/".to_string()),
+            "verification_command": "cargo test --workspace",
+            "evidence_path": format!("docs/reports/audit_findings_{wt_lower}.json"),
+            "evidence_sha256": serde_json::Value::Null
+        }));
+    }
+    let mut impacted_binaries_map = serde_json::Map::new();
+    for (bin_name, _) in universal_gates::discover_workspace_binaries(&main_root) {
+        impacted_binaries_map.insert(bin_name, serde_json::Value::String(String::new()));
+    }
+
     let contract_json = serde_json::json!({
         "schema_version": "1.0.0",
         "task_id": wt_upper,
         "work_package_id": wt_upper,
+        "wt_kind": "feature",
+        "regression_or_parity_test": serde_json::Value::Null,
+        "impacted_binaries": impacted_binaries_map,
         "status": "PREPARED_AUTO_CONTRACT",
         "risk_lane": risk_lane,
         "worktree": card.worktree_dir_name,
@@ -5023,13 +5049,13 @@ fn provision_worktree_contract_and_git_dir(
         "allowed_source_files": allowed_source_files,
         "permitted_dependencies": permitted_deps,
         "forbidden_paths": [
-            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs",
-            "docs/architecture/migration_ssot_registry.json"
+            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
         ],
         "required_sql_objects": required_sql_objects,
         "spec_path": rel_or_empty(spec_path),
         "plan_path": rel_or_empty(plan_path),
         "acceptance_criteria": acceptance_criteria,
+        "behavioral_acs": behavioral_acs,
         "risk_lane_approval": {
             "selected_lane": risk_lane,
             "approved_by": "owner_via_prepare_wt",
@@ -5336,26 +5362,9 @@ pub fn execute_harness_sql(sql: &str) -> Result<String> {
         }
     }
 
-    // 3. Fallback to Python runner (stream SQL via stdin to avoid fragile quote escaping)
-    let py_cmd = "import os, sys, psycopg2; conn = psycopg2.connect(host='127.0.0.1', port=5442, user='nautilus_user', password=os.getenv('POSTGRES_PASSWORD', 'c0361d009a2fdffba625312e825f304d'), dbname='nautilus_trading_v2_clean'); cur = conn.cursor(); cur.execute(sys.stdin.read()); conn.commit(); conn.close()";
-    if let Ok(mut child) = std::process::Command::new("python")
-        .args(["-c", py_cmd])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-    {
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = std::io::Write::write_all(&mut stdin, sql.as_bytes());
-        }
-        if let Ok(out) = child.wait_with_output() {
-            if out.status.success() {
-                return Ok(String::from_utf8_lossy(&out.stdout).to_string());
-            }
-        }
-    }
-
-    Err(anyhow::anyhow!("PostgreSQL 5442 unreachable"))
+    Err(anyhow::anyhow!(
+        "PostgreSQL 5442 unreachable via docker exec / psql (Pure-Rust mode; 0 Python fallback)"
+    ))
 }
 
 /// Builds an idempotent SQL upsert for `harness.worktree_cards` with safe single-quote escaping.
@@ -5429,6 +5438,16 @@ pub struct ExecutionContract {
     pub acceptance_criteria: Vec<AcceptanceCriterion>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+struct ExtendedContractMetadata {
+    #[serde(default)]
+    wt_kind: Option<String>,
+    #[serde(default)]
+    regression_or_parity_test: Option<String>,
+    #[serde(default)]
+    behavioral_acs: Vec<AcceptanceCriterion>,
+}
+
 /// The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1).
 pub const VALID_EXECUTION_CONTRACT_TERMINAL_STATES: [&str; 4] = [
     "ACCEPTED",
@@ -5447,7 +5466,7 @@ pub fn validate_execution_contract_terminal_state(state: &str) -> Result<()> {
     Ok(())
 }
 
-/// Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files.
+/// Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files (zero WT fallback).
 pub fn audit_execution_contract_and_evidence(
     repo_root: &Path,
     wt_id: &str,
@@ -5459,23 +5478,33 @@ pub fn audit_execution_contract_and_evidence(
         .trim_start_matches("WT")
         .trim_start_matches("wt");
 
-    let contract_candidates = [
+    let explicit_candidates = [
         repo_root.join(format!("reports/{wt_id}/execution_contract.json")),
         repo_root.join(format!("reports/WP-{wt_num}/execution_contract.json")),
-        repo_root.join("reports/WP-19/execution_contract.json"),
-        repo_root.join("reports/WT-29/execution_contract.json"),
-        repo_root.join("task_contract.json"),
     ];
 
-    let contract_file = contract_candidates.iter().find(|p| p.exists());
+    let mut contract_file = explicit_candidates.iter().find(|p| p.exists()).cloned();
+    if contract_file.is_none() {
+        let root_contract = repo_root.join("task_contract.json");
+        if root_contract.exists()
+            && let Ok(raw_root) = fs::read_to_string(&root_contract)
+            && let Ok(val_root) = serde_json::from_str::<serde_json::Value>(&raw_root)
+            && contract_matches_wt_id(&val_root, wt_id)
+        {
+            contract_file = Some(root_contract);
+        }
+    }
+
     let Some(contract_path) = contract_file else {
         errors.push(format!(
-            "[AUDIT_FAIL: MISSING_EXECUTION_CONTRACT] Không tìm thấy `execution_contract.json` tại `reports/{wt_id}/`!"
+            "[AUDIT_FAIL: MISSING_EXECUTION_CONTRACT] Không tìm thấy `reports/{wt_id}/execution_contract.json` hoặc `task_contract.json` khớp `{wt_id}` (0 fallback sang WT cũ)!"
         ));
         return Ok(false);
     };
 
-    let contract_content = fs::read_to_string(contract_path)?;
+    let contract_content = fs::read_to_string(&contract_path)?;
+    let ext_meta: ExtendedContractMetadata =
+        serde_json::from_str(&contract_content).unwrap_or_default();
     let contract: ExecutionContract = match serde_json::from_str(&contract_content) {
         Ok(c) => c,
         Err(e) => {
@@ -5522,7 +5551,17 @@ pub fn audit_execution_contract_and_evidence(
         }
     };
 
-    if contract.acceptance_criteria.is_empty() {
+    let wp_norm = normalize_wt_id_parts(&contract.work_package_id).1;
+    let wt_norm = normalize_wt_id_parts(wt_id).1;
+    if wp_norm != wt_norm && contract.work_package_id != format!("WP-{wt_num}") {
+        errors.push(format!(
+            "[AUDIT_FAIL: CONTRACT_WT_MISMATCH] Contract `work_package_id` (`{}`) không khớp `{wt_id}`!",
+            contract.work_package_id
+        ));
+        return Ok(false);
+    }
+
+    if contract.acceptance_criteria.is_empty() && ext_meta.behavioral_acs.is_empty() {
         errors.push(format!(
             "[AUDIT_FAIL: EMPTY_ACCEPTANCE_CRITERIA] Hợp đồng `{}` không có tiêu chí AC nào!",
             contract.work_package_id
@@ -5530,8 +5569,47 @@ pub fn audit_execution_contract_and_evidence(
         return Ok(false);
     }
 
+    let is_real_rust_git = repo_root.join(".git").exists() && repo_root.join("Cargo.toml").exists();
+    if is_real_rust_git {
+        let touches_code = contract
+            .allowed_source_files
+            .iter()
+            .any(|p| p.starts_with("crates/") || p.starts_with("configs/"));
+        let has_behavioral = !ext_meta.behavioral_acs.is_empty()
+            || contract.acceptance_criteria.iter().any(|ac| {
+                let cmd = ac.verification_command.trim();
+                !cmd.is_empty()
+                    && !cmd.contains("--audit-quality")
+                    && !cmd.contains("--dbtest-verify")
+                    && !cmd.contains("arch_doc_sync")
+            });
+        if touches_code && !has_behavioral {
+            errors.push(format!(
+                "[AUDIT_FAIL: BOILERPLATE_CONTRACT_ONLY] `{wt_id}` chạm code/config nhưng thiếu Behavioral AC (`behavioral_acs` hoặc `verification_command` thực thi test)!"
+            ));
+        }
+        if let Some(ref kind) = ext_meta.wt_kind
+            && (kind.eq_ignore_ascii_case("bugfix") || kind.eq_ignore_ascii_case("parity"))
+            && ext_meta
+                .regression_or_parity_test
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+        {
+            errors.push(format!(
+                "[AUDIT_FAIL: BUGFIX_MISSING_REGRESSION_TEST] `{wt_id}` là `{kind}` nhưng thiếu `regression_or_parity_test`!"
+            ));
+        }
+    }
+
+    let all_acs: Vec<&AcceptanceCriterion> = contract
+        .acceptance_criteria
+        .iter()
+        .chain(ext_meta.behavioral_acs.iter())
+        .collect();
     let mut ac_passed = 0;
-    for ac in &contract.acceptance_criteria {
+    for ac in &all_acs {
         let evidence_file = repo_root.join(&ac.evidence_path);
         if !evidence_file.exists() {
             errors.push(format!(
@@ -5597,191 +5675,256 @@ pub fn audit_execution_contract_and_evidence(
         ac_passed += 1;
     }
 
-    Ok(ac_passed == contract.acceptance_criteria.len())
+    Ok(errors.is_empty() && ac_passed == all_acs.len())
 }
 
-/// Executes the 5-Layer Post-Execution Quality, Token & Anti-Slop Audit Gate (`--audit-quality <WT-X>`).
+/// Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).
 pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
     println!("================================================================================");
-    println!("🛡️ [CỔNG RÀ SOÁT CHẤT LƯỢNG HẬU THỰC THI 5 LỚP] (Post-Execution Quality Audit)");
+    println!("🛡️ [CỔNG RÀ SOÁT CHẤT LƯỢNG THUẦN RUST 5 LỚP FAIL-CLOSED] (Universal Quality Audit)");
     println!("• Worktree ID : {wt_id}");
     println!("• Repo Root   : {}", repo_root.display());
     println!("================================================================================");
 
-    let mut audit_pass = true;
-
-    // Layer 1: Defect & Latent Bug Audit (Clippy & L5 Fail-Closed Boundaries)
-    println!("\n[Lớp 1/5] Defect & Latent Bug Audit (Clippy & L5 Fail-Closed Boundaries)...");
-    let forbidden_patterns = [".unwrap()", ".expect("];
+    let mut findings: Vec<universal_gates::AuditFinding> = Vec::new();
+    let is_git_workspace = repo_root.join(".git").exists();
     let crates_dir = repo_root.join("crates");
-    let mut unwrap_violations = 0;
+
+    // Layer 1: Defect & Latent Bug Audit (L5 Fail-Closed Boundaries — ZERO non-blocking warning PASS)
+    println!("\n[Lớp 1/5] Defect & Latent Bug Audit (Fail-Closed Production Boundaries)...");
+    let forbidden_patterns = [".unwrap()", ".expect("];
     if crates_dir.exists() {
         let mut rs_files = Vec::new();
         let _ = collect_files_with_ext(&crates_dir, "rs", &mut rs_files);
         for entry in rs_files {
-            let path_str = entry.to_string_lossy();
-            if path_str.contains("test") || path_str.contains("mock") {
+            let rel = entry
+                .strip_prefix(repo_root)
+                .unwrap_or(&entry)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel.contains("/tests/") || rel.contains("mock") {
                 continue;
             }
             if let Ok(content) = fs::read_to_string(&entry) {
                 for (line_idx, line) in content.lines().enumerate() {
                     let trimmed = line.trim();
+                    if trimmed.starts_with("#[cfg(test)]") {
+                        break;
+                    }
                     if trimmed.starts_with("//") {
                         continue;
                     }
                     for pat in &forbidden_patterns {
                         if trimmed.contains(pat) {
-                            println!(
-                                "  ⚠️ [FAIL-CLOSED WARNING] Forbidden `{pat}` at {}:{}: {}",
-                                entry.display(),
-                                line_idx + 1,
-                                trimmed
-                            );
-                            unwrap_violations += 1;
+                            findings.push(universal_gates::AuditFinding {
+                                severity: universal_gates::FindingSeverity::Blocked,
+                                rule_id: "UNSLOP_NAKED_UNWRAP_OR_EXPECT".to_string(),
+                                location: format!("{rel}:{}", line_idx + 1),
+                                message: format!("Forbidden `{pat}` in production code: {trimmed}"),
+                                waiver_ticket: None,
+                            });
                         }
                     }
                 }
             }
         }
     }
-    if unwrap_violations > 0 {
-        println!("  ⚠️ Phát hiện {unwrap_violations} điểm unwrap/expect (L5_FAIL_CLOSED warning).");
-    } else {
-        println!("  ✅ PASS: 0 unwrap/expect vi phạm trong production code.");
-    }
 
     let (unbounded_queries, silent_error_risks) = audit_silent_error_and_unbounded_queries(&crates_dir);
-    if !unbounded_queries.is_empty() {
-        audit_pass = false;
-        for uq in &unbounded_queries {
-            println!("  ❌ [AUDIT_FAIL: UNBOUNDED_QUERY_RISK] {uq}");
-        }
-    } else {
-        println!("  ✅ PASS: 0 truy vấn backfill thiếu LIMIT/time-bound gây treo bảng lớn.");
+    for uq in &unbounded_queries {
+        findings.push(universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Blocked,
+            rule_id: "UNBOUNDED_QUERY_RISK".to_string(),
+            location: "crates/".to_string(),
+            message: uq.clone(),
+            waiver_ticket: None,
+        });
     }
-    if !silent_error_risks.is_empty() {
-        println!(
-            "  ⚠️ [SILENT_ERROR_RISK] Phát hiện {} điểm nuốt lỗi async DB/WS (cần log tracing::warn!):",
-            silent_error_risks.len()
-        );
-        for se in silent_error_risks.iter().take(5) {
-            println!("    - {se}");
-        }
-    } else {
-        println!("  ✅ PASS: 0 điểm nuốt lỗi async DB/WS trong production code.");
+    for se in &silent_error_risks {
+        findings.push(universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Blocked,
+            rule_id: "SILENT_ERROR_OR_COMMAND_SWALLOW".to_string(),
+            location: "crates/".to_string(),
+            message: se.clone(),
+            waiver_ticket: None,
+        });
+    }
+    if findings.iter().all(|f| f.severity != universal_gates::FindingSeverity::Blocked) {
+        findings.push(universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Verified,
+            rule_id: "LAYER1_PRODUCTION_SAFETY_CLEAN".to_string(),
+            location: "crates/".to_string(),
+            message: "0 unwrap/expect, 0 unbounded queries, 0 swallowed Command/DB errors."
+                .to_string(),
+            waiver_ticket: None,
+        });
     }
 
     let norm_root_lower = repo_root.to_string_lossy().to_ascii_lowercase();
     if norm_root_lower.contains("nautilus-rust-v2") {
-        if let Ok(rt_ok) = execute_bounded_runtime_verification(repo_root, wt_id, false) {
-            if !rt_ok {
-                audit_pass = false;
-            }
+        match execute_bounded_runtime_verification(repo_root, wt_id, false) {
+            Ok(true) => findings.push(universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Verified,
+                rule_id: "BOUNDED_RUNTIME_PROBE".to_string(),
+                location: ":8089/:5442/:5443".to_string(),
+                message: "Live runtime probe healthy or containers intentionally stopped."
+                    .to_string(),
+                waiver_ticket: None,
+            }),
+            Ok(false) => findings.push(universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Blocked,
+                rule_id: "BOUNDED_RUNTIME_PROBE_FAILED".to_string(),
+                location: ":8089/:5442/:5443".to_string(),
+                message: "Bounded live runtime verification failed.".to_string(),
+                waiver_ticket: None,
+            }),
+            Err(e) => findings.push(universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Unverified,
+                rule_id: "BOUNDED_RUNTIME_PROBE_ERROR".to_string(),
+                location: ":8089/:5442/:5443".to_string(),
+                message: format!("Bounded runtime probe errored: {e}"),
+                waiver_ticket: None,
+            }),
         }
     }
 
-    // Layer 2: Execution Contract & Verifiable Evidence Hash Audit (NRH-1.3.1)
-    println!("\n[Lớp 2/5] Execution Contract & Physical AC Evidence Hash Audit (NRH-1.3.1)...");
+    // Layer 2: Execution Contract & Physical AC Evidence Hash Audit (No WT Fallback)
+    println!("\n[Lớp 2/5] Execution Contract & Physical AC Evidence Hash Audit (No Fallback)...");
     let mut contract_errors = Vec::new();
     match audit_execution_contract_and_evidence(repo_root, wt_id, &mut contract_errors) {
         Ok(true) => {
             println!("  ✅ PASS: 100% Acceptance Criteria có file bằng chứng vật lý và mã băm SHA-256 hợp lệ.");
+            findings.push(universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Verified,
+                rule_id: "EXECUTION_CONTRACT_EVIDENCE_VERIFIED".to_string(),
+                location: format!("reports/{wt_id}/"),
+                message: "Execution contract & physical AC evidence hashes verified.".to_string(),
+                waiver_ticket: None,
+            });
         }
-        Ok(false) | Err(_) => {
-            audit_pass = false;
+        Ok(false) => {
             for err in &contract_errors {
                 println!("  ❌ {err}");
+                findings.push(universal_gates::AuditFinding {
+                    severity: universal_gates::FindingSeverity::Blocked,
+                    rule_id: "CONTRACT_EVIDENCE_FAILED".to_string(),
+                    location: format!("reports/{wt_id}/execution_contract.json"),
+                    message: err.clone(),
+                    waiver_ticket: None,
+                });
             }
+        }
+        Err(e) => {
+            findings.push(universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Unverified,
+                rule_id: "CONTRACT_EVIDENCE_ERROR".to_string(),
+                location: format!("reports/{wt_id}/execution_contract.json"),
+                message: format!("Contract audit error: {e}"),
+                waiver_ticket: None,
+            });
         }
     }
 
-    // Layer 3: Dead Code & Compiler AST Reachability Audit (Cargo Clippy JSON AST)
-    println!("\n[Lớp 3/5] Dead Code & Compiler AST Reachability Audit (Cargo Clippy JSON AST)...");
-    let dead_code_script = repo_root.join("scripts/guards/dead_code_ast_guard.py");
-    if dead_code_script.exists() {
-        let dc_status = std::process::Command::new("python")
-            .args([dead_code_script.to_str().unwrap_or("scripts/guards/dead_code_ast_guard.py"), "--verify"])
-            .current_dir(repo_root)
-            .output();
-        if let Ok(out) = dc_status {
-            if out.status.success() {
-                println!("  ✅ PASS: Trình biên dịch Clippy xác nhận 0 mã chết mới trong diff thay đổi.");
-            } else {
-                audit_pass = false;
-                println!("  ❌ [AUDIT_FAIL: DEAD_CODE_DETECTED] Phát hiện mã chết mới được thêm vào!");
-                eprintln!("{}", String::from_utf8_lossy(&out.stdout));
-            }
-        } else {
-            println!("  ℹ️  [SKIP] Không thể gọi dead_code_ast_guard.py.");
-        }
+    // Layer 3: Pure-Rust Dead Code Clippy JSON AST, Unwired Artifacts & Universal Repo Invariant Manifest (0 Python)
+    println!("\n[Lớp 3/5] Pure-Rust Clippy JSON AST, Unwired Symbols & Universal Invariant Manifest (0 Python)...");
+    let added_lines = if is_git_workspace {
+        universal_gates::parse_git_diff_added_lines(repo_root)
     } else {
-        println!("  ✅ PASS: Không có mã scaffolding thừa hoặc struct trùng lặp giữa các nhánh.");
+        BTreeMap::new()
+    };
+    let dirty_paths = if is_git_workspace {
+        universal_gates::collect_git_dirty_paths(repo_root).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let untracked_rs: BTreeSet<String> = dirty_paths
+        .iter()
+        .filter(|(p, unt)| *unt && p.ends_with(".rs"))
+        .map(|(p, _)| p.clone())
+        .collect();
+
+    if crates_dir.exists() {
+        if is_git_workspace && repo_root.join("Cargo.toml").exists() {
+            universal_gates::run_pure_rust_clippy_dead_code_audit(
+                repo_root,
+                &added_lines,
+                &untracked_rs,
+                &mut findings,
+            )?;
+            universal_gates::audit_unwired_new_pub_symbols(repo_root, &added_lines, &mut findings);
+        } else {
+            findings.push(universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Unverified,
+                rule_id: "CLIPPY_AST_UNVERIFIED".to_string(),
+                location: "Cargo.toml".to_string(),
+                message: "`crates/` exists without `.git` or `Cargo.toml`; Clippy JSON AST unverified.".to_string(),
+                waiver_ticket: None,
+            });
+        }
     }
 
-    // Layer 4: Scope Containment & Blast Radius Audit
-    println!("\n[Lớp 4/5] Scope Containment & AST Blast Radius Audit...");
-    let diff_script = repo_root.join("scripts/guards/anti_patchwork_diff_scanner.py");
-    let blast_script = repo_root.join("scripts/guards/ast_blast_radius_guard.py");
-    let mut scope_ok = true;
-    if diff_script.exists() {
-        let diff_status = std::process::Command::new("python")
-            .args([diff_script.to_str().unwrap_or("scripts/guards/anti_patchwork_diff_scanner.py"), "--verify-contract"])
-            .current_dir(repo_root)
-            .output();
-        if let Ok(out) = diff_status {
-            if !out.status.success() {
-                scope_ok = false;
-                audit_pass = false;
-                println!("  ❌ [AUDIT_FAIL: SCOPE_VIOLATION] Phát hiện file ngoài scope hợp đồng!");
-                eprintln!("{}", String::from_utf8_lossy(&out.stdout));
-            }
-        }
-    }
-    if blast_script.exists() {
-        let blast_status = std::process::Command::new("python")
-            .args([blast_script.to_str().unwrap_or("scripts/guards/ast_blast_radius_guard.py"), "--check-threshold"])
-            .current_dir(repo_root)
-            .output();
-        if let Ok(out) = blast_status {
-            if !out.status.success() {
-                scope_ok = false;
-                audit_pass = false;
-                println!("  ❌ [AUDIT_FAIL: BLAST_RADIUS_EXCEEDED] Vượt ngưỡng 7 files thiếu Impact Analysis!");
-                eprintln!("{}", String::from_utf8_lossy(&out.stdout));
-            }
-        }
-    }
-    if scope_ok {
-        println!("  ✅ PASS: 100% files thay đổi nằm trong mutation boundary và bán kính phẫu thuật <= 7.");
+    if let Some((manifest_path, manifest)) = universal_gates::load_repo_invariant_manifest(repo_root)? {
+        let rel_manifest = manifest_path
+            .strip_prefix(repo_root)
+            .unwrap_or(&manifest_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        universal_gates::evaluate_invariant_manifest(repo_root, &rel_manifest, &manifest, &mut findings)?;
     }
 
-    // Layer 5: New File Audit & In-Codebase Reuse Gate (Ponytail Rung 2)
-    println!("\n[Lớp 5/5] New File Audit & In-Codebase Reuse Gate...");
-    let git_status = std::process::Command::new("git")
-        .args(["-C", repo_root.to_str().unwrap_or("."), "status", "--porcelain"])
-        .output();
-    if let Ok(out) = git_status {
-        let status_str = String::from_utf8_lossy(&out.stdout);
-        let untracked_files: Vec<&str> = status_str
-            .lines()
-            .filter(|l| l.starts_with("?? "))
-            .map(|l| l.trim_start_matches("?? ").trim())
-            .collect();
-        println!("  • Phát hiện {} file mới chưa commit.", untracked_files.len());
-        for uf in untracked_files.iter().take(5) {
-            println!("    - {uf}");
+    // Layer 4: Pure-Rust Scope Containment, 7-File Blast Radius & Multi-Binary Impact Matrix (0 Python)
+    println!("\n[Lớp 4/5] Pure-Rust Scope, 7-File Blast Radius & Multi-Binary Impact Matrix...");
+    if is_git_workspace {
+        let (_, plan_opt) = find_spec_and_plan_paths(&resolve_project_main_root(repo_root), wt_id);
+        let plan_text_opt = plan_opt.as_ref().and_then(|p| fs::read_to_string(p).ok());
+        universal_gates::run_pure_rust_scope_and_blast_guard(
+            repo_root,
+            wt_id,
+            plan_text_opt.as_deref(),
+            &mut findings,
+        )?;
+        let tc_path = repo_root.join("task_contract.json");
+        if tc_path.exists()
+            && let Ok(tc_raw) = fs::read_to_string(&tc_path)
+            && let Ok(tc_val) = serde_json::from_str::<serde_json::Value>(&tc_raw)
+        {
+            universal_gates::audit_multi_binary_impact_matrix(
+                repo_root,
+                &dirty_paths,
+                &tc_val,
+                &mut findings,
+            );
         }
-        if untracked_files.len() > 5 {
-            println!("    ... và {} file khác", untracked_files.len() - 5);
-        }
-        println!("  ✅ PASS: Toàn bộ file mới được rà soát hợp lệ theo Ponytail Minimalist Ladder.");
     }
 
+    // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
+    println!("\n[Lớp 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
+    let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
+    println!(
+        "  • Findings Ledger : reports/{wt_id}/audit_findings.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
+        report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
+    );
+    for item in &report.findings {
+        if item.severity != universal_gates::FindingSeverity::Verified {
+            println!(
+                "    - [{:?}] {} ({}): {}",
+                item.severity, item.rule_id, item.location, item.message
+            );
+        }
+    }
+
+    let audit_pass = report.terminal_verdict != "BLOCKED";
     println!("\n================================================================================");
     if audit_pass {
-        println!("🎉 [QUALITY AUDIT PASSED] 5/5 Lớp Đạt Chuẩn! Worktree `{wt_id}` Sẵn Sàng Trạm 5.");
+        println!(
+            "🎉 [QUALITY AUDIT VERDICT: {}] Worktree `{wt_id}` Đủ Điều Kiện Chuyển Tiếp.",
+            report.terminal_verdict
+        );
     } else {
-        println!("🚨 [QUALITY AUDIT FAILED] Vi phạm chất lượng cần được sửa trước khi ký duyệt!");
+        println!(
+            "🚨 [QUALITY AUDIT VERDICT: BLOCKED] Có {} BLOCKED / {} UNVERIFIED — Cấm PASS!",
+            report.blocked_count, report.unverified_count
+        );
     }
     println!("================================================================================");
 
@@ -6555,10 +6698,23 @@ pub fn execute_cicd_verification(
         );
     }
 
-    let local_ci_parity_passed = if is_harness_flow {
-        (!card.requires_db_test || card.dbtest_verified) && !verified_ci_jobs.is_empty()
+    let mut local_suite_findings = Vec::new();
+    let local_rust_suite_ok = if repo_root.join("Cargo.toml").exists() {
+        universal_gates::execute_local_rust_verification_suite(
+            repo_root,
+            &[],
+            &mut local_suite_findings,
+        )
     } else {
-        doct_overall_pass && (!card.requires_db_test || card.dbtest_verified)
+        false
+    };
+
+    let local_ci_parity_passed = if is_harness_flow {
+        (!card.requires_db_test || card.dbtest_verified)
+            && !verified_ci_jobs.is_empty()
+            && local_rust_suite_ok
+    } else {
+        doct_overall_pass && (!card.requires_db_test || card.dbtest_verified) && local_rust_suite_ok
     };
 
     // Resolve current HEAD SHA of target worktree or repo
@@ -6590,7 +6746,12 @@ pub fn execute_cicd_verification(
         .output();
 
     let mut remote_ci_status = "LOCAL_CI_PARITY_VERIFIED_PENDING_REMOTE_PUSH".to_string();
-    let mut overall_status = if local_ci_parity_passed { "PASS" } else { "FAIL" }.to_string();
+    let mut overall_status = if local_ci_parity_passed {
+        "LOCAL_GATES_PASSED_AWAITING_REMOTE_CI"
+    } else {
+        "FAIL"
+    }
+    .to_string();
 
     if let Ok(out) = gh_res {
         if out.status.success() {
@@ -6605,7 +6766,11 @@ pub fn execute_cicd_verification(
                     if run_status == "completed" {
                         if run_conclusion == "success" {
                             remote_ci_status = format!("GITHUB_ACTIONS_RUN_{run_id}_SUCCESS");
-                            overall_status = "PASS".to_string();
+                            overall_status = if local_ci_parity_passed {
+                                "REMOTE_CI_PASSED".to_string()
+                            } else {
+                                "FAIL".to_string()
+                            };
                             println!("✅ [REMOTE_CI_PASSED] GitHub Actions Run {run_id} succeeded ({run_url})");
                         } else {
                             remote_ci_status = format!("GITHUB_ACTIONS_RUN_{run_id}_{}", run_conclusion.to_uppercase());
@@ -6643,7 +6808,7 @@ pub fn execute_cicd_verification(
         serde_json::to_string_pretty(&receipt)?,
     )?;
 
-    if overall_status == "PASS" {
+    if overall_status == "REMOTE_CI_PASSED" || overall_status == "PASS" {
         if let Some(c) = states.iter_mut().find(|c| c.wt_id == wt_id) {
             c.cicd_verified = true;
         }
@@ -6734,6 +6899,115 @@ fn handle_harness_lifecycle_commands(
         return Ok(true);
     }
 
+    if let Some(wt_id) = get_arg_value(args, "--attest-binaries") {
+        let status_default = get_arg_value(args, "--status");
+        let per_bin_raw = get_arg_value(args, "--binaries");
+        let mut overrides: std::collections::BTreeMap<String, String> =
+            std::collections::BTreeMap::new();
+        if let Some(raw) = per_bin_raw {
+            for pair in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                let Some((k, v)) = pair.split_once('=') else {
+                    anyhow::bail!(
+                        "[INVALID_BIN_SPEC] Expected `bin=STATUS` in `--binaries`, got `{pair}`"
+                    );
+                };
+                let k = k.trim();
+                let v = v.trim();
+                if k.is_empty() || v.is_empty() {
+                    anyhow::bail!("[INVALID_BIN_SPEC] Empty binary name or status in `{pair}`");
+                }
+                overrides.insert(k.to_string(), v.to_string());
+            }
+        }
+        if status_default.as_deref().map(str::trim).unwrap_or("").is_empty() && overrides.is_empty()
+        {
+            anyhow::bail!(
+                "[ATTEST_BINARIES_ARGS_REQUIRED] Provide `--status <STATUS>` (e.g. UPDATED_AND_TESTED) and/or `--binaries <bin1=STATUS,...>`."
+            );
+        }
+
+        let main_root = resolve_project_main_root(repo_root);
+        let states = load_or_init_worktree_states(repo_root)?;
+        let wt_dir = if repo_root.join("task_contract.json").exists() {
+            repo_root.to_path_buf()
+        } else if let Some(card) = states.iter().find(|c| c.wt_id == wt_id) {
+            main_root.join(".worktrees").join(&card.worktree_dir_name)
+        } else {
+            anyhow::bail!("Unknown Worktree ID `{wt_id}` and no local `task_contract.json` found.");
+        };
+
+        let contract_path = wt_dir.join("task_contract.json");
+        if !contract_path.exists() {
+            anyhow::bail!(
+                "[ATTEST_BINARIES_NO_CONTRACT] Missing `task_contract.json` at `{}`.",
+                contract_path.display()
+            );
+        }
+
+        let cargo_manifest = wt_dir.join("Cargo.toml");
+        if cargo_manifest.exists() {
+            let check_status = std::process::Command::new("cargo")
+                .args([
+                    "check",
+                    "--bins",
+                    "--manifest-path",
+                    cargo_manifest.to_str().unwrap_or("Cargo.toml"),
+                ])
+                .status()
+                .context("Failed to execute `cargo check --bins` before binary attestation")?;
+            if !check_status.success() {
+                anyhow::bail!(
+                    "[ATTEST_BINARIES_COMPILE_FAILED] `cargo check --bins` failed in `{}`.",
+                    wt_dir.display()
+                );
+            }
+        }
+
+        let binaries = universal_gates::discover_workspace_binaries(&wt_dir);
+        if binaries.is_empty() {
+            anyhow::bail!(
+                "[ATTEST_BINARIES_NONE_FOUND] No workspace binaries discovered in `{}`.",
+                wt_dir.display()
+            );
+        }
+
+        let mut attested_map = serde_json::Map::new();
+        for (bin_name, _) in &binaries {
+            let status_val = overrides
+                .get(bin_name)
+                .cloned()
+                .or_else(|| status_default.clone())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            if status_val.is_empty() {
+                anyhow::bail!(
+                    "[ATTEST_BINARIES_INCOMPLETE] Missing attestation status for workspace binary `{bin_name}`."
+                );
+            }
+            attested_map.insert(bin_name.clone(), serde_json::Value::String(status_val));
+        }
+
+        let raw_contract = fs::read_to_string(&contract_path)?;
+        let mut val: serde_json::Value =
+            serde_json::from_str(&raw_contract).context("Invalid JSON in task_contract.json")?;
+        let Some(obj) = val.as_object_mut() else {
+            anyhow::bail!("task_contract.json root is not a JSON object");
+        };
+        obj.insert(
+            "impacted_binaries".to_string(),
+            serde_json::Value::Object(attested_map.clone()),
+        );
+        let serialized = serde_json::to_string_pretty(&val)?;
+        fs::write(&contract_path, format!("{serialized}\n"))?;
+        println!(
+            "✅ [MULTI_BINARY_ATTESTED] Updated `impacted_binaries` in `{}` for {} binaries: {:?}",
+            contract_path.display(),
+            binaries.len(),
+            attested_map
+        );
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--audit-quality") {
         let passed = execute_quality_audit(repo_root, &wt_id)?;
         if !passed {
@@ -6797,7 +7071,9 @@ fn handle_harness_lifecycle_commands(
                 new_card.requires_db_test = false;
             }
             states.push(new_card);
-            states.last_mut().unwrap()
+            states
+                .last_mut()
+                .ok_or_else(|| anyhow::anyhow!("Worktree state list unexpectedly empty after push"))?
         };
         card.lifecycle_state = "PREPARED_LESSONS_INJECTED".to_string();
         let resolved_risk_lane = risk_lane_arg.unwrap_or_else(|| {
@@ -7035,11 +7311,72 @@ fn handle_harness_lifecycle_commands(
 
         let quality_pass = execute_quality_audit(repo_root, &wt_id)?;
         if !quality_pass {
-            audit_errors.push(format!("[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Post-Execution Quality Audit!"));
+            audit_errors.push(format!("[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed Quality Audit!"));
+        }
+
+        let wt_lower_f = wt_id.to_ascii_lowercase().replace('-', "");
+        let findings_path = if repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json")).exists() {
+            repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json"))
+        } else {
+            repo_root.join("reports").join(&wt_id).join("audit_findings.json")
+        };
+        let mut findings_terminal_verdict = "UNKNOWN".to_string();
+        if findings_path.exists()
+            && let Ok(f_raw) = fs::read_to_string(&findings_path)
+            && let Ok(f_rep) = serde_json::from_str::<universal_gates::AuditFindingsReport>(&f_raw)
+        {
+            findings_terminal_verdict = f_rep.terminal_verdict.clone();
+            let wt_slug_trace = wt_id.replace('-', "");
+            let trace_file_name = format!("TRACE_{wt_slug_trace}.md");
+            let trace_path = repo_root.join("docs").join("traces").join(&trace_file_name);
+            if let Ok(trace_text) = fs::read_to_string(&trace_path) {
+                universal_gates::audit_trace_honesty(
+                    &trace_file_name,
+                    &trace_text,
+                    wt_defects.len(),
+                    &f_rep,
+                    &mut audit_errors,
+                );
+            }
+        }
+
+        if repo_root.join("Cargo.toml").exists() && repo_root.join(".git").exists() {
+            let mut req_tests: Vec<String> = wt_records
+                .iter()
+                .filter_map(|r| r.protecting_test_target.split("::").nth(1))
+                .map(|s| s.split_whitespace().next().unwrap_or(s).to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            req_tests.sort();
+            req_tests.dedup();
+            let mut suite_findings = Vec::new();
+            let suite_ok = universal_gates::execute_local_rust_verification_suite(
+                repo_root,
+                &req_tests,
+                &mut suite_findings,
+            );
+            if !suite_ok {
+                for sf in suite_findings
+                    .into_iter()
+                    .filter(|f| f.severity != universal_gates::FindingSeverity::Verified)
+                {
+                    audit_errors.push(format!("[{}: {}] {}", sf.rule_id, sf.location, sf.message));
+                }
+            }
+        }
+
+        let binding_path = repo_root.join("reports").join(&wt_id).join("execution_binding.json");
+        if binding_path.exists() {
+            let b_raw = fs::read_to_string(&binding_path)?;
+            let binding: universal_gates::ExecutionBinding = serde_json::from_str(&b_raw)
+                .with_context(|| format!("Invalid ExecutionBinding JSON at {}", binding_path.display()))?;
+            if let Err(msg) = universal_gates::validate_execution_binding(&binding) {
+                audit_errors.push(format!("[AUDIT_FAIL: EXECUTION_BINDING_INVALID] {msg}"));
+            }
         }
 
         if !audit_errors.is_empty() {
-            eprintln!("🚨 [7-LAYER AUDIT FAILED FOR {wt_id}]:");
+            eprintln!("🚨 [UNIVERSAL FAIL-CLOSED AUDIT FAILED FOR {wt_id}]:");
             for err in &audit_errors {
                 eprintln!("  • {err}");
             }
@@ -7051,7 +7388,7 @@ fn handle_harness_lifecycle_commands(
         }
         save_worktree_states(repo_root, &states)?;
         println!(
-            "🛑 [AWAITING_OWNER_APPROVAL] {wt_id} passed all 7 Audit Layers! Run `\\vault\\sign {wt_id}` to approve."
+            "🛑 [AWAITING_OWNER_APPROVAL] {wt_id} passed Universal Fail-Closed Audit (Verdict: {findings_terminal_verdict})! Run `\\vault\\sign {wt_id}` to approve."
         );
         return Ok(true);
     }
@@ -7570,6 +7907,7 @@ pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<Strin
             }
             if (trimmed.contains("let _ = ") && trimmed.contains("batch_execute_async"))
                 || (trimmed.contains("if let Ok(") && trimmed.contains("connect_async"))
+                || (trimmed.contains("let _ = ") && trimmed.contains("Command::"))
             {
                 silent_errors.push(format!("{}:{}: {}", path_str, idx + 1, trimmed));
             }
@@ -8439,5 +8777,73 @@ async fn bad_fn() {
         assert!(sql.contains("VALUES ('WT-31',"));
         assert!(sql.contains("o''malley"));
         assert!(sql.len() > 400);
+    }
+
+    #[test]
+    fn test_no_contract_fallback_and_boilerplate_or_bugfix_blocks() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_no_fallback_{}",
+            Instant::now().elapsed().as_nanos()
+        ));
+        fs::create_dir_all(tmp.join("reports/WP-19")).unwrap();
+        fs::create_dir_all(tmp.join("reports/WT-29")).unwrap();
+        fs::write(
+            tmp.join("reports/WP-19/execution_contract.json"),
+            r#"{"work_package_id":"WT-19","status":"LOCKED","acceptance_criteria":[]}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("reports/WT-29/execution_contract.json"),
+            r#"{"work_package_id":"WT-29","status":"LOCKED","acceptance_criteria":[]}"#,
+        )
+        .unwrap();
+
+        // Must NOT fall back to WP-19 or WT-29 for WT-88!
+        let mut errs = Vec::new();
+        let ok = audit_execution_contract_and_evidence(&tmp, "WT-88", &mut errs).unwrap();
+        assert!(!ok);
+        assert!(errs.iter().any(|e| e.contains("MISSING_EXECUTION_CONTRACT")));
+
+        // Real git + Cargo.toml workspace: boilerplate contract touching crates/ and bugfix without regression test MUST fail.
+        fs::create_dir_all(tmp.join(".git")).unwrap();
+        fs::create_dir_all(tmp.join("reports/WT-88")).unwrap();
+        fs::write(tmp.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+        fs::write(tmp.join("reports/WT-88/trace.md"), "non-empty").unwrap();
+        let boilerplate_contract = serde_json::json!({
+            "work_package_id": "WT-88",
+            "status": "LOCKED",
+            "wt_kind": "bugfix",
+            "allowed_source_files": ["crates/mod/src/lib.rs"],
+            "acceptance_criteria": [{
+                "ac_id": "AC-TRACE-WT88",
+                "description": "Trace only",
+                "target_file": "docs/",
+                "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-88",
+                "evidence_path": "reports/WT-88/trace.md",
+                "evidence_sha256": serde_json::Value::Null
+            }]
+        });
+        fs::write(
+            tmp.join("reports/WT-88/execution_contract.json"),
+            serde_json::to_string_pretty(&boilerplate_contract).unwrap(),
+        )
+        .unwrap();
+        let mut strict_errs = Vec::new();
+        let strict_ok = audit_execution_contract_and_evidence(&tmp, "WT-88", &mut strict_errs).unwrap();
+        assert!(!strict_ok);
+        assert!(strict_errs.iter().any(|e| e.contains("BOILERPLATE_CONTRACT_ONLY")));
+        assert!(strict_errs.iter().any(|e| e.contains("BUGFIX_MISSING_REGRESSION_TEST")));
+
+        // Verify Command:: silent swallowing detection in audit_silent_error_and_unbounded_queries.
+        fs::create_dir_all(tmp.join("crates/x/src")).unwrap();
+        fs::write(
+            tmp.join("crates/x/src/main.rs"),
+            "fn f() { let _ = std::process::Command::new(\"ls\").output(); }\n",
+        )
+        .unwrap();
+        let (_unbounded, silent) = audit_silent_error_and_unbounded_queries(&tmp.join("crates"));
+        assert!(silent.iter().any(|s| s.contains("Command::")));
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
