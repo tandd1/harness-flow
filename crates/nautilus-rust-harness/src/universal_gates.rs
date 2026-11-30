@@ -1,11 +1,11 @@
 //! @module: NAUTILUS_RUST_NODE
 //! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
 //! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
-//! @python_origin: scripts/guards/dead_code_ast_guard.py, scripts/guards/anti_patchwork_diff_scanner.py, scripts/guards/ast_blast_radius_guard.py, harness/src/nautilus_harness_runtime/verifiers/execution_binding_verifier.py
+//! @python_origin: scripts/guards/anti_cheat_audit_guard.py, scripts/guards/anti_patchwork_diff_scanner.py, scripts/guards/ast_blast_radius_guard.py, harness/src/nautilus_harness_runtime/verifiers/execution_binding_verifier.py
 //! @q1_owner: Động cơ kiểm toán phổ quát thuần Rust (0 Python): chẩn đoán 4 trạng thái, đối soát TRACE, Clippy JSON AST, Manifest bất biến repo, ma trận đa-binary và ExecutionBinding
 //! @q2_coupling: Upstream(crates/nautilus-rust-harness/src/main.rs) -> Downstream(Cargo.toml, git, cargo clippy/test, configs/gates/harness_invariants.json, reports/*/audit_findings.json)
 //! @q3_bounds: 0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; 0 fallback sang WT khác
-//! @q4_test: crates/nautilus-rust-harness/src/universal_gates.rs::tests::test_universal_gates_end_to_end_fail_closed
+//! @q4_test: crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,12 @@ pub struct HarnessInvariantManifest {
     /// Required strategy/profile override keys on shared configuration files.
     #[serde(default)]
     pub required_key_separations: Vec<ConfigKeySeparationRule>,
+    /// Optional opt-in to run `cargo test --workspace` with `--test-threads=1` (avoids SLA CPU contention flakes).
+    #[serde(default)]
+    pub serialize_workspace_tests: bool,
+    /// Optional explicit `--test-threads=<N>` (`[1, 64]`) override for `execute_local_rust_verification_suite`.
+    #[serde(default)]
+    pub test_threads: Option<usize>,
 }
 
 /// Generic forbidden token/pattern rule loaded from repo `harness_invariants.json`.
@@ -1572,6 +1578,43 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
     Ok(())
 }
 
+/// Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`).
+pub fn resolve_workspace_test_threads(repo_root: &Path) -> Option<usize> {
+    if let Ok(raw_env) = std::env::var("HARNESS_TEST_THREADS")
+        && let Ok(parsed) = raw_env.trim().parse::<usize>()
+        && parsed >= 1
+    {
+        return Some(parsed.clamp(1, 64));
+    }
+    if let Ok(Some((_, manifest))) = load_repo_invariant_manifest(repo_root) {
+        if let Some(threads) = manifest.test_threads
+            && threads >= 1
+        {
+            return Some(threads.clamp(1, 64));
+        }
+        if manifest.serialize_workspace_tests {
+            return Some(1);
+        }
+    }
+    None
+}
+
+/// Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set.
+pub fn build_cargo_test_args(manifest_str: &str, test_threads: Option<usize>) -> Vec<String> {
+    let mut args = vec![
+        "test".to_string(),
+        "--manifest-path".to_string(),
+        manifest_str.to_string(),
+        "--workspace".to_string(),
+    ];
+    if let Some(threads) = test_threads {
+        let clamped = threads.clamp(1, 64);
+        args.push("--".to_string());
+        args.push(format!("--test-threads={clamped}"));
+    }
+    args
+}
+
 /// Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`).
 pub fn execute_local_rust_verification_suite(
     repo_root: &Path,
@@ -1646,10 +1689,14 @@ pub fn execute_local_rust_verification_suite(
         }
     }
 
-    let test_out = Command::new("cargo")
-        .current_dir(repo_root)
-        .args(["test", "--manifest-path", manifest_str, "--workspace"])
-        .output();
+    let test_threads = resolve_workspace_test_threads(repo_root);
+    let test_args = build_cargo_test_args(manifest_str, test_threads);
+    let mut test_cmd = Command::new("cargo");
+    test_cmd.current_dir(repo_root).args(&test_args);
+    if let Some(threads) = test_threads {
+        test_cmd.env("RUST_TEST_THREADS", threads.to_string());
+    }
+    let test_out = test_cmd.output();
     match test_out {
         Ok(o) if o.status.success() => {
             let stdout = String::from_utf8_lossy(&o.stdout);
@@ -1660,12 +1707,15 @@ pub fn execute_local_rust_verification_suite(
                 }
             }
             if stdout.contains("test result: ok.") && missing_tests.is_empty() {
+                let thread_note = test_threads
+                    .map(|t| format!(" (--test-threads={t})"))
+                    .unwrap_or_default();
                 findings.push(AuditFinding {
                     severity: FindingSeverity::Verified,
                     rule_id: "LOCAL_CARGO_TEST_PASS".to_string(),
                     location: "Cargo.toml".to_string(),
                     message: format!(
-                        "cargo test --workspace passed and executed {} required protecting tests.",
+                        "cargo test --workspace{thread_note} passed and executed {} required protecting tests.",
                         required_test_names.len()
                     ),
                     waiver_ticket: None,
@@ -1882,6 +1932,7 @@ mod tests {
                 message: "Trail must be >= sl * min_rr".to_string(),
             }],
             required_key_separations: vec![],
+            ..Default::default()
         };
 
         let mut findings = Vec::new();
@@ -2056,6 +2107,55 @@ mod tests {
             "docs/architecture/migration_ssot_registry.json",
             &docs_allowed
         ));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_serialized_test_execution_manifest_opt_in() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_serial_tests_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(11)
+        ));
+        fs::create_dir_all(tmp.join("configs/gates")).unwrap();
+
+        // Default: no manifest -> None (parallel default args).
+        assert_eq!(resolve_workspace_test_threads(&tmp), None);
+        assert_eq!(
+            build_cargo_test_args("Cargo.toml", None),
+            vec!["test", "--manifest-path", "Cargo.toml", "--workspace"]
+        );
+
+        // Manifest opts in via `serialize_workspace_tests: true` -> Some(1).
+        fs::write(
+            tmp.join("configs/gates/harness_invariants.json"),
+            r#"{"schema_version":"1.0.0","serialize_workspace_tests":true}"#,
+        )
+        .unwrap();
+        let resolved = resolve_workspace_test_threads(&tmp);
+        assert_eq!(resolved, Some(1));
+        assert_eq!(
+            build_cargo_test_args("Cargo.toml", resolved),
+            vec![
+                "test",
+                "--manifest-path",
+                "Cargo.toml",
+                "--workspace",
+                "--",
+                "--test-threads=1"
+            ]
+        );
+
+        // Explicit `test_threads` overrides boolean and clamps into [1, 64].
+        fs::write(
+            tmp.join("configs/gates/harness_invariants.json"),
+            r#"{"schema_version":"1.0.0","serialize_workspace_tests":true,"test_threads":128}"#,
+        )
+        .unwrap();
+        assert_eq!(resolve_workspace_test_threads(&tmp), Some(64));
+
         let _ = fs::remove_dir_all(&tmp);
     }
 

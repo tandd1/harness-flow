@@ -1,18 +1,16 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 467,
+  "elapsed_ms": 35,
   "rust_files_scanned": 3,
-  "public_symbols_indexed": 139,
+  "public_symbols_indexed": 141,
   "config_files_count": 1,
   "sql_files_count": 5,
   "markdown_links_verified": 46,
   "anchors_auto_healed": 0,
-  "tier3_verified_files_count": 2,
-  "tier2_ported_files_count": 1,
+  "tier3_verified_files_count": 3,
+  "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 0,
   "agent_directives": [
-    "[BROKEN_PYTHON_ORIGIN_PATH] In `crates/nautilus-rust-harness/src/universal_gates.rs`: `@python_origin` references `scripts/guards/dead_code_ast_guard.py`, which does NOT exist in `D:\\nautilus-v2`.\n  👉 AGENT ACTION: Update `//! @python_origin:` in `crates/nautilus-rust-harness/src/universal_gates.rs` to the exact physical path in `D:\\nautilus-v2`.",
-    "[MISSING_PROTECTING_TEST_FUNCTION] In `crates/nautilus-rust-harness/src/universal_gates.rs`: `@q4_test` references function `tests::test_universal_gates_end_to_end_fail_closed`, which does NOT exist in `crates/nautilus-rust-harness/src/universal_gates.rs`.\n  👉 AGENT ACTION: Implement `#[test] fn tests::test_universal_gates_end_to_end_fail_closed()` in `crates/nautilus-rust-harness/src/universal_gates.rs`.",
     "[BROKEN_FILE_LINK] In `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`: link `[`sql/postgres_trading/*.sql`](file:///D:/nautilus-rust-v2/sql/postgres_trading)` points to non-existent path `sql/postgres_trading`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
     "[BROKEN_FILE_LINK] In `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`: link `[`sql/timescale_ticks/*.sql`](file:///D:/nautilus-rust-v2/sql/timescale_ticks)` points to non-existent path `sql/timescale_ticks`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
     "[BROKEN_FILE_LINK] In `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`: link `[AWAITING_OWNER_APPROVAL]`**. |\n| **Trạm 5** | `cargo run --bin arch_doc_sync -- --owner-sign <WT-X>` | **Maker-Checker Gate (Chủ Sở Hữu Ký)** | Sau khi User xem Bảng Dashboard (Lỗi / DBTest / Thao tác lặp / Token / Tối ưu) và đồng ý, lệnh này cấp mã băm phê duyệt của Chủ sở hữu $\\to$ Chuyển sang **`OWNER_SIGNED`**. |\n| **Trạm 6** | `cargo run --bin arch_doc_sync -- --cicd-verify <WT-X>` | **Git Remote CI/CD Attestation Gate** | Kiểm tra workflow [`.github/workflows/rust_aerospace_ci.yml`](file:///D:/nautilus-rust-v2/.github/workflows/rust_aerospace_ci.yml)` points to non-existent path `.github/workflows/rust_aerospace_ci.yml`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
@@ -175,12 +173,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/main.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 8849,
-      "executable_code_lines": 7839,
-      "safety_guard_count": 74,
+      "total_lines": 8918,
+      "executable_code_lines": 7897,
+      "safety_guard_count": 77,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_trace_template_content_has_all_6_blocks",
-      "test_assertion_count": 129,
+      "test_assertion_count": 137,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
@@ -576,277 +574,277 @@
         {
           "kind": "fn",
           "name": "sync_governance_to_all_projects",
-          "line": 3095,
+          "line": 3122,
           "doc_summary": "Synchronizes AGENTS.md 4 Red Lines, maker_checker_policy.md, and task_contract schemas"
         },
         {
           "kind": "fn",
           "name": "execute_build_release_binary",
-          "line": 3269,
+          "line": 3300,
           "doc_summary": "Builds release binary strictly from `D:\\harness-flow`, packages into Central Vault, and auto-pushes across projects."
         },
         {
           "kind": "fn",
           "name": "execute_watchdog_check",
-          "line": 3459,
+          "line": 3490,
           "doc_summary": "Executes `--watchdog-check <WT-X>`: scans transcript.jsonl and assesses cognitive contamination C_h."
         },
         {
           "kind": "fn",
           "name": "audit_code_hygiene_and_safety_boundaries",
-          "line": 3791,
+          "line": 3822,
           "doc_summary": "Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), Anti-Patchwork (TODO/FIXME), GAP-08, and 4-Layer Boundary."
         },
         {
           "kind": "fn",
           "name": "audit_observability_telemetry",
-          "line": 3903,
+          "line": 3934,
           "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity."
         },
         {
           "kind": "fn",
           "name": "audit_worktree_maturity_and_trace",
-          "line": 3944,
+          "line": 3975,
           "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections."
         },
         {
           "kind": "fn",
           "name": "sync_lessons_and_handover_from_trace",
-          "line": 3996,
+          "line": 4027,
           "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md` and appends new `L-XXX` entries to `ENGINEERING_LESSONS_LEDGER.md` and `NEXT_AGENT_HANDOVER_BRIEF.md` across repositories."
         },
         {
           "kind": "fn",
           "name": "print_mandatory_post_milestone_chat_directive",
-          "line": 4211,
+          "line": 4242,
           "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP."
         },
         {
           "kind": "fn",
           "name": "execute_pipeline_ssot",
-          "line": 4224,
+          "line": 4255,
           "doc_summary": "Coordinates the Single-Flow SSOT Pipeline (`--pipeline <WT-X>`) as a deterministic 2-Pass State Machine."
         },
         {
           "kind": "fn",
           "name": "default_worktree_cards",
-          "line": 4502,
+          "line": 4533,
           "doc_summary": "Returns the default 6 Worktree cards (`WT-1` .. `WT-6`) with their canonical `requires_db_test` flags."
         },
         {
           "kind": "fn",
           "name": "auto_detect_project_id",
-          "line": 5305,
+          "line": 5336,
           "doc_summary": "Auto-detects project ID based on repository root."
         },
         {
           "kind": "fn",
           "name": "execute_harness_sql",
-          "line": 5315,
+          "line": 5346,
           "doc_summary": "Executes arbitrary SQL statement against PostgreSQL 5442 (nautilus_trading_v2_clean)."
         },
         {
           "kind": "fn",
           "name": "build_sync_worktree_card_sql",
-          "line": 5371,
+          "line": 5402,
           "doc_summary": "Builds an idempotent SQL upsert for `harness.worktree_cards` with safe single-quote escaping."
         },
         {
           "kind": "fn",
           "name": "sync_worktree_card_to_db",
-          "line": 5390,
+          "line": 5421,
           "doc_summary": "Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL."
         },
         {
           "kind": "fn",
           "name": "fetch_jit_lessons_from_db",
-          "line": 5397,
+          "line": 5428,
           "doc_summary": "Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`."
         },
         {
           "kind": "struct",
           "name": "AcceptanceCriterion",
-          "line": 5418,
+          "line": 5449,
           "doc_summary": "Individual acceptance criterion linked to an exact evidence path and expected SHA-256 hash."
         },
         {
           "kind": "struct",
           "name": "ExecutionContract",
-          "line": 5430,
+          "line": 5461,
           "doc_summary": "Hardened execution contract binding a work package to allowed files, ACs and terminal state."
         },
         {
           "kind": "const",
           "name": "VALID_EXECUTION_CONTRACT_TERMINAL_STATES",
-          "line": 5452,
+          "line": 5483,
           "doc_summary": "The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1)."
         },
         {
           "kind": "fn",
           "name": "validate_execution_contract_terminal_state",
-          "line": 5460,
+          "line": 5491,
           "doc_summary": "Validates that a contract terminal state strictly belongs to the 4 standardized outcomes."
         },
         {
           "kind": "fn",
           "name": "audit_execution_contract_and_evidence",
-          "line": 5470,
+          "line": 5501,
           "doc_summary": "Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files (zero WT fallback)."
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 5682,
+          "line": 5713,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 5935,
+          "line": 5966,
           "doc_summary": "Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger."
         },
         {
           "kind": "fn",
           "name": "export_state_to_json",
-          "line": 5973,
+          "line": 6004,
           "doc_summary": "Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON."
         },
         {
           "kind": "struct",
           "name": "VectorDocument",
-          "line": 6018,
+          "line": 6049,
           "doc_summary": "Canonical vector document record storing ingestion metadata and chunk counts."
         },
         {
           "kind": "struct",
           "name": "DocumentChunk",
-          "line": 6029,
+          "line": 6060,
           "doc_summary": "Bounded document chunk enriched with contextual retrieval and optional embedding vector."
         },
         {
           "kind": "struct",
           "name": "RrfSearchResult",
-          "line": 6040,
+          "line": 6071,
           "doc_summary": "Search result item produced by Reciprocal Rank Fusion combining dense and sparse passes."
         },
         {
           "kind": "fn",
           "name": "compute_rrf_score",
-          "line": 6052,
+          "line": 6083,
           "doc_summary": "Computes Reciprocal Rank Fusion (RRF) score for hybrid search."
         },
         {
           "kind": "fn",
           "name": "chunk_text",
-          "line": 6069,
+          "line": 6100,
           "doc_summary": "Chunks text into bounded windows with token overlap."
         },
         {
           "kind": "fn",
           "name": "contextualize_chunk",
-          "line": 6094,
+          "line": 6125,
           "doc_summary": "Applies Anthropic Contextual Retrieval enrichment to a chunk."
         },
         {
           "kind": "fn",
           "name": "convert_gdocs_to_markdown",
-          "line": 6099,
+          "line": 6130,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Docs JSON to clean Markdown."
         },
         {
           "kind": "fn",
           "name": "convert_gsheets_to_csv",
-          "line": 6126,
+          "line": 6157,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Sheets JSON to RFC 4180 CSV."
         },
         {
           "kind": "enum",
           "name": "SecurityScanVerdict",
-          "line": 6155,
+          "line": 6186,
           "doc_summary": "Semantic Security Firewall Verdict."
         },
         {
           "kind": "struct",
           "name": "SemanticSecurityFirewall",
-          "line": 6161,
+          "line": 6192,
           "doc_summary": "Semantic Security Firewall (3-Tier Defense: Input, Retrieval, Output Rails)."
         },
         {
           "kind": "fn",
           "name": "sanitize_input_rails",
-          "line": 6165,
+          "line": 6196,
           "doc_summary": "Evaluates input rails against prompt injection signatures and masks PII tokens."
         },
         {
           "kind": "fn",
           "name": "sanitize_retrieval_rails",
-          "line": 6192,
+          "line": 6223,
           "doc_summary": "Evaluates retrieved text against indirect prompt injection vectors."
         },
         {
           "kind": "fn",
           "name": "sanitize_output_rails",
-          "line": 6214,
+          "line": 6245,
           "doc_summary": "Evaluates generated output against credential leakage indicators and private keys."
         },
         {
           "kind": "fn",
           "name": "mask_pii",
-          "line": 6236,
+          "line": 6267,
           "doc_summary": "Redacts personally identifiable information (emails and phone numbers) with placeholder tokens."
         },
         {
           "kind": "struct",
           "name": "OtelGenAiSpan",
-          "line": 6261,
+          "line": 6292,
           "doc_summary": "OpenTelemetry GenAI Semantic Conventions Span."
         },
         {
           "kind": "struct",
           "name": "RagasTriadScores",
-          "line": 6274,
+          "line": 6305,
           "doc_summary": "Ragas RAG Triad Evaluation Scores."
         },
         {
           "kind": "fn",
           "name": "evaluate_ragas_triad",
-          "line": 6281,
+          "line": 6312,
           "doc_summary": "Evaluates RAG Triad (Faithfulness >= 0.85, Answer Relevance >= 0.85, Context Precision >= 0.80)."
         },
         {
           "kind": "fn",
           "name": "execute_dbtest_verification",
-          "line": 6310,
+          "line": 6341,
           "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
         },
         {
           "kind": "fn",
           "name": "execute_cicd_verification",
-          "line": 6648,
+          "line": 6679,
           "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
         },
         {
           "kind": "fn",
           "name": "validate_bounded_sql_query",
-          "line": 7820,
+          "line": 7851,
           "doc_summary": "Anti-Full-Table-Scan guard for Harness DB probes (`L3_NO_FULL_TABLE_SCAN`)."
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_table_references",
-          "line": 7848,
+          "line": 7879,
           "doc_summary": "Extracts literal `INSERT INTO [public.]<table>` and `UPDATE [public.]<table>` targets from Rust production files."
         },
         {
           "kind": "fn",
           "name": "audit_silent_error_and_unbounded_queries",
-          "line": 7886,
+          "line": 7917,
           "doc_summary": "Scans production Rust files for silent async DB/WS error swallowing and unbounded queries on large tables."
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_verification",
-          "line": 7966,
+          "line": 7997,
           "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`)."
         }
       ],
@@ -884,26 +882,41 @@
         "test_bounded_sql_guard_and_rust_ddl_table_scanner",
         "test_prepare_wt_auto_spec_contract_derivation_and_provisioning",
         "test_sync_worktree_card_sql_long_prefix_and_quotes",
-        "test_no_contract_fallback_and_boilerplate_or_bugfix_blocks"
+        "test_no_contract_fallback_and_boilerplate_or_bugfix_blocks",
+        "test_allowed_prefix_glob_and_lf_sync_idempotence"
       ]
     },
     {
       "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2084,
-      "executable_code_lines": 1859,
+      "total_lines": 2184,
+      "executable_code_lines": 1945,
       "safety_guard_count": 18,
       "stub_violation_count": 0,
-      "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::tests::test_universal_gates_end_to_end_fail_closed",
-      "test_assertion_count": 0,
-      "maturity_tier": "TIER_2_PORTED_LOGIC",
+      "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
+      "test_assertion_count": 27,
+      "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
-          "legacy_rel_path": "scripts/guards/dead_code_ast_guard.py",
-          "exists_on_disk": false,
-          "legacy_loc": 0,
-          "fnv1a64_hex": "0000000000000000",
-          "extracted_python_symbols": []
+          "legacy_rel_path": "scripts/guards/anti_cheat_audit_guard.py",
+          "exists_on_disk": true,
+          "legacy_loc": 335,
+          "fnv1a64_hex": "0e5cd2d870f7cb57",
+          "extracted_python_symbols": [
+            "class AntiVacuousTestASTVisitor",
+            "def visit_ImportFrom",
+            "def _check_function_decorators",
+            "def visit_FunctionDef",
+            "def visit_AsyncFunctionDef",
+            "def visit_Assert",
+            "def visit_ExceptHandler",
+            "def visit_Call",
+            "def scan_source_for_anti_cheat",
+            "def audit_files",
+            "def check_orphan_and_stub_hygiene",
+            "def get_candidate_diff_python_files",
+            "def main"
+          ]
         },
         {
           "legacy_rel_path": "scripts/guards/anti_patchwork_diff_scanner.py",
@@ -949,11 +962,11 @@
         "@icd_layers": "L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED",
         "@module": "NAUTILUS_RUST_NODE",
         "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
-        "@python_origin": "scripts/guards/dead_code_ast_guard.py, scripts/guards/anti_patchwork_diff_scanner.py, scripts/guards/ast_blast_radius_guard.py, harness/src/nautilus_harness_runtime/verifiers/execution_binding_verifier.py",
+        "@python_origin": "scripts/guards/anti_cheat_audit_guard.py, scripts/guards/anti_patchwork_diff_scanner.py, scripts/guards/ast_blast_radius_guard.py, harness/src/nautilus_harness_runtime/verifiers/execution_binding_verifier.py",
         "@q1_owner": "Động cơ kiểm toán phổ quát thuần Rust (0 Python): chẩn đoán 4 trạng thái, đối soát TRACE, Clippy JSON AST, Manifest bất biến repo, ma trận đa-binary và ExecutionBinding",
         "@q2_coupling": "Upstream(crates/nautilus-rust-harness/src/main.rs) -> Downstream(Cargo.toml, git, cargo clippy/test, configs/gates/harness_invariants.json, reports/*/audit_findings.json)",
         "@q3_bounds": "0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; 0 fallback sang WT khác",
-        "@q4_test": "crates/nautilus-rust-harness/src/universal_gates.rs::tests::test_universal_gates_end_to_end_fail_closed"
+        "@q4_test": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed"
       },
       "symbols": [
         {
@@ -983,139 +996,151 @@
         {
           "kind": "struct",
           "name": "ForbiddenPatternRule",
-          "line": 91,
+          "line": 97,
           "doc_summary": "Generic forbidden token/pattern rule loaded from repo `harness_invariants.json`."
         },
         {
           "kind": "struct",
           "name": "RequiredCallEdgeRule",
-          "line": 126,
+          "line": 132,
           "doc_summary": "Required call-edge or symbol reference from a source file outside `#[cfg(test)]`."
         },
         {
           "kind": "struct",
           "name": "ConfigBoundRule",
-          "line": 146,
+          "line": 152,
           "doc_summary": "Numeric invariant across fields inside JSON config files (`lhs <op> rhs * factor`)."
         },
         {
           "kind": "struct",
           "name": "ConfigKeySeparationRule",
-          "line": 184,
+          "line": 190,
           "doc_summary": "Ensures shared config files declare explicit per-strategy/per-consumer override keys."
         },
         {
           "kind": "struct",
           "name": "ExecutionBinding",
-          "line": 200,
+          "line": 206,
           "doc_summary": "Pure-Rust representation of the 26-field `ExecutionBinding` provenance artifact."
         },
         {
           "kind": "struct",
           "name": "ClippyDiagnosticItem",
-          "line": 231,
+          "line": 237,
           "doc_summary": "Result returned from running `cargo clippy` JSON AST + dead-code analysis."
         },
         {
           "kind": "fn",
           "name": "resolve_head_tree_oid",
-          "line": 245,
+          "line": 251,
           "doc_summary": "Computes `git rev-parse HEAD^{tree}` or returns `\"NON_GIT_WORKSPACE\"`."
         },
         {
           "kind": "fn",
           "name": "finalize_and_write_findings_report",
-          "line": 266,
+          "line": 272,
           "doc_summary": "Evaluates findings into a deterministic terminal verdict (`BLOCKED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, or `ACCEPTED`) and writes `reports/<WT-X>/audit_findings.json`."
         },
         {
           "kind": "fn",
           "name": "audit_trace_honesty",
-          "line": 346,
+          "line": 352,
           "doc_summary": "Reconciles `TRACE_WT*.md` accountability fields against observed defects and findings (`U4`)."
         },
         {
           "kind": "fn",
           "name": "parse_git_diff_added_lines",
-          "line": 422,
+          "line": 428,
           "doc_summary": "Parses `git diff -U0 HEAD` (or unstaged diff) into normalized repo-relative paths mapped to added 1-based line numbers."
         },
         {
           "kind": "fn",
           "name": "collect_git_dirty_paths",
-          "line": 469,
+          "line": 475,
           "doc_summary": "Collects modified/staged/untracked file paths from `git status --porcelain -uall`."
         },
         {
           "kind": "fn",
           "name": "parse_clippy_json_messages",
-          "line": 508,
+          "line": 514,
           "doc_summary": "Parses `cargo clippy --message-format=json` lines into structured diagnostics."
         },
         {
           "kind": "fn",
           "name": "evaluate_clippy_diagnostics_against_diff",
-          "line": 572,
+          "line": 578,
           "doc_summary": "Evaluates parsed Clippy diagnostics against git diff lines and untracked `.rs` files (`WP-02`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "run_pure_rust_clippy_dead_code_audit",
-          "line": 635,
+          "line": 641,
           "doc_summary": "Runs Pure-Rust `cargo clippy --workspace --all-targets --message-format=json` (`WP-02`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "path_matches_glob",
-          "line": 712,
+          "line": 718,
           "doc_summary": "Checks whether `path` matches a simple wildcard pattern supporting `**` and `*`."
         },
         {
           "kind": "fn",
           "name": "run_pure_rust_scope_and_blast_guard",
-          "line": 786,
+          "line": 792,
           "doc_summary": "Pure-Rust Scope Containment & 7-File Surgical Blast Radius Guard (`WP-02`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "load_repo_invariant_manifest",
-          "line": 917,
+          "line": 923,
           "doc_summary": "Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`."
         },
         {
           "kind": "fn",
           "name": "evaluate_invariant_manifest",
-          "line": 968,
+          "line": 974,
           "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic)."
         },
         {
           "kind": "fn",
           "name": "discover_workspace_binaries",
-          "line": 1240,
+          "line": 1246,
           "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix)."
         },
         {
           "kind": "fn",
           "name": "audit_multi_binary_impact_matrix",
-          "line": 1305,
+          "line": 1311,
           "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`)."
         },
         {
           "kind": "fn",
           "name": "audit_unwired_new_pub_symbols",
-          "line": 1370,
+          "line": 1376,
           "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`)."
         },
         {
           "kind": "fn",
           "name": "validate_execution_binding",
-          "line": 1458,
+          "line": 1464,
           "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python)."
         },
         {
           "kind": "fn",
+          "name": "resolve_workspace_test_threads",
+          "line": 1582,
+          "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`)."
+        },
+        {
+          "kind": "fn",
+          "name": "build_cargo_test_args",
+          "line": 1603,
+          "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set."
+        },
+        {
+          "kind": "fn",
           "name": "execute_local_rust_verification_suite",
-          "line": 1576,
+          "line": 1619,
           "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`)."
         }
       ],
@@ -1126,6 +1151,7 @@
         "test_execution_binding_verifier_pure_rust",
         "test_multi_binary_impact_matrix_blocks_missing_binary_and_passes_complete",
         "test_system_artifact_exemptions_fail_closed",
+        "test_serialized_test_execution_manifest_opt_in",
         "test_zero_python_subprocess_in_rust_harness"
       ]
     }

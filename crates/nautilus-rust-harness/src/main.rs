@@ -3090,6 +3090,33 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Matches a repository-relative path against either a glob (`crates/common-icd/**`) or prefix (`crates/`).
+fn matches_allowed_prefix(rel_path: &str, pattern: &str) -> bool {
+    let pat = pattern.trim().replace('\\', "/");
+    if pat.is_empty() {
+        return false;
+    }
+    if pat.contains('*') {
+        universal_gates::path_matches_glob(rel_path, &pat)
+    } else {
+        rel_path.replace('\\', "/").starts_with(&pat)
+    }
+}
+
+/// Writes LF-normalized content only when `target_path` is absent or differs (avoids Windows CRLF dirty diffs).
+fn write_lf_if_changed(target_path: &Path, desired_lf: &str) -> Result<bool> {
+    if let Ok(existing) = fs::read_to_string(target_path)
+        && existing == desired_lf
+    {
+        return Ok(false);
+    }
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(target_path, desired_lf)?;
+    Ok(true)
+}
+
 /// Synchronizes AGENTS.md 4 Red Lines, maker_checker_policy.md, and task_contract schemas
 /// across all registered projects in `rust_runtime_registry.json` (excluding read-only `D:/nautilus-v2`).
 pub fn sync_governance_to_all_projects(_repo_root: &Path) -> Result<()> {
@@ -3108,8 +3135,8 @@ pub fn sync_governance_to_all_projects(_repo_root: &Path) -> Result<()> {
     let reg: RustRuntimeRegistry = serde_json::from_str(&raw)?;
 
     let canonical_maker_checker = PathBuf::from(r"D:\harness-flow\.agents\rules\maker_checker_policy.md");
-    let mc_content = if canonical_maker_checker.exists() {
-        Some(fs::read_to_string(&canonical_maker_checker)?)
+    let mc_content_lf = if canonical_maker_checker.exists() {
+        Some(fs::read_to_string(&canonical_maker_checker)?.replace("\r\n", "\n"))
     } else {
         None
     };
@@ -3136,12 +3163,15 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
 
         println!("  📦 Synchronizing governance for `{}`...", proj_path.display());
 
-        if let Some(ref content) = mc_content {
-            let rules_dir = proj_path.join(".agents").join("rules");
-            let _ = fs::create_dir_all(&rules_dir);
-            let target_mc = rules_dir.join("maker_checker_policy.md");
-            let _ = fs::write(&target_mc, content);
-            println!("     ✓ Updated {}", target_mc.display());
+        if let Some(ref content_lf) = mc_content_lf {
+            let target_mc = proj_path.join(".agents").join("rules").join("maker_checker_policy.md");
+            if target_mc != canonical_maker_checker {
+                match write_lf_if_changed(&target_mc, content_lf) {
+                    Ok(true) => println!("     ✓ Updated {}", target_mc.display()),
+                    Ok(false) => println!("     ✓ {} already up-to-date (LF)", target_mc.display()),
+                    Err(e) => println!("     ⚠️ Skipped {}: {e}", target_mc.display()),
+                }
+            }
         }
 
         let agents_md_path = proj_path.join("AGENTS.md");
@@ -3165,10 +3195,11 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
                 for entry in entries.flatten() {
                     let p = entry.path();
                     if p.is_dir() {
-                        if let Some(ref content) = mc_content {
-                            let wt_rules_dir = p.join(".agents").join("rules");
-                            let _ = fs::create_dir_all(&wt_rules_dir);
-                            let _ = fs::write(wt_rules_dir.join("maker_checker_policy.md"), content);
+                        if let Some(ref content_lf) = mc_content_lf {
+                            let wt_target = p.join(".agents").join("rules").join("maker_checker_policy.md");
+                            if let Err(e) = write_lf_if_changed(&wt_target, content_lf) {
+                                println!("     ⚠️ Skipped {}: {e}", wt_target.display());
+                            }
                         }
                         let wt_agents = p.join("AGENTS.md");
                         if wt_agents.exists() {
@@ -3681,7 +3712,7 @@ pub fn execute_watchdog_check(
     let verified_tier3_files = records
         .iter()
         .filter(|r| {
-            prefixes.iter().any(|p| r.rel_path.starts_with(p.trim()))
+            prefixes.iter().any(|p| matches_allowed_prefix(&r.rel_path, p))
                 && !r.rel_path.ends_with("/lib.rs")
                 && !r.rel_path.ends_with("arch_doc_sync.rs")
                 && r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED"
@@ -4334,7 +4365,7 @@ pub fn execute_pipeline_ssot(
             let wt_records: Vec<&RustFileDoctRecord> = records
                 .iter()
                 .filter(|r| {
-                    crate_prefixes.iter().any(|p| r.rel_path.starts_with(p.trim()))
+                    crate_prefixes.iter().any(|p| matches_allowed_prefix(&r.rel_path, p))
                         && !r.rel_path.ends_with("/lib.rs")
                         && !r.rel_path.ends_with("arch_doc_sync.rs")
                 })
@@ -7261,7 +7292,7 @@ fn handle_harness_lifecycle_commands(
         let wt_records: Vec<&RustFileDoctRecord> = records
             .iter()
             .filter(|r| {
-                crate_prefixes.iter().any(|p| r.rel_path.starts_with(p.trim()))
+                crate_prefixes.iter().any(|p| matches_allowed_prefix(&r.rel_path, p))
                     && !r.rel_path.ends_with("/lib.rs")
                     && !r.rel_path.ends_with("arch_doc_sync.rs")
             })
@@ -8843,6 +8874,44 @@ async fn bad_fn() {
         .unwrap();
         let (_unbounded, silent) = audit_silent_error_and_unbounded_queries(&tmp.join("crates"));
         assert!(silent.iter().any(|s| s.contains("Command::")));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_allowed_prefix_glob_and_lf_sync_idempotence() {
+        assert!(matches_allowed_prefix(
+            "crates/common-icd/src/shared_params_contract.rs",
+            " crates/common-icd/** "
+        ));
+        assert!(matches_allowed_prefix(
+            "crates/common-icd/src/shared_params_contract.rs",
+            "crates/common-icd/"
+        ));
+        assert!(!matches_allowed_prefix(
+            "crates/module-a-data-plane/src/shared_foo.rs",
+            "crates/common-icd/**"
+        ));
+        assert!(!matches_allowed_prefix("crates/common-icd/src/lib.rs", ""));
+
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_lf_sync_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(9)
+        ));
+        fs::create_dir_all(&tmp).unwrap();
+        let target = tmp.join(".agents").join("rules").join("maker_checker_policy.md");
+
+        // First write creates LF file and reports changed=true.
+        assert!(write_lf_if_changed(&target, "line1\nline2\n").unwrap());
+        // Identical LF content reports changed=false (no dirty rewrite).
+        assert!(!write_lf_if_changed(&target, "line1\nline2\n").unwrap());
+        // If someone leaves CRLF on disk, normalizes back to LF cleanly.
+        fs::write(&target, "line1\r\nline2\r\n").unwrap();
+        assert!(write_lf_if_changed(&target, "line1\nline2\n").unwrap());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "line1\nline2\n");
 
         let _ = fs::remove_dir_all(&tmp);
     }
