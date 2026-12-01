@@ -4367,16 +4367,62 @@ pub fn execute_pipeline_ssot(
                 .filter(|r| {
                     crate_prefixes.iter().any(|p| matches_allowed_prefix(&r.rel_path, p))
                         && !r.rel_path.ends_with("/lib.rs")
+                        && !r.rel_path.ends_with("/build.rs")
                         && !r.rel_path.ends_with("arch_doc_sync.rs")
                 })
                 .collect();
 
             let mut audit_errors = Vec::new();
             audit_worktree_maturity_and_trace(repo_root, wt_id, &wt_records, &mut audit_errors)?;
+            let is_harness_flow = auto_detect_project_id(repo_root) == "harness-flow";
+            if !is_harness_flow && !doct_overall_pass {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: LIVING_DOCT_FAILED] `{wt_id}` has failing Living Doct directives; run `--sync --verify` and resolve before signing!"
+                ));
+            }
+
+            let mut req_tests: Vec<String> = wt_records
+                .iter()
+                .filter_map(|r| r.protecting_test_target.split("::").nth(1))
+                .map(|s| s.split_whitespace().next().unwrap_or(s).to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            req_tests.sort();
+            req_tests.dedup();
+            let quality_pass = execute_quality_audit_with_options(repo_root, wt_id, &req_tests)?;
+            if !quality_pass {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed 5-Layer Quality & Local CI Audit!"
+                ));
+            }
 
             let defects = load_defect_registry(repo_root);
             let wt_defects: Vec<&DefectRegistryEntry> =
                 defects.iter().filter(|d| d.wt_id == wt_id).collect();
+            let wt_lower_f = wt_id.to_ascii_lowercase().replace('-', "");
+            let findings_path = if repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json")).exists() {
+                repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json"))
+            } else {
+                repo_root.join("reports").join(wt_id).join("audit_findings.json")
+            };
+            if findings_path.exists()
+                && let Ok(f_raw) = fs::read_to_string(&findings_path)
+                && let Ok(f_rep) = serde_json::from_str::<universal_gates::AuditFindingsReport>(&f_raw)
+            {
+                let wt_slug_trace = wt_id.replace('-', "");
+                let trace_file_name = format!("TRACE_{wt_slug_trace}.md");
+                let trace_path = repo_root.join("docs").join("traces").join(&trace_file_name);
+                if let Ok(trace_text) = fs::read_to_string(&trace_path) {
+                    universal_gates::audit_trace_honesty(
+                        &trace_file_name,
+                        &trace_text,
+                        wt_defects.len(),
+                        &f_rep,
+                        &mut audit_errors,
+                    );
+                }
+            }
+
             let tier3_cnt = wt_records
                 .iter()
                 .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
@@ -4389,6 +4435,11 @@ pub fn execute_pipeline_ssot(
                 watchdog_rep.c_h_score,
             )
             .unwrap_or(0);
+            let local_ci_parity_label = if quality_pass && doct_overall_pass {
+                "PASS"
+            } else {
+                "FAIL"
+            };
 
             println!("================================================================================");
             println!("📊 BẢNG GIÁM SÁT TOÀN DIỆN CHO USER ({wt_id})");
@@ -4402,7 +4453,7 @@ pub fn execute_pipeline_ssot(
                 card.requires_db_test, states[card_idx].dbtest_verified
             );
             println!(
-                "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : doct_overall_pass={doct_overall_pass} | local_ci_parity=PASS"
+                "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : doct_overall_pass={doct_overall_pass} | local_ci_parity={local_ci_parity_label}"
             );
             println!(
                 "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: {}/{} files đạt TIER_3_PRODUCTION_VERIFIED",
@@ -5668,10 +5719,9 @@ fn audit_execution_contract_and_evidence_with_opts(
         if defer_self_audit_finding_ac
             && ac.ac_id.starts_with("AC-BEHAVIOR-")
             && ac.evidence_path.replace('\\', "/") == expected_self_audit_path
-            && !evidence_file.exists()
         {
             println!(
-                "    • AC `{}` -> Deferred to Layer 5 output (`{}`)",
+                "    • AC `{}` -> Deferred to live Layer 3+5 verification (`{}`)",
                 ac.ac_id, ac.evidence_path
             );
             ac_passed += 1;
@@ -5746,6 +5796,15 @@ fn audit_execution_contract_and_evidence_with_opts(
 
 /// Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).
 pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
+    execute_quality_audit_with_options(repo_root, wt_id, &[])
+}
+
+/// Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.
+pub fn execute_quality_audit_with_options(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+) -> Result<bool> {
     println!("================================================================================");
     println!("🛡️ [CỔNG RÀ SOÁT CHẤT LƯỢNG THUẦN RUST 5 LỚP FAIL-CLOSED] (Universal Quality Audit)");
     println!("• Worktree ID : {wt_id}");
@@ -5887,7 +5946,7 @@ pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
         BTreeMap::new()
     };
     let dirty_paths = if is_git_workspace {
-        universal_gates::collect_git_dirty_paths(repo_root).unwrap_or_default()
+        universal_gates::collect_git_changed_paths_since_base(repo_root).unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -5906,6 +5965,11 @@ pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
                 &mut findings,
             )?;
             universal_gates::audit_unwired_new_pub_symbols(repo_root, &added_lines, &mut findings);
+            let _ = universal_gates::execute_local_rust_verification_suite(
+                repo_root,
+                required_test_names,
+                &mut findings,
+            );
         } else {
             findings.push(universal_gates::AuditFinding {
                 severity: universal_gates::FindingSeverity::Unverified,
@@ -7408,7 +7472,22 @@ fn handle_harness_lifecycle_commands(
         );
         println!("================================================================================");
 
-        let quality_pass = execute_quality_audit(repo_root, &wt_id)?;
+        let mut req_tests: Vec<String> = wt_records
+            .iter()
+            .filter_map(|r| r.protecting_test_target.split("::").nth(1))
+            .map(|s| s.split_whitespace().next().unwrap_or(s).to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        req_tests.sort();
+        req_tests.dedup();
+        let is_harness_flow = auto_detect_project_id(repo_root) == "harness-flow";
+        if !is_harness_flow && !doct_overall_pass {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: LIVING_DOCT_FAILED] `{wt_id}` has failing Living Doct directives; run `--sync --verify` and resolve before signing!"
+            ));
+        }
+
+        let quality_pass = execute_quality_audit_with_options(repo_root, &wt_id, &req_tests)?;
         if !quality_pass {
             audit_errors.push(format!("[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed Quality Audit!"));
         }
@@ -7436,31 +7515,6 @@ fn handle_harness_lifecycle_commands(
                     &f_rep,
                     &mut audit_errors,
                 );
-            }
-        }
-
-        if repo_root.join("Cargo.toml").exists() && repo_root.join(".git").exists() {
-            let mut req_tests: Vec<String> = wt_records
-                .iter()
-                .filter_map(|r| r.protecting_test_target.split("::").nth(1))
-                .map(|s| s.split_whitespace().next().unwrap_or(s).to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
-            req_tests.sort();
-            req_tests.dedup();
-            let mut suite_findings = Vec::new();
-            let suite_ok = universal_gates::execute_local_rust_verification_suite(
-                repo_root,
-                &req_tests,
-                &mut suite_findings,
-            );
-            if !suite_ok {
-                for sf in suite_findings
-                    .into_iter()
-                    .filter(|f| f.severity != universal_gates::FindingSeverity::Verified)
-                {
-                    audit_errors.push(format!("[{}: {}] {}", sf.rule_id, sf.location, sf.message));
-                }
             }
         }
 
@@ -7754,60 +7808,71 @@ fn main() -> Result<()> {
         fs::write(&ssot_json_path, serde_json::to_string_pretty(&records)?)?;
     }
 
-    // Write status and summary files BEFORE verifying Markdown links so links to these JSON files always succeed on first run!
-    let pre_report = LivingAtlasStatusReport {
-        repository_root: repo_root.to_string_lossy().replace('\\', "/"),
-        elapsed_ms: 0,
-        rust_files_scanned: records.len(),
-        public_symbols_indexed: total_symbols,
-        config_files_count: cfg_files.len(),
-        sql_files_count: sql_files.len(),
-        markdown_links_verified: 0,
-        anchors_auto_healed: 0,
-        tier3_verified_files_count: tier3_count,
-        tier2_ported_files_count: tier2_count,
-        tier1_skeleton_files_count: tier1_count,
-        agent_directives: Vec::new(),
-        overall_status: "PASS".to_string(),
-        files: records.clone(),
-    };
-    if arch_docs_dir.exists() {
-        fs::write(
-            arch_docs_dir.join("living_atlas_status.json"),
-            serde_json::to_string_pretty(&pre_report)?,
-        )?;
-    }
-    if reports_dir.exists() {
-        fs::write(
-            reports_dir.join("migration_audit_summary.json"),
-            serde_json::to_string_pretty(&pre_report)?,
-        )?;
-        if do_sync {
-            let _ = archify_html_compiler::sync_archify_interactive_atlas(
-                &repo_root,
-                &records,
-                &cfg_files,
-                &sql_files,
-                always_on_tokens,
-                0,
-            );
+    let should_persist_doct_reports = do_sync || do_verify;
+    let should_verify_links = do_sync
+        || do_verify
+        || args.iter().any(|a| {
+            a == "--close-prepare" || a == "--pipeline" || a == "--cicd-verify"
+        });
+
+    if should_persist_doct_reports {
+        // Write status and summary files BEFORE verifying Markdown links so links to these JSON files always succeed on first run!
+        let pre_report = LivingAtlasStatusReport {
+            repository_root: repo_root.to_string_lossy().replace('\\', "/"),
+            elapsed_ms: 0,
+            rust_files_scanned: records.len(),
+            public_symbols_indexed: total_symbols,
+            config_files_count: cfg_files.len(),
+            sql_files_count: sql_files.len(),
+            markdown_links_verified: 0,
+            anchors_auto_healed: 0,
+            tier3_verified_files_count: tier3_count,
+            tier2_ported_files_count: tier2_count,
+            tier1_skeleton_files_count: tier1_count,
+            agent_directives: Vec::new(),
+            overall_status: "PASS".to_string(),
+            files: records.clone(),
+        };
+        if arch_docs_dir.exists() {
+            fs::write(
+                arch_docs_dir.join("living_atlas_status.json"),
+                serde_json::to_string_pretty(&pre_report)?,
+            )?;
+        }
+        if reports_dir.exists() {
+            fs::write(
+                reports_dir.join("migration_audit_summary.json"),
+                serde_json::to_string_pretty(&pre_report)?,
+            )?;
+            if do_sync {
+                let _ = archify_html_compiler::sync_archify_interactive_atlas(
+                    &repo_root,
+                    &records,
+                    &cfg_files,
+                    &sql_files,
+                    always_on_tokens,
+                    0,
+                );
+            }
         }
     }
 
     let mut md_files = Vec::new();
     collect_files_with_ext(&docs_dir, "md", &mut md_files)?;
 
-    let (links_verified, anchors_healed) = if do_verify || do_sync {
+    let (links_verified, anchors_healed) = if should_verify_links {
         verify_and_heal_markdown_links(&repo_root, &md_files, &records, do_sync, &mut directives)?
     } else {
         (0, 0)
     };
 
     let elapsed_ms = start.elapsed().as_millis();
-    let overall_status = if directives.is_empty() {
+    let overall_status = if !directives.is_empty() {
+        "FAIL_AGENT_ACTION_REQUIRED".to_string()
+    } else if should_verify_links {
         "PASS".to_string()
     } else {
-        "FAIL_AGENT_ACTION_REQUIRED".to_string()
+        "UNVERIFIED_RUN_WITH_VERIFY".to_string()
     };
 
     let report = LivingAtlasStatusReport {
@@ -7827,17 +7892,19 @@ fn main() -> Result<()> {
         files: records,
     };
 
-    if arch_docs_dir.exists() {
-        fs::write(
-            arch_docs_dir.join("living_atlas_status.json"),
-            serde_json::to_string_pretty(&report)?,
-        )?;
-    }
-    if reports_dir.exists() {
-        fs::write(
-            reports_dir.join("migration_audit_summary.json"),
-            serde_json::to_string_pretty(&report)?,
-        )?;
+    if should_persist_doct_reports {
+        if arch_docs_dir.exists() {
+            fs::write(
+                arch_docs_dir.join("living_atlas_status.json"),
+                serde_json::to_string_pretty(&report)?,
+            )?;
+        }
+        if reports_dir.exists() {
+            fs::write(
+                reports_dir.join("migration_audit_summary.json"),
+                serde_json::to_string_pretty(&report)?,
+            )?;
+        }
     }
 
     if do_sync {
@@ -8059,6 +8126,7 @@ fn run_bounded_docker_psql_probe(container: &str, port: u16, db: &str, sql: &str
     Ok(filtered.join("\n"))
 }
 
+/// Bounded live runtime probe outcome distinguishing healthy, unavailable (Docker/container stopped), and failed (`P4` fail-closed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeProbeStatus {
     Healthy,
@@ -8239,6 +8307,7 @@ pub fn execute_bounded_runtime_verification(
     Ok(probe_bounded_runtime_status(repo_root, wt_id, fail_if_down)? == RuntimeProbeStatus::Healthy)
 }
 
+/// Executes bounded live container, PostgreSQL `:5442`, TimescaleDB `:5443`, and HTTP `:8089` freshness probes (`[150ms..2000ms]` timeouts).
 pub fn probe_bounded_runtime_status(
     _repo_root: &Path,
     wt_id: &str,
@@ -9322,5 +9391,78 @@ async fn bad_fn() {
         );
         assert!(real_code.contains(".unwrap()"));
         assert!(real_code.contains("Command::"));
+    }
+
+    #[test]
+    fn test_quality_audit_blocks_committed_failing_test_and_stale_self_evidence() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_audit_blocks_fail_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(41)
+        ));
+        fs::create_dir_all(tmp.join("crates/demo/src")).unwrap();
+        fs::create_dir_all(tmp.join("docs/reports")).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test"]);
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/demo\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "#[test]\nfn fails_real() { assert_eq!(1, 2); }\n",
+        )
+        .unwrap();
+        // Plant a stale audit_findings_wt91.json claiming ACCEPTED to prove it cannot fake a pass.
+        fs::write(
+            tmp.join("docs/reports/audit_findings_wt91.json"),
+            r#"{"wt_id":"WT-91","terminal_verdict":"ACCEPTED"}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&serde_json::json!({
+                "work_package_id": "WT-91",
+                "task_id": "WT-91",
+                "status": "PREPARED_AUTO_CONTRACT",
+                "allowed_paths": ["crates/demo/**", "docs/**", "task_contract.json"],
+                "allowed_source_files": ["crates/demo/**"],
+                "acceptance_criteria": [],
+                "behavioral_acs": [{
+                    "ac_id": "AC-BEHAVIOR-WT91",
+                    "description": "Run tests",
+                    "target_file": "crates/demo/**",
+                    "verification_command": "cargo test --workspace",
+                    "evidence_path": "docs/reports/audit_findings_wt91.json",
+                    "evidence_sha256": null
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init with failing test"]);
+
+        let passed = execute_quality_audit(&tmp, "WT-91").expect("audit runs");
+        assert!(!passed, "failing workspace test must block --audit-quality even with stale report");
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

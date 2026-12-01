@@ -424,50 +424,109 @@ fn extract_markdown_section(markdown: &str, header: &str) -> String {
     buf
 }
 
-/// Parses `git diff -U0 HEAD` (or unstaged diff) into normalized repo-relative paths mapped to added 1-based line numbers.
-pub fn parse_git_diff_added_lines(repo_root: &Path) -> BTreeMap<String, BTreeSet<usize>> {
-    let mut map: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
-    let diff_out = Command::new("git")
-        .args(["-C", repo_root.to_str().unwrap_or("."), "diff", "-U0", "HEAD"])
+/// Resolves `git merge-base HEAD <main|master|origin/main|origin/master>` when on a feature/worktree branch (`HEAD != base`).
+pub fn resolve_git_branch_base(repo_root: &Path) -> Option<String> {
+    if !repo_root.join(".git").exists() {
+        return None;
+    }
+    let root_str = repo_root.to_str().unwrap_or(".");
+    let head_oid = Command::new("git")
+        .args(["-C", root_str, "rev-parse", "--verify", "HEAD"])
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .or_else(|| {
-            Command::new("git")
-                .args(["-C", repo_root.to_str().unwrap_or("."), "diff", "-U0"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-        });
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())?;
 
-    let Some(out) = diff_out else {
-        return map;
-    };
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut current_file: Option<String> = None;
-
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("+++ b/") {
-            let clean = rest.trim().replace('\\', "/");
-            map.entry(clean.clone()).or_default();
-            current_file = Some(clean);
-        } else if line.starts_with("@@ ")
-            && let Some(ref file) = current_file
-            && let Some(plus_idx) = line.find('+')
+    for base_ref in ["main", "master", "origin/main", "origin/master"] {
+        let base_oid = Command::new("git")
+            .args(["-C", root_str, "merge-base", "HEAD", base_ref])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(oid) = base_oid
+            && oid != head_oid
         {
-            let after_plus = &line[plus_idx + 1..];
-            let hunk_spec = after_plus.split_whitespace().next().unwrap_or("");
-            let (start_str, count_str) = hunk_spec.split_once(',').unwrap_or((hunk_spec, "1"));
-            if let (Ok(start), Ok(count)) =
-                (start_str.parse::<usize>(), count_str.parse::<usize>())
-                && let Some(set) = map.get_mut(file)
+            return Some(oid);
+        }
+    }
+    None
+}
+
+/// Parses `git diff -U0 <branch_base|HEAD>` plus untracked `.rs` files into normalized repo-relative paths mapped to added 1-based line numbers.
+pub fn parse_git_diff_added_lines(repo_root: &Path) -> BTreeMap<String, BTreeSet<usize>> {
+    let mut map: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    let root_str = repo_root.to_str().unwrap_or(".");
+    let diff_out = if let Some(base_oid) = resolve_git_branch_base(repo_root) {
+        Command::new("git")
+            .args(["-C", root_str, "diff", "-U0", &base_oid])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    } else {
+        None
+    }
+    .or_else(|| {
+        Command::new("git")
+            .args(["-C", root_str, "diff", "-U0", "HEAD"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    })
+    .or_else(|| {
+        Command::new("git")
+            .args(["-C", root_str, "diff", "-U0"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    });
+
+    if let Some(out) = diff_out {
+        let text = String::from_utf8_lossy(&out.stdout);
+        let mut current_file: Option<String> = None;
+
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("+++ b/") {
+                let clean = rest.trim().replace('\\', "/");
+                map.entry(clean.clone()).or_default();
+                current_file = Some(clean);
+            } else if line.starts_with("@@ ")
+                && let Some(ref file) = current_file
+                && let Some(plus_idx) = line.find('+')
             {
-                for offset in 0..count {
-                    set.insert(start + offset);
+                let after_plus = &line[plus_idx + 1..];
+                let hunk_spec = after_plus.split_whitespace().next().unwrap_or("");
+                let (start_str, count_str) = hunk_spec.split_once(',').unwrap_or((hunk_spec, "1"));
+                if let (Ok(start), Ok(count)) =
+                    (start_str.parse::<usize>(), count_str.parse::<usize>())
+                    && let Some(set) = map.get_mut(file)
+                {
+                    for offset in 0..count {
+                        set.insert(start + offset);
+                    }
                 }
             }
         }
     }
+
+    if let Ok(dirty) = collect_git_dirty_paths(repo_root) {
+        for (rel, is_untracked) in dirty {
+            if is_untracked
+                && rel.ends_with(".rs")
+                && let Ok(raw) = fs::read_to_string(repo_root.join(&rel))
+            {
+                let set = map.entry(rel).or_default();
+                for ln in 1..=raw.lines().count() {
+                    set.insert(ln);
+                }
+            }
+        }
+    }
+
     map
 }
 
@@ -508,6 +567,37 @@ pub fn collect_git_dirty_paths(repo_root: &Path) -> Result<Vec<(String, bool)>> 
         }
     }
     Ok(res)
+}
+
+/// Collects all paths changed on the current branch since `merge-base(main|master, HEAD)` plus working-tree dirty/untracked paths.
+pub fn collect_git_changed_paths_since_base(repo_root: &Path) -> Result<Vec<(String, bool)>> {
+    let mut merged: BTreeMap<String, bool> = BTreeMap::new();
+    for (path, is_untracked) in collect_git_dirty_paths(repo_root)? {
+        merged
+            .entry(path)
+            .and_modify(|u| *u = *u || is_untracked)
+            .or_insert(is_untracked);
+    }
+    if let Some(base_oid) = resolve_git_branch_base(repo_root)
+        && let Ok(diff_out) = Command::new("git")
+            .args([
+                "-C",
+                repo_root.to_str().unwrap_or("."),
+                "diff",
+                "--name-only",
+                &base_oid,
+            ])
+            .output()
+        && diff_out.status.success()
+    {
+        for line in String::from_utf8_lossy(&diff_out.stdout).lines() {
+            let cleaned = line.trim().trim_matches('"').replace('\\', "/");
+            if !cleaned.is_empty() {
+                merged.entry(cleaned).or_insert(false);
+            }
+        }
+    }
+    Ok(merged.into_iter().collect())
 }
 
 /// Parses `cargo clippy --message-format=json` lines into structured diagnostics.
@@ -841,7 +931,7 @@ pub fn run_pure_rust_scope_and_blast_guard(
         })
         .unwrap_or_default();
 
-    let dirty = collect_git_dirty_paths(repo_root)?;
+    let dirty = collect_git_changed_paths_since_base(repo_root)?;
     let mut touched_rs_sources = 0usize;
     let mut scope_violations = 0usize;
 
@@ -2274,6 +2364,63 @@ mod tests {
                 .iter()
                 .any(|f| f.rule_id == "LOCAL_RUSTFMT_PASS"
                     && f.severity == FindingSeverity::Verified)
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_branch_base_diff_catches_committed_changes_after_git_commit() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_branch_diff_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(37)
+        ));
+        fs::create_dir_all(tmp.join("crates/mod_a/src")).unwrap();
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test User"]);
+        fs::write(tmp.join("crates/mod_a/src/lib.rs"), "pub fn base() {}\n").unwrap();
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+
+        run_git(&["checkout", "-b", "feat/wt-test"]);
+        fs::write(
+            tmp.join("crates/mod_a/src/lib.rs"),
+            "pub fn base() {}\npub fn committed_unwired() {}\n",
+        )
+        .unwrap();
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "add symbol"]);
+
+        // Clean working tree after commit must still report branch changes vs `main`.
+        assert!(collect_git_dirty_paths(&tmp).unwrap().is_empty());
+        let changed = collect_git_changed_paths_since_base(&tmp).unwrap();
+        assert!(
+            changed
+                .iter()
+                .any(|(p, untracked)| p == "crates/mod_a/src/lib.rs" && !untracked)
+        );
+        let added = parse_git_diff_added_lines(&tmp);
+        assert!(
+            added
+                .get("crates/mod_a/src/lib.rs")
+                .is_some_and(|lines| lines.contains(&2))
         );
 
         let _ = fs::remove_dir_all(&tmp);

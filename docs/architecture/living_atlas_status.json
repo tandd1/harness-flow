@@ -1,18 +1,43 @@
 {
   "repository_root": "D:/harness-flow/.worktrees/wt31-class-a-execution-wiring",
-  "elapsed_ms": 94,
+  "elapsed_ms": 1179,
   "rust_files_scanned": 3,
-  "public_symbols_indexed": 143,
+  "public_symbols_indexed": 146,
   "config_files_count": 1,
   "sql_files_count": 5,
-  "markdown_links_verified": 0,
+  "markdown_links_verified": 46,
   "anchors_auto_healed": 0,
   "tier3_verified_files_count": 3,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 0,
   "agent_directives": [
-    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 8063: `pub enum RuntimeProbeStatus` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 8063 in `crates/nautilus-rust-harness/src/main.rs` explaining what `RuntimeProbeStatus` does, its parameters, units, and fail-closed bounds.",
-    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 8242: `pub fn probe_bounded_runtime_status` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 8242 in `crates/nautilus-rust-harness/src/main.rs` explaining what `probe_bounded_runtime_status` does, its parameters, units, and fail-closed bounds."
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 8128: `pub enum RuntimeProbeStatus` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 8128 in `crates/nautilus-rust-harness/src/main.rs` explaining what `RuntimeProbeStatus` does, its parameters, units, and fail-closed bounds.",
+    "[UNDOCUMENTED_SYMBOL] File `crates/nautilus-rust-harness/src/main.rs` Line 8307: `pub fn probe_bounded_runtime_status` is missing a `///` doc-comment.\n  👉 AGENT ACTION: Add a `///` doc-comment directly above line 8307 in `crates/nautilus-rust-harness/src/main.rs` explaining what `probe_bounded_runtime_status` does, its parameters, units, and fail-closed bounds.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`: link `[`sql/postgres_trading/*.sql`](file:///D:/nautilus-rust-v2/sql/postgres_trading)` points to non-existent path `sql/postgres_trading`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`: link `[`sql/timescale_ticks/*.sql`](file:///D:/nautilus-rust-v2/sql/timescale_ticks)` points to non-existent path `sql/timescale_ticks`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`: link `[AWAITING_OWNER_APPROVAL]`**. |\r\n| **Trạm 5** | `cargo run --bin arch_doc_sync -- --owner-sign <WT-X>` | **Maker-Checker Gate (Chủ Sở Hữu Ký)** | Sau khi User xem Bảng Dashboard (Lỗi / DBTest / Thao tác lặp / Token / Tối ưu) và đồng ý, lệnh này cấp mã băm phê duyệt của Chủ sở hữu $\\to$ Chuyển sang **`OWNER_SIGNED`**. |\r\n| **Trạm 6** | `cargo run --bin arch_doc_sync -- --cicd-verify <WT-X>` | **Git Remote CI/CD Attestation Gate** | Kiểm tra workflow [`.github/workflows/rust_aerospace_ci.yml`](file:///D:/nautilus-rust-v2/.github/workflows/rust_aerospace_ci.yml)` points to non-existent path `.github/workflows/rust_aerospace_ci.yml`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md`: link `[profile.release]`, bật `overflow-checks = true` (chuẩn an toàn tài chính/hàng không Ariane-5 chống tràn số nguyên âm thầm ở bản Release), giữ nguyên `opt-level = 3`, `lto = \"fat\"`, `codegen-units = 1`, `panic = \"abort\"`, `strip = \"symbols\"`.\r\n\r\n---\r\n\r\n### Pha 2: Nâng Cấp Engine Rust Hợp Nhất SSOT 1 Luồng (`arch_doc_sync.rs` $\\longrightarrow$ `nautilus-rust-harness.exe`)\r\nNâng cấp file [`D:\\nautilus-rust-v2\\crates\\nautilus-rust-node\\src\\bin\\arch_doc_sync.rs`](file:///D:/nautilus-rust-v2/crates/nautilus-rust-node/src/bin/arch_doc_sync.rs)` points to non-existent path `crates/nautilus-rust-node/src/bin/arch_doc_sync.rs`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_04_FIX_BUGS_DEDUPLICATE_AND_AUTHENTICATE_SSOT.md`: link `[E0425]: cannot find value VAR in this scope` | Cú pháp nội suy chuỗi Rust 2024 hiểu nhầm `${VAR}` là biến | Escape thành `${{VAR}}` | Luôn escape ký tự `${{...}}` trong string template Rust |\r\n| **DEF-02** | `error[E0502]: cannot borrow states as immutable because borrowed as mutable` | `states.iter_mut()` giữ tham chiếu mutable qua hàm `save_worktree_states` | Tìm vị trí index bằng `.position()` trước khi sửa | Tránh giữ iterator mutable khi gọi hàm I/O ghi đĩa |\r\n| **DEF-03** | AST Auditor tự báo lỗi vi phạm chính nó | Chuỗi `assert!(true)` và `BEGIN PRIVATE KEY` nằm trong code nguồn `arch_doc_sync.rs` | Bỏ qua file auditor bằng `if is_self { continue; }` | Bộ quét AST nội bộ luôn phải miễn trừ chính nó |\r\n| **DEF-04** | Xung đột Taxonomy và Living Doct Gate fail | File rác `vault.rs` sinh ra ngoài danh mục ICD | Xóa file rác, chỉ giữ lại file chuẩn danh mục | Khóa cứng quy tắc đặt tên taxonomy DO-178C |\r\n| **DEF-05** | `git merge main --ff-only` bị chặn ở worktree | `push_runtime_to_project` đẩy file untracked trước khi worktree merge `main` | Xóa file untracked tạm thời trước khi fast-forward | Không tự ý push file chưa commit vào worktrees |\r\n| **DEF-06** | `OS Error 5: Access is denied` trên `arch_doc_sync.exe` | Windows file lock giữ handle tiến trình vừa chạy | Chờ process kết thúc hoàn toàn trước khi cargo build đè | Đảm bảo giải phóng handle nhị phân trên Windows |\r\n\r\n### Nhóm B: Phần Làm Thừa Cần Thu Hồi & Dọn Dẹp Khỏi `D:\\nautilus-rust-v2`\r\n| File / Mô-đun Thừa | Bản Chất Sai Phạm | Hành Động Dọn Dẹp |\r\n| :--- | :--- | :--- |\r\n| `crates/nautilus-rust-node/src/shared_vault_keystore.rs` (525 dòng) | Tự ý viết crypto keystore ChaCha20 ngoài phạm vi `PLAN_03` | **XÓA BỎ HOÀN TOÀN** |\r\n| `crates/nautilus-rust-node/src/lib.rs` (11 dòng) | Biến binary crate thành library crate để re-export vault | **XÓA BỎ HOÀN TOÀN** |\r\n| `crates/nautilus-rust-node/Cargo.toml` | Khai báo mục `[lib]` | **REVERT VỀ BẢN `e74bcd7`** |\r\n| `configs/vault.enc` (542 dòng) | Tự ý mã hóa biến môi trường ra đĩa ngoài phạm vi | **XÓA BỎ HOÀN TOÀN** |\r\n| `crates/module-a-data-plane/src/lib.rs` (70 dòng) | Sửa code nghiệp vụ data plane thêm `from_env()` và test | **REVERT VỀ BẢN `e74bcd7`** |\r\n| `docker-compose.yml` (99 dòng) | Sửa đổi topology container ngoài phạm vi | **REVERT VỀ BẢN `e74bcd7`** |\r\n| `docs/plans/PLAN_02_DATABASE_AEROSPACE_HFT_OPTIMIZATION.md` | Đưa file plan DB vào commit `cbe5488` | **XÓA BỎ KHỎI REPO** |\r\n| Các lệnh `--vault-*` trong `arch_doc_sync.rs` (140 dòng) | Thêm CLI commands phụ thuộc keystore ngoài kế hoạch | **XÓA KHỎI `arch_doc_sync.rs`** |\r\n\r\n### Nhóm C: 5 Bug Logic & Thiếu Sót Trong `arch_doc_sync.rs`\r\n| STT | Tên Bug | Dòng Code | Hậu Quả | Hướng Sửa Chuẩn |\r\n| :-: | :--- | :--- | :--- | :--- |\r\n| **BUG-01** | Báo động giả 52 lệnh lỗi ngầm | `L1887-L1894` | Lệnh thành công `code 0` bị đếm nhầm thành lỗi, làm méo mó $S_{\\text{err}}$ | Trích xuất exit code thật: chỉ tính lỗi khi `code != 0` |\r\n| **BUG-02** | `small_slice_reads` luôn trả về 0 | `L1915-L1921` | `v.as_u64()` fail trên chuỗi JSON `\"1\"` | Parse linh hoạt cả kiểu String lẫn Number |\r\n| **BUG-03** | Đường dẫn Churn dính nháy kép thừa | `L1923-L1926` | In ra `\"\\\"D:/path/file.rs\\\"\"` | Làm sạch bằng `.trim_matches('\\\\\"').trim_matches('\"')` |\r\n| **BUG-04** | Bỏ quên tính `latency_bottlenecks` | `L1869` | Biến khai báo bằng 0, không có logic đo lệnh $\\ge 60\\text{s}$ | Bóc tách mốc `Created At:` và `Completed At:` từ transcript |\r\n| **BUG-05** | Hardcode `verified_tier3_files: 4` | `L2037, L2460` | Mọi worktree đều bị gán 4 file Tier-3 | Đếm động số file đạt Tier 3 theo `allowed_crate_prefix` |\r\n\r\n### Nhóm D: Trùng Lặp Code & Giả Lập SSOT\r\n| STT | Vấn Đề | Vị Trí | Hướng Xử Lý |\r\n| :-: | :--- | :--- | :--- |\r\n| **DUP-01** | Trùng lặp ~45 dòng kiểm tra Maturity & Score-Trace 6/6 | `L2353-L2393` & `L3145-L3189` | Trích xuất hàm chung `audit_worktree_maturity_and_trace(...)` |\r\n| **SSOT-01** | Mock hash giả lập để pass DBTest Canary Rollback | `L2705-L2722` | Tách bạch `STATIC_SCHEMA_DDL_VERIFIED` và `LIVE_CANARY_ROLLBACK_VERIFIED` |\r\n\r\n---\r\n\r\n## 3. Lộ Trình 5 Pha Triển Khai Chi Tiết\r\n\r\n### Pha 1: Dọn Dẹp Hiện Trạng Trên `D:\\nautilus-rust-v2` & Ghi Sổ 6 Lỗi Kỹ Thuật\r\n\r\n- [ ] **Bước 1.1 — Thu hồi và hoàn trả các file làm thừa về commit `e74bcd7`**:\r\n  ```powershell\r\n  git -C D:\\nautilus-rust-v2 checkout e74bcd7 -- docker-compose.yml crates/module-a-data-plane/src/lib.rs crates/nautilus-rust-node/Cargo.toml\r\n  Remove-Item -Force D:\\nautilus-rust-v2\\crates\\nautilus-rust-node\\src\\shared_vault_keystore.rs -ErrorAction SilentlyContinue\r\n  Remove-Item -Force D:\\nautilus-rust-v2\\crates\\nautilus-rust-node\\src\\lib.rs -ErrorAction SilentlyContinue\r\n  Remove-Item -Force D:\\nautilus-rust-v2\\configs\\vault.enc -ErrorAction SilentlyContinue\r\n  Remove-Item -Force D:\\nautilus-rust-v2\\docs\\plans\\PLAN_02_DATABASE_AEROSPACE_HFT_OPTIMIZATION.md -ErrorAction SilentlyContinue\r\n  ```\r\n- [ ] **Bước 1.2 — Gỡ bỏ toàn bộ code gọi `nautilus_rust_node::vault` trong `arch_doc_sync.rs`**:\r\n  - Xóa bỏ hàm `handle_vault_cli_commands` và lời gọi trong `handle_harness_lifecycle_commands`.\r\n- [ ] **Bước 1.3 — Ghi nhận toàn bộ 6 lỗi kỹ thuật (`DEF-01` $\\to$ `DEF-06`) vào sổ lỗi**:\r\n  - Ghi vào [`D:\\nautilus-rust-v2\\docs\\reports\\defect_and_bug_registry.json`](file:///D:/nautilus-rust-v2/docs/reports/defect_and_bug_registry.json)` points to non-existent path `docs/reports/defect_and_bug_registry.json`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_04_FIX_BUGS_DEDUPLICATE_AND_AUTHENTICATE_SSOT.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_12_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`: link `[`docs/plans/PLAN_04_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`](file:///D:/nautilus-rust-v2/docs/plans/PLAN_04_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md)` points to non-existent path `docs/plans/PLAN_04_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_12_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/plans/PLAN_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM.md`: link `[\"WP-01: Kích Hoạt pgvector & Khởi Tạo Schema Hybrid RAG Trên Postgres :5442\"]\r\n    WP2[\"WP-02: Tích Hợp Google Drive MCP Server & Xây Dựng SaaS Format Adapters\"]\r\n    WP3[\"WP-03: Xây Dựng Semantic Security Firewall (Input/Retrieval/Output Rails & PII Masking)\"]\r\n    WP4[\"WP-04: Triển Khai OpenTelemetry GenAI Conventions & Tích Hợp Langfuse OTLP\"]\r\n    WP5[\"WP-05: Đóng Gói Binary NRH-1.3.0, Kiểm Thử Ragas Triad & Thẩm Định DO-178C\"]\r\n\r\n    WP1 --> WP2\r\n    WP2 --> WP3\r\n    WP3 --> WP4\r\n    WP4 --> WP5\r\n```\r\n\r\n---\r\n\r\n### WP-01: Kích Hoạt `pgvector` & Khởi Tạo Schema Hybrid RAG Trên PostgreSQL :5442\r\n\r\n> [!IMPORTANT]\r\n> **Bất Biến Bảo Toàn Dữ Liệu Tuyệt Đối (Zero-Data-Loss Invariant)**:\r\n> Container `nautilus-rust-v2-postgres` gắn volume vật lý `postgres_v2_data:/var/lib/postgresql/data`. Dữ liệu các bảng (`harness.*`, `public.*`, `mdg.*`,...) nằm hoàn toàn trên Docker host volume này. Việc nâng cấp image từ `postgres:16-alpine` sang `pgvector/pgvector:pg16-alpine` (cùng nền tảng PostgreSQL 16 Alpine) giữ nguyên 100% volume và system catalogs, tuyệt đối không làm mất mát hay sai lệch dữ liệu hiện có.\r\n\r\n1. **Quy trình Bảo hiểm 3 Bước Nâng cấp Image & Kích hoạt Extension**:\r\n   - **Bước 1 (Pre-Flight Snapshot Backup)**: Chạy `pg_dump` snapshot xuất toàn bộ schema và data của `nautilus_trading_v2_clean` ra file backup độc lập `backups/pre_pgvector_snapshot.sql` trước khi chạm vào bất kỳ cấu hình nào.\r\n   - **Bước 2 (Recreate Container Giữ Nguyên Volume)**: Cập nhật image sang `pgvector/pgvector:pg16-alpine` trong [`D:\\nautilus-rust-v2\\docker-compose.yml`](file:///D:/nautilus-rust-v2/docker-compose.yml#L6-L20)` points to non-existent path `docker-compose.yml`.\n  👉 AGENT ACTION: Fix the path in `docs/plans/PLAN_18_ENTERPRISE_AI_AGENT_PLATFORM_CORE_HARNESS_AND_SAAS_ECOSYSTEM.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`D:\\nautilus-rust-v2\\crates\\nautilus-rust-node\\src\\bin\\arch_doc_sync.rs`](file:///D:/nautilus-rust-v2/crates/nautilus-rust-node/src/bin/arch_doc_sync.rs)` points to non-existent path `crates/nautilus-rust-node/src/bin/arch_doc_sync.rs`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[\"TRẠM 1: PREPARE, TIÊM BÀI HỌC & XÁC ĐỊNH CỜ DBTEST (--prepare-wt)\"]\r\n        P1[\"1. Đồng bộ nhánh Worktree với main & khóa cứng allowed_paths<br/>2. Nạp ENGINEERING_LESSONS_LEDGER.md + NEXT_AGENT_HANDOVER_BRIEF.md<br/>3. Kiểm tra Task Card có liên quan Database không (requires_db_test: true/false)\"]\r\n    end\r\n\r\n    subgraph S2[\"TRẠM 2: CODE TRONG WORKTREE + VÒNG LẶP BẮT BUG & ĐO TELEMETRY / TOKEN\"]\r\n        C1[\"Agent viết code & chạy unit test trong .worktrees/wtX\"]\r\n        B1[\"Ghi nhận lỗi (--log-defect) & Quét transcript.jsonl (transcript_watchdog):<br/>• Lỗi/Bug & Lệnh trượt ngầm (<= 2 lần sửa / chữ ký lỗi)<br/>• Thao tác lặp lại (File Churn >= 3x) & Bước chạy lâu (>= 30s/60s)<br/>• Thao tác tốn token (đọc lẻ < 120 dòng, không batch lệnh)\"]\r\n        C1 --> B1\r\n    end\r\n\r\n    subgraph S3[\"TRẠM 3: CỔNG KIỂM THỬ DATABASE TRÊN DBTEST TRƯỚC (--dbtest-verify)\"]\r\n        D1{\"Card có chạm Database / SQL?<br/>(requires_db_test == true)\"}\r\n        D2[\"CHẠY KIỂM THỬ TRÊN DBTEST CÔ LẬP (CẤM CHẠM LIVE DB!):<br/>1. Nạp schema SQL vào DBTest (nautilus_trading_v2_test / nautilus_ticks_v2_test / port 5433)<br/>2. Kiểm tra khớp 100% bảng/cột/kiểu dữ liệu giữa Rust struct & file .sql<br/>3. Chạy тест ghi/đọc + Layer-4 Transaction Rollback Canary (before_hash == after_hash)<br/>4. Xuất biên lai docs/reports/dbtest_canary_receipt_wtX.json\"]\r\n        D1 -->|\"Có (WT-2, WT-4, WT-6)\"| D2\r\n        D1 -->|\"Không (Pure In-Memory)\"| S4\r\n        D2 --> S4\r\n    end\r\n\r\n    subgraph S4[\"TRẠM 4: VÒNG LẶP KIỂM TOÁN ĐỘC LẬP 7 TẦNG (--close-prepare -> MAKER STOP)\"]\r\n        A1[\"Kiểm toán 7 tầng bằng máy:<br/>1. State Audit (đã prepare)<br/>2. Boundary Audit (0 file ngoài allowed_paths)<br/>3. DO-178C TRL Tier-3 Audit (0 stub)<br/>4. DBTest Canary Receipt Audit (bắt buộc PASS nếu requires_db_test=true)<br/>5. Defect Reconciliation Audit (mọi bug đã vào TRACE)<br/>6. Telemetry & Token Dashboard (in bảng cho User xem + sinh NEXT_AGENT_HANDOVER_BRIEF.md)<br/>7. Score-Trace >= 5/5\"]\r\n        A2[\"🛑 MAKER STOP: [AWAITING_OWNER_APPROVAL]\"]\r\n        A1 --> A2\r\n    end\r\n\r\n    subgraph S5[\"TRẠM 5: CHỦ SỞ HỮU XEM DASHBOARD & KÝ DUYỆT (--owner-sign)\"]\r\n        O1[\"Owner xem Bảng Telemetry + Kết quả DBTest & ký duyệt (OWNER_SIGNED)\"]\r\n    end\r\n\r\n    subgraph S6[\"TRẠM 6: CỔNG KIỂM ĐỊNH GIT CI/CD TRÊN NHÁNH (--cicd-verify)\"]\r\n        G1[\"1. Push nhánh feat/wtX lên Git remote & kích hoạt GitHub Actions (.github/workflows/rust_aerospace_ci.yml)<br/>2. Chạy 4 Job CI/CD trên Git (Build/Clippy/Test + Doct/Mindmap + Ephemeral DBTest Service + Security Pin)<br/>3. Kiểm chứng trạng thái CI xanh (CICD_PASS) & xuất docs/reports/ci_attestation_receipt_wtX.json\"]\r\n    end\r\n\r\n    subgraph S7[\"TRẠM 7: VÒNG LẶP HỌC TẬP & BÀN GIAO CHO AGENT TIẾP THEO (LEARNING & HANDOVER)\"]\r\n        L1[\"1. Ghi nối bài học & lỗi mới vào ENGINEERING_LESSONS_LEDGER.md (cả 2 kho)<br/>2. Cập nhật NEXT_AGENT_HANDOVER_BRIEF.md & đồng bộ vào PostgreSQL HSM8\"]\r\n    end\r\n\r\n    subgraph S8[\"TRẠM 8: MERGE MAIN, PUSH, ĐỒNG BỘ DÂY CHUYỀN & ĐÓNG TASK (--complete-seal)\"]\r\n        T1[\"1. git merge --ff-only feat/wtX vào nhánh main gốc (chỉ khi DBTest + Git CI/CD đều PASS)<br/>2. git push origin main & xác nhận CI nhánh main xanh<br/>3. Cascade Sync: Đồng bộ main + Bài học + Phiếu bàn giao sang các Worktree còn lại<br/>4. Đóng Task (CLOSED_WITH_EVIDENCE)\"]\r\n    end\r\n\r\n    S1 --> S2 --> S3\r\n    S4 --> S5 --> S6 --> S7 --> S8\r\n    S8 -.->|\"Truyền Bài Học + Bàn Giao Tối Ưu + Schema DBTest đã chuẩn hóa cho Worktree kế tiếp\"| S1\r\n```\r\n\r\n---\r\n\r\n## 2. Đặc Tả Trạm 3: Cổng Kiểm Thử Database Trên `DBTest` Trước Khi Nghiệm Thu (`DBTest-First & Layer 4 Canary Gate`)\r\n\r\n> [!CAUTION]\r\n> **Quy tắc bất biến về An Toàn Cơ Sở Dữ Liệu (`Layer 4 Persistence Isolation`)**:\r\n> Trong suốt quá trình Agent viết code và chạy thử nghiệm ở các Worktree, Agent **TUYỆT ĐỐI CẤM** kết nối hoặc ghi dữ liệu thử nghiệm trực tiếp vào Database Production/Live (`nautilus_trading_v2_clean` cổng `5442`, `nautilus_ticks_v2_clean` cổng `5443`, `os_services_v2_clean`). Mọi Phase/Task Card có liên quan đến Database **BẮT BUỘC phải được kiểm thử trên môi trường `dbtest` cô lập trước**!\r\n\r\n### 2.1. Phân Loại Các Worktree Card Có Liên Quan Đến Database (`requires_db_test` Matrix)\r\n\r\nMỗi gói Worktree Card trong `worktree_harness_state.json` và `PLAN_01` được gắn cờ `requires_db_test` rõ ràng ngay từ bước `--prepare-wt`:\r\n\r\n| Mã Card | Phân Hệ Phụ Trách | `requires_db_test` | Các File & Bảng Database Liên Quan Phải Test Trên `dbtest` Trước |\r\n| :---: | :--- | :---: | :--- |\r\n| **`WT-1`** | `crates/common-icd` | `false` *(Pure Struct/ICD)* | Kiểm tra tương thích kiểu dữ liệu (`UtifTradeSnapshot`, `OrderIntent`) ở tầng bộ nhớ. |\r\n| **`WT-2`** | `crates/module-a-data-plane` | **`true` (BẮT BUỘC)** | • **`F06` (`shared_postgres_trade_logger.rs`)**: Test trên `nautilus_trading_v2_test` với schema [`01_nautilus_trading_live_schema.sql`](file:///D:/nautilus-rust-v2/sql/postgres_trading/01_nautilus_trading_live_schema.sql)` points to non-existent path `sql/postgres_trading/01_nautilus_trading_live_schema.sql`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`01_nautilus_ticks_live_schema.sql`](file:///D:/nautilus-rust-v2/sql/timescale_ticks/01_nautilus_ticks_live_schema.sql)` points to non-existent path `sql/timescale_ticks/01_nautilus_ticks_live_schema.sql`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`02_runtime_control_live_schema.sql`](file:///D:/nautilus-rust-v2/sql/postgres_trading/02_runtime_control_live_schema.sql)` points to non-existent path `sql/postgres_trading/02_runtime_control_live_schema.sql`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`D:\\nautilus-rust-v2\\sql\\postgres_trading\\`](file:///D:/nautilus-rust-v2/sql/postgres_trading)` points to non-existent path `sql/postgres_trading`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`D:\\nautilus-rust-v2\\sql\\timescale_ticks\\`](file:///D:/nautilus-rust-v2/sql/timescale_ticks)` points to non-existent path `sql/timescale_ticks`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`.github/workflows/rust_aerospace_ci.yml`](file:///D:/nautilus-rust-v2/.github/workflows/rust_aerospace_ci.yml)` points to non-existent path `.github/workflows/rust_aerospace_ci.yml`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`01_nautilus_trading_live_schema.sql`](file:///D:/nautilus-rust-v2/sql/postgres_trading/01_nautilus_trading_live_schema.sql)` points to non-existent path `sql/postgres_trading/01_nautilus_trading_live_schema.sql`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`02_runtime_control_live_schema.sql`](file:///D:/nautilus-rust-v2/sql/postgres_trading/02_runtime_control_live_schema.sql)` points to non-existent path `sql/postgres_trading/02_runtime_control_live_schema.sql`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`: link `[`01_nautilus_ticks_live_schema.sql`](file:///D:/nautilus-rust-v2/sql/timescale_ticks/01_nautilus_ticks_live_schema.sql)` points to non-existent path `sql/timescale_ticks/01_nautilus_ticks_live_schema.sql`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[STALE_LEGACY_REPO_LINK] In `docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md`: link `[0, 1]$, gấp gọn `settled_state_card_<wt>.json` ($\\le 2\\text{ KB}$), xuất `aerr_checkpoint_<wt>.json` ($\\le 2\\text{ KB}$) và tự động hiển thị hộp cảnh báo nhắc User chạy `/compact`. |\r\n| **8** | **Chống Test Giả Tạo, Chống Chắp Vá, Chống Nuốt Lỗi & `GAP-08`** | `anti_cheat_audit_guard.py` + `anti_patchwork_diff_scanner.py` + `unslop_guard.py` | Quét AST/Source toàn bộ file `.rs` chặn: <br/>• Test giả tạo (`assert!(true)`, `assert_eq!(1, 1)`, `#[ignore]` không gắn Issue);<br/>• Nuốt lỗi & nợ kỹ thuật (`todo!()`, `unimplemented!()`, `// TODO`, `// FIXME`, `// HACK`, `.unwrap()` trần trong code chạy thật ngoài `#[cfg(test)]`);<br/>• Hardcode `TASK-*` / `story-*` / `NHR-*` (`GAP-08`). |\r\n| **9** | **Ranh Giới An Toàn 4 Lớp (`4-Layer Boundary & Zero-Secrets`)** | `capability_boundary_verifier.py` + `credential-safety.md` | • **Layer 1**: Chặn câu lệnh phá hủy `DROP TABLE`, `DROP DATABASE`, `TRUNCATE`, `FLUSHALL`, `FLUSHDB`.<br/>• **Layer 2**: Quét Zero-Secrets chặn lộ `PRIVATE KEY`, password, Telegram Bot Token.<br/>• **Layer 3**: Chặn kết nối trực tiếp tới sàn thật (`fapi.binance.com`) trong bài test.<br/>• **Layer 4**: DBTest Rollback Canary. |\r\n| **10** | **Chân Trang Trách Nhiệm Bắt Buộc (`Mandatory Accountability Footer` 6/6)** | `anti-patchwork-and-symmetry.md` (Mục 5) | Nâng `Score-Trace` lên **6/6 mục bắt buộc**, yêu cầu mọi `docs/traces/TRACE_<WT>.md` phải có `## [ACCOUNTABILITY_FOOTER]` liệt kê rõ `SKIPPED`, `UNCHECKED`, `RISKS`. |\r\n| **11** | **Kiểm Định Observability, Telegram Markdown & Dashboard (`Module D Probe`)** | `observability_probe.py` | Kiểm tra cân bằng dấu Markdown Telegram (`` ` ``, ` ``` `, `[]`), kiểm tra bộ lọc che mật khẩu và kiểm tra cấu hình 3 kênh `configs/telemetry/telegram_routing.json`. |\r\n\r\n---\r\n\r\n## 2. Đặc Tả Bộ Phát Hiện Sắp Ảo Giác / Mơ Hồ (`ContaminationWatchdog` $C_h$) & Cơ Chế Nén Ngữ Cảnh `/compact` (`Context-Folding`)\r\n\r\n### 2.1. Công Thức Toán Học Tính Chỉ Số Ảo Giác / Nhiễm Bẩn Ngữ Cảnh ($C_h \\in [0.0, 1.0]$)\r\n\r\nKế thừa chính xác [`contamination_watchdog.py`](file:///D:/nautilus-v2/harness/engine/contamination_watchdog.py)` still points to legacy `D:/nautilus-v2` instead of `D:/nautilus-rust-v2`.\n  👉 AGENT ACTION: Update `[0, 1]$, gấp gọn `settled_state_card_<wt>.json` ($\\le 2\\text{ KB}$), xuất `aerr_checkpoint_<wt>.json` ($\\le 2\\text{ KB}$) và tự động hiển thị hộp cảnh báo nhắc User chạy `/compact`. |\r\n| **8** | **Chống Test Giả Tạo, Chống Chắp Vá, Chống Nuốt Lỗi & `GAP-08`** | `anti_cheat_audit_guard.py` + `anti_patchwork_diff_scanner.py` + `unslop_guard.py` | Quét AST/Source toàn bộ file `.rs` chặn: <br/>• Test giả tạo (`assert!(true)`, `assert_eq!(1, 1)`, `#[ignore]` không gắn Issue);<br/>• Nuốt lỗi & nợ kỹ thuật (`todo!()`, `unimplemented!()`, `// TODO`, `// FIXME`, `// HACK`, `.unwrap()` trần trong code chạy thật ngoài `#[cfg(test)]`);<br/>• Hardcode `TASK-*` / `story-*` / `NHR-*` (`GAP-08`). |\r\n| **9** | **Ranh Giới An Toàn 4 Lớp (`4-Layer Boundary & Zero-Secrets`)** | `capability_boundary_verifier.py` + `credential-safety.md` | • **Layer 1**: Chặn câu lệnh phá hủy `DROP TABLE`, `DROP DATABASE`, `TRUNCATE`, `FLUSHALL`, `FLUSHDB`.<br/>• **Layer 2**: Quét Zero-Secrets chặn lộ `PRIVATE KEY`, password, Telegram Bot Token.<br/>• **Layer 3**: Chặn kết nối trực tiếp tới sàn thật (`fapi.binance.com`) trong bài test.<br/>• **Layer 4**: DBTest Rollback Canary. |\r\n| **10** | **Chân Trang Trách Nhiệm Bắt Buộc (`Mandatory Accountability Footer` 6/6)** | `anti-patchwork-and-symmetry.md` (Mục 5) | Nâng `Score-Trace` lên **6/6 mục bắt buộc**, yêu cầu mọi `docs/traces/TRACE_<WT>.md` phải có `## [ACCOUNTABILITY_FOOTER]` liệt kê rõ `SKIPPED`, `UNCHECKED`, `RISKS`. |\r\n| **11** | **Kiểm Định Observability, Telegram Markdown & Dashboard (`Module D Probe`)** | `observability_probe.py` | Kiểm tra cân bằng dấu Markdown Telegram (`` ` ``, ` ``` `, `[]`), kiểm tra bộ lọc che mật khẩu và kiểm tra cấu hình 3 kênh `configs/telemetry/telegram_routing.json`. |\r\n\r\n---\r\n\r\n## 2. Đặc Tả Bộ Phát Hiện Sắp Ảo Giác / Mơ Hồ (`ContaminationWatchdog` $C_h$) & Cơ Chế Nén Ngữ Cảnh `/compact` (`Context-Folding`)\r\n\r\n### 2.1. Công Thức Toán Học Tính Chỉ Số Ảo Giác / Nhiễm Bẩn Ngữ Cảnh ($C_h \\in [0.0, 1.0]$)\r\n\r\nKế thừa chính xác [`contamination_watchdog.py`](file:///D:/nautilus-v2/harness/engine/contamination_watchdog.py)` in `docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md` to point to its canonical `file:///D:/nautilus-rust-v2/...` target.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_12_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`: link `[`docs/specs/SPEC_03_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`](file:///D:/nautilus-rust-v2/docs/specs/SPEC_03_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md)` points to non-existent path `docs/specs/SPEC_03_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_12_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_12_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md`: link `[`D:\\nautilus-rust-v2\\.agents\\skills\\rust-aerospace-porting\\SKILL.md`](file:///D:/nautilus-rust-v2/.agents/skills/rust-aerospace-porting/SKILL.md)` points to non-existent path `.agents/skills/rust-aerospace-porting/SKILL.md`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_12_HARNESS_GOVERNANCE_ROUTING_CONTRACT_AND_EVIDENCE_RECONCILIATION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_16_TIERED_DOCUMENTATION_ARCHIVAL_SLIM_ATLAS_AND_TRACE_INDEXING.md`: link `[`docs/architecture/02_PHASE_TASK_EVOLUTION_LEDGER.md`](file:///D:/nautilus-rust-v2/docs/architecture/02_PHASE_TASK_EVOLUTION_LEDGER.md)` points to non-existent path `docs/architecture/02_PHASE_TASK_EVOLUTION_LEDGER.md`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_16_TIERED_DOCUMENTATION_ARCHIVAL_SLIM_ATLAS_AND_TRACE_INDEXING.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_16_TIERED_DOCUMENTATION_ARCHIVAL_SLIM_ATLAS_AND_TRACE_INDEXING.md`: link `[`docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`](file:///D:/nautilus-rust-v2/docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md)` points to non-existent path `docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_16_TIERED_DOCUMENTATION_ARCHIVAL_SLIM_ATLAS_AND_TRACE_INDEXING.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/specs/SPEC_16_TIERED_DOCUMENTATION_ARCHIVAL_SLIM_ATLAS_AND_TRACE_INDEXING.md`: link `[`docs/architecture/02_PHASE_TASK_EVOLUTION_LEDGER.md`](file:///D:/nautilus-rust-v2/docs/architecture/02_PHASE_TASK_EVOLUTION_LEDGER.md)` points to non-existent path `docs/architecture/02_PHASE_TASK_EVOLUTION_LEDGER.md`.\n  👉 AGENT ACTION: Fix the path in `docs/specs/SPEC_16_TIERED_DOCUMENTATION_ARCHIVAL_SLIM_ATLAS_AND_TRACE_INDEXING.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/traces/ENGINEERING_LESSONS_LEDGER.md`: link `[ALL]` và `[WT-X]` dưới đây để in ra màn hình bắt buộc Agent đọc trước khi viết dòng code đầu tiên.\r\n  2. **Khi chạy `--complete-seal <WT-1..WT-6>`**: Máy tự động trích xuất mục `## [LESSON_CANDIDATES]` từ file `docs/traces/TRACE_WT<X>_*.md` và ghi nối (append) vào sổ cái này để các Worktree tiếp theo tự động thừa hưởng!\r\n\r\n---\r\n\r\n## 1. Các Bài Học Xương Máu Cốt Lõi Đúc Kết Từ Quá Khứ (`Past Failure Signatures`)\r\n\r\n| Mã Bài Học | Phạm Vi Áp Dụng | Lỗi Từng Vấp Phải (`Failure Signature`) | Quy Tắc Phòng Tránh Bắt Buộc Khi Code (`Mandatory Prevention Rule`) |\r\n| :---: | :---: | :--- | :--- |\r\n| **`L-001`** | `[ALL]` | **Bịa giá trị mặc định khi thiếu dữ liệu đầu vào (`Silent Fallback / Fake Default`)**: Agent tự ý gán `equity = 10000.0` hoặc trả về `0.0` khi gặp `None`/`NaN` làm sai lệch hoàn toàn tính toán rủi ro. | Mọi hàm nhận số thực (`f64`) phải kiểm tra `.is_finite()` ngay ở dòng đầu tiên; nếu thiếu dữ liệu hoặc gặp `NaN`/`Inf` hoặc vượt biên `[min, max]`, bắt buộc trả về `Err(...)` hoặc `Reject` (`Fail-Closed`). |\r\n| **`L-002`** | `[ALL]` | **Gắn tên phiên bản chiến lược cứng (`v7`, `v11`, `v7_v11`) vào file thành phần dùng chung**: Làm cho các bộ lọc/cổng kiểm tra không thể tái sử dụng khi thêm chiến lược mới. | Chỉ đặt code điều phối chiến thuật ở file chính (`main.rs` & `module-b-strategy-core/src/lib.rs`). Toàn bộ file thành phần phải bắt đầu bằng `shared_` và tuyệt đối không chứa `v7` hay `v11`. |\r\n| **`L-003`** | `[WT-1]` | **Lệch tên trường JSON giữa struct Rust và file cấu hình thật trong `configs/symbols/*.json`**: Viết struct tưởng tượng không đọc được file `BTCUSDT.json` thật. | Trong bài test của `WT-1` (`common-icd`), bắt buộc dùng `std::fs::read_to_string` nạp trực tiếp file `configs/symbols/BTCUSDT.json` thật trên đĩa để kiểm chứng `serde_json::from_str`. |\r\n| **`L-004`** | `[WT-2]` | **Lệch tên bảng/cột SQL giữa code Rust và file `.sql` trong `sql/postgres_trading/` & `sql/timescale_ticks/`**: Viết câu lệnh SQL bằng trí nhớ dẫn đến lỗi lúc chạy thật. | Trong bài test của `WT-2` (`module-a-data-plane`), bắt buộc đọc trực tiếp nội dung file `.sql` thật trên đĩa và đối chiếu tên bảng/cột với câu truy vấn của Repository. |\r\n| **`L-005`** | `[WT-3]` | **Đặt tên các bộ lọc/cổng kiểm tra lộn xộn không biết file nào chạy trước, file nào chạy sau**: Gây nhầm lẫn thứ tự đường ống chiến thuật và cấp phát bộ nhớ động (`Vec`/`HashMap`) trên luồng nóng. | Bắt buộc đặt tên theo đúng thứ tự `shared_step00_symbol_param_loader.rs` $\\to$ `shared_step06_four_way_exit_router_gate.rs` và không cấp phát bộ nhớ động trên luồng nóng (`Zero-Allocation Hot-Path`). |\r\n| **`L-006`** | `[WT-4]` | **Rò rỉ dữ liệu tương lai (`Lookahead Bias`) khi chia cửa sổ Walk-Forward**: Cửa sổ Out-of-Sample chồng lấn lên cửa sổ In-Sample làm kết quả Backtest đẹp giả tạo. | Trong `shared_walk_forward_optimizer.rs` (`WT-4`), bắt buộc kiểm tra điều kiện bất biến `train_end_ts < test_start_ts` và kiểm định độ bền hàng xóm `neighbor_ratio <= 1.35`. |\r\n| **`L-007`** | `[WT-5]` | **Bão tin nhắn Telegram hoặc mất cảnh báo khẩn cấp (`Critical`) khi bộ đệm Redis đầy**: Khi thị trường biến động mạnh, tin nhắn thông thường làm tràn hàng đợi, đẩy mất tin cảnh báo ngắt mạch. | Trong `WT-5` (`module-d-telemetry`), bộ đệm `BoundedTelemetrySpooler` khi đầy chỉ được phép loại bỏ tin `Low`/`Normal`, tuyệt đối bảo toàn 100% tin `Critical`. |\r\n| **`L-008`** | `[WT-6]` | **Đặt lệnh mở vị thế trước khi ghi nhật ký WAL hoặc quên kiểm tra 4 tầng cổng rủi ro theo thứ tự**: Khi mất điện hoặc rớt mạng, vị thế nằm trần trên sàn không có Stop-Loss. | Trong `WT-6` (`module-e-risk-recon`), bắt buộc thực thi theo đúng thứ tự `shared_risk_gate01` (Drawdown) $\\to$ `gate02` (Portfolio Exposure) $\\to$ `gate03` (Persist-Before-Dispatch WAL) $\\to$ `gate04` (60s 3-Way Reconciler). |\r\n| **`L-009`** | `[ALL]` | **Lỗi cú pháp String Interpolation Rust 2024 (`E0425`)**: `${VAR}` trong format string bị hiểu nhầm là inline identifier. | Luôn escape ký tự `${{...}}` trong string template Rust 2024 để tránh lỗi trình biên dịch mở rộng nhầm. |\r\n| **`L-010`** | `[ALL]` | **Lỗi Mutable Borrow Conflict (`E0502`)**: Giữ iterator `states.iter_mut()` khi gọi hàm I/O ghi đĩa `save_worktree_states`. | Tách biệt tra cứu index bằng `.position()` rồi mới mutate ngay trước khi ghi đĩa; không truyền tham chiếu mượn qua các hàm phụ. |\r\n| **`L-011`** | `[ALL]` | **AST Scanner False Positive**: Bộ quét AST nội bộ tự nhận diện chính chuỗi pattern `assert!(true)` và `BEGIN PRIVATE KEY` trong code nguồn là vi phạm. | Bộ quét AST nội bộ luôn phải có điều kiện miễn trừ chính nó (`if is_self { continue; }`). |\r\n| **`L-012`** | `[ALL]` | **Living Doct Taxonomy Gate Fail do file rác**: File rác tạm thời `vault.rs` sinh ra ngoài danh mục ICD gây xung đột tiền tố. | Tuyệt đối tuân thủ quy tắc một nguồn duy nhất; dọn sạch file rác trước khi chạy các cổng kiểm thử kiến trúc sống. |\r\n| **`L-013`** | `[ALL]` | **Git Merge Collision ở Worktrees do file untracked**: `push_runtime_to_project` đẩy file chưa commit vào worktree làm chặn `git merge --ff-only`. | Tuyệt đối không tự ý đẩy file chưa commit vào worktrees trước khi commit nhánh chính; dọn sạch untracked copies trước khi fast-forward. |\r\n| **`L-014`** | `[ALL]` | **Windows Process File Lock (`OS Error 5`)**: Handle tiến trình `.exe` chưa giải phóng làm `cargo build` bị `Access is denied`. | Đảm bảo handle tiến trình được đóng và giải phóng hoàn toàn trên Windows trước khi chạy các lệnh ghi đè nhị phân. |\r\n| **`L-015`** | `[ALL]` | **Xung đột `d=1` Call-Graph khi mở rộng struct hợp đồng dùng chung (`common-icd`)**: Sửa trực tiếp các trường của struct đang được khởi tạo bằng `struct literal` ở các crate hạ nguồn (`WT-2..WT-6`) làm gãy biên dịch toàn workspace. | Áp dụng mẫu **Additive Bridge Struct**: Giữ nguyên tập trường hiện có của struct gốc (`SymbolParamsConfig`, `UtifTradeSnapshot`, `TeleMessageEnvelope`) và bổ sung struct cầu nối đầy đủ thông số (`DetailedSymbolParams` + `SymbolOnboardingArtifact`, `UtifBridgeMetadata`, `TelegramRoutingConfig`) kèm hàm `.to_core_*()`. |\r\n| **`L-016`** | `[ALL]` | **Đọc nhầm tên file chưa kiểm chứng trong Parity Map gây lỗi `file does not exist`**: Gọi `read_file` theo tên suy đoán (`shared_step01_market_regime_filter.rs` thay vì `shared_step01_symbol_lifecycle_filter.rs`) làm tốn 1 tool call vô ích. | Trước khi gọi `read_file` sang crate khác, bắt buộc tra cứu tên file chính xác trong [`01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`](file:///D:/nautilus-rust-v2/docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md)` points to non-existent path `docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`.\n  👉 AGENT ACTION: Fix the path in `docs/traces/ENGINEERING_LESSONS_LEDGER.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`.",
+    "[BROKEN_FILE_LINK] In `docs/traces/HARNESS_ENGINE_EVOLUTION.md`: link `[HARNESS_ESCALATION]`) và tự động đóng phiếu (`RESOLVED_BY_<NRH-VER>`) khi chạy `--build-release-binary`.<br>2. Tự động sinh [`POST_RELEASE_MAINTENANCE_BACKLOG.md`](file:///D:/nautilus-rust-v2/docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md)` points to non-existent path `docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md`.\n  👉 AGENT ACTION: Fix the path in `docs/traces/HARNESS_ENGINE_EVOLUTION.md` or run `cargo run --bin arch_doc_sync -- --sync --verify`."
   ],
   "overall_status": "FAIL_AGENT_ACTION_REQUIRED",
   "files": [
@@ -150,12 +175,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/main.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 9326,
-      "executable_code_lines": 8280,
-      "safety_guard_count": 81,
+      "total_lines": 9464,
+      "executable_code_lines": 8409,
+      "safety_guard_count": 82,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_trace_template_content_has_all_6_blocks",
-      "test_assertion_count": 153,
+      "test_assertion_count": 156,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
@@ -605,235 +630,241 @@
         {
           "kind": "fn",
           "name": "default_worktree_cards",
-          "line": 4533,
+          "line": 4583,
           "doc_summary": "Returns the default 6 Worktree cards (`WT-1` .. `WT-6`) with their canonical `requires_db_test` flags."
         },
         {
           "kind": "fn",
           "name": "auto_detect_project_id",
-          "line": 5348,
+          "line": 5398,
           "doc_summary": "Auto-detects project ID based on repository root."
         },
         {
           "kind": "fn",
           "name": "execute_harness_sql",
-          "line": 5358,
+          "line": 5408,
           "doc_summary": "Executes arbitrary SQL statement against PostgreSQL 5442 (nautilus_trading_v2_clean)."
         },
         {
           "kind": "fn",
           "name": "build_sync_worktree_card_sql",
-          "line": 5414,
+          "line": 5464,
           "doc_summary": "Builds an idempotent SQL upsert for `harness.worktree_cards` with safe single-quote escaping."
         },
         {
           "kind": "fn",
           "name": "sync_worktree_card_to_db",
-          "line": 5433,
+          "line": 5483,
           "doc_summary": "Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL."
         },
         {
           "kind": "fn",
           "name": "fetch_jit_lessons_from_db",
-          "line": 5440,
+          "line": 5490,
           "doc_summary": "Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`."
         },
         {
           "kind": "struct",
           "name": "AcceptanceCriterion",
-          "line": 5461,
+          "line": 5511,
           "doc_summary": "Individual acceptance criterion linked to an exact evidence path and expected SHA-256 hash."
         },
         {
           "kind": "struct",
           "name": "ExecutionContract",
-          "line": 5473,
+          "line": 5523,
           "doc_summary": "Hardened execution contract binding a work package to allowed files, ACs and terminal state."
         },
         {
           "kind": "const",
           "name": "VALID_EXECUTION_CONTRACT_TERMINAL_STATES",
-          "line": 5495,
+          "line": 5545,
           "doc_summary": "The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1)."
         },
         {
           "kind": "fn",
           "name": "validate_execution_contract_terminal_state",
-          "line": 5503,
+          "line": 5553,
           "doc_summary": "Validates that a contract terminal state strictly belongs to the 4 standardized outcomes."
         },
         {
           "kind": "fn",
           "name": "audit_execution_contract_and_evidence",
-          "line": 5513,
+          "line": 5563,
           "doc_summary": "Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files (zero WT fallback)."
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 5748,
+          "line": 5797,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`)."
         },
         {
           "kind": "fn",
+          "name": "execute_quality_audit_with_options",
+          "line": 5802,
+          "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification."
+        },
+        {
+          "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 5989,
+          "line": 6052,
           "doc_summary": "Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger."
         },
         {
           "kind": "fn",
           "name": "export_state_to_json",
-          "line": 6027,
+          "line": 6090,
           "doc_summary": "Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON."
         },
         {
           "kind": "struct",
           "name": "VectorDocument",
-          "line": 6072,
+          "line": 6135,
           "doc_summary": "Canonical vector document record storing ingestion metadata and chunk counts."
         },
         {
           "kind": "struct",
           "name": "DocumentChunk",
-          "line": 6083,
+          "line": 6146,
           "doc_summary": "Bounded document chunk enriched with contextual retrieval and optional embedding vector."
         },
         {
           "kind": "struct",
           "name": "RrfSearchResult",
-          "line": 6094,
+          "line": 6157,
           "doc_summary": "Search result item produced by Reciprocal Rank Fusion combining dense and sparse passes."
         },
         {
           "kind": "fn",
           "name": "compute_rrf_score",
-          "line": 6106,
+          "line": 6169,
           "doc_summary": "Computes Reciprocal Rank Fusion (RRF) score for hybrid search."
         },
         {
           "kind": "fn",
           "name": "chunk_text",
-          "line": 6123,
+          "line": 6186,
           "doc_summary": "Chunks text into bounded windows with token overlap."
         },
         {
           "kind": "fn",
           "name": "contextualize_chunk",
-          "line": 6148,
+          "line": 6211,
           "doc_summary": "Applies Anthropic Contextual Retrieval enrichment to a chunk."
         },
         {
           "kind": "fn",
           "name": "convert_gdocs_to_markdown",
-          "line": 6153,
+          "line": 6216,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Docs JSON to clean Markdown."
         },
         {
           "kind": "fn",
           "name": "convert_gsheets_to_csv",
-          "line": 6180,
+          "line": 6243,
           "doc_summary": "Google Drive SaaS Adapter: Converts Google Sheets JSON to RFC 4180 CSV."
         },
         {
           "kind": "enum",
           "name": "SecurityScanVerdict",
-          "line": 6209,
+          "line": 6272,
           "doc_summary": "Semantic Security Firewall Verdict."
         },
         {
           "kind": "struct",
           "name": "SemanticSecurityFirewall",
-          "line": 6215,
+          "line": 6278,
           "doc_summary": "Semantic Security Firewall (3-Tier Defense: Input, Retrieval, Output Rails)."
         },
         {
           "kind": "fn",
           "name": "sanitize_input_rails",
-          "line": 6219,
+          "line": 6282,
           "doc_summary": "Evaluates input rails against prompt injection signatures and masks PII tokens."
         },
         {
           "kind": "fn",
           "name": "sanitize_retrieval_rails",
-          "line": 6246,
+          "line": 6309,
           "doc_summary": "Evaluates retrieved text against indirect prompt injection vectors."
         },
         {
           "kind": "fn",
           "name": "sanitize_output_rails",
-          "line": 6268,
+          "line": 6331,
           "doc_summary": "Evaluates generated output against credential leakage indicators and private keys."
         },
         {
           "kind": "fn",
           "name": "mask_pii",
-          "line": 6290,
+          "line": 6353,
           "doc_summary": "Redacts personally identifiable information (emails and phone numbers) with placeholder tokens."
         },
         {
           "kind": "struct",
           "name": "OtelGenAiSpan",
-          "line": 6315,
+          "line": 6378,
           "doc_summary": "OpenTelemetry GenAI Semantic Conventions Span."
         },
         {
           "kind": "struct",
           "name": "RagasTriadScores",
-          "line": 6328,
+          "line": 6391,
           "doc_summary": "Ragas RAG Triad Evaluation Scores."
         },
         {
           "kind": "fn",
           "name": "evaluate_ragas_triad",
-          "line": 6335,
+          "line": 6398,
           "doc_summary": "Evaluates RAG Triad (Faithfulness >= 0.85, Answer Relevance >= 0.85, Context Precision >= 0.80)."
         },
         {
           "kind": "fn",
           "name": "execute_dbtest_verification",
-          "line": 6364,
+          "line": 6427,
           "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
         },
         {
           "kind": "fn",
           "name": "execute_cicd_verification",
-          "line": 6746,
+          "line": 6809,
           "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
         },
         {
           "kind": "fn",
           "name": "validate_bounded_sql_query",
-          "line": 7919,
+          "line": 7984,
           "doc_summary": "Anti-Full-Table-Scan guard for Harness DB probes (`L3_NO_FULL_TABLE_SCAN`)."
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_table_references",
-          "line": 7947,
+          "line": 8012,
           "doc_summary": "Extracts literal `INSERT INTO [public.]<table>` and `UPDATE [public.]<table>` targets from Rust production files."
         },
         {
           "kind": "fn",
           "name": "audit_silent_error_and_unbounded_queries",
-          "line": 7985,
+          "line": 8050,
           "doc_summary": "Scans production Rust files for silent async DB/WS error swallowing and unbounded queries on large tables."
         },
         {
           "kind": "enum",
           "name": "RuntimeProbeStatus",
-          "line": 8063,
+          "line": 8128,
           "doc_summary": ""
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_verification",
-          "line": 8234,
+          "line": 8299,
           "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "probe_bounded_runtime_status",
-          "line": 8242,
+          "line": 8307,
           "doc_summary": ""
         }
       ],
@@ -875,18 +906,19 @@
         "test_allowed_prefix_glob_and_lf_sync_idempotence",
         "test_runtime_probe_unavailable_maps_to_unverified_not_pass",
         "test_behavioral_canary_sql_builder_enforces_readonly_and_rollback",
-        "test_strip_rust_string_literals_line_ignores_string_contents_preserves_calls"
+        "test_strip_rust_string_literals_line_ignores_string_contents_preserves_calls",
+        "test_quality_audit_blocks_committed_failing_test_and_stale_self_evidence"
       ]
     },
     {
       "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2281,
-      "executable_code_lines": 2037,
-      "safety_guard_count": 19,
+      "total_lines": 2428,
+      "executable_code_lines": 2172,
+      "safety_guard_count": 20,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
-      "test_assertion_count": 31,
+      "test_assertion_count": 35,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
@@ -1041,98 +1073,110 @@
         },
         {
           "kind": "fn",
-          "name": "parse_git_diff_added_lines",
+          "name": "resolve_git_branch_base",
           "line": 428,
-          "doc_summary": "Parses `git diff -U0 HEAD` (or unstaged diff) into normalized repo-relative paths mapped to added 1-based line numbers."
+          "doc_summary": "Resolves `git merge-base HEAD <main|master|origin/main|origin/master>` when on a feature/worktree branch (`HEAD != base`)."
+        },
+        {
+          "kind": "fn",
+          "name": "parse_git_diff_added_lines",
+          "line": 461,
+          "doc_summary": "Parses `git diff -U0 <branch_base|HEAD>` plus untracked `.rs` files into normalized repo-relative paths mapped to added 1-based line numbers."
         },
         {
           "kind": "fn",
           "name": "collect_git_dirty_paths",
-          "line": 475,
+          "line": 534,
           "doc_summary": "Collects modified/staged/untracked file paths from `git status --porcelain -uall`."
         },
         {
           "kind": "fn",
+          "name": "collect_git_changed_paths_since_base",
+          "line": 573,
+          "doc_summary": "Collects all paths changed on the current branch since `merge-base(main|master, HEAD)` plus working-tree dirty/untracked paths."
+        },
+        {
+          "kind": "fn",
           "name": "parse_clippy_json_messages",
-          "line": 514,
+          "line": 604,
           "doc_summary": "Parses `cargo clippy --message-format=json` lines into structured diagnostics."
         },
         {
           "kind": "fn",
           "name": "evaluate_clippy_diagnostics_against_diff",
-          "line": 578,
+          "line": 668,
           "doc_summary": "Evaluates parsed Clippy diagnostics against git diff lines and untracked `.rs` files (`WP-02`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "run_pure_rust_clippy_dead_code_audit",
-          "line": 641,
+          "line": 731,
           "doc_summary": "Runs Pure-Rust `cargo clippy --workspace --all-targets --message-format=json` (`WP-02`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "path_matches_glob",
-          "line": 718,
+          "line": 808,
           "doc_summary": "Checks whether `path` matches a simple wildcard pattern supporting `**` and `*`."
         },
         {
           "kind": "fn",
           "name": "run_pure_rust_scope_and_blast_guard",
-          "line": 792,
+          "line": 882,
           "doc_summary": "Pure-Rust Scope Containment & 7-File Surgical Blast Radius Guard (`WP-02`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "load_repo_invariant_manifest",
-          "line": 923,
+          "line": 1013,
           "doc_summary": "Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`."
         },
         {
           "kind": "fn",
           "name": "evaluate_invariant_manifest",
-          "line": 974,
+          "line": 1064,
           "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic)."
         },
         {
           "kind": "fn",
           "name": "discover_workspace_binaries",
-          "line": 1246,
+          "line": 1336,
           "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix)."
         },
         {
           "kind": "fn",
           "name": "audit_multi_binary_impact_matrix",
-          "line": 1311,
+          "line": 1401,
           "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`)."
         },
         {
           "kind": "fn",
           "name": "audit_unwired_new_pub_symbols",
-          "line": 1376,
+          "line": 1466,
           "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`)."
         },
         {
           "kind": "fn",
           "name": "validate_execution_binding",
-          "line": 1464,
+          "line": 1554,
           "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python)."
         },
         {
           "kind": "fn",
           "name": "resolve_workspace_test_threads",
-          "line": 1582,
+          "line": 1672,
           "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`)."
         },
         {
           "kind": "fn",
           "name": "build_cargo_test_args",
-          "line": 1603,
+          "line": 1693,
           "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set."
         },
         {
           "kind": "fn",
           "name": "execute_local_rust_verification_suite",
-          "line": 1619,
+          "line": 1709,
           "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`)."
         }
       ],
@@ -1145,7 +1189,8 @@
         "test_system_artifact_exemptions_fail_closed",
         "test_serialized_test_execution_manifest_opt_in",
         "test_zero_python_subprocess_in_rust_harness",
-        "test_local_rust_verification_suite_enforces_rustfmt_when_configured"
+        "test_local_rust_verification_suite_enforces_rustfmt_when_configured",
+        "test_branch_base_diff_catches_committed_changes_after_git_commit"
       ]
     }
   ]
