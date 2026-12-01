@@ -369,11 +369,11 @@
     "branch_name": "feat/wt31-class-a-execution-wiring",
     "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,.agents/hooks/pre_tool_guard.ps1,.cloud-harness/hooks.json,docs/**",
     "requires_db_test": false,
-    "lifecycle_state": "OWNER_SIGNED",
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
     "dbtest_verified": false,
-    "cicd_verified": false,
+    "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "9ea10419834605c37e07d48c4da71d406c1e17c9beae1563c58faa303dec9a3cf1063426dcff237ce94ef69ae2eca33cf96f8d82bafac2e4e9d8952952475700",
-    "merged_main_sha": ""
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
   }
 ]
