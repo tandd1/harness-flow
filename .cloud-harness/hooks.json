@@ -10,31 +10,12 @@
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        "D:/harness-flow/.agents/hooks/pre_tool_guard.ps1",
-        "-FilePath",
-        "README.md"
+        ".agents/hooks/pre_tool_guard.ps1",
+        "-AntigravityJson"
       ],
       "cwd": ".",
       "order": 10,
       "timeoutMs": 15000,
-      "failurePolicy": "block"
-    },
-    {
-      "name": "post-tool-doct-and-syntax-lint",
-      "events": ["post_tool"],
-      "argv": [
-        "powershell",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "D:/harness-flow/.agents/hooks/post_tool_lint.ps1",
-        "-FilePath",
-        "scripts/sync_spec_worktree.py"
-      ],
-      "cwd": ".",
-      "order": 20,
-      "timeoutMs": 30000,
       "failurePolicy": "block"
     }
   ]

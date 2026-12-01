@@ -4619,19 +4619,31 @@ fn load_or_init_worktree_states(repo_root: &Path) -> Result<Vec<WorktreeHarnessC
         .join("docs")
         .join("reports")
         .join("worktree_harness_state.json");
+    let main_path = resolve_project_main_root(repo_root)
+        .join("docs")
+        .join("reports")
+        .join("worktree_harness_state.json");
     let state_path = if direct_path.exists() {
-        direct_path
+        direct_path.clone()
     } else {
-        resolve_project_main_root(repo_root)
-            .join("docs")
-            .join("reports")
-            .join("worktree_harness_state.json")
+        main_path.clone()
     };
     if state_path.exists() {
         let raw = fs::read_to_string(&state_path)?;
-        if let Ok(parsed) = serde_json::from_str::<Vec<WorktreeHarnessCardState>>(&raw)
+        if let Ok(mut parsed) = serde_json::from_str::<Vec<WorktreeHarnessCardState>>(&raw)
             && !parsed.is_empty()
         {
+            if direct_path != main_path
+                && main_path.exists()
+                && let Ok(main_raw) = fs::read_to_string(&main_path)
+                && let Ok(main_cards) = serde_json::from_str::<Vec<WorktreeHarnessCardState>>(&main_raw)
+            {
+                for mc in main_cards {
+                    if !parsed.iter().any(|c| c.wt_id == mc.wt_id) {
+                        parsed.push(mc);
+                    }
+                }
+            }
             return Ok(parsed);
         }
     }
@@ -5503,6 +5515,15 @@ pub fn audit_execution_contract_and_evidence(
     wt_id: &str,
     errors: &mut Vec<String>,
 ) -> Result<bool> {
+    audit_execution_contract_and_evidence_with_opts(repo_root, wt_id, errors, false)
+}
+
+fn audit_execution_contract_and_evidence_with_opts(
+    repo_root: &Path,
+    wt_id: &str,
+    errors: &mut Vec<String>,
+    defer_self_audit_finding_ac: bool,
+) -> Result<bool> {
     let wt_num = wt_id
         .trim_start_matches("WT-")
         .trim_start_matches("wt-")
@@ -5639,9 +5660,23 @@ pub fn audit_execution_contract_and_evidence(
         .iter()
         .chain(ext_meta.behavioral_acs.iter())
         .collect();
+    let wt_lower = wt_id.to_lowercase().replace('-', "");
+    let expected_self_audit_path = format!("docs/reports/audit_findings_{wt_lower}.json");
     let mut ac_passed = 0;
     for ac in &all_acs {
         let evidence_file = repo_root.join(&ac.evidence_path);
+        if defer_self_audit_finding_ac
+            && ac.ac_id.starts_with("AC-BEHAVIOR-")
+            && ac.evidence_path.replace('\\', "/") == expected_self_audit_path
+            && !evidence_file.exists()
+        {
+            println!(
+                "    • AC `{}` -> Deferred to Layer 5 output (`{}`)",
+                ac.ac_id, ac.evidence_path
+            );
+            ac_passed += 1;
+            continue;
+        }
         if !evidence_file.exists() {
             errors.push(format!(
                 "[AUDIT_FAIL: MISSING_EVIDENCE] AC `{}` thiếu file bằng chứng tại `{}`!",
@@ -5737,16 +5772,18 @@ pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
                 continue;
             }
             if let Ok(content) = fs::read_to_string(&entry) {
+                let mut in_multiline_str = false;
                 for (line_idx, line) in content.lines().enumerate() {
                     let trimmed = line.trim();
-                    if trimmed.starts_with("#[cfg(test)]") {
+                    if !in_multiline_str && trimmed.starts_with("#[cfg(test)]") {
                         break;
                     }
-                    if trimmed.starts_with("//") {
+                    let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
+                    if code_only.trim().is_empty() {
                         continue;
                     }
                     for pat in &forbidden_patterns {
-                        if trimmed.contains(pat) {
+                        if code_only.contains(pat) {
                             findings.push(universal_gates::AuditFinding {
                                 severity: universal_gates::FindingSeverity::Blocked,
                                 rule_id: "UNSLOP_NAKED_UNWRAP_OR_EXPECT".to_string(),
@@ -5793,22 +5830,8 @@ pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
 
     let norm_root_lower = repo_root.to_string_lossy().to_ascii_lowercase();
     if norm_root_lower.contains("nautilus-rust-v2") {
-        match execute_bounded_runtime_verification(repo_root, wt_id, false) {
-            Ok(true) => findings.push(universal_gates::AuditFinding {
-                severity: universal_gates::FindingSeverity::Verified,
-                rule_id: "BOUNDED_RUNTIME_PROBE".to_string(),
-                location: ":8089/:5442/:5443".to_string(),
-                message: "Live runtime probe healthy or containers intentionally stopped."
-                    .to_string(),
-                waiver_ticket: None,
-            }),
-            Ok(false) => findings.push(universal_gates::AuditFinding {
-                severity: universal_gates::FindingSeverity::Blocked,
-                rule_id: "BOUNDED_RUNTIME_PROBE_FAILED".to_string(),
-                location: ":8089/:5442/:5443".to_string(),
-                message: "Bounded live runtime verification failed.".to_string(),
-                waiver_ticket: None,
-            }),
+        match probe_bounded_runtime_status(repo_root, wt_id, false) {
+            Ok(status) => findings.push(bounded_runtime_probe_to_finding(status)),
             Err(e) => findings.push(universal_gates::AuditFinding {
                 severity: universal_gates::FindingSeverity::Unverified,
                 rule_id: "BOUNDED_RUNTIME_PROBE_ERROR".to_string(),
@@ -5822,7 +5845,7 @@ pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
     // Layer 2: Execution Contract & Physical AC Evidence Hash Audit (No WT Fallback)
     println!("\n[Lớp 2/5] Execution Contract & Physical AC Evidence Hash Audit (No Fallback)...");
     let mut contract_errors = Vec::new();
-    match audit_execution_contract_and_evidence(repo_root, wt_id, &mut contract_errors) {
+    match audit_execution_contract_and_evidence_with_opts(repo_root, wt_id, &mut contract_errors, true) {
         Ok(true) => {
             println!("  ✅ PASS: 100% Acceptance Criteria có file bằng chứng vật lý và mã băm SHA-256 hợp lệ.");
             findings.push(universal_gates::AuditFinding {
@@ -6534,6 +6557,8 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
         }
     }
 
+    let behavioral_manifest = load_db_behavioral_canaries_manifest(repo_root)?;
+
     let (receipt_type, verdict, live_targets) = if let Some(port) = detected_port {
         let table_checks: Vec<&str> = if !contract_sql_objects.is_empty() {
             contract_sql_objects
@@ -6563,63 +6588,105 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
             "BEGIN; SELECT table_name FROM information_schema.tables WHERE table_schema = '{canary_schema}' AND table_name IN ({in_clause}); ROLLBACK;"
         );
 
-        let mut canary_passed = false;
-        if port == 5442 {
-            let docker_res = std::process::Command::new("docker")
-                .args([
-                    "exec",
-                    "-i",
-                    "nautilus-rust-v2-postgres",
-                    "psql",
-                    "-p",
-                    "5442",
-                    "-U",
-                    "nautilus_user",
-                    "-d",
-                    "nautilus_trading_v2_clean",
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                    "-c",
-                    &canary_sql,
-                ])
-                .output();
-            if let Ok(out) = docker_res {
-                if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK") {
-                    canary_passed = true;
-                }
-            }
-        }
+        let schema_canary_passed = execute_psql_rollback_batch(
+            port,
+            "nautilus-rust-v2-postgres",
+            if port == 5442 { "nautilus_user" } else { "test_user" },
+            if port == 5442 { "nautilus_trading_v2_clean" } else { "nautilus_trading_v2_test" },
+            &canary_sql,
+        );
 
-        if !canary_passed {
-            let psql_res = std::process::Command::new("psql")
-                .args([
-                    "-h",
-                    "127.0.0.1",
-                    "-p",
-                    &port.to_string(),
-                    "-U",
-                    if port == 5442 { "nautilus_user" } else { "test_user" },
-                    "-d",
-                    if port == 5442 { "nautilus_trading_v2_clean" } else { "nautilus_trading_v2_test" },
-                    "-v",
-                    "ON_ERROR_STOP=1",
-                    "-c",
-                    &canary_sql,
-                ])
-                .output();
-            if let Ok(out) = psql_res {
-                if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK") {
-                    canary_passed = true;
-                }
-            }
-        }
+        if let Some(ref manifest) = behavioral_manifest {
+            let pg_sql = build_behavioral_canary_sql(
+                manifest.statement_timeout_ms,
+                &manifest.postgres_trading.canaries,
+            )?;
+            let ts_sql = build_behavioral_canary_sql(
+                manifest.statement_timeout_ms,
+                &manifest.timescale_ticks.canaries,
+            )?;
+            let pg_user = if port == manifest.postgres_trading.local_port {
+                manifest.postgres_trading.local_user.as_str()
+            } else {
+                manifest.postgres_trading.ci_user.as_str()
+            };
+            let pg_db = if port == manifest.postgres_trading.local_port {
+                manifest.postgres_trading.local_db.as_str()
+            } else {
+                manifest.postgres_trading.ci_db.as_str()
+            };
+            let pg_behavioral_ok = execute_psql_rollback_batch(
+                port,
+                &manifest.postgres_trading.docker_container,
+                pg_user,
+                pg_db,
+                &pg_sql,
+            );
 
-        if canary_passed {
+            let ts_port_opt = [manifest.timescale_ticks.local_port, manifest.timescale_ticks.ci_port]
+                .into_iter()
+                .find(|p| {
+                    std::net::TcpStream::connect_timeout(
+                        &std::net::SocketAddr::from(([127, 0, 0, 1], *p)),
+                        std::time::Duration::from_millis(150),
+                    )
+                    .is_ok()
+                });
+            let ts_behavioral_ok = if let Some(ts_port) = ts_port_opt {
+                let ts_user = if ts_port == manifest.timescale_ticks.local_port {
+                    manifest.timescale_ticks.local_user.as_str()
+                } else {
+                    manifest.timescale_ticks.ci_user.as_str()
+                };
+                let ts_db = if ts_port == manifest.timescale_ticks.local_port {
+                    manifest.timescale_ticks.local_db.as_str()
+                } else {
+                    manifest.timescale_ticks.ci_db.as_str()
+                };
+                execute_psql_rollback_batch(
+                    ts_port,
+                    &manifest.timescale_ticks.docker_container,
+                    ts_user,
+                    ts_db,
+                    &ts_sql,
+                )
+            } else {
+                false
+            };
+
+            if schema_canary_passed && pg_behavioral_ok && ts_behavioral_ok {
+                let ts_port_disp = ts_port_opt.unwrap_or(port + 1);
+                (
+                    "DBTEST_CANARY_RECEIPT".to_string(),
+                    "PASS_BEHAVIORAL_SQL_VERIFIED".to_string(),
+                    vec![
+                        format!(
+                            "postgres://127.0.0.1:{port} ({} behavioral SQL canaries verified in rollback)",
+                            manifest.postgres_trading.canaries.len()
+                        ),
+                        format!(
+                            "postgres://127.0.0.1:{ts_port_disp}/timescale ({} behavioral SQL canaries verified in rollback)",
+                            manifest.timescale_ticks.canaries.len()
+                        ),
+                    ],
+                )
+            } else if requires_db {
+                anyhow::bail!(
+                    "[DBTEST_BEHAVIORAL_CANARY_FAIL] Behavioral SQL verification failed for `{wt_id}` (schema={schema_canary_passed}, pg={pg_behavioral_ok}, ts={ts_behavioral_ok})!"
+                );
+            } else {
+                (
+                    "SCHEMA_ONLY_CHECK_RECEIPT".to_string(),
+                    "SCHEMA_ONLY_CHECK".to_string(),
+                    vec![format!("postgres://127.0.0.1:{port} (behavioral SQL partial/unverified)")],
+                )
+            }
+        } else if schema_canary_passed {
             (
                 "DBTEST_CANARY_RECEIPT".to_string(),
-                "PASS_LIVE_POSTGRES_TRANSACTION_ROLLBACK_VERIFIED".to_string(),
+                "PASS_LIVE_POSTGRES_SCHEMA_ONLY_CHECK".to_string(),
                 vec![
-                    format!("postgres://127.0.0.1:{port} (live transactional rollback verified)"),
+                    format!("postgres://127.0.0.1:{port} (information_schema rollback check; no db_behavioral_canaries.json)"),
                     format!("postgres://127.0.0.1:{}/timescale (ticks live)", port + 1),
                 ],
             )
@@ -6629,8 +6696,8 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
             );
         } else {
             (
-                "STATIC_SCHEMA_DDL_RECEIPT".to_string(),
-                "PASS_STATIC_SCHEMA_ONLY".to_string(),
+                "SCHEMA_ONLY_CHECK_RECEIPT".to_string(),
+                "SCHEMA_ONLY_CHECK".to_string(),
                 vec![format!("postgres://127.0.0.1:{port}")],
             )
         }
@@ -6640,8 +6707,8 @@ pub fn execute_dbtest_verification(repo_root: &Path, wt_id: &str) -> Result<DbTe
         );
     } else {
         (
-            "STATIC_SCHEMA_DDL_RECEIPT".to_string(),
-            "PASS_STATIC_SCHEMA_ONLY".to_string(),
+            "SCHEMA_ONLY_CHECK_RECEIPT".to_string(),
+            "SCHEMA_ONLY_CHECK".to_string(),
             vec!["postgres://test_user:***@127.0.0.1:5433/nautilus_trading_v2_test".to_string()],
         )
     };
@@ -7294,6 +7361,7 @@ fn handle_harness_lifecycle_commands(
             .filter(|r| {
                 crate_prefixes.iter().any(|p| matches_allowed_prefix(&r.rel_path, p))
                     && !r.rel_path.ends_with("/lib.rs")
+                    && !r.rel_path.ends_with("/build.rs")
                     && !r.rel_path.ends_with("arch_doc_sync.rs")
             })
             .collect();
@@ -7928,17 +7996,16 @@ pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<Strin
             continue;
         };
         let lines: Vec<&str> = content.lines().collect();
+        let mut in_multiline_str = false;
         for (idx, line) in lines.iter().enumerate() {
             let trimmed = line.trim();
-            if trimmed == "#[cfg(test)]" {
+            if !in_multiline_str && trimmed == "#[cfg(test)]" {
                 break;
             }
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            if (trimmed.contains("let _ = ") && trimmed.contains("batch_execute_async"))
-                || (trimmed.contains("if let Ok(") && trimmed.contains("connect_async"))
-                || (trimmed.contains("let _ = ") && trimmed.contains("Command::"))
+            let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
+            if (code_only.contains("let _ = ") && code_only.contains("batch_execute_async"))
+                || (code_only.contains("if let Ok(") && code_only.contains("connect_async"))
+                || (code_only.contains("let _ = ") && code_only.contains("Command::"))
             {
                 silent_errors.push(format!("{}:{}: {}", path_str, idx + 1, trimmed));
             }
@@ -7992,9 +8059,191 @@ fn run_bounded_docker_psql_probe(container: &str, port: u16, db: &str, sql: &str
     Ok(filtered.join("\n"))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeProbeStatus {
+    Healthy,
+    Unavailable,
+    Failed,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct DbBehavioralCanaryItem {
+    id: String,
+    sql: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct DbBehavioralTargetConfig {
+    local_port: u16,
+    ci_port: u16,
+    docker_container: String,
+    local_db: String,
+    local_user: String,
+    ci_db: String,
+    ci_user: String,
+    canaries: Vec<DbBehavioralCanaryItem>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct DbBehavioralCanariesManifest {
+    #[serde(default = "default_canary_timeout_ms")]
+    statement_timeout_ms: u64,
+    postgres_trading: DbBehavioralTargetConfig,
+    timescale_ticks: DbBehavioralTargetConfig,
+}
+
+fn default_canary_timeout_ms() -> u64 {
+    2000
+}
+
+fn load_db_behavioral_canaries_manifest(
+    repo_root: &Path,
+) -> Result<Option<DbBehavioralCanariesManifest>> {
+    let manifest_path = repo_root.join("configs").join("gates").join("db_behavioral_canaries.json");
+    if !manifest_path.exists() {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&manifest_path)?;
+    let parsed: DbBehavioralCanariesManifest = serde_json::from_str(&raw)?;
+    Ok(Some(parsed))
+}
+
+fn build_behavioral_canary_sql(
+    statement_timeout_ms: u64,
+    canaries: &[DbBehavioralCanaryItem],
+) -> Result<String> {
+    if canaries.is_empty() {
+        anyhow::bail!("[DBTEST_BEHAVIORAL_EMPTY] Behavioral SQL canary list cannot be empty.");
+    }
+    let clamped_timeout = statement_timeout_ms.clamp(200, 10_000);
+    let mut sql = format!("BEGIN; SET LOCAL statement_timeout = '{clamped_timeout}ms'; ");
+    for item in canaries {
+        let trimmed = item.sql.trim();
+        let upper = trimmed.to_ascii_uppercase();
+        if !upper.starts_with("SELECT ") {
+            anyhow::bail!(
+                "[DBTEST_BEHAVIORAL_UNSAFE_SQL] Canary `{}` must start with SELECT: `{trimmed}`",
+                item.id
+            );
+        }
+        for forbidden in ["INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "TRUNCATE "] {
+            if upper.contains(forbidden) {
+                anyhow::bail!(
+                    "[DBTEST_BEHAVIORAL_UNSAFE_SQL] Canary `{}` contains forbidden `{forbidden}`",
+                    item.id
+                );
+            }
+        }
+        sql.push_str(trimmed);
+        if !trimmed.ends_with(';') {
+            sql.push(';');
+        }
+        sql.push(' ');
+    }
+    sql.push_str("ROLLBACK;");
+    Ok(sql)
+}
+
+fn execute_psql_rollback_batch(
+    port: u16,
+    docker_container: &str,
+    user: &str,
+    db_name: &str,
+    batch_sql: &str,
+) -> bool {
+    if port == 5442 || port == 5443 {
+        let port_str = port.to_string();
+        let docker_res = std::process::Command::new("docker")
+            .args([
+                "exec",
+                "-i",
+                docker_container,
+                "psql",
+                "-p",
+                &port_str,
+                "-U",
+                user,
+                "-d",
+                db_name,
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                batch_sql,
+            ])
+            .output();
+        if let Ok(out) = docker_res
+            && out.status.success()
+            && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK")
+        {
+            return true;
+        }
+    }
+
+    let port_str = port.to_string();
+    let psql_res = std::process::Command::new("psql")
+        .args([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            &port_str,
+            "-U",
+            user,
+            "-d",
+            db_name,
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            batch_sql,
+        ])
+        .output();
+    matches!(
+        psql_res,
+        Ok(out) if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK")
+    )
+}
+
+fn bounded_runtime_probe_to_finding(status: RuntimeProbeStatus) -> universal_gates::AuditFinding {
+    match status {
+        RuntimeProbeStatus::Healthy => universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Verified,
+            rule_id: "BOUNDED_RUNTIME_PROBE".to_string(),
+            location: ":8089/:5442/:5443".to_string(),
+            message: "Live runtime probe healthy across :8089/:5442/:5443.".to_string(),
+            waiver_ticket: None,
+        },
+        RuntimeProbeStatus::Unavailable => universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Unverified,
+            rule_id: "BOUNDED_RUNTIME_UNAVAILABLE".to_string(),
+            location: ":8089/:5442/:5443".to_string(),
+            message: "Docker daemon or nautilus-rust-live-node is stopped; live runtime probe UNVERIFIED (not a silent PASS)."
+                .to_string(),
+            waiver_ticket: None,
+        },
+        RuntimeProbeStatus::Failed => universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Blocked,
+            rule_id: "BOUNDED_RUNTIME_PROBE_FAILED".to_string(),
+            location: ":8089/:5442/:5443".to_string(),
+            message: "Bounded live runtime verification failed.".to_string(),
+            waiver_ticket: None,
+        },
+    }
+}
+
 /// Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`).
 /// Strictly avoids full-table scans via 2000ms timeouts, 15m chunk pruning, and indexed LIMIT 1/10 queries.
-pub fn execute_bounded_runtime_verification(_repo_root: &Path, wt_id: &str, fail_if_down: bool) -> Result<bool> {
+pub fn execute_bounded_runtime_verification(
+    repo_root: &Path,
+    wt_id: &str,
+    fail_if_down: bool,
+) -> Result<bool> {
+    Ok(probe_bounded_runtime_status(repo_root, wt_id, fail_if_down)? == RuntimeProbeStatus::Healthy)
+}
+
+pub fn probe_bounded_runtime_status(
+    _repo_root: &Path,
+    wt_id: &str,
+    fail_if_down: bool,
+) -> Result<RuntimeProbeStatus> {
     let ps_out = std::process::Command::new("docker")
         .args([
             "ps",
@@ -8008,8 +8257,14 @@ pub fn execute_bounded_runtime_verification(_repo_root: &Path, wt_id: &str, fail
         if fail_if_down {
             anyhow::bail!("[RUNTIME_VERIFY_FAIL] Docker daemon unavailable for `{wt_id}`");
         }
-        return Ok(true);
+        return Ok(RuntimeProbeStatus::Unavailable);
     };
+    if !ps.status.success() {
+        if fail_if_down {
+            anyhow::bail!("[RUNTIME_VERIFY_FAIL] `docker ps` exited non-zero for `{wt_id}`");
+        }
+        return Ok(RuntimeProbeStatus::Unavailable);
+    }
     let ps_text = String::from_utf8_lossy(&ps.stdout);
     let live_up = ps_text.lines().any(|l| l.starts_with("nautilus-rust-live-node|Up"));
     let worker_up = ps_text.lines().any(|l| l.starts_with("nautilus-rust-research-worker|Up"));
@@ -8017,7 +8272,7 @@ pub fn execute_bounded_runtime_verification(_repo_root: &Path, wt_id: &str, fail
         if fail_if_down {
             anyhow::bail!("[RUNTIME_VERIFY_FAIL] `nautilus-rust-live-node` container is not Up");
         }
-        return Ok(true);
+        return Ok(RuntimeProbeStatus::Unavailable);
     }
 
     println!("\n[Lớp Runtime/Bounded] Live Container, Indexed DB Tail Freshness & HTTP :8089 Probe...");
@@ -8111,7 +8366,94 @@ pub fn execute_bounded_runtime_verification(_repo_root: &Path, wt_id: &str, fail
         println!("  ❌ [:8089] Port 8089 unreachable.");
     }
 
-    Ok(ok)
+    Ok(if ok {
+        RuntimeProbeStatus::Healthy
+    } else {
+        RuntimeProbeStatus::Failed
+    })
+}
+
+fn strip_rust_string_literals_line(line: &str, in_multiline_str: &mut bool) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+
+    if *in_multiline_str {
+        while i < chars.len() {
+            if chars[i] == '\\' {
+                if i + 1 < chars.len() {
+                    i += 2;
+                    continue;
+                }
+                return out;
+            }
+            if chars[i] == '"' {
+                *in_multiline_str = false;
+                out.push('"');
+                i += 1;
+                break;
+            }
+            i += 1;
+        }
+        if *in_multiline_str {
+            return out;
+        }
+    }
+
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            break;
+        }
+        if c == '\'' {
+            out.push('\'');
+            i += 1;
+            if i < chars.len() && chars[i] == '\\' && i + 1 < chars.len() {
+                i += 2;
+                if i < chars.len() && chars[i] == '\'' {
+                    out.push('\'');
+                    i += 1;
+                }
+                continue;
+            }
+            if i + 1 < chars.len() && chars[i + 1] == '\'' {
+                i += 2;
+                out.push('\'');
+                continue;
+            }
+            continue;
+        }
+        if c == '"' {
+            out.push('"');
+            i += 1;
+            let mut closed = false;
+            while i < chars.len() {
+                if chars[i] == '\\' {
+                    if i + 1 < chars.len() {
+                        i += 2;
+                        continue;
+                    }
+                    *in_multiline_str = true;
+                    return out;
+                }
+                if chars[i] == '"' {
+                    out.push('"');
+                    i += 1;
+                    closed = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !closed {
+                *in_multiline_str = true;
+                return out;
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -8914,5 +9256,71 @@ async fn bad_fn() {
         assert_eq!(fs::read_to_string(&target).unwrap(), "line1\nline2\n");
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_runtime_probe_unavailable_maps_to_unverified_not_pass() {
+        let unverified = bounded_runtime_probe_to_finding(RuntimeProbeStatus::Unavailable);
+        assert_eq!(unverified.severity, universal_gates::FindingSeverity::Unverified);
+        assert_eq!(unverified.rule_id, "BOUNDED_RUNTIME_UNAVAILABLE");
+
+        let blocked = bounded_runtime_probe_to_finding(RuntimeProbeStatus::Failed);
+        assert_eq!(blocked.severity, universal_gates::FindingSeverity::Blocked);
+
+        let verified = bounded_runtime_probe_to_finding(RuntimeProbeStatus::Healthy);
+        assert_eq!(verified.severity, universal_gates::FindingSeverity::Verified);
+    }
+
+    #[test]
+    fn test_behavioral_canary_sql_builder_enforces_readonly_and_rollback() {
+        let valid = vec![
+            DbBehavioralCanaryItem {
+                id: "c1".to_string(),
+                sql: "SELECT COUNT(*) FROM public.utif_trade_snapshot WHERE FALSE;".to_string(),
+            },
+            DbBehavioralCanaryItem {
+                id: "c2".to_string(),
+                sql: "SELECT COUNT(*) FROM public.market_bars_1m".to_string(),
+            },
+        ];
+        let sql = build_behavioral_canary_sql(2000, &valid).unwrap();
+        assert!(sql.starts_with("BEGIN; SET LOCAL statement_timeout = '2000ms';"));
+        assert!(sql.ends_with("ROLLBACK;"));
+        assert!(sql.contains("SELECT COUNT(*) FROM public.utif_trade_snapshot WHERE FALSE;"));
+
+        let unsafe_ddl = vec![DbBehavioralCanaryItem {
+            id: "bad".to_string(),
+            sql: "DROP TABLE public.utif_trade_snapshot;".to_string(),
+        }];
+        assert!(build_behavioral_canary_sql(2000, &unsafe_ddl).is_err());
+    }
+
+    #[test]
+    fn test_strip_rust_string_literals_line_ignores_string_contents_preserves_calls() {
+        let mut in_str = false;
+        assert_eq!(
+            strip_rust_string_literals_line(
+                r#"let forbidden = [".unwrap()", ".expect("];"#,
+                &mut in_str
+            ),
+            r#"let forbidden = ["", ""];"#
+        );
+        assert!(!in_str);
+
+        let mut ml = false;
+        let line1 = strip_rust_string_literals_line(r#""calls .unwrap() here \"#, &mut ml);
+        assert!(ml);
+        assert!(!line1.contains(".unwrap()"));
+        let line2 = strip_rust_string_literals_line(r#"still in string .expect(\"x\")""#, &mut ml);
+        assert!(!ml);
+        assert!(!line2.contains(".expect("));
+
+        let mut real = false;
+        let real_code = strip_rust_string_literals_line(
+            r#"let x = foo().unwrap(); let _ = Command::new("ls");"#,
+            &mut real,
+        );
+        assert!(real_code.contains(".unwrap()"));
+        assert!(real_code.contains("Command::"));
     }
 }

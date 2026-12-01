@@ -1636,6 +1636,53 @@ pub fn execute_local_rust_verification_suite(
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
     let mut all_ok = true;
 
+    if repo_root.join("rustfmt.toml").exists() {
+        let fmt_out = Command::new("cargo")
+            .current_dir(repo_root)
+            .args(["fmt", "--manifest-path", manifest_str, "--all", "--", "--check"])
+            .output();
+        match fmt_out {
+            Ok(o) if o.status.success() => {
+                findings.push(AuditFinding {
+                    severity: FindingSeverity::Verified,
+                    rule_id: "LOCAL_RUSTFMT_PASS".to_string(),
+                    location: "rustfmt.toml".to_string(),
+                    message: "cargo fmt --all -- --check exited 0.".to_string(),
+                    waiver_ticket: None,
+                });
+            }
+            Ok(o) => {
+                all_ok = false;
+                let stdout_str = String::from_utf8_lossy(&o.stdout);
+                let stderr_str = String::from_utf8_lossy(&o.stderr);
+                let detail = stdout_str
+                    .lines()
+                    .chain(stderr_str.lines())
+                    .filter(|l| !l.trim().is_empty())
+                    .take(5)
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                findings.push(AuditFinding {
+                    severity: FindingSeverity::Blocked,
+                    rule_id: "LOCAL_RUSTFMT_FAILED".to_string(),
+                    location: "rustfmt.toml".to_string(),
+                    message: format!("cargo fmt --all -- --check failed: {detail}"),
+                    waiver_ticket: None,
+                });
+            }
+            Err(e) => {
+                all_ok = false;
+                findings.push(AuditFinding {
+                    severity: FindingSeverity::Unverified,
+                    rule_id: "LOCAL_RUSTFMT_EXEC_ERR".to_string(),
+                    location: "rustfmt.toml".to_string(),
+                    message: format!("Failed running cargo fmt: {e}"),
+                    waiver_ticket: None,
+                });
+            }
+        }
+    }
+
     let clippy_out = Command::new("cargo")
         .current_dir(repo_root)
         .args([
@@ -2180,5 +2227,55 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_local_rust_verification_suite_enforces_rustfmt_when_configured() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_fmt_gate_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(29)
+        ));
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[package]\nname = \"fmt_fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(tmp.join("rustfmt.toml"), "max_width = 100\n").unwrap();
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn   add_one( x: i32 ) -> i32 {   x + 1 }\n",
+        )
+        .unwrap();
+
+        let mut drift_findings = Vec::new();
+        let drift_ok = execute_local_rust_verification_suite(&tmp, &[], &mut drift_findings);
+        assert!(!drift_ok);
+        assert!(
+            drift_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_RUSTFMT_FAILED"
+                    && f.severity == FindingSeverity::Blocked)
+        );
+
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn add_one(x: i32) -> i32 {\n    x + 1\n}\n",
+        )
+        .unwrap();
+        let mut clean_findings = Vec::new();
+        let clean_ok = execute_local_rust_verification_suite(&tmp, &[], &mut clean_findings);
+        assert!(clean_ok);
+        assert!(
+            clean_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_RUSTFMT_PASS"
+                    && f.severity == FindingSeverity::Verified)
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

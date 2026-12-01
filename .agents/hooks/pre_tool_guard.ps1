@@ -1,33 +1,358 @@
 <#
 .SYNOPSIS
-    Deterministic Pre-Tool Guardrail Hook
+    Deterministic Pre-Tool Guardrail Hook (Class A Hardened + Repo/Worktree-Scoped Antigravity Adapter)
 .DESCRIPTION
-    Enforces repository root security invariants, credential safety (Zero Secrets),
-    and mutation boundaries before any file modification is committed or applied.
-.PARAMETER FilePath
-    Absolute or relative path to the file intended for mutation.
-.PARAMETER Action
-    Mutation action: 'edit', 'create', 'delete'.
+    Enforces repository root security invariants, credential safety (Zero Secrets on
+    proposed content), and canonical worktree mutation boundaries before file mutation.
+    - Direct CLI mode: strictly enforces task_contract.json on target path (fail-closed).
+    - -AntigravityJson mode: scopes strictly to managed repos (D:/nautilus-rust-v2, D:/harness-flow),
+      allows artifacts/external files, enforces Zero Secrets + Immutable Root + docs/ G-2/G-3 on main
+      while blocking uncontracted code/config mutations on main, and enforces full task_contract.json
+      inside .worktrees/<wt>/.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)]
-    [string]$FilePath,
+    [Parameter(Mandatory = $false)]
+    [string]$FilePath = "",
 
     [Parameter(Mandatory = $false)]
     [ValidateSet("edit", "create", "delete")]
     [string]$Action = "edit",
 
     [Parameter(Mandatory = $false)]
-    [string]$TaskContractPath = ""
+    [string]$TaskContractPath = "",
+
+    [Parameter(Mandatory = $false)]
+    [string]$ProposedContent = "",
+
+    [Parameter(Mandatory = $false)]
+    [string]$RepoRoot = "",
+
+    [Parameter(Mandatory = $false)]
+    [string[]]$ManagedRoots = @("D:/nautilus-rust-v2", "D:/harness-flow"),
+
+    [Parameter(Mandatory = $false)]
+    [switch]$AntigravityJson
 )
 
 $ErrorActionPreference = "Stop"
 
-# 1. Normalize Path
-$resolvedPath = $FilePath.Replace("\", "/")
+function Exit-GuardDeny {
+    param(
+        [string]$Code,
+        [string]$Reason,
+        [int]$CliExitCode = 1,
+        [bool]$JsonMode = $false
+    )
+    $fullReason = "[$Code] $Reason"
+    if ($JsonMode) {
+        $resp = @{
+            decision = "deny"
+            reason   = $fullReason
+        } | ConvertTo-Json -Compress
+        [Console]::Out.WriteLine($resp)
+        exit 0
+    } else {
+        Write-Error $fullReason
+        exit $CliExitCode
+    }
+}
 
-# 2. Immutable Root Files (Non-overridable by any task or agent)
+function Exit-GuardAllow {
+    param([bool]$JsonMode = $false)
+    if ($JsonMode) {
+        [Console]::Out.WriteLine('{"decision":"allow"}')
+    }
+    exit 0
+}
+
+function Normalize-ForwardPath {
+    param([string]$PathStr)
+    if ([string]::IsNullOrWhiteSpace($PathStr)) { return "" }
+    $norm = $PathStr.Replace("\", "/")
+    while ($norm.Length -gt 1 -and $norm.EndsWith("/") -and -not $norm.EndsWith(":/")) {
+        $norm = $norm.TrimEnd("/")
+    }
+    return $norm
+}
+
+function Test-WorktreeDirName {
+    param([string]$DirPath)
+    if ([string]::IsNullOrWhiteSpace($DirPath)) { return $false }
+    $parent = Split-Path -Path $DirPath -Parent
+    if ([string]::IsNullOrWhiteSpace($parent)) { return $false }
+    $parentLeaf = Split-Path -Path $parent -Leaf
+    return $parentLeaf.Equals(".worktrees", [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Resolve-RootAndContract {
+    param(
+        [string]$TargetFullPath,
+        [string]$ExplicitRoot,
+        [string]$ExplicitContract
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($ExplicitContract)) {
+        if (-not (Test-Path -LiteralPath $ExplicitContract)) {
+            return @{ Error = "MISSING_TASK_CONTRACT"; Message = "Explicit TaskContractPath not found: '$ExplicitContract'." }
+        }
+        $contractFull = [System.IO.Path]::GetFullPath($ExplicitContract)
+        $rootDir = if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+            [System.IO.Path]::GetFullPath($ExplicitRoot)
+        } else {
+            Split-Path -Path $contractFull -Parent
+        }
+        return @{ Root = $rootDir; Contract = $contractFull; Error = $null }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:HARNESS_TASK_CONTRACT_PATH)) {
+        if (-not (Test-Path -LiteralPath $env:HARNESS_TASK_CONTRACT_PATH)) {
+            return @{ Error = "MISSING_TASK_CONTRACT"; Message = "HARNESS_TASK_CONTRACT_PATH not found: '$($env:HARNESS_TASK_CONTRACT_PATH)'." }
+        }
+        $contractFull = [System.IO.Path]::GetFullPath($env:HARNESS_TASK_CONTRACT_PATH)
+        $rootDir = if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+            [System.IO.Path]::GetFullPath($ExplicitRoot)
+        } else {
+            Split-Path -Path $contractFull -Parent
+        }
+        return @{ Root = $rootDir; Contract = $contractFull; Error = $null }
+    }
+
+    $boundRoot = if (-not [string]::IsNullOrWhiteSpace($ExplicitRoot)) {
+        [System.IO.Path]::GetFullPath($ExplicitRoot)
+    } else {
+        $null
+    }
+
+    $probe = Split-Path -Path $TargetFullPath -Parent
+    while (-not [string]::IsNullOrWhiteSpace($probe)) {
+        $candidateContract = Join-Path $probe "task_contract.json"
+        if (Test-Path -LiteralPath $candidateContract) {
+            $resolvedRoot = if ($boundRoot) { $boundRoot } else { $probe }
+            return @{ Root = $resolvedRoot; Contract = $candidateContract; Error = $null }
+        }
+        # Never cross out of a .worktrees/<wt> directory to parent repo's task_contract.json
+        if (Test-WorktreeDirName -DirPath $probe) {
+            return @{ Error = "MISSING_TASK_CONTRACT"; Message = "Worktree '$probe' lacks local task_contract.json; cross-worktree fallback is forbidden." }
+        }
+        if ($boundRoot -and $probe.Equals($boundRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return @{ Error = "MISSING_TASK_CONTRACT"; Message = "No task_contract.json found within bounded root '$boundRoot'." }
+        }
+        if (Test-Path -LiteralPath (Join-Path $probe ".git")) {
+            return @{ Error = "MISSING_TASK_CONTRACT"; Message = "No task_contract.json found within repository root '$probe'." }
+        }
+        $parent = Split-Path -Path $probe -Parent
+        if ($parent -eq $probe) { break }
+        $probe = $parent
+    }
+
+    return @{ Error = "MISSING_TASK_CONTRACT"; Message = "Unable to locate task_contract.json for target '$TargetFullPath'." }
+}
+
+function Assert-NoReparsePointsInAncestors {
+    param(
+        [string]$RootFull,
+        [string]$TargetFull
+    )
+    $normRoot = (Normalize-ForwardPath $RootFull).TrimEnd("/")
+    $normTarget = Normalize-ForwardPath $TargetFull
+    if (-not $normTarget.StartsWith("$normRoot/", [System.StringComparison]::OrdinalIgnoreCase)) {
+        return "Target '$normTarget' is outside bounded root '$normRoot'."
+    }
+    $rel = $normTarget.Substring($normRoot.Length + 1)
+    $parts = $rel.Split("/", [System.StringSplitOptions]::RemoveEmptyEntries)
+    $cursor = $RootFull
+    if (Test-Path -LiteralPath $cursor) {
+        $rootItem = Get-Item -LiteralPath $cursor -Force -ErrorAction SilentlyContinue
+        if ($rootItem -and ($rootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            return "Root directory '$cursor' is a symlink/junction (ReparsePoint)."
+        }
+    }
+    foreach ($part in $parts) {
+        $cursor = Join-Path $cursor $part
+        if (Test-Path -LiteralPath $cursor) {
+            $item = Get-Item -LiteralPath $cursor -Force -ErrorAction SilentlyContinue
+            if ($item -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                return "Symlink/junction (ReparsePoint) forbidden along target path: '$cursor'."
+            }
+        }
+    }
+    return $null
+}
+
+function Test-AllowedPathMatch {
+    param(
+        [string]$RelPath,
+        [string]$AllowedPattern
+    )
+    $normAllowed = Normalize-ForwardPath $AllowedPattern
+    while ($normAllowed.StartsWith("./")) {
+        $normAllowed = $normAllowed.Substring(2)
+    }
+    if ([string]::IsNullOrWhiteSpace($normAllowed)) { return $false }
+    if ($normAllowed -match '(^|/)\.\.(/|$)') { return $false }
+
+    if ($normAllowed.EndsWith("/**")) {
+        # Preserve trailing '/' so 'crates/module-a/**' never matches 'crates/module-a-evil/file.rs'
+        $dirPrefix = $normAllowed.Substring(0, $normAllowed.Length - 2)
+        return $RelPath.StartsWith($dirPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+    }
+
+    if ($normAllowed.Contains("*") -or $normAllowed.Contains("?")) {
+        $escaped = [regex]::Escape($normAllowed)
+        $escaped = $escaped.Replace("\*\*", ".*").Replace("\*", "[^/]*").Replace("\?", "[^/]")
+        return [regex]::IsMatch($RelPath, "^$escaped$", [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    }
+
+    return $RelPath.Equals($normAllowed, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-ZeroSecrets {
+    param(
+        [string]$ActionKind,
+        [string]$ProposedText,
+        [string]$FullTargetPath
+    )
+    if ($ActionKind -eq "delete") { return $null }
+    $contentToScan = $ProposedText
+    if ([string]::IsNullOrEmpty($contentToScan) -and (Test-Path -LiteralPath $FullTargetPath)) {
+        $contentToScan = Get-Content -LiteralPath $FullTargetPath -Raw -ErrorAction SilentlyContinue
+    }
+    if ([string]::IsNullOrEmpty($contentToScan)) { return $null }
+
+    $secretPatterns = @(
+        "(?i)(api[_-]?key|secret_key|private_key|auth_token|password)\s*[:=]\s*['""][a-zA-Z0-9_\-\.]{16,}['""]",
+        "(?i)(postgres|postgresql|redis|mysql)://(?!\{)[a-zA-Z0-9_\-]+:(?!\*+@|\{|<)[^@\{\}\s]+@[a-zA-Z0-9_\-\.]+",
+        "(?i)BEGIN\s+(RSA|EC|DSA|OPENSSH)\s+PRIVATE\s+KEY",
+        "\bAKIA[0-9A-Z]{16}\b",
+        "\bghp_[A-Za-z0-9]{36}\b",
+        "\bglpat-[A-Za-z0-9_\-]{20,}\b",
+        "\bsk-[A-Za-z0-9]{20,}\b",
+        "\bAIza[0-9A-Za-z_\-]{35}\b"
+    )
+    foreach ($sp in $secretPatterns) {
+        if ($contentToScan -match $sp) {
+            return $sp
+        }
+    }
+    return $null
+}
+
+# 0. Antigravity CLI Stdin JSON Ingestion (when -FilePath omitted)
+$jsonMode = [bool]$AntigravityJson
+if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
+    $stdinRaw = [Console]::In.ReadToEnd()
+    if (-not [string]::IsNullOrWhiteSpace($stdinRaw)) {
+        $jsonMode = $true
+        try {
+            $hookPayload = $stdinRaw | ConvertFrom-Json
+        } catch {
+            Exit-GuardDeny -Code "MALFORMED_HOOK_PAYLOAD" -Reason "Failed to parse stdin JSON payload: $($_.Exception.Message)" -JsonMode $true
+        }
+
+        $toolName = ""
+        if ($hookPayload.toolCall -and $hookPayload.toolCall.name) {
+            $toolName = [string]$hookPayload.toolCall.name
+        } elseif ($hookPayload.tool_name) {
+            $toolName = [string]$hookPayload.tool_name
+        }
+
+        $mutationTools = @("write_file", "write_to_file", "edit_file", "replace_file_content", "multi_replace_file_content", "delete_file")
+        if ([string]::IsNullOrWhiteSpace($toolName) -or ($mutationTools -notcontains $toolName.ToLowerInvariant())) {
+            Exit-GuardAllow -JsonMode $true
+        }
+
+        $toolArgs = if ($hookPayload.toolCall -and $hookPayload.toolCall.args) { $hookPayload.toolCall.args } else { $hookPayload.tool_input }
+        if ($null -eq $toolArgs) {
+            Exit-GuardDeny -Code "MISSING_TOOL_ARGS" -Reason "Mutation tool '$toolName' invoked without args." -JsonMode $true
+        }
+
+        foreach ($propName in @("Path", "TargetFile", "FilePath", "file_path", "path")) {
+            if ($toolArgs.PSObject.Properties.Match($propName).Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$toolArgs.$propName)) {
+                $FilePath = [string]$toolArgs.$propName
+                break
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($FilePath)) {
+            Exit-GuardDeny -Code "MISSING_FILE_PATH" -Reason "Mutation tool '$toolName' did not supply a target file path." -JsonMode $true
+        }
+
+        $Action = switch ($toolName.ToLowerInvariant()) {
+            "delete_file"   { "delete" }
+            "write_file"    { "create" }
+            "write_to_file" { "create" }
+            default         { "edit" }
+        }
+
+        $contentFragments = New-Object System.Collections.Generic.List[string]
+        foreach ($cProp in @("Content", "Replacement", "CodeContent", "content", "replacement")) {
+            if ($toolArgs.PSObject.Properties.Match($cProp).Count -gt 0 -and $null -ne $toolArgs.$cProp) {
+                $contentFragments.Add([string]$toolArgs.$cProp)
+            }
+        }
+        if ($toolArgs.PSObject.Properties.Match("ReplacementChunks").Count -gt 0 -and $null -ne $toolArgs.ReplacementChunks) {
+            foreach ($chunk in $toolArgs.ReplacementChunks) {
+                if ($chunk.ReplacementContent) {
+                    $contentFragments.Add([string]$chunk.ReplacementContent)
+                }
+            }
+        }
+        if ($contentFragments.Count -gt 0 -and [string]::IsNullOrWhiteSpace($ProposedContent)) {
+            $ProposedContent = [string]::Join("`n", $contentFragments)
+        }
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($FilePath)) {
+    Exit-GuardDeny -Code "MISSING_FILE_PATH" -Reason "No FilePath provided via parameter or Antigravity stdin JSON." -JsonMode $jsonMode
+}
+
+# 1. Pre-Resolution Path Traversal & Null-Byte Rejection
+if ($FilePath.IndexOf([char]0) -ge 0) {
+    Exit-GuardDeny -Code "INVALID_PATH_NULL_BYTE" -Reason "Null byte detected in target path." -JsonMode $jsonMode
+}
+if ($FilePath -match '(^|[\\/])\.\.([\\/]|$)') {
+    Exit-GuardDeny -Code "PATH_TRAVERSAL_FORBIDDEN" -Reason "Relative parent traversal '..' is forbidden in '$FilePath'." -JsonMode $jsonMode
+}
+
+# 2. Canonical Path Resolution
+$baseAnchor = if (-not [string]::IsNullOrWhiteSpace($RepoRoot)) {
+    [System.IO.Path]::GetFullPath($RepoRoot)
+} elseif (-not [string]::IsNullOrWhiteSpace($TaskContractPath) -and (Test-Path -LiteralPath $TaskContractPath)) {
+    Split-Path -Path ([System.IO.Path]::GetFullPath($TaskContractPath)) -Parent
+} else {
+    $PWD.Path
+}
+
+$combinedTarget = if ([System.IO.Path]::IsPathRooted($FilePath)) {
+    $FilePath
+} else {
+    Join-Path $baseAnchor $FilePath
+}
+
+try {
+    $fullTargetPath = [System.IO.Path]::GetFullPath($combinedTarget)
+} catch {
+    Exit-GuardDeny -Code "INVALID_CANONICAL_PATH" -Reason "Cannot canonicalize path '$FilePath': $($_.Exception.Message)" -JsonMode $jsonMode
+}
+
+$normFullTarget = Normalize-ForwardPath $fullTargetPath
+
+# 2.5 Antigravity Global Scope Filter (allow artifacts/scratch/external repos; enforce main vs .worktrees in managed repos)
+$inManagedRepoRoot = $null
+if ($AntigravityJson -and [string]::IsNullOrWhiteSpace($TaskContractPath) -and [string]::IsNullOrWhiteSpace($RepoRoot)) {
+    foreach ($mr in $ManagedRoots) {
+        $normMr = (Normalize-ForwardPath ([System.IO.Path]::GetFullPath($mr))).TrimEnd("/")
+        if ($normFullTarget.StartsWith("$normMr/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            $inManagedRepoRoot = [System.IO.Path]::GetFullPath($mr)
+            break
+        }
+    }
+    if (-not $inManagedRepoRoot) {
+        Exit-GuardAllow -JsonMode $jsonMode
+    }
+}
+
 $immutablePatterns = @(
     "^AGENTS\.md$",
     "^\.agents/rules/ssot-and-atlas-governance\.md$",
@@ -37,57 +362,88 @@ $immutablePatterns = @(
     "^docs/architecture/migration_ssot_registry\.json$"
 )
 
+# 2.6 Main-branch vs Worktree distinction in Antigravity global mode
+if ($inManagedRepoRoot) {
+    $normManaged = (Normalize-ForwardPath $inManagedRepoRoot).TrimEnd("/")
+    $mainRel = $normFullTarget.Substring($normManaged.Length + 1)
+    $isInsideWorktree = $mainRel.StartsWith(".worktrees/", [System.StringComparison]::OrdinalIgnoreCase)
+
+    if (-not $isInsideWorktree) {
+        $reparseMain = Assert-NoReparsePointsInAncestors -RootFull $inManagedRepoRoot -TargetFull $fullTargetPath
+        if ($reparseMain) {
+            Exit-GuardDeny -Code "CANONICAL_CONTAINMENT_VIOLATION" -Reason $reparseMain -JsonMode $jsonMode
+        }
+        foreach ($pattern in $immutablePatterns) {
+            if ($mainRel -match $pattern) {
+                Exit-GuardDeny -Code "VIOLATION: IMMUTABLE_ROOT_BOUNDARY" -Reason "Attempted mutation on protected governance file '$mainRel'." -JsonMode $jsonMode
+            }
+        }
+        $secretHit = Test-ZeroSecrets -ActionKind $Action -ProposedText $ProposedContent -FullTargetPath $fullTargetPath
+        if ($secretHit) {
+            Exit-GuardDeny -Code "VIOLATION: ZERO_SECRETS_LEAK" -Reason "Potential hardcoded credential, token, or private key detected for '$mainRel'." -CliExitCode 2 -JsonMode $jsonMode
+        }
+        if ($mainRel -match '^docs/(specs|plans|decisions|traces|reports|architecture)/') {
+            Exit-GuardAllow -JsonMode $jsonMode
+        }
+        Exit-GuardDeny -Code "MAIN_BRANCH_UNCONTRACTED_MUTATION" -Reason "Direct mutation to '$mainRel' on main without an active worktree task_contract.json is blocked; edit inside .worktrees/<wt>/." -CliExitCode 3 -JsonMode $jsonMode
+    }
+}
+
+# 3. Resolve Effective Worktree Root & Task Contract (Fail-Closed, Zero Cross-Worktree Fallback)
+$rc = Resolve-RootAndContract -TargetFullPath $fullTargetPath -ExplicitRoot $RepoRoot -ExplicitContract $TaskContractPath
+if ($rc.Error) {
+    Exit-GuardDeny -Code $rc.Error -Reason $rc.Message -JsonMode $jsonMode
+}
+$effectiveRoot = [System.IO.Path]::GetFullPath($rc.Root)
+$effectiveContractPath = $rc.Contract
+
+# 4. Symlink / Junction & Containment Verification
+$reparseViolation = Assert-NoReparsePointsInAncestors -RootFull $effectiveRoot -TargetFull $fullTargetPath
+if ($reparseViolation) {
+    Exit-GuardDeny -Code "CANONICAL_CONTAINMENT_VIOLATION" -Reason $reparseViolation -JsonMode $jsonMode
+}
+
+$normRoot = (Normalize-ForwardPath $effectiveRoot).TrimEnd("/")
+$relPath = $normFullTarget.Substring($normRoot.Length + 1)
+
+# 5. Immutable Root Files
 foreach ($pattern in $immutablePatterns) {
-    if ($resolvedPath -match $pattern) {
-        Write-Error "[VIOLATION: IMMUTABLE_ROOT_BOUNDARY] Attempted mutation on protected root governance file: '$FilePath'. Manual owner approval required."
-        exit 1
+    if ($relPath -match $pattern) {
+        Exit-GuardDeny -Code "VIOLATION: IMMUTABLE_ROOT_BOUNDARY" -Reason "Attempted mutation on protected governance file '$relPath'." -JsonMode $jsonMode
     }
 }
 
-# 3. Credential Protection Check (Zero Secrets Invariant)
-if ($Action -ne "delete" -and (Test-Path $FilePath)) {
-    $rawContent = Get-Content -Path $FilePath -Raw -ErrorAction SilentlyContinue
-    if ($rawContent) {
-        $secretPatterns = @(
-            "(?i)(api[_-]?key|secret_key|private_key|auth_token)\s*[:=]\s*['""][a-zA-Z0-9_\-\.]{20,}['""]",
-            "(?i)(postgres|redis|mysql)://(?!\{)[a-zA-Z0-9_\-]+:[^@\{\}]+@[a-zA-Z0-9_\-\.]+",
-            "(?i)BEGIN\s+(RSA|EC|DSA|OPENSSH)\s+PRIVATE\s+KEY"
-        )
-        foreach ($sp in $secretPatterns) {
-            if ($rawContent -match $sp) {
-                Write-Error "[VIOLATION: ZERO_SECRETS_LEAK] Potential hardcoded credential or private key detected in '$FilePath'. Mask secrets or use environment variables."
-                exit 2
-            }
-        }
+# 6. Zero Secrets Scan
+$secretHitWt = Test-ZeroSecrets -ActionKind $Action -ProposedText $ProposedContent -FullTargetPath $fullTargetPath
+if ($secretHitWt) {
+    Exit-GuardDeny -Code "VIOLATION: ZERO_SECRETS_LEAK" -Reason "Potential hardcoded credential, token, or private key detected for '$relPath'." -CliExitCode 2 -JsonMode $jsonMode
+}
+
+# 7. Task Contract Mutation Boundary Enforcement
+try {
+    $contract = Get-Content -LiteralPath $effectiveContractPath -Raw | ConvertFrom-Json
+} catch {
+    Exit-GuardDeny -Code "CORRUPT_TASK_CONTRACT" -Reason "Failed parsing task_contract.json at '$effectiveContractPath': $($_.Exception.Message)" -JsonMode $jsonMode
+}
+
+if (-not $contract.allowed_paths -or $contract.allowed_paths.Count -eq 0) {
+    Exit-GuardDeny -Code "EMPTY_ALLOWED_PATHS" -Reason "Contract '$effectiveContractPath' declares no allowed_paths (fail-closed)." -JsonMode $jsonMode
+}
+
+$isAllowed = $false
+foreach ($allowed in $contract.allowed_paths) {
+    if (Test-AllowedPathMatch -RelPath $relPath -AllowedPattern ([string]$allowed)) {
+        $isAllowed = $true
+        break
     }
 }
 
-# 4. Task Contract Mutation Boundary Check (if contract supplied)
-if ($TaskContractPath -and (Test-Path $TaskContractPath)) {
-    try {
-        $contract = Get-Content -Path $TaskContractPath -Raw | ConvertFrom-Json
-        if ($contract.allowed_paths -and $contract.allowed_paths.Count -gt 0) {
-            $isAllowed = $false
-            foreach ($allowed in $contract.allowed_paths) {
-                $normAllowed = $allowed.Replace("\", "/")
-                if ($normAllowed.EndsWith("/**")) {
-                    $prefix = $normAllowed.Substring(0, $normAllowed.Length - 3)
-                    if ($resolvedPath.StartsWith($prefix)) { $isAllowed = $true; break }
-                } elseif ($resolvedPath -like "*$normAllowed*") {
-                    $isAllowed = $true
-                    break
-                }
-            }
-            if (-not $isAllowed) {
-                Write-Error "[VIOLATION: MUTATION_BOUNDARY_EXCEEDED] Path '$FilePath' is outside authorized allowed_paths in task contract."
-                exit 3
-            }
-        }
-    } catch {
-        Write-Error "[VIOLATION: CONTRACT_SCHEMA_INVALID] Could not parse task contract at '$TaskContractPath' (Fail-Closed): $_"
-        exit 4
-    }
+if (-not $isAllowed) {
+    $allowedSummary = ($contract.allowed_paths | ForEach-Object { [string]$_ }) -join ", "
+    Exit-GuardDeny -Code "VIOLATION: OUT_OF_CONTRACT_BOUNDARY" -Reason "Target '$relPath' is outside allowed_paths [$allowedSummary] of '$effectiveContractPath'." -CliExitCode 3 -JsonMode $jsonMode
 }
 
-Write-Host "[GUARD_PASS] Pre-tool guard passed for '$FilePath'."
-exit 0
+if (-not $jsonMode) {
+    Write-Host "[PRE_GUARD_PASS] Mutation authorized for '$relPath' (Action: $Action, Contract: $effectiveContractPath)"
+}
+Exit-GuardAllow -JsonMode $jsonMode
