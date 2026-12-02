@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT31",
-      "description": "Maintain DO-178C 6-section execution trace for WT-31",
-      "evidence_path": "docs/traces/TRACE_WT31.md",
+      "ac_id": "AC-TRACE-WT32",
+      "description": "Maintain DO-178C 6-section execution trace for WT-32",
+      "evidence_path": "docs/traces/TRACE_WT32.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT31.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-31"
+      "target_file": "docs/traces/TRACE_WT32.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-32"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT31",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-31",
+      "ac_id": "AC-DOCT-SSOT-WT32",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-32",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -20,8 +20,6 @@
   "allowed_paths": [
     "task_contract.json",
     "crates/nautilus-rust-harness/**",
-    ".agents/hooks/pre_tool_guard.ps1",
-    ".cloud-harness/hooks.json",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -29,38 +27,38 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT31",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-31",
-      "evidence_path": "docs/reports/audit_findings_wt31.json",
+      "ac_id": "AC-BEHAVIOR-WT32",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-32",
+      "evidence_path": "docs/reports/audit_findings_wt32.json",
       "evidence_sha256": null,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt31-class-a-execution-wiring",
-  "created_epoch_secs": 1796108881,
+  "branch_name": "feat/wt32-auto-defect-logging",
+  "created_epoch_secs": 1796176595,
   "forbidden_paths": [
     "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": ""
+    "nautilus-rust-harness": "UPDATED_AND_TESTED"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT31_CLASS_A_EXECUTION_WIRING.md",
+  "plan_path": "docs/plans/PLAN_WT32_AUTO_DEFECT_LOGGING.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1796108881,
+    "epoch_secs": 1796176595,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT31_CLASS_A_EXECUTION_WIRING.md",
+  "spec_path": "docs/specs/SPEC_WT32_AUTO_DEFECT_LOGGING.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-31",
-  "work_package_id": "WT-31",
-  "worktree": "wt31-class-a-execution-wiring",
+  "task_id": "WT-32",
+  "work_package_id": "WT-32",
+  "worktree": "wt32-auto-defect-logging",
   "wt_kind": "feature"
 }

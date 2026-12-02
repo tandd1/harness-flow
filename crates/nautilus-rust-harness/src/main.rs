@@ -4396,9 +4396,8 @@ pub fn execute_pipeline_ssot(
                 ));
             }
 
-            let defects = load_defect_registry(repo_root);
-            let wt_defects: Vec<&DefectRegistryEntry> =
-                defects.iter().filter(|d| d.wt_id == wt_id).collect();
+            let defects_pre = load_defect_registry(repo_root);
+            let wt_defects_count_pre = defects_pre.iter().filter(|d| d.wt_id == wt_id).count();
             let wt_lower_f = wt_id.to_ascii_lowercase().replace('-', "");
             let findings_path = if repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json")).exists() {
                 repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json"))
@@ -4416,12 +4415,20 @@ pub fn execute_pipeline_ssot(
                     universal_gates::audit_trace_honesty(
                         &trace_file_name,
                         &trace_text,
-                        wt_defects.len(),
+                        wt_defects_count_pre,
                         &f_rep,
                         &mut audit_errors,
                     );
                 }
             }
+
+            let wt_defects = sync_audit_defects_to_registry(
+                repo_root,
+                wt_id,
+                DefectAuditScope::GateAudit,
+                &[],
+                &audit_errors,
+            );
 
             let tier3_cnt = wt_records
                 .iter()
@@ -4444,9 +4451,10 @@ pub fn execute_pipeline_ssot(
             println!("================================================================================");
             println!("📊 BẢNG GIÁM SÁT TOÀN DIỆN CHO USER ({wt_id})");
             println!("================================================================================");
-            println!(
-                "1. [LỖI / DEFECTS ĐÃ GẶP]        : {} lỗi đã xử lý và ghi nhận",
-                wt_defects.len()
+            print_wt_defect_lines(
+                &wt_defects,
+                "1. [LỖI / DEFECTS ĐÃ GẶP]        ",
+                "lỗi đã xử lý và ghi nhận",
             );
             println!(
                 "2. [KIỂM THỬ DATABASE (DBTEST)]   : requires_db_test={} | dbtest_verified={}",
@@ -4477,6 +4485,7 @@ pub fn execute_pipeline_ssot(
                 std::process::exit(EXIT_AWAITING_OWNER_INPUT);
             }
 
+            states[card_idx].defects_logged = wt_defects.len();
             states[card_idx].lifecycle_state = "READY_FOR_OWNER_SIGN".to_string();
             save_worktree_states(repo_root, &states)?;
 
@@ -5395,6 +5404,152 @@ fn save_defect_registry(repo_root: &Path, entries: &[DefectRegistryEntry]) -> Re
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DefectAuditScope {
+    QualityAudit,
+    GateAudit,
+}
+
+impl DefectAuditScope {
+    fn root_cause_prefix(self) -> &'static str {
+        match self {
+            Self::QualityAudit => "Quality gate ",
+            Self::GateAudit => "Lifecycle gate ",
+        }
+    }
+}
+
+fn extract_bracket_rule_tag(err: &str) -> String {
+    if let Some(start) = err.find('[')
+        && let Some(end) = err[start + 1..].find(']')
+    {
+        return err[start + 1..start + 1 + end].trim().to_string();
+    }
+    "AUDIT_FAIL".to_string()
+}
+
+/// Auto-records failing quality/lifecycle gates into `defect_and_bug_registry.json` (`PENDING_FIX`)
+/// and transitions cleared gates within the same scope to `RESOLVED_ON_REVERIFY` when re-verified.
+fn sync_audit_defects_to_registry(
+    repo_root: &Path,
+    wt_id: &str,
+    scope: DefectAuditScope,
+    findings: &[universal_gates::AuditFinding],
+    extra_errors: &[String],
+) -> Vec<DefectRegistryEntry> {
+    let mut defects = load_defect_registry(repo_root);
+    let prefix = scope.root_cause_prefix();
+    let mut candidates: Vec<(String, String, String, String)> = Vec::new();
+
+    if scope == DefectAuditScope::QualityAudit {
+        for f in findings {
+            let is_actionable = f.severity == universal_gates::FindingSeverity::Blocked
+                || (f.severity == universal_gates::FindingSeverity::Unverified
+                    && f.waiver_ticket.is_none());
+            if is_actionable {
+                let sig = compute_fnv1a64_hex(
+                    format!("{wt_id}:AUTO:{}:{}", f.rule_id, f.location).as_bytes(),
+                );
+                candidates.push((
+                    sig,
+                    f.rule_id.clone(),
+                    f.location.clone(),
+                    format!("[{}] {}", f.rule_id, f.message),
+                ));
+            }
+        }
+    } else {
+        for err in extra_errors {
+            if err.starts_with("[AUDIT_FAIL: QUALITY_AUDIT]") {
+                continue;
+            }
+            let tag = extract_bracket_rule_tag(err);
+            let sig = compute_fnv1a64_hex(format!("{wt_id}:GATE:{tag}").as_bytes());
+            candidates.push((sig, tag, "close-prepare".to_string(), err.clone()));
+        }
+    }
+
+    let mut active_sigs = std::collections::BTreeSet::new();
+    let mut changed = false;
+
+    for (sig, rule_id, location, symptom) in candidates {
+        active_sigs.insert(sig.clone());
+        if let Some(existing) = defects
+            .iter_mut()
+            .find(|d| d.wt_id == wt_id && d.failure_signature_hash == sig)
+        {
+            if existing.fix_applied != "PENDING_FIX" {
+                existing.attempt_count += 1;
+                existing.fix_applied = "PENDING_FIX".to_string();
+                existing.symptom = symptom;
+                changed = true;
+            } else if existing.symptom != symptom {
+                existing.symptom = symptom;
+                changed = true;
+            }
+        } else {
+            defects.push(DefectRegistryEntry {
+                wt_id: wt_id.to_string(),
+                failure_signature_hash: sig,
+                attempt_count: 1,
+                symptom,
+                root_cause: format!("{prefix}`{rule_id}` failed at `{location}`."),
+                fix_applied: "PENDING_FIX".to_string(),
+                lesson_candidate: format!(
+                    "Resolve `{rule_id}` (`{location}`) and document in `TRACE` before `--close-prepare`."
+                ),
+            });
+            changed = true;
+        }
+    }
+
+    for d in &mut defects {
+        if d.wt_id == wt_id
+            && d.root_cause.starts_with(prefix)
+            && d.fix_applied == "PENDING_FIX"
+            && !active_sigs.contains(&d.failure_signature_hash)
+        {
+            d.fix_applied = format!(
+                "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `{wt_id}`)"
+            );
+            changed = true;
+        }
+    }
+
+    let wt_defects: Vec<DefectRegistryEntry> = defects
+        .iter()
+        .filter(|d| d.wt_id == wt_id)
+        .cloned()
+        .collect();
+
+    if changed {
+        let _ = save_defect_registry(repo_root, &defects);
+        let state_file = repo_root
+            .join("docs")
+            .join("reports")
+            .join("worktree_harness_state.json");
+        if state_file.exists()
+            && let Ok(mut states) = load_or_init_worktree_states(repo_root)
+            && let Some(card) = states.iter_mut().find(|c| c.wt_id == wt_id)
+        {
+            card.defects_logged = wt_defects.len();
+            let _ = save_worktree_states(repo_root, &states);
+        }
+    }
+
+    wt_defects
+}
+
+fn print_wt_defect_lines(wt_defects: &[DefectRegistryEntry], header_label: &str, count_suffix: &str) {
+    println!("{header_label}: {} {count_suffix}", wt_defects.len());
+    for d in wt_defects {
+        println!(
+            "   - [{}] Symptom: {} | Cause: {} | Fix: {}",
+            d.failure_signature_hash, d.symptom, d.root_cause, d.fix_applied
+        );
+    }
+}
+
 /// Auto-detects project ID based on repository root.
 pub fn auto_detect_project_id(repo_root: &Path) -> &'static str {
     let s = repo_root.to_string_lossy().to_lowercase();
@@ -6018,6 +6173,13 @@ pub fn execute_quality_audit_with_options(
     // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
     println!("\n[Lớp 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
     let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
+    let _ = sync_audit_defects_to_registry(
+        repo_root,
+        wt_id,
+        DefectAuditScope::QualityAudit,
+        &report.findings,
+        &[],
+    );
     println!(
         "  • Findings Ledger : reports/{wt_id}/audit_findings.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
         report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
@@ -7438,40 +7600,6 @@ fn handle_harness_lifecycle_commands(
             ));
         }
 
-        let defects = load_defect_registry(repo_root);
-        let wt_defects: Vec<&DefectRegistryEntry> =
-            defects.iter().filter(|d| d.wt_id == wt_id).collect();
-
-        println!("================================================================================");
-        println!("📊 BẢNG GIÁM SÁT LỖI, DBTEST, THAO TÁC LẶP, TỐC ĐỘ & HIỆU SUẤT TOKEN ({wt_id})");
-        println!("================================================================================");
-        println!(
-            "1. [LỖI / BUG SAI ĐÃ GẶP (DEFECTS)]       : {} lỗi đã ghi nhận",
-            wt_defects.len()
-        );
-        for d in &wt_defects {
-            println!(
-                "   - [{}] Symptom: {} | Fix: {}",
-                d.failure_signature_hash, d.symptom, d.fix_applied
-            );
-        }
-        println!(
-            "2. [KIỂM THỬ DATABASE CÔ LẬP (DBTEST)]    : requires_db_test={} | dbtest_verified={}",
-            card.requires_db_test, card.dbtest_verified
-        );
-        println!(
-            "3. [ĐỘ CHÍN CODE DO-178C (TIER-3 FILES)]  : {}/{} files đạt TIER_3_PRODUCTION_VERIFIED",
-            wt_records
-                .iter()
-                .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
-                .count(),
-            wt_records.len()
-        );
-        println!(
-            "4. [THAO TÁC LẶP & HIỆU SUẤT TOKEN]       : Batch Read <= 800 dòng | Shared Cargo Target Cache | Handover Brief Ready"
-        );
-        println!("================================================================================");
-
         let mut req_tests: Vec<String> = wt_records
             .iter()
             .filter_map(|r| r.protecting_test_target.split("::").nth(1))
@@ -7492,6 +7620,8 @@ fn handle_harness_lifecycle_commands(
             audit_errors.push(format!("[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed Quality Audit!"));
         }
 
+        let defects_pre = load_defect_registry(repo_root);
+        let wt_defects_count_pre = defects_pre.iter().filter(|d| d.wt_id == wt_id).count();
         let wt_lower_f = wt_id.to_ascii_lowercase().replace('-', "");
         let findings_path = if repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json")).exists() {
             repo_root.join("docs").join("reports").join(format!("audit_findings_{wt_lower_f}.json"))
@@ -7511,7 +7641,7 @@ fn handle_harness_lifecycle_commands(
                 universal_gates::audit_trace_honesty(
                     &trace_file_name,
                     &trace_text,
-                    wt_defects.len(),
+                    wt_defects_count_pre,
                     &f_rep,
                     &mut audit_errors,
                 );
@@ -7528,6 +7658,39 @@ fn handle_harness_lifecycle_commands(
             }
         }
 
+        let wt_defects = sync_audit_defects_to_registry(
+            repo_root,
+            &wt_id,
+            DefectAuditScope::GateAudit,
+            &[],
+            &audit_errors,
+        );
+
+        println!("================================================================================");
+        println!("📊 BẢNG GIÁM SÁT LỖI, DBTEST, THAO TÁC LẶP, TỐC ĐỘ & HIỆU SUẤT TOKEN ({wt_id})");
+        println!("================================================================================");
+        print_wt_defect_lines(
+            &wt_defects,
+            "1. [LỖI / BUG SAI ĐÃ GẶP (DEFECTS)]       ",
+            "lỗi đã ghi nhận",
+        );
+        println!(
+            "2. [KIỂM THỬ DATABASE CÔ LẬP (DBTEST)]    : requires_db_test={} | dbtest_verified={}",
+            card.requires_db_test, card.dbtest_verified
+        );
+        println!(
+            "3. [ĐỘ CHÍN CODE DO-178C (TIER-3 FILES)]  : {}/{} files đạt TIER_3_PRODUCTION_VERIFIED",
+            wt_records
+                .iter()
+                .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
+                .count(),
+            wt_records.len()
+        );
+        println!(
+            "4. [THAO TÁC LẶP & HIỆU SUẤT TOKEN]       : Batch Read <= 800 dòng | Shared Cargo Target Cache | Handover Brief Ready"
+        );
+        println!("================================================================================");
+
         if !audit_errors.is_empty() {
             eprintln!("🚨 [UNIVERSAL FAIL-CLOSED AUDIT FAILED FOR {wt_id}]:");
             for err in &audit_errors {
@@ -7537,6 +7700,7 @@ fn handle_harness_lifecycle_commands(
         }
 
         if let Some(c) = states.iter_mut().find(|c| c.wt_id == wt_id) {
+            c.defects_logged = wt_defects.len();
             c.lifecycle_state = "READY_FOR_OWNER_SIGN".to_string();
         }
         save_worktree_states(repo_root, &states)?;
@@ -9462,6 +9626,59 @@ async fn bad_fn() {
 
         let passed = execute_quality_audit(&tmp, "WT-91").expect("audit runs");
         assert!(!passed, "failing workspace test must block --audit-quality even with stale report");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_auto_defect_registry_records_pending_and_resolves_on_reverify() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_auto_defect_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(55)
+        ));
+        fs::create_dir_all(tmp.join("docs/reports")).unwrap();
+
+        let blocked = vec![universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Blocked,
+            rule_id: "LOCAL_CLIPPY_STRICT_FAILED".to_string(),
+            location: "Cargo.toml".to_string(),
+            message: "unused variable `x`".to_string(),
+            waiver_ticket: None,
+        }];
+        let logged = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-88",
+            DefectAuditScope::QualityAudit,
+            &blocked,
+            &[],
+        );
+        assert_eq!(logged.len(), 1);
+        assert_eq!(logged[0].fix_applied, "PENDING_FIX");
+        assert!(logged[0].symptom.contains("LOCAL_CLIPPY_STRICT_FAILED"));
+
+        // GateAudit run without active GateAudit errors must NOT prematurely resolve QualityAudit defect.
+        let still_pending = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-88",
+            DefectAuditScope::GateAudit,
+            &[],
+            &[],
+        );
+        assert_eq!(still_pending[0].fix_applied, "PENDING_FIX");
+
+        // Subsequent clean QualityAudit run transitions defect to RESOLVED_ON_REVERIFY while keeping record.
+        let resolved = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-88",
+            DefectAuditScope::QualityAudit,
+            &[],
+            &[],
+        );
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved[0].fix_applied.starts_with("RESOLVED_ON_REVERIFY"));
 
         let _ = fs::remove_dir_all(&tmp);
     }
