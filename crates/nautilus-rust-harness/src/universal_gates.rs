@@ -391,8 +391,8 @@ pub fn audit_trace_honesty(
         }
     }
 
-    let defects_section_lower = extract_markdown_section(trace_text, "## [DEFECTS_AND_BUGS_FIXED]")
-        .to_ascii_lowercase();
+    let defects_section = extract_markdown_section(trace_text, "## [DEFECTS_AND_BUGS_FIXED]");
+    let defects_section_lower = defects_section.to_ascii_lowercase();
     let claims_zero_defects = defects_section_lower.contains("zero defects")
         || defects_section_lower.contains("0 defects")
         || defects_section_lower.contains("no defects");
@@ -400,6 +400,30 @@ pub fn audit_trace_honesty(
         errors.push(format!(
             "[DISHONEST_TRACE_RECONCILIATION] `{trace_file_name}` claims zero defects while defect_registry={defects_logged_count} and blocked_findings={}.",
             findings_report.blocked_count
+        ));
+    }
+    let documented_defect_bullets = defects_section
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("<!--"))
+        .filter(|l| {
+            let lower = l.to_ascii_lowercase();
+            let body = lower
+                .trim_start_matches('-')
+                .trim_start_matches('*')
+                .trim();
+            !body.is_empty()
+                && body != "none"
+                && body != "none."
+                && body != "n/a"
+                && body != "0"
+                && !body.starts_with("none recorded")
+                && !body.contains("không có")
+        })
+        .count();
+    if defects_logged_count == 0 && !claims_zero_defects && documented_defect_bullets > 0 {
+        errors.push(format!(
+            "[DISHONEST_TRACE_RECONCILIATION] `{trace_file_name}` documents {documented_defect_bullets} defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing."
         ));
     }
 }
@@ -1986,6 +2010,33 @@ mod tests {
         assert!(trace_errs
             .iter()
             .any(|e| e.contains("DISHONEST_TRACE_RECONCILIATION")));
+
+        // 3. Reverse reconciliation: TRACE documents defects fixed while defect_registry == 0 must fail closed.
+        let mut reverse_errs = Vec::new();
+        audit_trace_honesty(
+            "TRACE_WTU2.md",
+            "## [DEFECTS_AND_BUGS_FIXED]\n- Fixed SQL query timeout by adding index.\n## [ACCOUNTABILITY_FOOTER]\n- SKIPPED: None\n- UNCHECKED: None\n",
+            0,
+            &rep_deferred,
+            &mut reverse_errs,
+        );
+        assert!(reverse_errs
+            .iter()
+            .any(|e| e.contains("DISHONEST_TRACE_RECONCILIATION")));
+
+        // 4. Genuine zero-defect WT with "- None recorded." and defects_logged_count == 0 passes.
+        let mut clean_errs = Vec::new();
+        audit_trace_honesty(
+            "TRACE_WTU3.md",
+            "## [DEFECTS_AND_BUGS_FIXED]\n- None recorded.\n## [ACCOUNTABILITY_FOOTER]\n- SKIPPED: Deferred UI\n- UNCHECKED: None\n",
+            0,
+            &rep_deferred,
+            &mut clean_errs,
+        );
+        assert!(
+            clean_errs.is_empty(),
+            "clean zero-defect trace should pass, got: {clean_errs:?}"
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }
