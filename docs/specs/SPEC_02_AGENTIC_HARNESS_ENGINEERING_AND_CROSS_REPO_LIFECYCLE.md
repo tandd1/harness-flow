@@ -11,7 +11,7 @@
   - [`docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)
   - [`docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md`](file:///D:/harness-flow/docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md)
   - [`docs/traces/ENGINEERING_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md)
-  - [`docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md`](file:///D:/harness-flow/docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md)
+  - [`docs/traces/HARNESS_OS_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/HARNESS_OS_LESSONS_LEDGER.md)
 
 ---
 

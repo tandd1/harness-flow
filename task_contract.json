@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT32",
-      "description": "Maintain DO-178C 6-section execution trace for WT-32",
-      "evidence_path": "docs/traces/TRACE_WT32.md",
+      "ac_id": "AC-TRACE-WT33",
+      "description": "Maintain DO-178C 6-section execution trace for WT-33",
+      "evidence_path": "docs/traces/TRACE_WT33.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT32.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-32"
+      "target_file": "docs/traces/TRACE_WT33.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-33"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT32",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-32",
+      "ac_id": "AC-DOCT-SSOT-WT33",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-33",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -20,6 +20,9 @@
   "allowed_paths": [
     "task_contract.json",
     "crates/nautilus-rust-harness/**",
+    "rustfmt.toml",
+    ".github/workflows/harness_flow_ci.yml",
+    "configs/**",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -27,38 +30,38 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT32",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-32",
-      "evidence_path": "docs/reports/audit_findings_wt32.json",
+      "ac_id": "AC-BEHAVIOR-WT33",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-33",
+      "evidence_path": "docs/reports/audit_findings_wt33.json",
       "evidence_sha256": null,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt32-auto-defect-logging",
-  "created_epoch_secs": 1796176595,
+  "branch_name": "feat/wt33-harness-cross-audit-and-3layer-remediation",
+  "created_epoch_secs": 1796178908,
   "forbidden_paths": [
     "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "UPDATED_AND_TESTED"
+    "nautilus-rust-harness": ""
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT32_AUTO_DEFECT_LOGGING.md",
+  "plan_path": "docs/plans/PLAN_WT33_HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1796176595,
+    "epoch_secs": 1796178908,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT32_AUTO_DEFECT_LOGGING.md",
+  "spec_path": "docs/specs/SPEC_WT33_HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-32",
-  "work_package_id": "WT-32",
-  "worktree": "wt32-auto-defect-logging",
+  "task_id": "WT-33",
+  "work_package_id": "WT-33",
+  "worktree": "wt33-harness-cross-audit-and-3layer-remediation",
   "wt_kind": "feature"
 }

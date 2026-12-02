@@ -324,7 +324,9 @@ fn semantic_sigil_svg(kind: &str, x: f64, y: f64) -> String {
         "cloud" => {
             r#"<path d="M5.2 12.2h6.1a2.7 2.7 0 0 0 .4-5.38A3.8 3.8 0 0 0 4.4 5.6a3.1 3.1 0 0 0 .8 6.6Z"/>"#
         }
-        _ => r#"<rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>"#,
+        _ => {
+            r#"<rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/><path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>"#
+        }
     };
     format!(
         r#"          <g aria-hidden="true" data-semantic-sigil="{kind}" class="semantic-sigil s-{kind}" transform="translate({tx:.1} {ty:.1}) scale(0.6875)">{inner}</g>"#
@@ -434,7 +436,9 @@ fn build_orthogonal_edge_svg(
         let y1 = fy + fh;
         let x2 = tx;
         let y2 = t_cy;
-        let r = 8.0_f64.min((y2 - y1).abs() / 2.0).min((x2 - x1).abs() / 2.0);
+        let r = 8.0_f64
+            .min((y2 - y1).abs() / 2.0)
+            .min((x2 - x1).abs() / 2.0);
         if (x2 - x1).abs() < 10.0 {
             (
                 format!("{x1:.1},{y1:.1};{t_cx:.1},{ty:.1}"),
@@ -446,7 +450,9 @@ fn build_orthogonal_edge_svg(
             let x_turn = x1 + r;
             (
                 format!("{x1:.1},{y1:.1};{x1:.1},{y2:.1};{x2:.1},{y2:.1}"),
-                format!("M {x1:.1} {y1:.1} L {x1:.1} {y_turn:.1} Q {x1:.1} {y2:.1} {x_turn:.1} {y2:.1} L {x2:.1} {y2:.1}"),
+                format!(
+                    "M {x1:.1} {y1:.1} L {x1:.1} {y_turn:.1} Q {x1:.1} {y2:.1} {x_turn:.1} {y2:.1} L {x2:.1} {y2:.1}"
+                ),
                 (x1 + 32.0, (y1 + y2) / 2.0),
             )
         }
@@ -460,7 +466,9 @@ fn build_orthogonal_edge_svg(
         let y_turn = y1 - r;
         (
             format!("{x1:.1},{y1:.1};{x2:.1},{y1:.1};{x2:.1},{y2:.1}"),
-            format!("M {x1:.1} {y1:.1} L {x_turn:.1} {y1:.1} Q {x2:.1} {y1:.1} {x2:.1} {y_turn:.1} L {x2:.1} {y2:.1}"),
+            format!(
+                "M {x1:.1} {y1:.1} L {x_turn:.1} {y1:.1} Q {x2:.1} {y1:.1} {x2:.1} {y_turn:.1} L {x2:.1} {y2:.1}"
+            ),
             ((x1 + x2) / 2.0, y1 - 10.0),
         )
     } else {
@@ -471,7 +479,9 @@ fn build_orthogonal_edge_svg(
         let mid_x = (x1 + x2) / 2.0;
         (
             format!("{x1:.1},{y1:.1};{mid_x:.1},{y1:.1};{mid_x:.1},{y2:.1};{x2:.1},{y2:.1}"),
-            format!("M {x1:.1} {y1:.1} L {mid_x:.1} {y1:.1} L {mid_x:.1} {y2:.1} L {x2:.1} {y2:.1}"),
+            format!(
+                "M {x1:.1} {y1:.1} L {mid_x:.1} {y1:.1} L {mid_x:.1} {y2:.1} L {x2:.1} {y2:.1}"
+            ),
             (mid_x, (y1 + y2) / 2.0 - 8.0),
         )
     };
@@ -517,7 +527,12 @@ fn build_orthogonal_edge_svg(
     (path_svg, label_svg)
 }
 
-fn build_view_switcher_html(active_file: &str, delta: &ArchitectureDeltaSummary, tier3: usize, total: usize) -> String {
+fn build_view_switcher_html(
+    active_file: &str,
+    delta: &ArchitectureDeltaSummary,
+    tier3: usize,
+    total: usize,
+) -> String {
     let views = [
         (
             "living_architecture_interactive.html",
@@ -576,7 +591,8 @@ fn assemble_archify_document(
     tier3_count: usize,
     total_files: usize,
 ) -> String {
-    let evidence_json = serde_json::to_string(evidence_payload).unwrap_or_else(|_| "{}".to_string());
+    let evidence_json =
+        serde_json::to_string(evidence_payload).unwrap_or_else(|_| "{}".to_string());
     let switcher = build_view_switcher_html(active_file, delta, tier3_count, total_files);
 
     let raw_prefix = ARCHIFY_RUNTIME_PREFIX.replace("\r\n", "\n");
@@ -671,7 +687,8 @@ fn build_side_cards_html(
         ));
     }
     if ledger_items.is_empty() {
-        ledger_items.push_str("<li>All completed Phases/Tasks synchronized with 0 broken links.</li>");
+        ledger_items
+            .push_str("<li>All completed Phases/Tasks synchronized with 0 broken links.</li>");
     }
 
     format!(
@@ -823,7 +840,11 @@ pub fn render_archify_interactive_html(
             tag: "fail-closed guard",
             context: "EX / 4 Fail-Closed Risk Gates › Phase 2: 7-Step Alpha & Kelly",
             step: 6,
-            file_patterns: &["risk_gate01", "risk_gate02", "module-e-risk-recon/src/lib.rs"],
+            file_patterns: &[
+                "risk_gate01",
+                "risk_gate02",
+                "module-e-risk-recon/src/lib.rs",
+            ],
         },
         WorkflowNodeSpec {
             id: "risk03_04",
@@ -1089,7 +1110,11 @@ pub fn render_archify_interactive_html(
 
         let mut matched_sources = Vec::new();
         for r in rust_records {
-            if spec.file_patterns.iter().any(|pat| r.rel_path.contains(pat)) {
+            if spec
+                .file_patterns
+                .iter()
+                .any(|pat| r.rel_path.contains(pat))
+            {
                 let short_file = r.rel_path.rsplit('/').next().unwrap_or(&r.rel_path);
                 matched_sources.push(SourceEvidenceEntry {
                     label: format!(
@@ -1269,12 +1294,36 @@ pub fn render_archify_6pillars_html(
         .count();
 
     let pillars = [
-        ("P1_DATABASE_SCHEMA_AND_STORAGE", "01 / P1: Database Schema & Storage", "database"),
-        ("P2_DOMAIN_MODELS_AND_STATE_MACHINES", "02 / P2: Domain Models & FSMs", "frontend"),
-        ("P3_STRATEGY_AND_GATE_LOGIC", "03 / P3: Strategy & 7-Step Gate Logic", "backend"),
-        ("P4_API_CONTRACTS_AND_REDIS_EVENTS", "04 / P4: Redis Streams & Telemetry", "messagebus"),
-        ("P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES", "EX / P5: Fail-Closed Risk & Reconciler", "security"),
-        ("P6_RUNTIME_CONTAINERS_AND_WORKERS", "06 / P6: Runtime Node & Workers", "cloud"),
+        (
+            "P1_DATABASE_SCHEMA_AND_STORAGE",
+            "01 / P1: Database Schema & Storage",
+            "database",
+        ),
+        (
+            "P2_DOMAIN_MODELS_AND_STATE_MACHINES",
+            "02 / P2: Domain Models & FSMs",
+            "frontend",
+        ),
+        (
+            "P3_STRATEGY_AND_GATE_LOGIC",
+            "03 / P3: Strategy & 7-Step Gate Logic",
+            "backend",
+        ),
+        (
+            "P4_API_CONTRACTS_AND_REDIS_EVENTS",
+            "04 / P4: Redis Streams & Telemetry",
+            "messagebus",
+        ),
+        (
+            "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
+            "EX / P5: Fail-Closed Risk & Reconciler",
+            "security",
+        ),
+        (
+            "P6_RUNTIME_CONTAINERS_AND_WORKERS",
+            "06 / P6: Runtime Node & Workers",
+            "cloud",
+        ),
     ];
 
     let mut lane_records: Vec<Vec<&RustFileDoctRecord>> = vec![Vec::new(); pillars.len()];
@@ -1343,7 +1392,11 @@ pub fn render_archify_6pillars_html(
                 "{}L · {}G · {}A",
                 r.executable_code_lines, r.safety_guard_count, r.test_assertion_count
             );
-            let tag = r.maturity_tier.replace("_PRODUCTION_VERIFIED", "").replace("_PORTED_LOGIC", "").replace("_SKELETON_BASELINE", "");
+            let tag = r
+                .maturity_tier
+                .replace("_PRODUCTION_VERIFIED", "")
+                .replace("_PORTED_LOGIC", "")
+                .replace("_SKELETON_BASELINE", "");
             node_rects.insert((p_idx, idx), (node_id.clone(), (nx, ny, node_w, node_h)));
 
             nodes_svg.push_str(&render_svg_node(
@@ -1470,7 +1523,10 @@ pub fn render_archify_6pillars_html(
 
     let cards_markup = build_side_cards_html(repository_id, delta, ledger_entries, links_verified);
     assemble_archify_document(
-        &format!("{repository_id} — 6-Pillar System Architecture ({} Modules)", rust_records.len()),
+        &format!(
+            "{repository_id} — 6-Pillar System Architecture ({} Modules)",
+            rust_records.len()
+        ),
         "living_architecture_6pillars.html",
         &svg_markup,
         &cards_markup,
@@ -1497,21 +1553,171 @@ pub fn render_archify_dataflow_html(
         .count();
 
     let df_nodes = [
-        ("cfg_symbols", 0usize, 0usize, "frontend", "configs/symbols/", "3 JSON symbol specs", "L4_JSON_WIRE", 0usize, "configs/symbols/v7_symbols.json"),
-        ("cfg_gates", 0, 1, "frontend", "configs/gates/", "3 JSON/YAML gate bounds", "L4_JSON_WIRE", 0, "configs/gates/v7_8gate_Thresholds.json"),
-        ("cfg_calib", 0, 2, "frontend", "configs/calibration/", "3 calibration tables", "L4_JSON_WIRE", 1, "configs/calibration/kelly_lookup_table.json"),
-        ("cfg_univ", 0, 3, "security", "configs/universe/", "3 risk & cost limits", "L5_FAIL_CLOSED", 1, "configs/universe/risk_guard_limits.json"),
-        ("cfg_telem", 0, 4, "messagebus", "configs/telemetry/", "2 Redis & Telegram", "L4_JSON_WIRE", 2, "configs/telemetry/redis_stream_topics.json"),
-        ("crate_a", 1, 0, "database", "module-a-data-plane", "Parquet + WAL + SQL", "WT-2 TIER_3", 1, "crates/module-a-data-plane/src/lib.rs"),
-        ("crate_b", 1, 1, "backend", "module-b-strategy", "7-Step Alpha + Exit", "WT-3 TIER_3", 2, "crates/module-b-strategy-core/src/lib.rs"),
-        ("crate_c", 1, 2, "cloud", "module-c-learning", "Walk-Forward + HSM8", "WT-4 TIER_3", 2, "crates/module-c-learning-loop/src/lib.rs"),
-        ("crate_e", 1, 3, "security", "module-e-risk-recon", "4 Shields + Reconcile", "WT-6 ACTIVE", 3, "crates/module-e-risk-recon/src/lib.rs"),
-        ("crate_d", 1, 4, "messagebus", "module-d-telemetry", "Redis XADD + OBI", "WT-5 TIER_3", 3, "crates/module-d-telemetry/src/lib.rs"),
-        ("sql_01", 2, 0, "database", "01_core_trading.sql", "Postgres :5442 orders", "L3_DB_SCHEMA", 3, "sql/postgres_trading/01_core_trading_schema.sql"),
-        ("sql_02", 2, 1, "database", "02_reconciliation.sql", "Postgres :5442 audit", "L3_DB_SCHEMA", 4, "sql/postgres_trading/02_reconciliation_and_audit.sql"),
-        ("sql_03", 2, 2, "database", "03_hsm8_learning.sql", "Postgres :5442 regret", "L3_DB_SCHEMA", 4, "sql/postgres_trading/03_hsm8_learning_loop.sql"),
-        ("sql_ts1", 2, 3, "database", "01_ticks_hyper.sql", "Timescale :5443 L1/L2", "L3_DB_SCHEMA", 4, "sql/timescale_ticks/01_market_ticks_hypertable.sql"),
-        ("sql_ts2", 2, 4, "database", "02_obi_micro.sql", "Timescale :5443 OBI", "L3_DB_SCHEMA", 5, "sql/timescale_ticks/02_microstructure_obi_features.sql"),
+        (
+            "cfg_symbols",
+            0usize,
+            0usize,
+            "frontend",
+            "configs/symbols/",
+            "3 JSON symbol specs",
+            "L4_JSON_WIRE",
+            0usize,
+            "configs/symbols/v7_symbols.json",
+        ),
+        (
+            "cfg_gates",
+            0,
+            1,
+            "frontend",
+            "configs/gates/",
+            "3 JSON/YAML gate bounds",
+            "L4_JSON_WIRE",
+            0,
+            "configs/gates/v7_8gate_Thresholds.json",
+        ),
+        (
+            "cfg_calib",
+            0,
+            2,
+            "frontend",
+            "configs/calibration/",
+            "3 calibration tables",
+            "L4_JSON_WIRE",
+            1,
+            "configs/calibration/kelly_lookup_table.json",
+        ),
+        (
+            "cfg_univ",
+            0,
+            3,
+            "security",
+            "configs/universe/",
+            "3 risk & cost limits",
+            "L5_FAIL_CLOSED",
+            1,
+            "configs/universe/risk_guard_limits.json",
+        ),
+        (
+            "cfg_telem",
+            0,
+            4,
+            "messagebus",
+            "configs/telemetry/",
+            "2 Redis & Telegram",
+            "L4_JSON_WIRE",
+            2,
+            "configs/telemetry/redis_stream_topics.json",
+        ),
+        (
+            "crate_a",
+            1,
+            0,
+            "database",
+            "module-a-data-plane",
+            "Parquet + WAL + SQL",
+            "WT-2 TIER_3",
+            1,
+            "crates/module-a-data-plane/src/lib.rs",
+        ),
+        (
+            "crate_b",
+            1,
+            1,
+            "backend",
+            "module-b-strategy",
+            "7-Step Alpha + Exit",
+            "WT-3 TIER_3",
+            2,
+            "crates/module-b-strategy-core/src/lib.rs",
+        ),
+        (
+            "crate_c",
+            1,
+            2,
+            "cloud",
+            "module-c-learning",
+            "Walk-Forward + HSM8",
+            "WT-4 TIER_3",
+            2,
+            "crates/module-c-learning-loop/src/lib.rs",
+        ),
+        (
+            "crate_e",
+            1,
+            3,
+            "security",
+            "module-e-risk-recon",
+            "4 Shields + Reconcile",
+            "WT-6 ACTIVE",
+            3,
+            "crates/module-e-risk-recon/src/lib.rs",
+        ),
+        (
+            "crate_d",
+            1,
+            4,
+            "messagebus",
+            "module-d-telemetry",
+            "Redis XADD + OBI",
+            "WT-5 TIER_3",
+            3,
+            "crates/module-d-telemetry/src/lib.rs",
+        ),
+        (
+            "sql_01",
+            2,
+            0,
+            "database",
+            "01_core_trading.sql",
+            "Postgres :5442 orders",
+            "L3_DB_SCHEMA",
+            3,
+            "sql/postgres_trading/01_core_trading_schema.sql",
+        ),
+        (
+            "sql_02",
+            2,
+            1,
+            "database",
+            "02_reconciliation.sql",
+            "Postgres :5442 audit",
+            "L3_DB_SCHEMA",
+            4,
+            "sql/postgres_trading/02_reconciliation_and_audit.sql",
+        ),
+        (
+            "sql_03",
+            2,
+            2,
+            "database",
+            "03_hsm8_learning.sql",
+            "Postgres :5442 regret",
+            "L3_DB_SCHEMA",
+            4,
+            "sql/postgres_trading/03_hsm8_learning_loop.sql",
+        ),
+        (
+            "sql_ts1",
+            2,
+            3,
+            "database",
+            "01_ticks_hyper.sql",
+            "Timescale :5443 L1/L2",
+            "L3_DB_SCHEMA",
+            4,
+            "sql/timescale_ticks/01_market_ticks_hypertable.sql",
+        ),
+        (
+            "sql_ts2",
+            2,
+            4,
+            "database",
+            "02_obi_micro.sql",
+            "Timescale :5443 OBI",
+            "L3_DB_SCHEMA",
+            5,
+            "sql/timescale_ticks/02_microstructure_obi_features.sql",
+        ),
     ];
 
     let lane_y = [56.0_f64, 198.0, 340.0];
@@ -1671,7 +1877,10 @@ pub fn sync_archify_interactive_atlas(
         &ledger_entries,
         links_verified,
     );
-    fs::write(reports_dir.join("living_architecture_interactive.html"), wf_html)?;
+    fs::write(
+        reports_dir.join("living_architecture_interactive.html"),
+        wf_html,
+    )?;
 
     let pillars_html = render_archify_6pillars_html(
         repo_root,
@@ -1681,7 +1890,10 @@ pub fn sync_archify_interactive_atlas(
         &ledger_entries,
         links_verified,
     );
-    fs::write(reports_dir.join("living_architecture_6pillars.html"), pillars_html)?;
+    fs::write(
+        reports_dir.join("living_architecture_6pillars.html"),
+        pillars_html,
+    )?;
 
     let df_html = render_archify_dataflow_html(
         repo_root,
@@ -1691,7 +1903,10 @@ pub fn sync_archify_interactive_atlas(
         &ledger_entries,
         links_verified,
     );
-    fs::write(reports_dir.join("living_architecture_dataflow.html"), df_html)?;
+    fs::write(
+        reports_dir.join("living_architecture_dataflow.html"),
+        df_html,
+    )?;
 
     if links_verified > 0 || !snapshot_path.exists() {
         let mut modules = BTreeMap::new();
@@ -1761,8 +1976,14 @@ mod tests {
 
         let mut tags = BTreeMap::new();
         tags.insert("@module".to_string(), "MODULE_B_STRATEGY_CORE".to_string());
-        tags.insert("@pillar".to_string(), "P3_STRATEGY_AND_GATE_LOGIC".to_string());
-        tags.insert("@python_origin".to_string(), "strategies/v7/gates/kelly_sizing.py".to_string());
+        tags.insert(
+            "@pillar".to_string(),
+            "P3_STRATEGY_AND_GATE_LOGIC".to_string(),
+        );
+        tags.insert(
+            "@python_origin".to_string(),
+            "strategies/v7/gates/kelly_sizing.py".to_string(),
+        );
 
         let curr_records = vec![RustFileDoctRecord {
             rel_path: "crates/module-b-strategy-core/src/shared_step03_kelly_sizing_gate.rs"

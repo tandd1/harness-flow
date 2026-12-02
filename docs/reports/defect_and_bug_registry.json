@@ -1,0 +1,209 @@
+[
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "c0d2c38f6af0cf07",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `.agents/hooks/pre_tool_guard.ps1` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `.agents/hooks/pre_tool_guard.ps1`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`.agents/hooks/pre_tool_guard.ps1`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "0243ab0fb45b570a",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `.cloud-harness/hooks.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `.cloud-harness/hooks.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`.cloud-harness/hooks.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "9e38a5529618ae0d",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `Cargo.toml` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `Cargo.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "0dc3e2b1596613f4",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/nautilus-rust-harness.exe`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "885590b1fe029943",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "b751ac08e51c25a1",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/runtime_manifest.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "b01d2acfd888bb77",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/nautilus-rust-harness.exe`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "4115631410e1595a",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "3c3d44e3bda69cde",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/runtime_manifest.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "de73db0077de536e",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/nautilus-rust-harness.exe`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "8c1550146fa4cc31",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "f984ae11f0677fab",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/runtime_manifest.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "c4c6c096288aee79",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/nautilus-rust-harness.exe`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "73219897ff33e308",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "ec089f32bbb23868",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/runtime_manifest.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "dbfe14c76ce6fb38",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/nautilus-rust-harness.exe`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "202fe59219111307",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "a318ad3426e87965",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/runtime_manifest.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "979775b9cb058fab",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/nautilus-rust-harness.exe`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "349e56087f76efee",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "45c446cbc6632f62",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/runtime_manifest.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "c6e403c8b53d5cfc",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `clippy.toml` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `clippy.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`clippy.toml`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-33",
+    "failure_signature_hash": "5eb2411756caa7ee",
+    "attempt_count": 1,
+    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `harness/config/rust_runtime_registry.json` is outside `task_contract.json.allowed_paths`.",
+    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `harness/config/rust_runtime_registry.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`harness/config/rust_runtime_registry.json`) and document in `TRACE` before `--close-prepare`."
+  }
+]

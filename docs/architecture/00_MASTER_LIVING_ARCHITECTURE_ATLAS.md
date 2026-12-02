@@ -8,7 +8,7 @@
   3. [`docs/plans/`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md) — Kế hoạch thực thi & Lộ trình (`PLAN_01`, `PLAN_02`, [`PLAN_03`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)).
   4. [`docs/decisions/`](file:///D:/harness-flow/docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md) — Quyết định kiến trúc (`ADR_001`).
   5. [`docs/traces/`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md) — Sổ cái Bài học Kỹ thuật (`HSM8 Learning Loop Ledger`) & Nhật ký nghiệm thu (`TRACE_*`).
-  6. [`docs/reports/`](file:///D:/harness-flow/docs/reports/harness_doct_sync_status.json) — Báo cáo kiểm toán tự động bằng máy.
+  6. [`docs/reports/`](file:///D:/harness-flow/docs/reports/migration_audit_summary.json) — Báo cáo kiểm toán tự động bằng máy.
 
 ---
 

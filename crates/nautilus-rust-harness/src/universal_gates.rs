@@ -408,10 +408,7 @@ pub fn audit_trace_honesty(
         .filter(|l| !l.is_empty() && !l.starts_with("<!--"))
         .filter(|l| {
             let lower = l.to_ascii_lowercase();
-            let body = lower
-                .trim_start_matches('-')
-                .trim_start_matches('*')
-                .trim();
+            let body = lower.trim_start_matches('-').trim_start_matches('*').trim();
             !body.is_empty()
                 && body != "none"
                 && body != "none."
@@ -472,10 +469,12 @@ pub fn resolve_git_branch_base(repo_root: &Path) -> Option<String> {
             .and_then(|o| String::from_utf8(o.stdout).ok())
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        if let Some(oid) = base_oid
-            && oid != head_oid
-        {
-            return Some(oid);
+        if let Some(oid) = base_oid {
+            if oid != head_oid {
+                return Some(oid);
+            }
+            // Local/primary base ref exists and equals HEAD (0 branch commits yet); do not fall back to a stale remote ref.
+            return None;
         }
     }
     None
@@ -795,7 +794,10 @@ pub fn run_pure_rust_clippy_dead_code_audit(
             let stdout_str = String::from_utf8_lossy(&o.stdout);
             let diags = parse_clippy_json_messages(&stdout_str);
             evaluate_clippy_diagnostics_against_diff(&diags, added_lines, untracked_rs, findings);
-            if !o.status.success() && !findings.iter().any(|f| f.severity == FindingSeverity::Blocked)
+            if !o.status.success()
+                && !findings
+                    .iter()
+                    .any(|f| f.severity == FindingSeverity::Blocked)
             {
                 let stderr_tail: String = String::from_utf8_lossy(&o.stderr)
                     .lines()
@@ -934,8 +936,8 @@ pub fn run_pure_rust_scope_and_blast_guard(
     }
 
     let raw_contract = fs::read_to_string(&contract_path)?;
-    let val: serde_json::Value = serde_json::from_str(&raw_contract)
-        .context("Invalid JSON in task_contract.json")?;
+    let val: serde_json::Value =
+        serde_json::from_str(&raw_contract).context("Invalid JSON in task_contract.json")?;
     let allowed: Vec<String> = val
         .get("allowed_paths")
         .and_then(|v| v.as_array())
@@ -965,7 +967,8 @@ pub fn run_pure_rust_scope_and_blast_guard(
         }
         // Validate strictly against forbidden_paths and allowed_paths.
         let is_forbidden = forbidden.iter().any(|pat| path_matches_glob(rel, pat));
-        let is_allowed = allowed.is_empty() || allowed.iter().any(|pat| path_matches_glob(rel, pat));
+        let is_allowed =
+            allowed.is_empty() || allowed.iter().any(|pat| path_matches_glob(rel, pat));
 
         if is_forbidden {
             scope_violations += 1;
@@ -1034,7 +1037,9 @@ pub fn run_pure_rust_scope_and_blast_guard(
 }
 
 /// Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`.
-pub fn load_repo_invariant_manifest(repo_root: &Path) -> Result<Option<(PathBuf, HarnessInvariantManifest)>> {
+pub fn load_repo_invariant_manifest(
+    repo_root: &Path,
+) -> Result<Option<(PathBuf, HarnessInvariantManifest)>> {
     for rel in [
         "configs/gates/harness_invariants.json",
         "harness_invariants.json",
@@ -1096,7 +1101,11 @@ pub fn evaluate_invariant_manifest(
     let mut sql_files = Vec::new();
     collect_ext_files(&repo_root.join("sql"), &["sql"], &mut sql_files);
     let mut cfg_files = Vec::new();
-    collect_ext_files(&repo_root.join("configs"), &["json", "yaml", "yml"], &mut cfg_files);
+    collect_ext_files(
+        &repo_root.join("configs"),
+        &["json", "yaml", "yml"],
+        &mut cfg_files,
+    );
 
     let mut violation_count = 0usize;
 
@@ -1144,7 +1153,10 @@ pub fn evaluate_invariant_manifest(
                     continue;
                 }
                 if !rule.contains_all_tokens.is_empty()
-                    && rule.contains_all_tokens.iter().all(|tok| line.contains(tok))
+                    && rule
+                        .contains_all_tokens
+                        .iter()
+                        .all(|tok| line.contains(tok))
                 {
                     violation_count += 1;
                     let sev = if rule.severity.eq_ignore_ascii_case("DEGRADED") {
@@ -1286,8 +1298,14 @@ pub fn evaluate_invariant_manifest(
                 && let Some(map_obj) = json_val.get(map_key).and_then(|v| v.as_object())
             {
                 let strip_p = bound.strip_prefix_in_override.as_deref().unwrap_or("");
-                let ov_lhs = bound.lhs_key.strip_prefix(strip_p).unwrap_or(&bound.lhs_key);
-                let ov_rhs = bound.rhs_key.strip_prefix(strip_p).unwrap_or(&bound.rhs_key);
+                let ov_lhs = bound
+                    .lhs_key
+                    .strip_prefix(strip_p)
+                    .unwrap_or(&bound.lhs_key);
+                let ov_rhs = bound
+                    .rhs_key
+                    .strip_prefix(strip_p)
+                    .unwrap_or(&bound.rhs_key);
                 for (entry_key, entry_val) in map_obj {
                     check_obj(
                         entry_val,
@@ -1377,7 +1395,11 @@ pub fn discover_workspace_binaries(repo_root: &Path) -> Vec<(String, String)> {
                 in_members = false;
                 continue;
             }
-            let cleaned = t.trim_matches(',').trim().trim_matches('"').trim_matches('\'');
+            let cleaned = t
+                .trim_matches(',')
+                .trim()
+                .trim_matches('"')
+                .trim_matches('\'');
             if !cleaned.is_empty() && !cleaned.starts_with('#') {
                 crate_dirs.push(repo_root.join(cleaned));
             }
@@ -1408,10 +1430,7 @@ pub fn discover_workspace_binaries(repo_root: &Path) -> Vec<(String, String)> {
                 if p.extension().and_then(|x| x.to_str()) == Some("rs")
                     && let Some(stem) = p.file_stem().and_then(|s| s.to_str())
                 {
-                    bins.push((
-                        stem.to_string(),
-                        format!("{rel_crate}/src/bin/{stem}.rs"),
-                    ));
+                    bins.push((stem.to_string(), format!("{rel_crate}/src/bin/{stem}.rs")));
                 }
             }
         }
@@ -1486,6 +1505,123 @@ pub fn audit_multi_binary_impact_matrix(
     }
 }
 
+/// Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).
+pub fn count_identifier_occurrences(haystack: &str, ident: &str) -> usize {
+    if ident.is_empty() {
+        return 0;
+    }
+    let bytes = haystack.as_bytes();
+    let ident_len = ident.len();
+    let is_ident_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut count = 0usize;
+    let mut search_from = 0usize;
+    while let Some(rel_idx) = haystack[search_from..].find(ident) {
+        let abs_idx = search_from + rel_idx;
+        let left_ok = abs_idx == 0 || !is_ident_byte(bytes[abs_idx - 1]);
+        let end_idx = abs_idx + ident_len;
+        let right_ok = end_idx == bytes.len() || !is_ident_byte(bytes[end_idx]);
+        if left_ok && right_ok {
+            count += 1;
+        }
+        search_from = abs_idx + ident_len;
+    }
+    count
+}
+
+/// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` short SHA and reports `.codegraph/` presence.
+pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
+    let main_root = if repo_root
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        == Some(".worktrees")
+    {
+        repo_root
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or(repo_root)
+    } else {
+        repo_root
+    };
+    let has_codegraph =
+        repo_root.join(".codegraph").is_dir() || main_root.join(".codegraph").is_dir();
+    let local_report = repo_root.join("graphify-out").join("GRAPH_REPORT.md");
+    let report_path = if local_report.exists() {
+        local_report
+    } else {
+        main_root.join("graphify-out").join("GRAPH_REPORT.md")
+    };
+    if !report_path.exists() {
+        return (
+            true,
+            format!(
+                "Graphify report absent (codegraph_indexed={has_codegraph}); freshness check skipped."
+            ),
+        );
+    }
+    let Ok(report_raw) = fs::read_to_string(&report_path) else {
+        return (
+            false,
+            "Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
+        );
+    };
+    let built_commit = report_raw
+        .lines()
+        .find_map(|line| {
+            let trimmed = line.trim();
+            trimmed
+                .strip_prefix("- Built from commit:")
+                .map(|rest| rest.trim().trim_matches('`').to_string())
+        })
+        .unwrap_or_default();
+    if built_commit.is_empty() {
+        return (
+            false,
+            "graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
+                .to_string(),
+        );
+    }
+
+    let head_short = Command::new("git")
+        .args([
+            "-C",
+            repo_root.to_str().unwrap_or("."),
+            "rev-parse",
+            "--short",
+            "HEAD",
+        ])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+    if head_short.is_empty() {
+        return (
+            true,
+            format!(
+                "Graphify built at `{built_commit}` (HEAD unavailable; codegraph={has_codegraph})."
+            ),
+        );
+    }
+    let is_fresh = built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit);
+    if is_fresh {
+        (
+            true,
+            format!(
+                "Graphify `{built_commit}` matches HEAD `{head_short}` (codegraph={has_codegraph})."
+            ),
+        )
+    } else {
+        (
+            false,
+            format!(
+                "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
+            ),
+        )
+    }
+}
+
 /// Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).
 pub fn audit_unwired_new_pub_symbols(
     repo_root: &Path,
@@ -1557,7 +1693,7 @@ pub fn audit_unwired_new_pub_symbols(
     for (def_rel, ln, sym) in new_candidates {
         let mut total_occurrences = 0usize;
         for (_, body) in &prod_corpus {
-            total_occurrences += body.match_indices(&sym).count();
+            total_occurrences += count_identifier_occurrences(body, &sym);
         }
         // Only 1 occurrence in the whole workspace's production code means just its own definition!
         if total_occurrences <= 1 {
@@ -1609,21 +1745,36 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
     for (name, val) in [
         ("candidate_git_oid", binding.candidate_git_oid.as_str()),
         ("candidate_tree_oid", binding.candidate_tree_oid.as_str()),
-        ("runtime_source_git_oid", binding.runtime_source_git_oid.as_str()),
+        (
+            "runtime_source_git_oid",
+            binding.runtime_source_git_oid.as_str(),
+        ),
     ] {
         if !is_hex_len(val, 40, 64) {
             return Err(format!("INVALID_OID: {name} must be 40-64 hex chars"));
         }
     }
     for (name, val) in [
-        ("candidate_content_manifest_sha256", binding.candidate_content_manifest_sha256.as_str()),
+        (
+            "candidate_content_manifest_sha256",
+            binding.candidate_content_manifest_sha256.as_str(),
+        ),
         ("contract_sha256", binding.contract_sha256.as_str()),
         ("package_sha256", binding.package_sha256.as_str()),
         ("stage_graph_sha256", binding.stage_graph_sha256.as_str()),
-        ("command_manifest_sha256", binding.command_manifest_sha256.as_str()),
-        ("runtime_manifest_sha256", binding.runtime_manifest_sha256.as_str()),
+        (
+            "command_manifest_sha256",
+            binding.command_manifest_sha256.as_str(),
+        ),
+        (
+            "runtime_manifest_sha256",
+            binding.runtime_manifest_sha256.as_str(),
+        ),
         ("binary_sha256", binding.binary_sha256.as_str()),
-        ("binary_signature_envelope_sha256", binding.binary_signature_envelope_sha256.as_str()),
+        (
+            "binary_signature_envelope_sha256",
+            binding.binary_signature_envelope_sha256.as_str(),
+        ),
         ("trust_policy_sha256", binding.trust_policy_sha256.as_str()),
         ("workload_sha256", binding.workload_sha256.as_str()),
         ("binding_sha256", binding.binding_sha256.as_str()),
@@ -1633,8 +1784,14 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
         }
     }
     for (name, rel) in [
-        ("binary_relative_path", binding.binary_relative_path.as_str()),
-        ("workload_relative_path", binding.workload_relative_path.as_str()),
+        (
+            "binary_relative_path",
+            binding.binary_relative_path.as_str(),
+        ),
+        (
+            "workload_relative_path",
+            binding.workload_relative_path.as_str(),
+        ),
     ] {
         if rel.is_empty()
             || rel.starts_with('/')
@@ -1753,7 +1910,14 @@ pub fn execute_local_rust_verification_suite(
     if repo_root.join("rustfmt.toml").exists() {
         let fmt_out = Command::new("cargo")
             .current_dir(repo_root)
-            .args(["fmt", "--manifest-path", manifest_str, "--all", "--", "--check"])
+            .args([
+                "fmt",
+                "--manifest-path",
+                manifest_str,
+                "--all",
+                "--",
+                "--check",
+            ])
             .output();
         match fmt_out {
             Ok(o) if o.status.success() => {
@@ -2007,9 +2171,11 @@ mod tests {
             &rep_deferred,
             &mut trace_errs,
         );
-        assert!(trace_errs
-            .iter()
-            .any(|e| e.contains("DISHONEST_TRACE_RECONCILIATION")));
+        assert!(
+            trace_errs
+                .iter()
+                .any(|e| e.contains("DISHONEST_TRACE_RECONCILIATION"))
+        );
 
         // 3. Reverse reconciliation: TRACE documents defects fixed while defect_registry == 0 must fail closed.
         let mut reverse_errs = Vec::new();
@@ -2020,9 +2186,11 @@ mod tests {
             &rep_deferred,
             &mut reverse_errs,
         );
-        assert!(reverse_errs
-            .iter()
-            .any(|e| e.contains("DISHONEST_TRACE_RECONCILIATION")));
+        assert!(
+            reverse_errs
+                .iter()
+                .any(|e| e.contains("DISHONEST_TRACE_RECONCILIATION"))
+        );
 
         // 4. Genuine zero-defect WT with "- None recorded." and defects_logged_count == 0 passes.
         let mut clean_errs = Vec::new();
@@ -2126,7 +2294,11 @@ mod tests {
         let mut findings = Vec::new();
         evaluate_invariant_manifest(&tmp, "manifest.json", &manifest, &mut findings).unwrap();
         assert!(findings.iter().any(|f| f.rule_id == "NO_IGNORED_CMD"));
-        assert!(findings.iter().any(|f| f.rule_id == "MISSING_REQUIRED_EDGE"));
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule_id == "MISSING_REQUIRED_EDGE")
+        );
         assert!(findings.iter().any(|f| f.rule_id == "RR_INVARIANT"));
 
         // Verify zero-caller pub symbol & multi-binary matrix checks.
@@ -2136,7 +2308,11 @@ mod tests {
         added.insert("crates/core/src/lib.rs".to_string(), lns);
         let mut unwired_findings = Vec::new();
         audit_unwired_new_pub_symbols(&tmp, &added, &mut unwired_findings);
-        assert!(unwired_findings.iter().any(|f| f.rule_id == "UNWIRED_DEAD_ARTIFACT"));
+        assert!(
+            unwired_findings
+                .iter()
+                .any(|f| f.rule_id == "UNWIRED_DEAD_ARTIFACT")
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -2172,7 +2348,11 @@ mod tests {
             binding_sha256: sample_hex64('0'),
         };
         // Reject hash mismatch first.
-        assert!(validate_execution_binding(&binding).unwrap_err().contains("HASH_MISMATCH"));
+        assert!(
+            validate_execution_binding(&binding)
+                .unwrap_err()
+                .contains("HASH_MISMATCH")
+        );
 
         // Verify valid canonical SHA-256 binding passes.
         let canonical = serde_json::json!({
@@ -2209,7 +2389,11 @@ mod tests {
 
         // Reject path traversal.
         binding.binary_relative_path = "../evil.exe".to_string();
-        assert!(validate_execution_binding(&binding).unwrap_err().contains("PATH_TRAVERSAL_RISK"));
+        assert!(
+            validate_execution_binding(&binding)
+                .unwrap_err()
+                .contains("PATH_TRAVERSAL_RISK")
+        );
     }
 
     #[test]
@@ -2266,7 +2450,11 @@ mod tests {
                 .unwrap_or(5)
         ));
         fs::create_dir_all(tmp.join("docs/architecture")).unwrap();
-        fs::write(tmp.join("docs/architecture/migration_ssot_registry.json"), "[]").unwrap();
+        fs::write(
+            tmp.join("docs/architecture/migration_ssot_registry.json"),
+            "[]",
+        )
+        .unwrap();
 
         let docs_allowed = vec!["docs/**".to_string(), "Cargo.toml".to_string()];
         assert!(is_permitted_system_artifact(
@@ -2274,7 +2462,11 @@ mod tests {
             "docs/architecture/migration_ssot_registry.json",
             &docs_allowed
         ));
-        assert!(is_permitted_system_artifact(&tmp, "Cargo.lock", &docs_allowed));
+        assert!(is_permitted_system_artifact(
+            &tmp,
+            "Cargo.lock",
+            &docs_allowed
+        ));
 
         // Fail closed when Cargo.toml or docs/** is out of scope, or JSON is corrupt.
         let src_only = vec!["crates/common-icd/**".to_string()];
@@ -2473,6 +2665,102 @@ mod tests {
                 .get("crates/mod_a/src/lib.rs")
                 .is_some_and(|lines| lines.contains(&2))
         );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_word_boundary_unwired_symbol_and_graph_freshness() {
+        assert_eq!(
+            count_identifier_occurrences("fn run() {} run_pipeline(); dry_run();", "run"),
+            1
+        );
+        assert_eq!(count_identifier_occurrences("fn run() {} run();", "run"), 2);
+
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_word_boundary_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(59)
+        ));
+        fs::create_dir_all(tmp.join("crates/core/src")).unwrap();
+        fs::create_dir_all(tmp.join("crates/app/src")).unwrap();
+        fs::create_dir_all(tmp.join("graphify-out")).unwrap();
+
+        fs::write(tmp.join("crates/core/src/lib.rs"), "pub fn run() {}\n").unwrap();
+        // `run_pipeline` contains substring `run`, which must NOT hide that `run` has 0 callers!
+        fs::write(
+            tmp.join("crates/app/src/main.rs"),
+            "fn run_pipeline() {}\nfn main() { run_pipeline(); }\n",
+        )
+        .unwrap();
+
+        let mut added = BTreeMap::new();
+        let mut lns = BTreeSet::new();
+        lns.insert(1usize);
+        added.insert("crates/core/src/lib.rs".to_string(), lns);
+        let mut findings = Vec::new();
+        audit_unwired_new_pub_symbols(&tmp, &added, &mut findings);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule_id == "UNWIRED_DEAD_ARTIFACT"),
+            "word-boundary check must flag `pub fn run` despite `run_pipeline` substring"
+        );
+
+        // Graph freshness check with a non-matching commit SHA
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test User"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            "# Report\n- Built from commit: `0000000`\n",
+        )
+        .unwrap();
+        let (fresh, msg) = inspect_graph_index_freshness(&tmp);
+        assert!(!fresh);
+        assert!(msg.contains("GRAPH_INDEX_STALE"));
+
+        let head_short = String::from_utf8(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{}`\n", head_short.trim()),
+        )
+        .unwrap();
+        let (fresh_now, _) = inspect_graph_index_freshness(&tmp);
+        assert!(fresh_now);
+
+        // When `main` == `HEAD` and `origin/main` lags behind, `resolve_git_branch_base` must return None (not stale `origin/main`).
+        run_git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        fs::write(
+            tmp.join("crates/core/src/lib.rs"),
+            "pub fn run() {}\npub fn next() {}\n",
+        )
+        .unwrap();
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "advance local main"]);
+        run_git(&["checkout", "-b", "feat/wt-new"]);
+        assert_eq!(resolve_git_branch_base(&tmp), None);
 
         let _ = fs::remove_dir_all(&tmp);
     }

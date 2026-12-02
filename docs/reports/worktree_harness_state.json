@@ -388,5 +388,18 @@
     "defects_logged": 0,
     "owner_signature_hash": "2eb6c3aeddf5ce281669b972431d7c8ee2335a1f9d5d690c5d019737c8e3fb27b1478f10295a7881d2f81ed8f68f4ac8dd41b8df52853dc3e3855c7619c8d40a",
     "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+  },
+  {
+    "wt_id": "WT-33",
+    "worktree_dir_name": "wt33-harness-cross-audit-and-3layer-remediation",
+    "branch_name": "feat/wt33-harness-cross-audit-and-3layer-remediation",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,rustfmt.toml,.github/workflows/harness_flow_ci.yml,configs/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 23,
+    "owner_signature_hash": "",
+    "merged_main_sha": ""
   }
 ]

@@ -7,13 +7,13 @@
 - **Kho tham chiếu gốc (`Frozen Legacy Reference`)**: `D:\nautilus-v2`
 - **Liên kết SSOT trong `D:\harness-flow\docs\`**:
   - [`docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md)
-  - [`docs/specs/SPEC_01_NAUTILUS_RUST_V2_AND_HARNESS_SEPARATION.md`](file:///D:/harness-flow/docs/specs/SPEC_01_NAUTILUS_RUST_V2_AND_HARNESS_SEPARATION.md)
+  - [`docs/specs/SPEC_01_NAUTILUS_RUST_V2_AND_HARNESS_FLOW_SEPARATION.md`](file:///D:/harness-flow/docs/specs/SPEC_01_NAUTILUS_RUST_V2_AND_HARNESS_FLOW_SEPARATION.md)
   - [`docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`](file:///D:/harness-flow/docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md)
   - [`docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md)
   - [`docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)
   - [`docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md`](file:///D:/harness-flow/docs/decisions/ADR_001_STANDALONE_HARNESS_OS_AND_6_FOLDER_DOCT_STANDARD.md)
   - [`docs/traces/ENGINEERING_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md)
-  - [`docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md`](file:///D:/harness-flow/docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md)
+  - [`docs/traces/HARNESS_OS_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/HARNESS_OS_LESSONS_LEDGER.md)
 
 ---
 
@@ -28,7 +28,7 @@ Qua rà soát toàn bộ `34` scripts trong `tools/harness/`, `3` engines trong 
 | **3** | **Đồng Bộ Tài Liệu Sống, `Mindmap-as-Code` & 745 Links** | `context_manifest_generator.py` + `living_spec_registry.py` | Tự động quét AST `.rs`, cập nhật sơ đồ `Mindmap-as-Code`, kiểm tra và tự động vá (`auto-heal`) toàn bộ liên kết Markdown. |
 | **4** | **Kiểm Thử Database Cô Lập (`DBTest-First` & Layer-4 Canary)** | `ci_db_canary.py` + `verify_schema_parity.py` | Trạm 3 (`--dbtest-verify <WT-X>`): kiểm tra khớp 100% bảng/cột/hàm SQL với `sql/postgres_trading/*.sql` & `sql/timescale_ticks/*.sql`, chạy Rollback Canary (`state_before_hash == state_after_hash`) và xuất `dbtest_canary_receipt_<wt>.json`. |
 | **5** | **Cổng Kiểm Định `Git CI/CD` 4 Jobs Trên Nhánh** | `cicd_attestation_guard.py` + `.github/workflows/rust_aerospace_ci.yml` | Trạm 6 (`--cicd-verify <WT-X>`): kiểm chứng 4 jobs CI (`rust-build-clippy-test`, `doct-and-pipeline-order-guard`, `dbtest-postgres-timescale-canary`, `governance-and-signature-attestation`) và xuất `ci_attestation_receipt_<wt>.json`. |
-| **6** | **Vòng Lặp Học Tập (`Learning Loop`) & Phiếu Bàn Giao Agent Kế Tiếp** | `hsm8_memory_retriever.py` + `import_trace.py` + `resume_cards.py` | Tự động tiêm bài học từ [`ENGINEERING_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md) + [`NEXT_AGENT_HANDOVER_BRIEF.md`](file:///D:/harness-flow/docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md) ở Trạm 1 và tự động ghi nối bài học mới ở Trạm 8. |
+| **6** | **Vòng Lặp Học Tập (`Learning Loop`) & Phiếu Bàn Giao Agent Kế Tiếp** | `hsm8_memory_retriever.py` + `import_trace.py` + `resume_cards.py` | Tự động tiêm bài học từ [`ENGINEERING_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/ENGINEERING_LESSONS_LEDGER.md) + [`HARNESS_OS_LESSONS_LEDGER.md`](file:///D:/harness-flow/docs/traces/HARNESS_OS_LESSONS_LEDGER.md) ở Trạm 1 và tự động ghi nối bài học mới ở Trạm 8. |
 | **7** | **Phát Hiện Sắp Ảo Giác / Mơ Hồ ($C_h$) & Tự Động Nhắc `/compact`** | `contamination_watchdog.py` + `transcript_watchdog.py` + `handoff_broker.py` + `aerr_runtime.py` | Quét trực tiếp `transcript.jsonl` của phiên Antigravity, tính chỉ số nhiễm bẩn nhận thức $C_h \in [0, 1]$, gấp gọn `settled_state_card_<wt>.json` ($\le 2\text{ KB}$), xuất `aerr_checkpoint_<wt>.json` ($\le 2\text{ KB}$) và tự động hiển thị hộp cảnh báo nhắc User chạy `/compact`. |
 | **8** | **Chống Test Giả Tạo, Chống Chắp Vá, Chống Nuốt Lỗi & `GAP-08`** | `anti_cheat_audit_guard.py` + `anti_patchwork_diff_scanner.py` + `unslop_guard.py` | Quét AST/Source toàn bộ file `.rs` chặn: <br/>• Test giả tạo (`assert!(true)`, `assert_eq!(1, 1)`, `#[ignore]` không gắn Issue);<br/>• Nuốt lỗi & nợ kỹ thuật (`todo!()`, `unimplemented!()`, `// TODO`, `// FIXME`, `// HACK`, `.unwrap()` trần trong code chạy thật ngoài `#[cfg(test)]`);<br/>• Hardcode `TASK-*` / `story-*` / `NHR-*` (`GAP-08`). |
 | **9** | **Ranh Giới An Toàn 4 Lớp (`4-Layer Boundary & Zero-Secrets`)** | `capability_boundary_verifier.py` + `credential-safety.md` | • **Layer 1**: Chặn câu lệnh phá hủy `DROP TABLE`, `DROP DATABASE`, `TRUNCATE`, `FLUSHALL`, `FLUSHDB`.<br/>• **Layer 2**: Quét Zero-Secrets chặn lộ `PRIVATE KEY`, password, Telegram Bot Token.<br/>• **Layer 3**: Chặn kết nối trực tiếp tới sàn thật (`fapi.binance.com`) trong bài test.<br/>• **Layer 4**: DBTest Rollback Canary. |
@@ -41,7 +41,7 @@ Qua rà soát toàn bộ `34` scripts trong `tools/harness/`, `3` engines trong 
 
 ### 2.1. Công Thức Toán Học Tính Chỉ Số Ảo Giác / Nhiễm Bẩn Ngữ Cảnh ($C_h \in [0.0, 1.0]$)
 
-Kế thừa chính xác [`contamination_watchdog.py`](file:///D:/nautilus-v2/harness/engine/contamination_watchdog.py) (`INV-MASTER-9`) và [`transcript_watchdog.py`](file:///D:/harness-flow/scripts/guards/transcript_watchdog.py), hệ thống tự động tìm file log phiên làm việc mới nhất tại `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` và tính:
+Kế thừa chính xác [`contamination_watchdog.py`](file:///D:/harness-flow/harness/engine/contamination_watchdog.py) (`INV-MASTER-9`) và [`transcript_watchdog.py`](file:///D:/harness-flow/scripts/guards/transcript_watchdog.py), hệ thống tự động tìm file log phiên làm việc mới nhất tại `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` và tính:
 
 $$C_h = 0.35 \cdot S_{\text{loop}} + 0.30 \cdot S_{\text{err}} + 0.20 \cdot S_{\text{churn}} + 0.15 \cdot S_{\text{stag}}$$
 

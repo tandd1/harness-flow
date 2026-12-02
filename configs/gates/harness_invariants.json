@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0.0",
+  "serialize_workspace_tests": false,
+  "forbidden_patterns": [
+    {
+      "rule_id": "HARNESS-NO-PYTHON-SUBPROCESS",
+      "scope": "production_only",
+      "file_path_contains": [],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["Command::new(\"python\")"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Pure-Rust Harness OS must never invoke python subprocesses in production code"
+    },
+    {
+      "rule_id": "HARNESS-NO-HARDCODED-PGPASSWORD",
+      "scope": "production_only",
+      "file_path_contains": [],
+      "exclude_path_contains": [],
+      "contains_all_tokens": [".env(\"PGPASSWORD\", \""],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Database passwords must come from HARNESS_PGPASSWORD/PGPASSWORD environment variables, never hardcoded literals"
+    }
+  ],
+  "required_call_edges": [
+    {
+      "rule_id": "HARNESS-PASS2-CICD-PARITY",
+      "source_path": "crates/nautilus-rust-harness/src/main.rs",
+      "target_symbols": [
+        "REMOTE_CI_PASSED",
+        "is_cicd_status_passed",
+        "execute_cicd_verification"
+      ],
+      "mode": "all",
+      "message": "Pipeline Pass 2 and CI attestation must share is_cicd_status_passed supporting REMOTE_CI_PASSED"
+    }
+  ],
+  "config_bounds": [],
+  "required_key_separations": []
+}

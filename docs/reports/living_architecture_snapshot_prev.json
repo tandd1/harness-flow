@@ -1,5 +1,5 @@
 {
-  "repository_id": "wt32-auto-defect-logging",
+  "repository_id": "wt33-harness-cross-audit-and-3layer-remediation",
   "total_files": 3,
   "tier3_count": 3,
   "modules": {
@@ -7,7 +7,7 @@
       "file": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1655,
+      "executable_code_lines": 1876,
       "safety_guard_count": 1,
       "test_assertion_count": 13
     },
@@ -15,17 +15,17 @@
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 8606,
-      "safety_guard_count": 82,
-      "test_assertion_count": 162
+      "executable_code_lines": 9677,
+      "safety_guard_count": 84,
+      "test_assertion_count": 177
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2219,
+      "executable_code_lines": 2489,
       "safety_guard_count": 20,
-      "test_assertion_count": 37
+      "test_assertion_count": 45
     }
   }
 }

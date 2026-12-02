@@ -107,7 +107,7 @@ flowchart LR
 ### Pha 4: Giao Thức Worker Câm (Silent Worker Protocol) & Payload `human_action`
 
 - [ ] **Bước 4.1 — Soạn Thảo Prompt Chuẩn Cho Worker Subagents**:
-  - Tạo cấu hình tại [`.agents/skills/silent-worker-protocol/SKILL.md`](file:///D:/harness-flow/.agents/skills/silent-worker-protocol/SKILL.md).
+  - Tạo cấu hình tại [`.agents/skills/harness-orchestration/SKILL.md`](file:///D:/harness-flow/.agents/skills/harness-orchestration/SKILL.md).
   - Cấm hoàn toàn việc Subagent gửi tin nhắn tự do về parent agent.
   - Quy định bắt buộc: Khi kết thúc, Subagent chỉ phát ra JSON `SILENT_WORKER_RECEIPT_V1`.
 - [ ] **Bước 4.2 — Tích Hợp Payload `human_action` Vào Cơ Chế Dừng 4 Red Lines**:

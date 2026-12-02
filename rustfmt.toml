@@ -1,0 +1,4 @@
+# SSOT Rustfmt Configuration for harness-flow (Toolchain: Rust 1.88.0)
+edition = "2024"
+max_width = 100
+newline_style = "Auto"
