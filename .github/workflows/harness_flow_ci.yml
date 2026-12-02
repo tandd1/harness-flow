@@ -43,7 +43,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Verify Living Doct & Markdown Integrity
-        run: cargo run --bin nautilus-rust-harness -- --repo-root . --verify
+        run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify
 
   lint-and-aerospace-governance:
     name: "Job 2: Python Critical Syntax & Aerospace ICD Guard"

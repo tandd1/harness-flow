@@ -399,7 +399,7 @@
     "dbtest_verified": false,
     "cicd_verified": false,
     "defects_logged": 23,
-    "owner_signature_hash": "",
+    "owner_signature_hash": "dce968ca89744877143d04d1eb208c07842c9491b1a6e7d17fc94bf5bb8655e22b99b300d3917545b838d45fcdd11d719f3def778ba468a675aeaadfe7f9a907",
     "merged_main_sha": ""
   }
 ]

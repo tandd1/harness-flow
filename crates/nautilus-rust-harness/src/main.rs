@@ -6133,6 +6133,14 @@ fn print_wt_defect_lines(
 
 /// Auto-detects project ID based on repository root.
 pub fn auto_detect_project_id(repo_root: &Path) -> &'static str {
+    if repo_root
+        .join("crates")
+        .join("nautilus-rust-harness")
+        .join("Cargo.toml")
+        .exists()
+    {
+        return "harness-flow";
+    }
     let s = repo_root.to_string_lossy().to_lowercase();
     if s.contains("harness-flow") {
         "harness-flow"
@@ -10772,7 +10780,19 @@ async fn bad_fn() {
         assert!(!tail.contains("first_very_long_line"));
         assert!(tail.contains("second_line"));
 
-        // 5. Verify production code has no hardcoded PGPASSWORD literal.
+        // 5. Verify production code has no hardcoded PGPASSWORD literal and `.` detects harness-flow.
+        let harness_marker = tmp
+            .join("crates")
+            .join("nautilus-rust-harness")
+            .join("Cargo.toml");
+        fs::create_dir_all(harness_marker.parent().unwrap()).unwrap();
+        fs::write(
+            &harness_marker,
+            "[package]\nname = \"nautilus-rust-harness\"\n",
+        )
+        .unwrap();
+        assert_eq!(auto_detect_project_id(&tmp), "harness-flow");
+
         let main_src = include_str!("main.rs");
         let prod_src: String = main_src
             .lines()
