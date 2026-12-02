@@ -1,6 +1,6 @@
 {
   "wt_id": "WT-33",
-  "head_tree_oid": "541c6b04d4d507c533595bdb60468127b809f1fa",
+  "head_tree_oid": "c6c57f7bf6f395285d4e000c91ee624500942f81",
   "terminal_verdict": "ACCEPTED",
   "blocked_count": 0,
   "unverified_count": 0,
@@ -46,7 +46,7 @@
       "severity": "VERIFIED",
       "rule_id": "LOCAL_CARGO_TEST_PASS",
       "location": "Cargo.toml",
-      "message": "cargo test --workspace passed and executed 0 required protecting tests.",
+      "message": "cargo test --workspace passed and executed 3 required protecting tests.",
       "waiver_ticket": null
     },
     {
@@ -60,7 +60,7 @@
       "severity": "VERIFIED",
       "rule_id": "PURE_RUST_SCOPE_AND_BLAST_RADIUS_OK",
       "location": "task_contract.json",
-      "message": "All 23 dirty paths contained in allowed_paths; touched_rs_sources=3.",
+      "message": "All 22 dirty paths contained in allowed_paths; touched_rs_sources=3.",
       "waiver_ticket": null
     }
   ]

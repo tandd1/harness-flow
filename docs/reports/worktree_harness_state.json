@@ -395,7 +395,7 @@
     "branch_name": "feat/wt33-harness-cross-audit-and-3layer-remediation",
     "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,rustfmt.toml,.github/workflows/harness_flow_ci.yml,configs/**,docs/**",
     "requires_db_test": false,
-    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "lifecycle_state": "READY_FOR_OWNER_SIGN",
     "dbtest_verified": false,
     "cicd_verified": false,
     "defects_logged": 23,
