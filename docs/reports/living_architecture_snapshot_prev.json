@@ -1,5 +1,5 @@
 {
-  "repository_id": "wt31-class-a-execution-wiring",
+  "repository_id": "wt32-auto-defect-logging",
   "total_files": 3,
   "tier3_count": 3,
   "modules": {
@@ -15,17 +15,17 @@
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 8409,
+      "executable_code_lines": 8606,
       "safety_guard_count": 82,
-      "test_assertion_count": 156
+      "test_assertion_count": 162
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2172,
+      "executable_code_lines": 2219,
       "safety_guard_count": 20,
-      "test_assertion_count": 35
+      "test_assertion_count": 37
     }
   }
 }
