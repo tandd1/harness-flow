@@ -382,11 +382,11 @@
     "branch_name": "feat/wt32-auto-defect-logging",
     "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
     "requires_db_test": false,
-    "lifecycle_state": "READY_FOR_OWNER_SIGN",
+    "lifecycle_state": "OWNER_SIGNED",
     "dbtest_verified": false,
     "cicd_verified": false,
     "defects_logged": 0,
-    "owner_signature_hash": "",
+    "owner_signature_hash": "2eb6c3aeddf5ce281669b972431d7c8ee2335a1f9d5d690c5d019737c8e3fb27b1478f10295a7881d2f81ed8f68f4ac8dd41b8df52853dc3e3855c7619c8d40a",
     "merged_main_sha": ""
   }
 ]
