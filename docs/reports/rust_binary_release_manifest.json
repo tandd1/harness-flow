@@ -1,10 +1,10 @@
 {
-  "release_id": "NRH-1.4.6",
+  "release_id": "NRH-1.4.7",
   "binary_name": "nautilus-rust-harness.exe",
-  "binary_size_bytes": 3675136,
-  "binary_fnv1a64": "704806e7f1c887b1",
-  "source_code_fnv1a64": "1c65f3ee025ab0b3",
-  "git_commit_sha": "9cb56e4a0241eb4201c9d5c34e8dde8896bff1f8",
-  "build_timestamp": "1796200754",
+  "binary_size_bytes": 3766784,
+  "binary_fnv1a64": "d1fefbf9b71a006d",
+  "source_code_fnv1a64": "ec050da043868b97",
+  "git_commit_sha": "b2253839dc0e4455d1c4c48d5d5074e3a9d75659",
+  "build_timestamp": "1796438418",
   "verification_status": "SLSA_LEVEL_3_VERIFIED"
 }
