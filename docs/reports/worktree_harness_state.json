@@ -10,7 +10,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "trunk_baseline_sig",
-    "merged_main_sha": "main_head"
+    "merged_main_sha": "main_head",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-1",
@@ -23,7 +31,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "7e62c3efa4426dbf",
-    "merged_main_sha": "da166a2"
+    "merged_main_sha": "da166a2",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-10",
@@ -36,7 +52,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "450eac61ffff5151d4379ad3a336725e3cf2c44e6848e52460228ccab24eab555945d934b757cf1ac825fcd15e2063e29f8ec5ae0bab2639106d6482845dd50a",
-    "merged_main_sha": "941d069"
+    "merged_main_sha": "941d069",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-11",
@@ -49,7 +73,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "d0652f55f871ec832ccde438003dc8af0de3dfced0f9f282719483076332efbbebca94b6c78747a8a531572a94c1b7547d9dfc7ade3ee2c165837bb080106307",
-    "merged_main_sha": "90d4a43"
+    "merged_main_sha": "90d4a43",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-12",
@@ -62,7 +94,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "992c17382e975c593dcbab2de2dbe78c1a0d8e4c004643757b064f8ba8e32101bfa594b7c8df8f51674dd8698a2bdd80f059fa93b013c68439472768ef3fb80c",
-    "merged_main_sha": "feee860"
+    "merged_main_sha": "feee860",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-13",
@@ -75,7 +115,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "ec8f03672b5fecbd833c2b165ab52b134fecb7de43f3cf436849f734a4ef8995d023d8adeb2f11df8eb38284751a8bdc736f9c4bb8b7d47867829aa0dc0df007",
-    "merged_main_sha": "68dd991"
+    "merged_main_sha": "68dd991",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-14",
@@ -88,7 +136,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "206a85a7817d7e47b37f9fb2b5a791e276afb8ab1fc8a79f37d3844594a4e49fcfe8329cf6fd29e7f29acaefb660ee355168b0926f92b27ec2cc7446d121040e",
-    "merged_main_sha": "d8488608318a2d6db32e182c128983132f517ffa"
+    "merged_main_sha": "d8488608318a2d6db32e182c128983132f517ffa",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-15",
@@ -101,7 +157,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "5452622dc1086fc2ec325d4c7400dbe8d376f8fb2fd0ba50a80977854d4d9b9c6ae73fdf8f22372905e41c51daed5d8badbcefe8af57349cf718c1d037880207",
-    "merged_main_sha": "c815a28"
+    "merged_main_sha": "c815a28",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-16",
@@ -114,7 +178,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "9820796014fad3fc428e428cd5147285b8db4adf13025f4fe2d8d5a8f7739dd4fc951ac4bd6155b94b93150afa7ba2991fb9d1290e0b4bf25f14a97c1214660a",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-17",
@@ -127,7 +199,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "5adc1e1b6776749c6c14f4065ed654ad8c376d495069d9a3696ce24f9b74745cb9ad496725fe7490da41f15a28695a3a17bf4d2f51fafdac69c42577d21eb10c",
-    "merged_main_sha": "851b70e"
+    "merged_main_sha": "851b70e",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-18",
@@ -140,7 +220,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "80ef866e5adc1e1b6776749c6c14f4065ed654ad8c376d495069d9a3696ce24f9b74745cb9ad496725fe7490da41f15a28695a3a17bf4d2f51fafdac69c42577",
-    "merged_main_sha": "80ef866"
+    "merged_main_sha": "80ef866",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-19",
@@ -153,7 +241,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "0c1a4d95661ea30b0836fd8c40606b6fd3db386a2b4b5e689bdbdddfc46269699c788df239cdbc9494276accb1dc8ddfae3aa238984ac5a84ee54504a307eb07",
-    "merged_main_sha": "6b3f95e"
+    "merged_main_sha": "6b3f95e",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-2",
@@ -166,7 +262,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "4753c0f66e4b803e",
-    "merged_main_sha": "da166a2"
+    "merged_main_sha": "da166a2",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-20",
@@ -179,7 +283,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "fae1fea35e255e952c80f85badf2d57c8fccb350bfffc821559cf59aa17d6407b62f176585e3b1e3dfd47d966efb49093feec247aae99381b4243277fd632c07",
-    "merged_main_sha": "b4a07f0"
+    "merged_main_sha": "b4a07f0",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-21",
@@ -192,7 +304,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "71d4146caad3652c86a5ff93dda777c70e936acbd81394468227c7b04f6b74efafe3abcaba8de95a340da77648fae3271057b3e56bc3685d572b90f12c183001",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-22",
@@ -205,7 +325,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "4232d1a80a60c7327a8437559f4993aff864ec152ad950f01858871eb2aa0f288ec3e06b21ef70571d12f68fbf1c314090e4c95613912524d3a4cc28377c2f01",
-    "merged_main_sha": "df64a7d"
+    "merged_main_sha": "df64a7d",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-23",
@@ -218,7 +346,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "81dad112a867adcc010ed5d9024761c4be355483e180b083c970836a005a733769704b01c956cb565ed124c438f6b99dfae2aee6f9ab97917072f58466966b05",
-    "merged_main_sha": "7d9ad06"
+    "merged_main_sha": "7d9ad06",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-24",
@@ -231,7 +367,15 @@
     "cicd_verified": false,
     "defects_logged": 0,
     "owner_signature_hash": "",
-    "merged_main_sha": ""
+    "merged_main_sha": "",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-25",
@@ -244,7 +388,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "9cecc716a4391cf710a097089614d82bacf3858bd6336516c34d9f370b4d12503459c8e7fb5ab9520df18a790c0cee1befdc3b0aabee13df2aeeb846c77d4901",
-    "merged_main_sha": "27a20e3"
+    "merged_main_sha": "27a20e3",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-3",
@@ -257,7 +409,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "821ed95d32a6b110e8375733626bd3d9bea7d668e985432a08da374cfbaaefc0a3146c137c52591b6bfc08191412369e27f5336b6cdf407c5082693c38e98008",
-    "merged_main_sha": "da166a2"
+    "merged_main_sha": "da166a2",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-4",
@@ -270,7 +430,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "66a95c0a43d0465e",
-    "merged_main_sha": "da166a2"
+    "merged_main_sha": "da166a2",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-5",
@@ -283,7 +451,15 @@
     "cicd_verified": true,
     "defects_logged": 5,
     "owner_signature_hash": "1dd6bd6cb379f6b9786e1ae914a9ac3f2d6f912b2a0e57eab4f86b1339b62edb40eae94ba569b18fc454c334900b560b616d184a8b132f84cfd6ac51949a850b",
-    "merged_main_sha": "bf7f0a4"
+    "merged_main_sha": "bf7f0a4",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-6",
@@ -296,7 +472,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "4bc117a659ccf5cbdb9ad96dada89f9aedb01f9d50fce23b7bbd8c91aceba91551f058af8c2d845bcae9a4e9085e15bbd0fbcc50692eb3147f2a6b059a308503",
-    "merged_main_sha": "02ddaf7"
+    "merged_main_sha": "02ddaf7",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-7",
@@ -309,7 +493,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "93eb810abc38ad167613251cb19db61f4f25e726bb3e23a3d98ade205857a17f74944e317b9afe457a378d1531d61563088efad7f8ad74df090c80efbff75202",
-    "merged_main_sha": "b1a3d71"
+    "merged_main_sha": "b1a3d71",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-8",
@@ -322,7 +514,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "e161f6fcd8b69c8d9806455f3efd610f590710660cd07452a25bb5a9f8a7173d6dd584acb9bbe48e1fd77d589a80577eff4d65f896ac6aec3e5056603cd6670b",
-    "merged_main_sha": "121ac9e"
+    "merged_main_sha": "121ac9e",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-9",
@@ -335,7 +535,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "1b5db1641b8a57500d4439a36785c03f3d350d0c45f09fedab76b3a2b02aa4dc3b45aa6538acd075f2e6cb81c7cdb5cf1d7cad0d607f94b50476d78336eb3808",
-    "merged_main_sha": "f345948"
+    "merged_main_sha": "f345948",
+    "project_id": "harness-flow",
+    "epoch": "epoch_01_wt01_wt20",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   },
   {
     "wt_id": "WT-28",
@@ -348,7 +556,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "a870e1d9b325f01b73d00aeef012784f910620a897898eebb4a99dd41e0ca10f6741d6e7b2009317e9f135d6bdb675959f0b2121bbb2122be23bf02bb93aa706",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "docs/traces/TRACE_WT28.md",
+    "rubric_score": 100,
+    "decisions_count": 5
   },
   {
     "wt_id": "WT-29",
@@ -361,7 +577,15 @@
     "cicd_verified": false,
     "defects_logged": 0,
     "owner_signature_hash": "4ba4dce52f5776128726ae069a846c48622450631f103769e9b41b07d9c0bb4757a7e4613389cf1d38a9f93621b2fada35d83a87e9e07a0710f55a5a6b13900a",
-    "merged_main_sha": "823f08a"
+    "merged_main_sha": "823f08a",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "",
+    "spec_path": "",
+    "plan_path": "",
+    "trace_path": "docs/traces/TRACE_WT29.md",
+    "rubric_score": 100,
+    "decisions_count": 6
   },
   {
     "wt_id": "WT-31",
@@ -374,7 +598,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "9ea10419834605c37e07d48c4da71d406c1e17c9beae1563c58faa303dec9a3cf1063426dcff237ce94ef69ae2eca33cf96f8d82bafac2e4e9d8952952475700",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "CLASS_A_EXECUTION_WIRING",
+    "spec_path": "docs/specs/SPEC_WT31_CLASS_A_EXECUTION_WIRING.md",
+    "plan_path": "docs/plans/PLAN_WT31_CLASS_A_EXECUTION_WIRING.md",
+    "trace_path": "docs/traces/TRACE_WT31.md",
+    "rubric_score": 100,
+    "decisions_count": 6
   },
   {
     "wt_id": "WT-32",
@@ -387,7 +619,15 @@
     "cicd_verified": true,
     "defects_logged": 0,
     "owner_signature_hash": "2eb6c3aeddf5ce281669b972431d7c8ee2335a1f9d5d690c5d019737c8e3fb27b1478f10295a7881d2f81ed8f68f4ac8dd41b8df52853dc3e3855c7619c8d40a",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "AUTO_DEFECT_LOGGING",
+    "spec_path": "docs/specs/SPEC_WT32_AUTO_DEFECT_LOGGING.md",
+    "plan_path": "docs/plans/PLAN_WT32_AUTO_DEFECT_LOGGING.md",
+    "trace_path": "docs/traces/TRACE_WT32.md",
+    "rubric_score": 100,
+    "decisions_count": 3
   },
   {
     "wt_id": "WT-33",
@@ -400,7 +640,15 @@
     "cicd_verified": true,
     "defects_logged": 23,
     "owner_signature_hash": "505b258fd95d2c388d7904238b39ed394a7b930d6f6deb130c65677f3cebf2b2991f4a27af7b361baec32c5d71e6ed32afd09e16a5b93462cdf290f22bb2b00e",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION",
+    "spec_path": "docs/specs/SPEC_WT33_HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION.md",
+    "plan_path": "docs/plans/PLAN_WT33_HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION.md",
+    "trace_path": "docs/traces/TRACE_WT33.md",
+    "rubric_score": 100,
+    "decisions_count": 6
   },
   {
     "wt_id": "WT-34",
@@ -408,11 +656,19 @@
     "branch_name": "feat/wt34-db-ssot-parity-and-trace-registry-automation",
     "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,sql/**,docs/**",
     "requires_db_test": true,
-    "lifecycle_state": "OWNER_SIGNED",
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
     "dbtest_verified": true,
-    "cicd_verified": false,
+    "cicd_verified": true,
     "defects_logged": 4,
     "owner_signature_hash": "61b63a5487509fc5c56bac4ddacc00bd366e24d4a891366f64feef777e1dee1884eeeb0bdabc09f527efa9e92e63a42a461f97de7a776943b3a242927a80ce02",
-    "merged_main_sha": ""
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "DB_SSOT_PARITY_AND_TRACE_REGISTRY_AUTOMATION",
+    "spec_path": "docs/specs/SPEC_WT34_DB_SSOT_PARITY_AND_TRACE_REGISTRY_AUTOMATION.md",
+    "plan_path": "docs/plans/PLAN_WT34_DB_SSOT_PARITY_AND_TRACE_REGISTRY_AUTOMATION.md",
+    "trace_path": "docs/traces/TRACE_WT34.md",
+    "rubric_score": 100,
+    "decisions_count": 1
   }
 ]
