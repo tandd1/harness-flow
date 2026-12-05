@@ -2410,10 +2410,10 @@ fn verify_and_heal_markdown_links(
     Ok((total_verified, total_healed))
 }
 
-/// Canonical definition of one Worktree Execution Card (`WT-1` .. `WT-6`) in the 8-Stage Harness Pipeline.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Canonical definition of one Worktree Execution Card (`WT-0` .. `WT-N`) in the 8-Stage Harness Pipeline.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WorktreeHarnessCardState {
-    /// Canonical Worktree ID (`WT-1` .. `WT-6`).
+    /// Canonical Worktree ID (`WT-1` .. `WT-N`).
     pub wt_id: String,
     /// Directory name under `.worktrees/`.
     pub worktree_dir_name: String,
@@ -2431,10 +2431,34 @@ pub struct WorktreeHarnessCardState {
     pub cicd_verified: bool,
     /// Number of defects logged for this Worktree in `defect_and_bug_registry.json`.
     pub defects_logged: usize,
-    /// FNV1a-64 signature hash recorded during `--owner-sign`.
+    /// FNV1a-64 / Ed25519 signature hash recorded during `--owner-sign`.
     pub owner_signature_hash: String,
-    /// Merged `main` commit SHA recorded during `--complete-seal`.
+    /// Merged `main` commit SHA recorded after landing on `main`.
     pub merged_main_sha: String,
+    /// Canonical repository scope (`harness-flow` or `nautilus-rust-v2`) preventing cross-repo DB overwrite.
+    #[serde(default)]
+    pub project_id: String,
+    /// Canonical 20-worktree Epoch bucket (`epoch_01_wt01_wt20`, `epoch_02_wt21_wt40`, ...).
+    #[serde(default)]
+    pub epoch: String,
+    /// Normalized worktree topic extracted from symmetric `SPEC_WT<X>_<TOPIC>.md`.
+    #[serde(default)]
+    pub topic: String,
+    /// Repository-relative path to `docs/specs/SPEC_WT<X>_*.md`.
+    #[serde(default)]
+    pub spec_path: String,
+    /// Repository-relative path to `docs/plans/PLAN_WT<X>_*.md`.
+    #[serde(default)]
+    pub plan_path: String,
+    /// Repository-relative path to `docs/traces/TRACE_WT<X>.md`.
+    #[serde(default)]
+    pub trace_path: String,
+    /// Trace rubric quality score bounded in `[0, 100]` (defaults to `100`).
+    #[serde(default)]
+    pub rubric_score: u32,
+    /// Number of architecture decisions counted in `## [DECISIONS]` of `TRACE_WT<X>.md`.
+    #[serde(default)]
+    pub decisions_count: usize,
 }
 
 /// Defect / Bug entry persisted in `docs/reports/defect_and_bug_registry.json`.
@@ -3900,13 +3924,14 @@ fn persist_watchdog_otel_summary(repo_root: &Path, wt_id: &str, span: &OtelGenAi
         return;
     }
     let esc = |s: &str| s.replace('\'', "''");
+    let project_id = auto_detect_project_id(&resolve_project_main_root(repo_root));
     let wt_safe: String = wt_id.chars().take(32).collect();
     let trace_safe: String = span.trace_id.chars().take(64).collect();
     let model_safe: String = span.model_name.chars().take(64).collect();
     let sql = format!(
-        "INSERT INTO harness.otel_trace_summaries (trace_id, wt_id, agent_role, model_name, input_tokens, output_tokens, cost_usd, latency_ms) \
-         SELECT '{}', wc.wt_id, '{}', '{}', {}, {}, {:.6}, {} \
-         FROM harness.worktree_cards wc WHERE wc.wt_id = '{}' \
+        "INSERT INTO harness.otel_trace_summaries (trace_id, project_id, wt_id, agent_role, model_name, input_tokens, output_tokens, cost_usd, latency_ms) \
+         SELECT '{}', wc.project_id, wc.wt_id, '{}', '{}', {}, {}, {:.6}, {} \
+         FROM harness.worktree_cards wc WHERE wc.project_id = '{}' AND wc.wt_id = '{}' \
          ON CONFLICT (trace_id) DO UPDATE SET input_tokens = GREATEST(harness.otel_trace_summaries.input_tokens, EXCLUDED.input_tokens), output_tokens = EXCLUDED.output_tokens, latency_ms = EXCLUDED.latency_ms;",
         esc(&trace_safe),
         esc(&span.operation_name),
@@ -3915,6 +3940,7 @@ fn persist_watchdog_otel_summary(repo_root: &Path, wt_id: &str, span: &OtelGenAi
         span.output_tokens,
         span.cost_usd.max(0.0),
         span.latency_ms,
+        esc(project_id),
         esc(&wt_safe),
     );
     let _ = execute_harness_sql(&sql);
@@ -5085,19 +5111,14 @@ pub fn execute_pipeline_ssot(
             .and_then(|v| v.get("c_h_score").and_then(|s| s.as_f64()))
             .unwrap_or(0.0);
 
-            let new_lessons = sync_lessons_and_handover_from_trace(
+            let new_lessons = finalize_worktree_closure_persistence(
                 repo_root,
-                wt_id,
+                &mut states,
+                card_idx,
+                true,
                 verified_tier3_files,
-                card.defects_logged,
                 existing_c_h_score,
-            )
-            .unwrap_or(0);
-
-            states[card_idx].cicd_verified = is_cicd_status_passed(&cicd_receipt.status);
-            states[card_idx].lifecycle_state = "CLOSED_WITH_EVIDENCE".to_string();
-            states[card_idx].merged_main_sha = "SEALED_AND_READY_FOR_FF_MERGE".to_string();
-            save_worktree_states(repo_root, &states)?;
+            )?;
 
             let card_settled = SettledStateCard {
                 wt_id: wt_id.to_string(),
@@ -5146,6 +5167,120 @@ pub fn execute_pipeline_ssot(
     }
 }
 
+/// Derives the canonical 20-worktree Epoch bucket (`epoch_01_wt01_wt20`, `epoch_02_wt21_wt40`, ...).
+pub fn derive_epoch_for_wt_id(wt_id: &str) -> String {
+    let digits: String = wt_id.chars().filter(|c| c.is_ascii_digit()).collect();
+    let num = digits.parse::<usize>().unwrap_or(0);
+    if num <= 20 {
+        return "epoch_01_wt01_wt20".to_string();
+    }
+    let block = (num - 1) / 20;
+    let start = block * 20 + 1;
+    let end = (block + 1) * 20;
+    format!("epoch_{:02}_wt{:02}_wt{:02}", block + 1, start, end)
+}
+
+/// Extracts uppercase `<TOPIC>` from symmetric `SPEC_WT<X>_<TOPIC>.md` filenames.
+pub fn derive_topic_from_spec_path(wt_id: &str, spec_path: &Path) -> String {
+    let (wt_num, _, _) = normalize_wt_id_parts(wt_id);
+    let Some(stem) = spec_path.file_stem().and_then(|s| s.to_str()) else {
+        return String::new();
+    };
+    let upper = stem.to_ascii_uppercase();
+    let p_nodash = format!("SPEC_WT{wt_num}_");
+    let p_dash = format!("SPEC_WT-{wt_num}_");
+    let raw = if upper.starts_with(&p_nodash) {
+        &stem[p_nodash.len()..]
+    } else if upper.starts_with(&p_dash) {
+        &stem[p_dash.len()..]
+    } else {
+        stem
+    };
+    raw.trim().chars().take(128).collect()
+}
+
+/// Counts bullet items recorded inside `## [DECISIONS]` of `TRACE_WT<X>.md`.
+pub fn count_trace_decisions(trace_path: &Path) -> usize {
+    let Ok(text) = fs::read_to_string(trace_path) else {
+        return 0;
+    };
+    let mut in_decisions = false;
+    let mut count = 0usize;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with("## [DECISIONS]") {
+            in_decisions = true;
+            continue;
+        }
+        if in_decisions && t.starts_with("## [") {
+            break;
+        }
+        if in_decisions && (t.starts_with("- ") || t.starts_with("* ")) {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn repo_rel_forward(main_root: &Path, full_path: &Path) -> String {
+    full_path
+        .strip_prefix(main_root)
+        .unwrap_or(full_path)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// Populates `project_id`, `epoch`, `topic`, `spec_path`, `plan_path`, `trace_path`, `rubric_score`,
+/// and `decisions_count` on `card` directly from the repository SSOT files on disk.
+pub fn hydrate_worktree_card_metadata(repo_root: &Path, card: &mut WorktreeHarnessCardState) {
+    let main_root = resolve_project_main_root(repo_root);
+    let detected_proj = auto_detect_project_id(&main_root);
+    if card.project_id.trim().is_empty() {
+        card.project_id = detected_proj.to_string();
+    }
+
+    let expected_epoch = derive_epoch_for_wt_id(&card.wt_id);
+    if card.epoch.trim().is_empty()
+        || (card.epoch == "epoch_01_wt01_wt20" && expected_epoch != "epoch_01_wt01_wt20")
+        || card.epoch.chars().all(|c| c.is_ascii_digit())
+    {
+        card.epoch = expected_epoch;
+    }
+
+    let (spec_opt, plan_opt) = find_spec_and_plan_paths(&main_root, &card.wt_id);
+    if let Some(sp) = spec_opt {
+        let rel = repo_rel_forward(&main_root, &sp);
+        if !rel.is_empty() {
+            card.spec_path = rel;
+        }
+        let parsed_topic = derive_topic_from_spec_path(&card.wt_id, &sp);
+        if !parsed_topic.is_empty() {
+            card.topic = parsed_topic;
+        }
+    }
+    if let Some(pp) = plan_opt {
+        let rel = repo_rel_forward(&main_root, &pp);
+        if !rel.is_empty() {
+            card.plan_path = rel;
+        }
+    }
+
+    let (_, _, wt_slug) = normalize_wt_id_parts(&card.wt_id);
+    let trace_rel = format!("docs/traces/TRACE_{wt_slug}.md");
+    let trace_full = main_root.join(&trace_rel);
+    if trace_full.is_file() {
+        card.trace_path = trace_rel;
+        let dec = count_trace_decisions(&trace_full);
+        if dec > card.decisions_count {
+            card.decisions_count = dec;
+        }
+    }
+
+    if card.rubric_score == 0 || card.rubric_score > 100 {
+        card.rubric_score = 100;
+    }
+}
+
 /// Returns the default 6 Worktree cards (`WT-1` .. `WT-6`) with their canonical `requires_db_test` flags.
 pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
     vec![
@@ -5161,6 +5296,9 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            epoch: "epoch_01_wt01_wt20".to_string(),
+            rubric_score: 100,
+            ..Default::default()
         },
         WorktreeHarnessCardState {
             wt_id: "WT-2".to_string(),
@@ -5174,6 +5312,9 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            epoch: "epoch_01_wt01_wt20".to_string(),
+            rubric_score: 100,
+            ..Default::default()
         },
         WorktreeHarnessCardState {
             wt_id: "WT-3".to_string(),
@@ -5187,6 +5328,9 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            epoch: "epoch_01_wt01_wt20".to_string(),
+            rubric_score: 100,
+            ..Default::default()
         },
         WorktreeHarnessCardState {
             wt_id: "WT-4".to_string(),
@@ -5200,6 +5344,9 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            epoch: "epoch_01_wt01_wt20".to_string(),
+            rubric_score: 100,
+            ..Default::default()
         },
         WorktreeHarnessCardState {
             wt_id: "WT-5".to_string(),
@@ -5213,6 +5360,9 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            epoch: "epoch_01_wt01_wt20".to_string(),
+            rubric_score: 100,
+            ..Default::default()
         },
         WorktreeHarnessCardState {
             wt_id: "WT-6".to_string(),
@@ -5227,6 +5377,9 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            epoch: "epoch_01_wt01_wt20".to_string(),
+            rubric_score: 100,
+            ..Default::default()
         },
     ]
 }
@@ -5650,15 +5803,31 @@ fn provision_worktree_contract_and_git_dir(
         }),
     ];
     let required_sql_objects: Vec<&str> = if card.requires_db_test {
+        let is_hf_project = auto_detect_project_id(&main_root) == "harness-flow";
         acceptance_criteria.push(serde_json::json!({
             "ac_id": format!("AC-SQL-CANARY-{wt_slug}"),
-            "description": format!("Verify PostgreSQL 5442 and TimescaleDB 5443 canary via Harness --dbtest-verify {wt_upper}"),
+            "description": if is_hf_project {
+                format!("Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify {wt_upper}")
+            } else {
+                format!("Verify PostgreSQL 5442 and TimescaleDB 5443 canary via Harness --dbtest-verify {wt_upper}")
+            },
             "target_file": "sql/",
             "verification_command": format!("D:\\harness-flow\\harness-rust.cmd --dbtest-verify {wt_upper}"),
             "evidence_path": format!("docs/reports/dbtest_canary_receipt_{wt_lower}.json"),
             "evidence_sha256": serde_json::Value::Null
         }));
-        vec!["utif_trade_snapshot", "canonical_position_state"]
+        if is_hf_project {
+            vec![
+                "worktree_cards",
+                "trace_registry",
+                "task_execution_ledger",
+                "defect_registry",
+                "otel_trace_summaries",
+                "session_handovers",
+            ]
+        } else {
+            vec!["utif_trade_snapshot", "canonical_position_state"]
+        }
     } else {
         Vec::new()
     };
@@ -5855,7 +6024,7 @@ fn discover_and_create_worktree_card(
         allowed_prefix = "task_contract.json,crates/**,docs/**".to_string();
     }
 
-    Ok(WorktreeHarnessCardState {
+    let mut card = WorktreeHarnessCardState {
         wt_id: wt_id.to_string(),
         worktree_dir_name,
         branch_name,
@@ -5867,7 +6036,13 @@ fn discover_and_create_worktree_card(
         defects_logged: 0,
         owner_signature_hash: String::new(),
         merged_main_sha: String::new(),
-    })
+        project_id: auto_detect_project_id(&main_root).to_string(),
+        epoch: derive_epoch_for_wt_id(wt_id),
+        rubric_score: 100,
+        ..Default::default()
+    };
+    hydrate_worktree_card_metadata(&main_root, &mut card);
+    Ok(card)
 }
 
 fn ensure_or_create_trace_template(repo_root: &Path, wt_id: &str) -> Result<()> {
@@ -5945,15 +6120,21 @@ fn ensure_or_create_trace_template(repo_root: &Path, wt_id: &str) -> Result<()> 
 }
 
 fn save_worktree_states(repo_root: &Path, states: &[WorktreeHarnessCardState]) -> Result<()> {
-    let json_str = serde_json::to_string_pretty(states)?;
+    let mut hydrated: Vec<WorktreeHarnessCardState> = states.to_vec();
+    for card in &mut hydrated {
+        hydrate_worktree_card_metadata(repo_root, card);
+    }
+    let json_str = serde_json::to_string_pretty(&hydrated)?;
     for target in collect_intra_project_targets(repo_root) {
         let reports_dir = target.join("docs").join("reports");
         if fs::create_dir_all(&reports_dir).is_ok() {
             let _ = fs::write(reports_dir.join("worktree_harness_state.json"), &json_str);
         }
     }
-    for card in states {
-        let _ = sync_worktree_card_to_db(card);
+    if !repo_root.starts_with(std::env::temp_dir()) {
+        for card in &hydrated {
+            let _ = sync_worktree_card_to_db(card);
+        }
     }
     Ok(())
 }
@@ -6220,12 +6401,29 @@ pub fn execute_harness_sql(sql: &str) -> Result<String> {
     ))
 }
 
-/// Builds an idempotent SQL upsert for `harness.worktree_cards` with safe single-quote escaping.
+/// Builds an idempotent SQL upsert for `harness.worktree_cards` scoped by `(project_id, wt_id)`.
 pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
     let esc = |s: &str| s.replace('\'', "''");
+    let project_id = if card.project_id.trim().is_empty() {
+        "nautilus-rust-v2"
+    } else {
+        card.project_id.trim()
+    };
+    let epoch = if card.epoch.trim().is_empty() {
+        derive_epoch_for_wt_id(&card.wt_id)
+    } else {
+        card.epoch.trim().to_string()
+    };
+    let rubric = if card.rubric_score == 0 {
+        100
+    } else {
+        card.rubric_score.min(100)
+    };
+    let topic: String = card.topic.trim().chars().take(128).collect();
     format!(
-        "INSERT INTO harness.worktree_cards (wt_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, updated_at) VALUES ('{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', NOW()) ON CONFLICT (wt_id) DO UPDATE SET worktree_dir_name = EXCLUDED.worktree_dir_name, branch_name = EXCLUDED.branch_name, allowed_crate_prefix = EXCLUDED.allowed_crate_prefix, requires_db_test = EXCLUDED.requires_db_test, lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = EXCLUDED.merged_main_sha, updated_at = NOW();",
+        "INSERT INTO harness.worktree_cards (wt_id, project_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, epoch, topic, spec_path, plan_path, trace_path, rubric_score, decisions_count, updated_at) VALUES ('{}', '{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', '{}', '{}', '{}', '{}', '{}', {}, {}, NOW()) ON CONFLICT (project_id, wt_id) DO UPDATE SET worktree_dir_name = EXCLUDED.worktree_dir_name, branch_name = EXCLUDED.branch_name, allowed_crate_prefix = EXCLUDED.allowed_crate_prefix, requires_db_test = EXCLUDED.requires_db_test, lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = CASE WHEN EXCLUDED.merged_main_sha <> '' THEN EXCLUDED.merged_main_sha ELSE harness.worktree_cards.merged_main_sha END, epoch = EXCLUDED.epoch, topic = CASE WHEN EXCLUDED.topic <> '' THEN EXCLUDED.topic ELSE harness.worktree_cards.topic END, spec_path = CASE WHEN EXCLUDED.spec_path <> '' THEN EXCLUDED.spec_path ELSE harness.worktree_cards.spec_path END, plan_path = CASE WHEN EXCLUDED.plan_path <> '' THEN EXCLUDED.plan_path ELSE harness.worktree_cards.plan_path END, trace_path = CASE WHEN EXCLUDED.trace_path <> '' THEN EXCLUDED.trace_path ELSE harness.worktree_cards.trace_path END, rubric_score = EXCLUDED.rubric_score, decisions_count = GREATEST(harness.worktree_cards.decisions_count, EXCLUDED.decisions_count), updated_at = NOW();",
         esc(&card.wt_id),
+        esc(project_id),
         esc(&card.worktree_dir_name),
         esc(&card.branch_name),
         esc(&card.allowed_crate_prefix),
@@ -6235,8 +6433,189 @@ pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
         card.cicd_verified,
         card.defects_logged,
         esc(&card.owner_signature_hash),
-        esc(&card.merged_main_sha)
+        esc(&card.merged_main_sha),
+        esc(&epoch),
+        esc(&topic),
+        esc(&card.spec_path),
+        esc(&card.plan_path),
+        esc(&card.trace_path),
+        rubric,
+        card.decisions_count,
     )
+}
+
+/// Builds an idempotent SQL upsert into `harness.task_execution_ledger` for a sealed Worktree.
+pub fn build_sync_task_execution_ledger_sql(card: &WorktreeHarnessCardState) -> String {
+    let esc = |s: &str| s.replace('\'', "''");
+    let project_id = if card.project_id.trim().is_empty() {
+        "nautilus-rust-v2"
+    } else {
+        card.project_id.trim()
+    };
+    let (wt_num, _, _) = normalize_wt_id_parts(&card.wt_id);
+    let task_id = if project_id == "nautilus-rust-v2" {
+        format!("Milestone_WT_{wt_num}")
+    } else {
+        format!("Milestone_HF_WT_{wt_num}")
+    };
+    let task_title = if card.topic.trim().is_empty() {
+        format!("Milestone {}", card.wt_id)
+    } else {
+        format!("{} ({})", card.wt_id, card.topic.trim())
+    };
+    let title_safe: String = task_title.chars().take(255).collect();
+    let objective = if card.spec_path.trim().is_empty() {
+        card.allowed_crate_prefix.clone()
+    } else {
+        format!("SSOT Spec: {}", card.spec_path.trim())
+    };
+    let sha_safe: String = card.merged_main_sha.chars().take(40).collect();
+    let risk_lane = if card.requires_db_test {
+        "high_risk"
+    } else {
+        "normal"
+    };
+    let ledger_state = if card.lifecycle_state == "CLOSED_WITH_EVIDENCE" {
+        "COMPLETED"
+    } else {
+        card.lifecycle_state.as_str()
+    };
+    let files_count = card
+        .allowed_crate_prefix
+        .split(',')
+        .filter(|s| !s.trim().is_empty())
+        .count();
+    format!(
+        "INSERT INTO harness.task_execution_ledger (task_id, project_id, wt_id, task_title, risk_lane, objective, lifecycle_state, commit_sha, files_changed_count, test_suite_passed, owner_sign_hash, updated_at) VALUES ('{}', '{}', '{}', '{}', '{}', '{}', '{}', '{}', {}, {}, '{}', NOW()) ON CONFLICT (task_id) DO UPDATE SET project_id = EXCLUDED.project_id, wt_id = EXCLUDED.wt_id, task_title = EXCLUDED.task_title, objective = EXCLUDED.objective, lifecycle_state = EXCLUDED.lifecycle_state, commit_sha = CASE WHEN EXCLUDED.commit_sha <> '' THEN EXCLUDED.commit_sha ELSE harness.task_execution_ledger.commit_sha END, files_changed_count = GREATEST(harness.task_execution_ledger.files_changed_count, EXCLUDED.files_changed_count), test_suite_passed = (harness.task_execution_ledger.test_suite_passed OR EXCLUDED.test_suite_passed), owner_sign_hash = CASE WHEN EXCLUDED.owner_sign_hash <> '' THEN EXCLUDED.owner_sign_hash ELSE harness.task_execution_ledger.owner_sign_hash END, updated_at = NOW();",
+        esc(&task_id),
+        esc(project_id),
+        esc(&card.wt_id),
+        esc(&title_safe),
+        esc(risk_lane),
+        esc(&objective),
+        esc(ledger_state),
+        esc(&sha_safe),
+        files_count,
+        card.cicd_verified,
+        esc(&card.owner_signature_hash),
+    )
+}
+
+/// Builds an idempotent SQL insert/refresh for `harness.session_handovers` scoped by `(project_id, wt_id)`.
+pub fn build_sync_session_handover_sql(
+    card: &WorktreeHarnessCardState,
+    verified_tier3_files: usize,
+    c_h_score: f64,
+    directives_summary: &str,
+) -> String {
+    let esc = |s: &str| s.replace('\'', "''");
+    let project_id = if card.project_id.trim().is_empty() {
+        "nautilus-rust-v2"
+    } else {
+        card.project_id.trim()
+    };
+    let (wt_num, _, _) = normalize_wt_id_parts(&card.wt_id);
+    let task_id = if project_id == "nautilus-rust-v2" {
+        format!("Milestone_WT_{wt_num}")
+    } else {
+        format!("Milestone_HF_WT_{wt_num}")
+    };
+    let ch = if c_h_score.is_finite() {
+        c_h_score.clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let summary_text = if directives_summary.trim().is_empty() {
+        "Sealed with evidence via NRH single SSOT flow.".to_string()
+    } else {
+        directives_summary.trim().to_string()
+    };
+    let trace_safe: String = card.trace_path.chars().take(255).collect();
+    format!(
+        "INSERT INTO harness.session_handovers (project_id, wt_id, task_id, defects_count, verified_tier3_files, c_h_score, directives_summary, trace_path) SELECT '{}', '{}', '{}', {}, {}, {:.4}, '{}', '{}' WHERE NOT EXISTS (SELECT 1 FROM harness.session_handovers WHERE project_id = '{}' AND wt_id = '{}');",
+        esc(project_id),
+        esc(&card.wt_id),
+        esc(&task_id),
+        card.defects_logged,
+        verified_tier3_files,
+        ch,
+        esc(&summary_text),
+        esc(&trace_safe),
+        esc(project_id),
+        esc(&card.wt_id),
+    )
+}
+
+/// Builds an idempotent SQL insert into `harness.defect_registry` scoped by `(project_id, wt_id)`.
+pub fn build_sync_defect_registry_sql(project_id: &str, defect: &DefectRegistryEntry) -> String {
+    let esc = |s: &str| s.replace('\'', "''");
+    let summary = format!(
+        "Symptom: {} | Cause: {} | Fix: {}",
+        defect.symptom, defect.root_cause, defect.fix_applied
+    );
+    let lower = summary.to_ascii_lowercase();
+    let f_class = if lower.contains("clippy") || lower.contains("redundant") {
+        "CLIPPY_LINT"
+    } else if lower.contains("borrow") || lower.contains("type") {
+        "TYPE_MISMATCH"
+    } else if lower.contains("sql") || lower.contains("db") || lower.contains("schema") {
+        "DB_SCHEMA"
+    } else if lower.contains("ast") || lower.contains("taxonomy") {
+        "AST_TAXONOMY"
+    } else {
+        "QUALITY_AUDIT"
+    };
+    let res_status = if defect.fix_applied == "PENDING_FIX" {
+        "UNRESOLVED"
+    } else {
+        "REPAIRED"
+    };
+    let sig_safe: String = defect.failure_signature_hash.chars().take(64).collect();
+    format!(
+        "INSERT INTO harness.defect_registry (project_id, wt_id, failure_signature_hash, attempt_count, failure_class, last_error_summary, resolution_status) SELECT wc.project_id, wc.wt_id, '{}', {}, '{}', '{}', '{}' FROM harness.worktree_cards wc WHERE wc.project_id = '{}' AND wc.wt_id = '{}' AND NOT EXISTS (SELECT 1 FROM harness.defect_registry dr WHERE dr.project_id = wc.project_id AND dr.wt_id = wc.wt_id AND dr.failure_signature_hash = '{}');",
+        esc(&sig_safe),
+        defect.attempt_count.max(1),
+        f_class,
+        esc(&summary),
+        res_status,
+        esc(project_id),
+        esc(&defect.wt_id),
+        esc(&sig_safe),
+    )
+}
+
+/// Synchronizes `task_execution_ledger`, `session_handovers`, and `defect_registry` to DB `:5442`.
+fn sync_closed_worktree_ledgers_to_db(
+    repo_root: &Path,
+    card: &WorktreeHarnessCardState,
+    verified_tier3_files: usize,
+    c_h_score: f64,
+) {
+    if repo_root.starts_with(std::env::temp_dir()) {
+        return;
+    }
+    let _ = execute_harness_sql(&build_sync_task_execution_ledger_sql(card));
+    let handover_note = if card.topic.trim().is_empty() {
+        format!("Milestone {} sealed cleanly.", card.wt_id)
+    } else {
+        format!("Milestone {} ({}) sealed cleanly.", card.wt_id, card.topic)
+    };
+    let _ = execute_harness_sql(&build_sync_session_handover_sql(
+        card,
+        verified_tier3_files,
+        c_h_score,
+        &handover_note,
+    ));
+    let project_id = if card.project_id.trim().is_empty() {
+        auto_detect_project_id(&resolve_project_main_root(repo_root))
+    } else {
+        card.project_id.as_str()
+    };
+    for defect in load_defect_registry(repo_root) {
+        if defect.wt_id == card.wt_id {
+            let _ = execute_harness_sql(&build_sync_defect_registry_sql(project_id, &defect));
+        }
+    }
 }
 
 /// Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL.
@@ -6905,10 +7284,211 @@ pub fn export_ledger_to_markdown(repo_root: &Path, project_id: &str) -> Result<P
     Ok(target_path)
 }
 
+/// Formats `docs/traces/TRACE_REGISTRY.md` deterministically from `harness.trace_registry` rows.
+pub fn build_trace_registry_markdown(
+    repo_root: &Path,
+    cards: &[WorktreeHarnessCardState],
+) -> String {
+    let mut md = String::from(
+        "# TRACE_REGISTRY.md — SỔ BỘ QUẢN LÝ DẤU VẾT & CHỨNG CỨ WORKTREES\n\n\
+         > [!NOTE] CƠ SỞ DỮ LIỆU ĐỘC LẬP & DUY NHẤT (SSOT)\n\
+         > Toàn bộ thông tin trong bảng này được đồng bộ và trích xuất trực tiếp từ view `harness.trace_registry`\n\
+         > tại cơ sở dữ liệu PostgreSQL `:5442` (`nautilus_trading_v2_clean`). Không chỉnh sửa file này thủ công.\n\n\
+         | WT ID | Kỷ Nguyên (Epoch) | Chủ Đề / Topic | Đặc Tả (Spec) | Kế Hoạch (Plan) | Nhật Ký Dấu Vết (Trace) | Trạng Thái (State) | Commit SHA | Chữ Ký Xác Thực (Owner Sig) |\n\
+         | :---: | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: |\n",
+    );
+    let main_root = resolve_project_main_root(repo_root);
+    let link_or_dash = |label: &str, rel: &str| -> String {
+        let trimmed = rel.trim();
+        if trimmed.is_empty() || !main_root.join(trimmed).is_file() {
+            "-".to_string()
+        } else {
+            format!("[`{label}`]({trimmed})")
+        }
+    };
+    for card in cards {
+        let epoch_val = if card.epoch.trim().is_empty() {
+            derive_epoch_for_wt_id(&card.wt_id)
+        } else {
+            card.epoch.trim().to_string()
+        };
+        let topic_val = if card.topic.trim().is_empty() {
+            "-".to_string()
+        } else {
+            card.topic.trim().to_string()
+        };
+        let spec_cell = link_or_dash("SPEC", &card.spec_path);
+        let plan_cell = link_or_dash("PLAN", &card.plan_path);
+        let trace_cell = link_or_dash("TRACE", &card.trace_path);
+        let sha_cell = if card.merged_main_sha.trim().is_empty() {
+            "-".to_string()
+        } else {
+            let trimmed = card.merged_main_sha.trim();
+            if trimmed == "SEALED_AND_READY_FOR_FF_MERGE" || trimmed == "main_head" {
+                trimmed.to_string()
+            } else {
+                trimmed.chars().take(7).collect()
+            }
+        };
+        let sig_cell = if card.owner_signature_hash.trim().is_empty() {
+            "-".to_string()
+        } else {
+            let prefix: String = card.owner_signature_hash.trim().chars().take(12).collect();
+            format!("{prefix}...")
+        };
+        md.push_str(&format!(
+            "| **`{}`** | `{}` | {} | {} | {} | {} | `{}` | `{}` | `{}` |\n",
+            card.wt_id,
+            epoch_val,
+            topic_val,
+            spec_cell,
+            plan_cell,
+            trace_cell,
+            card.lifecycle_state,
+            sha_cell,
+            sig_cell,
+        ));
+    }
+    md
+}
+
+/// Queries `harness.trace_registry` for the current `project_id` and writes `docs/traces/TRACE_REGISTRY.md`.
+pub fn export_trace_registry_to_markdown(repo_root: &Path) -> Result<PathBuf> {
+    let main_root = resolve_project_main_root(repo_root);
+    let project_id = auto_detect_project_id(&main_root);
+    let sql = format!(
+        "SELECT wt_id || ' | ' || COALESCE(epoch, '') || ' | ' || COALESCE(topic, '') || ' | ' || COALESCE(spec_path, '') || ' | ' || COALESCE(plan_path, '') || ' | ' || COALESCE(trace_path, '') || ' | ' || COALESCE(lifecycle_state, '') || ' | ' || COALESCE(merged_sha, '') || ' | ' || COALESCE(owner_signature, '') FROM harness.trace_registry WHERE project_id = '{project_id}' ORDER BY NULLIF(regexp_replace(wt_id, '[^0-9]', '', 'g'), '')::int NULLS LAST, wt_id;"
+    );
+    let out = execute_harness_sql(&sql)?;
+    let mut cards: Vec<WorktreeHarnessCardState> = Vec::new();
+    for line in out.lines() {
+        let parts: Vec<&str> = line.split(" | ").collect();
+        if parts.len() >= 9 {
+            let mut card = WorktreeHarnessCardState {
+                wt_id: parts[0].trim().to_string(),
+                epoch: parts[1].trim().to_string(),
+                topic: parts[2].trim().to_string(),
+                spec_path: parts[3].trim().to_string(),
+                plan_path: parts[4].trim().to_string(),
+                trace_path: parts[5].trim().to_string(),
+                lifecycle_state: parts[6].trim().to_string(),
+                merged_main_sha: parts[7].trim().to_string(),
+                owner_signature_hash: parts[8].trim().to_string(),
+                project_id: project_id.to_string(),
+                rubric_score: 100,
+                ..Default::default()
+            };
+            hydrate_worktree_card_metadata(&main_root, &mut card);
+            cards.push(card);
+        }
+    }
+    if cards.is_empty() {
+        anyhow::bail!("No rows returned from `harness.trace_registry` for `{project_id}`");
+    }
+    let md = build_trace_registry_markdown(&main_root, &cards);
+    let target_path = repo_root
+        .join("docs")
+        .join("traces")
+        .join("TRACE_REGISTRY.md");
+    if let Some(parent) = target_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&target_path, md)?;
+    Ok(target_path)
+}
+
+/// Automatically resolves real `merged_main_sha` for already-merged cards when running `--sync` on root `main`.
+fn reconcile_sealed_merged_cards_on_main(repo_root: &Path) -> Result<usize> {
+    if repo_root.starts_with(std::env::temp_dir())
+        || repo_root != resolve_project_main_root(repo_root)
+        || !repo_root.join(".git").exists()
+    {
+        return Ok(0);
+    }
+    let head_out = std::process::Command::new("git")
+        .args([
+            "-C",
+            &repo_root.to_string_lossy(),
+            "rev-parse",
+            "--abbrev-ref",
+            "HEAD",
+        ])
+        .output();
+    let Ok(head_res) = head_out else {
+        return Ok(0);
+    };
+    let branch_now = String::from_utf8_lossy(&head_res.stdout).trim().to_string();
+    if branch_now != "main" && branch_now != "master" {
+        return Ok(0);
+    }
+
+    let mut states = load_or_init_worktree_states(repo_root)?;
+    let mut updated_indices: Vec<usize> = Vec::new();
+    for (idx, card) in states.iter_mut().enumerate() {
+        let needs_sha = card.lifecycle_state == "CLOSED_WITH_EVIDENCE"
+            && (card.merged_main_sha.is_empty()
+                || card.merged_main_sha == "SEALED_AND_READY_FOR_FF_MERGE");
+        if !needs_sha || card.branch_name.trim().is_empty() {
+            continue;
+        }
+        let mut resolved_sha: Option<String> = None;
+        for cand_ref in [
+            card.branch_name.clone(),
+            format!("origin/{}", card.branch_name),
+        ] {
+            let anc = std::process::Command::new("git")
+                .args([
+                    "-C",
+                    &repo_root.to_string_lossy(),
+                    "merge-base",
+                    "--is-ancestor",
+                    &cand_ref,
+                    "HEAD",
+                ])
+                .output();
+            if anc.map(|o| o.status.success()).unwrap_or(false)
+                && let Ok(sha_out) = std::process::Command::new("git")
+                    .args([
+                        "-C",
+                        &repo_root.to_string_lossy(),
+                        "rev-parse",
+                        "--short=7",
+                        &cand_ref,
+                    ])
+                    .output()
+                && sha_out.status.success()
+            {
+                let sha = String::from_utf8_lossy(&sha_out.stdout).trim().to_string();
+                if !sha.is_empty() {
+                    resolved_sha = Some(sha);
+                    break;
+                }
+            }
+        }
+        if let Some(sha) = resolved_sha {
+            card.merged_main_sha = sha;
+            updated_indices.push(idx);
+        }
+    }
+
+    if !updated_indices.is_empty() {
+        save_worktree_states(repo_root, &states)?;
+        for idx in &updated_indices {
+            let _ = execute_harness_sql(&build_sync_task_execution_ledger_sql(&states[*idx]));
+        }
+        let _ = export_trace_registry_to_markdown(repo_root);
+    }
+    Ok(updated_indices.len())
+}
+
 /// Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON.
 pub fn export_state_to_json(repo_root: &Path) -> Result<PathBuf> {
-    let sql = "SELECT wt_id || ' | ' || worktree_dir_name || ' | ' || branch_name || ' | ' || allowed_crate_prefix || ' | ' || requires_db_test || ' | ' || lifecycle_state || ' | ' || dbtest_verified || ' | ' || cicd_verified || ' | ' || defects_logged || ' | ' || owner_signature_hash || ' | ' || merged_main_sha FROM harness.worktree_cards ORDER BY wt_id;";
-    let out = execute_harness_sql(sql)?;
+    let main_root = resolve_project_main_root(repo_root);
+    let project_id = auto_detect_project_id(&main_root);
+    let sql = format!(
+        "SELECT wt_id || ' | ' || worktree_dir_name || ' | ' || branch_name || ' | ' || allowed_crate_prefix || ' | ' || requires_db_test || ' | ' || lifecycle_state || ' | ' || dbtest_verified || ' | ' || cicd_verified || ' | ' || defects_logged || ' | ' || owner_signature_hash || ' | ' || merged_main_sha || ' | ' || COALESCE(project_id, '') || ' | ' || COALESCE(epoch, '') || ' | ' || COALESCE(topic, '') || ' | ' || COALESCE(spec_path, '') || ' | ' || COALESCE(plan_path, '') || ' | ' || COALESCE(trace_path, '') || ' | ' || rubric_score || ' | ' || decisions_count FROM harness.worktree_cards WHERE project_id = '{project_id}' ORDER BY NULLIF(regexp_replace(wt_id, '[^0-9]', '', 'g'), '')::int NULLS LAST, wt_id;"
+    );
+    let out = execute_harness_sql(&sql)?;
     let mut cards: Vec<WorktreeHarnessCardState> = Vec::new();
     for line in out.lines() {
         let parts: Vec<&str> = line.split(" | ").collect();
@@ -6925,6 +7505,39 @@ pub fn export_state_to_json(repo_root: &Path) -> Result<PathBuf> {
                 defects_logged: parts[8].trim().parse().unwrap_or(0),
                 owner_signature_hash: parts[9].trim().to_string(),
                 merged_main_sha: parts[10].trim().to_string(),
+                project_id: parts
+                    .get(11)
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| project_id.to_string()),
+                epoch: parts
+                    .get(12)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default(),
+                topic: parts
+                    .get(13)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default(),
+                spec_path: parts
+                    .get(14)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default(),
+                plan_path: parts
+                    .get(15)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default(),
+                trace_path: parts
+                    .get(16)
+                    .map(|s| s.trim().to_string())
+                    .unwrap_or_default(),
+                rubric_score: parts
+                    .get(17)
+                    .and_then(|s| s.trim().parse().ok())
+                    .unwrap_or(100),
+                decisions_count: parts
+                    .get(18)
+                    .and_then(|s| s.trim().parse().ok())
+                    .unwrap_or(0),
             });
         }
     }
@@ -8104,6 +8717,12 @@ fn handle_harness_lifecycle_commands(
     {
         let proj = auto_detect_project_id(repo_root);
         let _ = export_ledger_to_markdown(repo_root, proj)?;
+        if let Ok(trace_reg_path) = export_trace_registry_to_markdown(repo_root) {
+            println!(
+                "📄 [EXPORT TRACE REGISTRY SUCCESS] Written to {}",
+                trace_reg_path.display()
+            );
+        }
         return Ok(true);
     }
 
@@ -8625,33 +9244,38 @@ fn handle_harness_lifecycle_commands(
     if let Some(wt_id) = get_arg_value(args, "--complete-seal") {
         let _ = execute_cicd_verification(repo_root, &wt_id, doct_overall_pass)?;
         let mut states = load_or_init_worktree_states(repo_root)?;
-        let Some(card) = states.iter_mut().find(|c| c.wt_id == wt_id) else {
+        let Some(card_idx) = states.iter().position(|c| c.wt_id == wt_id) else {
             anyhow::bail!("Unknown Worktree ID `{wt_id}`");
         };
-        if card.lifecycle_state != "OWNER_SIGNED" && card.lifecycle_state != "CLOSED_WITH_EVIDENCE"
+        if states[card_idx].lifecycle_state != "OWNER_SIGNED"
+            && states[card_idx].lifecycle_state != "CLOSED_WITH_EVIDENCE"
         {
             anyhow::bail!(
                 "[SEAL_BLOCKED] `{wt_id}` is in state `{}`; Owner must run `\\vault\\sign {wt_id}` first!",
-                card.lifecycle_state
+                states[card_idx].lifecycle_state
             );
         }
-        if card.owner_signature_hash.len() != 128 {
+        if states[card_idx].owner_signature_hash.len() != 128 {
             anyhow::bail!(
                 "[SEAL_BLOCKED] `{wt_id}` lacks valid 128-hex Ed25519 signature (current: `{}`); Owner must run `\\vault\\sign {wt_id}` first!",
-                card.owner_signature_hash
+                states[card_idx].owner_signature_hash
             );
         }
-        if card.requires_db_test && !card.dbtest_verified {
+        if states[card_idx].requires_db_test && !states[card_idx].dbtest_verified {
             anyhow::bail!("[SEAL_BLOCKED] `{wt_id}` has not passed `--dbtest-verify {wt_id}`!");
         }
-        if !card.cicd_verified {
+        if !states[card_idx].cicd_verified {
             anyhow::bail!("[SEAL_BLOCKED] `{wt_id}` has not passed `--cicd-verify {wt_id}`!");
         }
-        card.lifecycle_state = "CLOSED_WITH_EVIDENCE".to_string();
-        card.merged_main_sha = "SEALED_AND_READY_FOR_FF_MERGE".to_string();
-        let defects_logged = card.defects_logged;
-        save_worktree_states(repo_root, &states)?;
-        let _ = sync_lessons_and_handover_from_trace(repo_root, &wt_id, 0, defects_logged, 100.0);
+        let cicd_passed = states[card_idx].cicd_verified;
+        let _ = finalize_worktree_closure_persistence(
+            repo_root,
+            &mut states,
+            card_idx,
+            cicd_passed,
+            0,
+            100.0,
+        )?;
         println!(
             "✅ [TRẠM 8: COMPLETE & SEALED] {wt_id} is now `CLOSED_WITH_EVIDENCE` (DBTest PASS + Git CI/CD PASS + Lessons & Handover Synced)!"
         );
@@ -8659,6 +9283,43 @@ fn handle_harness_lifecycle_commands(
     }
 
     Ok(false)
+}
+
+/// Shared closure persistence across `--pipeline` Pass 2 and `--complete-seal`:
+/// seals the card state, syncs JSON + DB (`worktree_cards`, `task_execution_ledger`,
+/// `session_handovers`, `defect_registry`), and refreshes `docs/traces/TRACE_REGISTRY.md`.
+fn finalize_worktree_closure_persistence(
+    repo_root: &Path,
+    states: &mut [WorktreeHarnessCardState],
+    card_idx: usize,
+    cicd_passed: bool,
+    verified_tier3_files: usize,
+    c_h_score: f64,
+) -> Result<usize> {
+    let wt_id = states[card_idx].wt_id.clone();
+    let new_lessons = sync_lessons_and_handover_from_trace(
+        repo_root,
+        &wt_id,
+        verified_tier3_files,
+        states[card_idx].defects_logged,
+        c_h_score,
+    )
+    .unwrap_or(0);
+
+    states[card_idx].cicd_verified = cicd_passed;
+    states[card_idx].lifecycle_state = "CLOSED_WITH_EVIDENCE".to_string();
+    if states[card_idx].merged_main_sha.trim().is_empty() {
+        states[card_idx].merged_main_sha = "SEALED_AND_READY_FOR_FF_MERGE".to_string();
+    }
+    save_worktree_states(repo_root, states)?;
+
+    let mut hydrated_card = states[card_idx].clone();
+    hydrate_worktree_card_metadata(repo_root, &mut hydrated_card);
+    sync_closed_worktree_ledgers_to_db(repo_root, &hydrated_card, verified_tier3_files, c_h_score);
+    if !repo_root.starts_with(std::env::temp_dir()) {
+        let _ = export_trace_registry_to_markdown(repo_root);
+    }
+    Ok(new_lessons)
 }
 
 fn main() -> Result<()> {
@@ -8900,6 +9561,10 @@ fn main() -> Result<()> {
                 );
             }
         }
+    }
+
+    if do_sync {
+        let _ = reconcile_sealed_merged_cards_on_main(&repo_root);
     }
 
     let mut md_files = Vec::new();
@@ -9911,6 +10576,7 @@ mod tests {
             defects_logged: 0,
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
+            ..Default::default()
         };
         // Verify that PREPARED_LESSONS_INJECTED is not READY_FOR_OWNER_SIGN
         assert_ne!(card.lifecycle_state, "READY_FOR_OWNER_SIGN");
@@ -9986,6 +10652,7 @@ mod tests {
             defects_logged: 2,
             owner_signature_hash: "abc123sig".to_string(),
             merged_main_sha: "head_sha".to_string(),
+            ..Default::default()
         };
         let serialized = serde_json::to_string(&card).expect("serialize card");
         let deserialized: WorktreeHarnessCardState =
@@ -10409,6 +11076,7 @@ async fn bad_fn() {
             defects_logged: 0,
             owner_signature_hash: "sig".to_string(),
             merged_main_sha: "abc1234".to_string(),
+            ..Default::default()
         };
         let sql = build_sync_worktree_card_sql(&card);
         assert!(sql.contains("VALUES ('WT-31',"));
@@ -10800,6 +11468,141 @@ async fn bad_fn() {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(!prod_src.contains(".env(\"PGPASSWORD\", \""));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wt34_db_ssot_metadata_ledger_trace_registry_and_project_isolation() {
+        // 1. Backward compatibility with legacy JSON lacking WT-34/SPEC_16 fields.
+        let legacy_json = r#"{
+            "wt_id": "WT-24",
+            "worktree_dir_name": "wt24-db-purge",
+            "branch_name": "feat/wt24-db-purge",
+            "allowed_crate_prefix": "sql/**,docs/**",
+            "requires_db_test": true,
+            "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+            "dbtest_verified": true,
+            "cicd_verified": true,
+            "defects_logged": 0,
+            "owner_signature_hash": "09366338a4a5abdf",
+            "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE"
+        }"#;
+        let legacy_card: WorktreeHarnessCardState =
+            serde_json::from_str(legacy_json).expect("legacy card json parses cleanly");
+        assert_eq!(legacy_card.wt_id, "WT-24");
+        assert_eq!(legacy_card.project_id, "");
+
+        // 2. Generalized 20-WT Epoch derivation.
+        assert_eq!(derive_epoch_for_wt_id("WT-0"), "epoch_01_wt01_wt20");
+        assert_eq!(derive_epoch_for_wt_id("WT-20"), "epoch_01_wt01_wt20");
+        assert_eq!(derive_epoch_for_wt_id("WT-21"), "epoch_02_wt21_wt40");
+        assert_eq!(derive_epoch_for_wt_id("WT-24"), "epoch_02_wt21_wt40");
+        assert_eq!(derive_epoch_for_wt_id("WT-40"), "epoch_02_wt21_wt40");
+        assert_eq!(derive_epoch_for_wt_id("WT-41"), "epoch_03_wt41_wt60");
+
+        // 3. Hydrate metadata from disk Spec/Plan/Trace SSOT files.
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt34_ssot_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(34)
+        ));
+        let specs = tmp.join("docs").join("specs");
+        let plans = tmp.join("docs").join("plans");
+        let traces = tmp.join("docs").join("traces");
+        fs::create_dir_all(&specs).unwrap();
+        fs::create_dir_all(&plans).unwrap();
+        fs::create_dir_all(&traces).unwrap();
+        fs::write(
+            specs.join("SPEC_WT34_UNIFIED_SSOT_PARITY.md"),
+            "# SPEC_WT34\n",
+        )
+        .unwrap();
+        fs::write(
+            plans.join("PLAN_WT34_UNIFIED_SSOT_PARITY.md"),
+            "# PLAN_WT34\n",
+        )
+        .unwrap();
+        fs::write(
+            traces.join("TRACE_WT34.md"),
+            "# TRACE_WT34\n\n## [DECISIONS]\n- D-01 First\n- D-02 Second\n\n## [FRICTION_TAGS]\n- None\n",
+        )
+        .unwrap();
+
+        let mut card = WorktreeHarnessCardState {
+            wt_id: "WT-34".to_string(),
+            worktree_dir_name: "wt34-unified-ssot-parity".to_string(),
+            branch_name: "feat/wt34-unified-ssot-parity".to_string(),
+            allowed_crate_prefix: "crates/**,sql/**".to_string(),
+            requires_db_test: true,
+            lifecycle_state: "CLOSED_WITH_EVIDENCE".to_string(),
+            dbtest_verified: true,
+            cicd_verified: true,
+            defects_logged: 1,
+            owner_signature_hash: "abcdef0123456789".to_string(),
+            merged_main_sha: "7a4ea2c".to_string(),
+            epoch: "epoch_01_wt01_wt20".to_string(), // stale default self-heals
+            ..Default::default()
+        };
+        hydrate_worktree_card_metadata(&tmp, &mut card);
+        assert_eq!(card.project_id, "nautilus-rust-v2");
+        assert_eq!(card.epoch, "epoch_02_wt21_wt40");
+        assert_eq!(card.topic, "UNIFIED_SSOT_PARITY");
+        assert_eq!(
+            card.spec_path,
+            "docs/specs/SPEC_WT34_UNIFIED_SSOT_PARITY.md"
+        );
+        assert_eq!(
+            card.plan_path,
+            "docs/plans/PLAN_WT34_UNIFIED_SSOT_PARITY.md"
+        );
+        assert_eq!(card.trace_path, "docs/traces/TRACE_WT34.md");
+        assert_eq!(card.decisions_count, 2);
+        assert_eq!(card.rubric_score, 100);
+
+        // 4. Verify SQL builders enforce composite `(project_id, wt_id)` and full SSOT columns.
+        let wc_sql = build_sync_worktree_card_sql(&card);
+        assert!(wc_sql.contains("ON CONFLICT (project_id, wt_id) DO UPDATE"));
+        assert!(wc_sql.contains("'epoch_02_wt21_wt40'"));
+        assert!(wc_sql.contains("'UNIFIED_SSOT_PARITY'"));
+        assert!(wc_sql.contains("CASE WHEN EXCLUDED.topic <> ''"));
+
+        let ledger_sql = build_sync_task_execution_ledger_sql(&card);
+        assert!(ledger_sql.contains("INSERT INTO harness.task_execution_ledger"));
+        assert!(ledger_sql.contains("'Milestone_WT_34'"));
+        assert!(ledger_sql.contains("'COMPLETED'"));
+
+        let handover_sql = build_sync_session_handover_sql(&card, 3, 0.25, "Note's test");
+        assert!(handover_sql.contains("INSERT INTO harness.session_handovers"));
+        assert!(handover_sql.contains("Note''s test"));
+
+        let defect = DefectRegistryEntry {
+            wt_id: "WT-34".to_string(),
+            failure_signature_hash: "sig1234".to_string(),
+            attempt_count: 1,
+            symptom: "clippy warning".to_string(),
+            root_cause: "redundant clone".to_string(),
+            fix_applied: "RESOLVED_ON_REVERIFY".to_string(),
+            lesson_candidate: "avoid redundant clone".to_string(),
+        };
+        let defect_sql = build_sync_defect_registry_sql("nautilus-rust-v2", &defect);
+        assert!(defect_sql.contains("INSERT INTO harness.defect_registry"));
+        assert!(defect_sql.contains("wc.project_id = 'nautilus-rust-v2'"));
+
+        // 5. Verify TRACE_REGISTRY markdown links point cleanly to existing files or `-`.
+        let mut missing_card = card.clone();
+        missing_card.wt_id = "WT-99".to_string();
+        missing_card.epoch.clear();
+        missing_card.topic.clear();
+        missing_card.spec_path.clear();
+        missing_card.plan_path.clear();
+        missing_card.trace_path.clear();
+        let md = build_trace_registry_markdown(&tmp, &[card, missing_card]);
+        assert!(md.contains("[`SPEC`](docs/specs/SPEC_WT34_UNIFIED_SSOT_PARITY.md)"));
+        assert!(md.contains("[`TRACE`](docs/traces/TRACE_WT34.md)"));
+        assert!(md.contains("| **`WT-99`** | `epoch_05_wt81_wt100` | - | - | - | - |"));
 
         let _ = fs::remove_dir_all(&tmp);
     }

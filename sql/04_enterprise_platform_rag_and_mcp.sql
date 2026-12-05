@@ -60,21 +60,25 @@ ON CONFLICT (tool_name) DO UPDATE SET
 -- 4. BẢNG NHẬT KÝ CẢNH BÁO AN TOÀN NGỮ NGHĨA (Security Semantic Firewall Events)
 CREATE TABLE IF NOT EXISTS harness.security_audit_events (
     event_id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    wt_id               VARCHAR(32) REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE,
+    project_id          VARCHAR(32) NOT NULL DEFAULT 'nautilus-rust-v2' CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
+    wt_id               VARCHAR(32),
     event_type          VARCHAR(32) NOT NULL,       -- 'PROMPT_INJECTION', 'PII_DETECTED', 'SECRET_LEAK'
     source_component    VARCHAR(64) NOT NULL,
     blocked             BOOLEAN NOT NULL DEFAULT TRUE,
     payload_fingerprint VARCHAR(64) NOT NULL,       -- SHA-256 fingerprint (Zero raw secret/PII payload)
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT security_audit_events_project_wt_fkey
+        FOREIGN KEY (project_id, wt_id) REFERENCES harness.worktree_cards(project_id, wt_id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_security_audit_wt ON harness.security_audit_events(wt_id);
+CREATE INDEX IF NOT EXISTS idx_security_audit_wt ON harness.security_audit_events(project_id, wt_id);
 CREATE INDEX IF NOT EXISTS idx_security_audit_type ON harness.security_audit_events(event_type, created_at DESC);
 
 -- 5. BẢNG TỔNG HỢP TELEMETRY & CHI PHÍ AGENTOPS (OpenTelemetry GenAI Conventions)
 CREATE TABLE IF NOT EXISTS harness.otel_trace_summaries (
     trace_id            VARCHAR(64) PRIMARY KEY,
-    wt_id               VARCHAR(32) REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE,
+    project_id          VARCHAR(32) NOT NULL DEFAULT 'nautilus-rust-v2' CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
+    wt_id               VARCHAR(32),
     agent_role          VARCHAR(64) NOT NULL,
     model_name          VARCHAR(64) NOT NULL,
     input_tokens        INTEGER NOT NULL DEFAULT 0,
@@ -83,8 +87,10 @@ CREATE TABLE IF NOT EXISTS harness.otel_trace_summaries (
     latency_ms          INTEGER NOT NULL DEFAULT 0,
     faithfulness_score  NUMERIC(4, 3) DEFAULT NULL,
     relevance_score     NUMERIC(4, 3) DEFAULT NULL,
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT otel_trace_summaries_project_wt_fkey
+        FOREIGN KEY (project_id, wt_id) REFERENCES harness.worktree_cards(project_id, wt_id) ON DELETE CASCADE
 );
 
-CREATE INDEX IF NOT EXISTS idx_otel_trace_wt ON harness.otel_trace_summaries(wt_id);
+CREATE INDEX IF NOT EXISTS idx_otel_trace_wt ON harness.otel_trace_summaries(project_id, wt_id);
 CREATE INDEX IF NOT EXISTS idx_otel_trace_created ON harness.otel_trace_summaries(created_at DESC);

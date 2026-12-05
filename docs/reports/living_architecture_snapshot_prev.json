@@ -1,5 +1,5 @@
 {
-  "repository_id": "harness-flow",
+  "repository_id": "wt34-db-ssot-parity-and-trace-registry-automation",
   "total_files": 3,
   "tier3_count": 3,
   "modules": {
@@ -15,9 +15,9 @@
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 9696,
-      "safety_guard_count": 84,
-      "test_assertion_count": 178
+      "executable_code_lines": 10440,
+      "safety_guard_count": 88,
+      "test_assertion_count": 208
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",

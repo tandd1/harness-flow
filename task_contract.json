@@ -1,28 +1,34 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT33",
-      "description": "Maintain DO-178C 6-section execution trace for WT-33",
-      "evidence_path": "docs/traces/TRACE_WT33.md",
+      "ac_id": "AC-TRACE-WT34",
+      "description": "Maintain DO-178C 6-section execution trace for WT-34",
+      "evidence_path": "docs/traces/TRACE_WT34.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT33.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-33"
+      "target_file": "docs/traces/TRACE_WT34.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-34"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT33",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-33",
+      "ac_id": "AC-DOCT-SSOT-WT34",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-34",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "cargo run --bin arch_doc_sync -- --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT34",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-34",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt34.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-34"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
     "crates/nautilus-rust-harness/**",
-    "rustfmt.toml",
-    ".github/workflows/harness_flow_ci.yml",
-    "configs/**",
+    "sql/**",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -30,38 +36,45 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT33",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-33",
-      "evidence_path": "docs/reports/audit_findings_wt33.json",
+      "ac_id": "AC-BEHAVIOR-WT34",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-34",
+      "evidence_path": "docs/reports/audit_findings_wt34.json",
       "evidence_sha256": null,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt33-harness-cross-audit-and-3layer-remediation",
-  "created_epoch_secs": 1796178908,
+  "branch_name": "feat/wt34-db-ssot-parity-and-trace-registry-automation",
+  "created_epoch_secs": 1796436956,
   "forbidden_paths": [
     "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": ""
+    "nautilus-rust-harness": "UPDATED_AND_TESTED"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT33_HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION.md",
+  "plan_path": "docs/plans/PLAN_WT34_DB_SSOT_PARITY_AND_TRACE_REGISTRY_AUTOMATION.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1796178908,
+    "epoch_secs": 1796436956,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT33_HARNESS_CROSS_AUDIT_AND_3LAYER_REMEDIATION.md",
+  "spec_path": "docs/specs/SPEC_WT34_DB_SSOT_PARITY_AND_TRACE_REGISTRY_AUTOMATION.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-33",
-  "work_package_id": "WT-33",
-  "worktree": "wt33-harness-cross-audit-and-3layer-remediation",
+  "task_id": "WT-34",
+  "work_package_id": "WT-34",
+  "worktree": "wt34-db-ssot-parity-and-trace-registry-automation",
   "wt_kind": "feature"
 }

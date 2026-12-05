@@ -137,7 +137,8 @@ WHERE l.validity_state = 'VALID';
 
 -- 5. BẢNG 4: harness.worktree_cards
 CREATE TABLE IF NOT EXISTS harness.worktree_cards (
-    wt_id                   VARCHAR(32) PRIMARY KEY,
+    wt_id                   VARCHAR(32) NOT NULL,
+    project_id              VARCHAR(32) NOT NULL DEFAULT 'nautilus-rust-v2' CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
     worktree_dir_name       VARCHAR(128) NOT NULL,
     branch_name             VARCHAR(128) NOT NULL,
     allowed_crate_prefix    TEXT NOT NULL,
@@ -160,12 +161,14 @@ CREATE TABLE IF NOT EXISTS harness.worktree_cards (
     rubric_score            INTEGER NOT NULL DEFAULT 100 CHECK (rubric_score >= 0 AND rubric_score <= 100),
     decisions_count         INTEGER NOT NULL DEFAULT 0,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (project_id, wt_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_worktree_cards_state ON harness.worktree_cards(lifecycle_state);
 CREATE INDEX IF NOT EXISTS idx_worktree_cards_branch ON harness.worktree_cards(branch_name);
 CREATE INDEX IF NOT EXISTS idx_worktree_cards_epoch ON harness.worktree_cards(epoch);
+CREATE INDEX IF NOT EXISTS idx_worktree_cards_proj_epoch ON harness.worktree_cards(project_id, epoch);
 
 -- 5.1 VIEW: harness.trace_registry (Chiếu từ SSOT worktree_cards phục vụ tra cứu O(1))
 CREATE OR REPLACE VIEW harness.trace_registry AS
@@ -182,24 +185,28 @@ SELECT
     owner_signature_hash AS owner_signature,
     merged_main_sha AS merged_sha,
     lifecycle_state,
-    updated_at AS sealed_at
+    updated_at AS sealed_at,
+    project_id
 FROM harness.worktree_cards;
 
 -- 6. BẢNG 5: harness.defect_registry
 CREATE TABLE IF NOT EXISTS harness.defect_registry (
     defect_id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    wt_id                   VARCHAR(32) NOT NULL REFERENCES harness.worktree_cards(wt_id) ON DELETE CASCADE,
+    project_id              VARCHAR(32) NOT NULL DEFAULT 'nautilus-rust-v2' CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
+    wt_id                   VARCHAR(32) NOT NULL,
     failure_signature_hash  VARCHAR(64) NOT NULL,
     attempt_count           INTEGER NOT NULL DEFAULT 1,
     failure_class           VARCHAR(64) NOT NULL,
     last_error_summary      TEXT NOT NULL,
     resolution_status       VARCHAR(32) NOT NULL DEFAULT 'UNRESOLVED',
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT defect_registry_project_wt_fkey
+        FOREIGN KEY (project_id, wt_id) REFERENCES harness.worktree_cards(project_id, wt_id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS idx_defect_sig ON harness.defect_registry(failure_signature_hash);
-CREATE INDEX IF NOT EXISTS idx_defect_wt ON harness.defect_registry(wt_id);
+CREATE INDEX IF NOT EXISTS idx_defect_wt ON harness.defect_registry(project_id, wt_id);
 
 -- 7. VIEW BẢNG ĐIỂM: harness.v_learning_scorecard
 CREATE OR REPLACE VIEW harness.v_learning_scorecard AS
