@@ -1,6 +1,6 @@
 {
   "wt_id": "WT-34",
-  "head_tree_oid": "1727d1400132c2ad9a335944b780173794aa9c98",
+  "head_tree_oid": "8557c9acc77a52f6c7cf5d44b0c6687137512dbe",
   "terminal_verdict": "ACCEPTED",
   "blocked_count": 0,
   "unverified_count": 0,
@@ -46,7 +46,7 @@
       "severity": "VERIFIED",
       "rule_id": "LOCAL_CARGO_TEST_PASS",
       "location": "Cargo.toml",
-      "message": "cargo test --workspace passed and executed 0 required protecting tests.",
+      "message": "cargo test --workspace passed and executed 3 required protecting tests.",
       "waiver_ticket": null
     },
     {

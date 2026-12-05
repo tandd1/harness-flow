@@ -205,5 +205,41 @@
     "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `harness/config/rust_runtime_registry.json`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
     "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`harness/config/rust_runtime_registry.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-34",
+    "failure_signature_hash": "2fbf4884efa658e4",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT34.md` documents 3 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-34",
+    "failure_signature_hash": "c2c9a17664debc68",
+    "attempt_count": 1,
+    "symptom": "provision_worktree_contract_and_git_dir emitted nautilus-rust-v2 tables for harness-flow",
+    "root_cause": "Hardcoded utif_trade_snapshot and canonical_position_state regardless of project_id",
+    "fix_applied": "Branch required_sql_objects by auto_detect_project_id in provision_worktree_contract_and_git_dir and refresh contract",
+    "lesson_candidate": "Always scope provisioned contract SQL objects by auto_detect_project_id"
+  },
+  {
+    "wt_id": "WT-34",
+    "failure_signature_hash": "b4da742cc9dbd1ed",
+    "attempt_count": 1,
+    "symptom": "Compile E0425/E0502 and clippy::if-same-then-else during WT-34 closure helper extraction",
+    "root_cause": "Helper nested inside handle_harness_lifecycle_commands and identical if/else branches",
+    "fix_applied": "Moved finalize_worktree_closure_persistence to module scope and merged duplicate rubric_score clamp condition",
+    "lesson_candidate": "Keep shared helpers at module scope and merge identical clamp branches for clippy -D warnings"
+  },
+  {
+    "wt_id": "WT-34",
+    "failure_signature_hash": "fa588f71e20033ae",
+    "attempt_count": 1,
+    "symptom": "Cross-repo DB card overwrites and empty SPEC_16 metadata in Postgres :5442",
+    "root_cause": "worktree_cards lacked project_id in PK and NRH only upserted 12 legacy columns",
+    "fix_applied": "Migrated worktree_cards + 3 FKs to composite (project_id, wt_id) and wired 7-column + ledger + TRACE_REGISTRY sync into NRH",
+    "lesson_candidate": "Scope shared governance tables by (project_id, wt_id) and bind all sync steps inside existing NRH entrypoints"
   }
 ]
