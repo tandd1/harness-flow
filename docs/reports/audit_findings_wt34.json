@@ -1,6 +1,6 @@
 {
   "wt_id": "WT-34",
-  "head_tree_oid": "8557c9acc77a52f6c7cf5d44b0c6687137512dbe",
+  "head_tree_oid": "b8df4778a2d202253694e50361496e93aa3436df",
   "terminal_verdict": "ACCEPTED",
   "blocked_count": 0,
   "unverified_count": 0,
@@ -60,7 +60,7 @@
       "severity": "VERIFIED",
       "rule_id": "PURE_RUST_SCOPE_AND_BLAST_RADIUS_OK",
       "location": "task_contract.json",
-      "message": "All 14 dirty paths contained in allowed_paths; touched_rs_sources=1.",
+      "message": "All 15 dirty paths contained in allowed_paths; touched_rs_sources=1.",
       "waiver_ticket": null
     }
   ]
