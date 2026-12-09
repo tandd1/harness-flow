@@ -29,13 +29,46 @@ param(
     [string]$RepoRoot = "",
 
     [Parameter(Mandatory = $false)]
-    [string[]]$ManagedRoots = @("D:/nautilus-rust-v2", "D:/harness-flow"),
+    [string[]]$ManagedRoots = @(),
 
     [Parameter(Mandatory = $false)]
     [switch]$AntigravityJson
 )
 
 $ErrorActionPreference = "Stop"
+
+# Dynamically resolve ManagedRoots from rust_runtime_registry.json when not explicitly supplied
+if (-not $ManagedRoots -or $ManagedRoots.Count -eq 0) {
+    $resolvedRoots = New-Object System.Collections.Generic.List[string]
+    try {
+        $hookRepoRoot = (Get-Item $PSScriptRoot).Parent.Parent.FullName
+        $registryCandidates = @(
+            (Join-Path $hookRepoRoot "harness\config\rust_runtime_registry.json"),
+            "D:\harness-flow\harness\config\rust_runtime_registry.json"
+        )
+        foreach ($regPath in $registryCandidates) {
+            if (Test-Path -LiteralPath $regPath) {
+                $regObj = Get-Content -LiteralPath $regPath -Raw | ConvertFrom-Json
+                if ($regObj -and $regObj.registered_projects) {
+                    foreach ($proj in $regObj.registered_projects) {
+                        $pStr = [string]$proj
+                        if (-not [string]::IsNullOrWhiteSpace($pStr) -and -not $resolvedRoots.Contains($pStr)) {
+                            $resolvedRoots.Add($pStr)
+                        }
+                    }
+                    break
+                }
+            }
+        }
+    } catch {
+        # Fallback to canonical defaults below
+    }
+    if ($resolvedRoots.Count -eq 0) {
+        $ManagedRoots = @("D:/nautilus-rust-v2", "D:/harness-flow")
+    } else {
+        $ManagedRoots = $resolvedRoots.ToArray()
+    }
+}
 
 function Exit-GuardDeny {
     param(
@@ -294,6 +327,15 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
             foreach ($chunk in $toolArgs.ReplacementChunks) {
                 if ($chunk.ReplacementContent) {
                     $contentFragments.Add([string]$chunk.ReplacementContent)
+                }
+            }
+        }
+        if ($toolArgs.PSObject.Properties.Match("Edits").Count -gt 0 -and $null -ne $toolArgs.Edits) {
+            foreach ($ed in $toolArgs.Edits) {
+                if ($ed.PSObject.Properties.Match("Replacement").Count -gt 0 -and $null -ne $ed.Replacement) {
+                    $contentFragments.Add([string]$ed.Replacement)
+                } elseif ($ed.PSObject.Properties.Match("replacement").Count -gt 0 -and $null -ne $ed.replacement) {
+                    $contentFragments.Add([string]$ed.replacement)
                 }
             }
         }

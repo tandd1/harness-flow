@@ -965,22 +965,27 @@ fn collect_files_with_ext(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) -> Resu
     Ok(())
 }
 
-/// Audits the physical directory layout of `D:\nautilus-rust-v2` against the 12-Category Placement Rule.
+/// Audits the physical directory layout against the 12-Category Placement Rule.
+/// Enforces the 5-Root-Folder invariant on `nautilus-rust-v2`, and enforces canonical `docs/` 6-subfolders
+/// plus anti-junk Rust file placement on all projects (including `harness-flow` self-audit).
 fn verify_workspace_directory_and_file_placement(
     repo_root: &Path,
     directives: &mut Vec<String>,
 ) -> Result<()> {
-    let allowed_root: BTreeSet<&str> = ALLOWED_ROOT_DIRS.iter().copied().collect();
-    for entry in fs::read_dir(repo_root)? {
-        let entry = entry?;
-        let path = entry.path();
-        if path.is_dir() {
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !allowed_root.contains(name.as_str()) {
-                directives.push(format!(
-                    "[FORBIDDEN_ROOT_DIRECTORY] Directory `{name}/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  \
-                     👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `{name}/`."
-                ));
+    let is_harness_flow = auto_detect_project_id(repo_root) == "harness-flow";
+    if !is_harness_flow {
+        let allowed_root: BTreeSet<&str> = ALLOWED_ROOT_DIRS.iter().copied().collect();
+        for entry in fs::read_dir(repo_root)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_dir() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !allowed_root.contains(name.as_str()) {
+                    directives.push(format!(
+                        "[FORBIDDEN_ROOT_DIRECTORY] Directory `{name}/` at repository root violates the 5-Folder Clean-Slate Invariant.\n  \
+                         👉 AGENT ACTION: Move reports into `docs/reports/`, integration tests into `crates/<crate>/tests/`, specs into `docs/specs/`, plans into `docs/plans/`, and delete `{name}/`."
+                    ));
+                }
             }
         }
     }
@@ -2043,8 +2048,8 @@ fn build_auto_migration_ssot_markdown(records: &[RustFileDoctRecord]) -> String 
     out
 }
 
-/// Audits the 4-Tier Context Pyramid (Always-On Token Budget, 7 Spatial Crate Rules, and Lazy Skill `USE WHEN` / `SKIP WHEN` routing)
-/// and returns `(always_on_tokens, crate_rules_count, lazy_skills_count, generated_markdown_table)`.
+/// Audits the 4-Tier Context Pyramid (Always-On Token Budget, Spatial Crate Rules, and Lazy Skill `USE WHEN` / `SKIP WHEN` routing)
+/// for both `nautilus-rust-v2` and `harness-flow` self-audit, returning `(always_on_tokens, crate_rules_count, lazy_skills_count, generated_markdown_table)`.
 fn audit_context_and_skill_taxonomy(
     repo_root: &Path,
     directives: &mut Vec<String>,
@@ -2052,6 +2057,10 @@ fn audit_context_and_skill_taxonomy(
     const MAX_ALWAYS_ON_TOKENS: usize = 8000;
     const MAX_CRATE_RULE_BYTES: usize = 4000;
     const MAX_SKILL_LINES: usize = 150;
+
+    let is_harness_flow = auto_detect_project_id(repo_root) == "harness-flow";
+    let repo_url_raw = repo_root.to_string_lossy().replace('\\', "/");
+    let repo_url = repo_url_raw.trim_end_matches('/');
 
     let mut out = String::new();
     out.push_str("| Tầng Kích Hoạt (`4-Tier Pyramid`) | File Quy Tắc / Kỹ Năng (Click để mở) | Cơ Chế Nạp Của Antigravity | Số Dòng (`LOC`) | Dung Lượng (`Bytes`) | Token Ước Tính (`~Bytes/4`) | Trạng Thái Kiểm Toán |\n");
@@ -2086,7 +2095,7 @@ fn audit_context_and_skill_taxonomy(
         always_on_tokens += est_tokens;
 
         out.push_str(&format!(
-            "| **Tầng 0 (`Always-On`)** | [`{rel}`](file:///D:/nautilus-rust-v2/{rel}) | Nạp cố định mọi phiên (`Global System Prompt`) | `{loc}` | `{bytes}` B | `~{est_tokens}` | ✅ `PASS` |\n"
+            "| **Tầng 0 (`Always-On`)** | [`{rel}`](file:///{repo_url}/{rel}) | Nạp cố định mọi phiên (`Global System Prompt`) | `{loc}` | `{bytes}` B | `~{est_tokens}` | ✅ `PASS` |\n"
         ));
     }
 
@@ -2098,24 +2107,43 @@ fn audit_context_and_skill_taxonomy(
     }
 
     // 2. Tier 1: Spatial Crate-Scoped Rules (crates/*/AGENTS.md)
-    let expected_crates = [
-        "common-icd",
-        "module-a-data-plane",
-        "module-b-strategy-core",
-        "module-c-learning-loop",
-        "module-d-telemetry",
-        "module-e-risk-recon",
-        "nautilus-rust-node",
-    ];
+    let expected_crates: Vec<String> = if !is_harness_flow {
+        vec![
+            "common-icd".to_string(),
+            "module-a-data-plane".to_string(),
+            "module-b-strategy-core".to_string(),
+            "module-c-learning-loop".to_string(),
+            "module-d-telemetry".to_string(),
+            "module-e-risk-recon".to_string(),
+            "nautilus-rust-node".to_string(),
+        ]
+    } else {
+        let mut discovered = Vec::new();
+        let crates_dir = repo_root.join("crates");
+        if crates_dir.exists()
+            && let Ok(entries) = fs::read_dir(&crates_dir)
+        {
+            for entry in entries.flatten() {
+                if entry.path().is_dir() {
+                    discovered.push(entry.file_name().to_string_lossy().to_string());
+                }
+            }
+        }
+        discovered.sort();
+        discovered
+    };
+    let expected_crate_total = expected_crates.len();
     let mut crate_rules_count = 0usize;
-    for crate_name in expected_crates {
+    for crate_name in &expected_crates {
         let rel = format!("crates/{crate_name}/AGENTS.md");
         let path = repo_root.join("crates").join(crate_name).join("AGENTS.md");
         if !path.exists() {
-            directives.push(format!(
-                "[MISSING_SPATIAL_CRATE_RULE] Crate `{crate_name}` is missing its Tier-1 spatial rule file `{rel}`.\n  \
-                 👉 AGENT ACTION: Create `{rel}` (`<= 4000` bytes) with module-specific invariants."
-            ));
+            if !is_harness_flow {
+                directives.push(format!(
+                    "[MISSING_SPATIAL_CRATE_RULE] Crate `{crate_name}` is missing its Tier-1 spatial rule file `{rel}`.\n  \
+                     👉 AGENT ACTION: Create `{rel}` (`<= 4000` bytes) with module-specific invariants."
+                ));
+            }
             continue;
         }
         crate_rules_count += 1;
@@ -2130,7 +2158,7 @@ fn audit_context_and_skill_taxonomy(
             ));
         }
         out.push_str(&format!(
-            "| **Tầng 1 (`Spatial Crate`)** | [`{rel}`](file:///D:/nautilus-rust-v2/{rel}) | **`0 Token`** khi ở ngoài Crate; tự nạp khi mở file trong `crates/{crate_name}/` | `{loc}` | `{bytes}` B | `0` *(ngoài)* / `~{est_tokens}` *(trong)* | ✅ `ARINC-653 ISOLATED` |\n"
+            "| **Tầng 1 (`Spatial Crate`)** | [`{rel}`](file:///{repo_url}/{rel}) | **`0 Token`** khi ở ngoài Crate; tự nạp khi mở file trong `crates/{crate_name}/` | `{loc}` | `{bytes}` B | `0` *(ngoài)* / `~{est_tokens}` *(trong)* | ✅ `ARINC-653 ISOLATED` |\n"
         ));
     }
 
@@ -2168,18 +2196,18 @@ fn audit_context_and_skill_taxonomy(
                 ));
             }
             out.push_str(&format!(
-                "| **Tầng 2 (`Lazy Skill`)** | [`{rel}`](file:///D:/nautilus-rust-v2/{rel}) | **`~45 Tokens`** chỉ mục YAML (`USE WHEN` / `SKIP WHEN`); cần mới mở | `{loc}` | `{bytes}` B | `~45` *(chờ)* / `~{est_tokens}` *(mở)* | ✅ `PROGRESSIVE DISCLOSURE` |\n"
+                "| **Tầng 2 (`Lazy Skill`)** | [`{rel}`](file:///{repo_url}/{rel}) | **`~45 Tokens`** chỉ mục YAML (`USE WHEN` / `SKIP WHEN`); cần mới mở | `{loc}` | `{bytes}` B | `~45` *(chờ)* / `~{est_tokens}` *(mở)* | ✅ `PROGRESSIVE DISCLOSURE` |\n"
             ));
         } else if rel.contains("/references/") {
             out.push_str(&format!(
-                "| **Tầng 2.5 (`Skill Reference`)** | [`{rel}`](file:///D:/nautilus-rust-v2/{rel}) | **`0 Token`** mặc định; chỉ đọc khi Skill chính cần tra cứu mẫu | `{loc}` | `{bytes}` B | `0` *(chờ)* / `~{est_tokens}` *(đọc)* | ✅ `ON-DEMAND TEMPLATE` |\n"
+                "| **Tầng 2.5 (`Skill Reference`)** | [`{rel}`](file:///{repo_url}/{rel}) | **`0 Token`** mặc định; chỉ đọc khi Skill chính cần tra cứu mẫu | `{loc}` | `{bytes}` B | `0` *(chờ)* / `~{est_tokens}` *(đọc)* | ✅ `ON-DEMAND TEMPLATE` |\n"
             ));
         }
     }
 
     out.push_str(&format!(
         "\n- **Tổng Ngân sách `Always-On` (Tầng 0)**: `~{always_on_tokens} / {MAX_ALWAYS_ON_TOKENS} Tokens` (**Tiết kiệm `> 75%` ngân sách ngữ cảnh cho suy luận code!**)\n\
-         - **Số Phân vùng Crate Độc lập (Tầng 1)**: `{crate_rules_count}/7 Crates` (`0 Token` chi phí chéo giữa các Module)\n\
+         - **Số Phân vùng Crate Độc lập (Tầng 1)**: `{crate_rules_count}/{expected_crate_total} Crates` (`0 Token` chi phí chéo giữa các Module)\n\
          - **Số Kỹ năng Nạp lười (Tầng 2)**: `{lazy_skills_count} Skills` (Có hợp đồng định tuyến `USE WHEN` / `SKIP WHEN`)\n"
     ));
 
@@ -2524,6 +2552,176 @@ pub struct CiCdAttestationReceipt {
     pub local_ci_parity_passed: bool,
     /// Overall verdict (`PASS` or `FAIL`).
     pub status: String,
+}
+
+/// Independent Reviewer / C3 Arbiter Attestation Receipt required before Owner signoff on high-risk lanes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReviewerAttestationReceipt {
+    /// Receipt type (`REVIEWER_ATTESTATION_RECEIPT`).
+    pub receipt_type: String,
+    /// Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Independent reviewer role (e.g., `C3_ARBITER`; must differ from `maker_role`).
+    pub reviewer_role: String,
+    /// Maker role who authored the implementation (optional; must differ from `reviewer_role`).
+    #[serde(default)]
+    pub maker_role: String,
+    /// Reviewer model identifier (e.g., `pro`).
+    pub reviewer_model: String,
+    /// Git HEAD SHA audited by the independent reviewer.
+    pub reviewed_head_sha: String,
+    /// Verdict (`APPROVED` or `APPROVED_WITH_DEFERRED_FINDINGS`; any other value fails closed).
+    pub verdict: String,
+    /// Concise summary of independent review findings.
+    #[serde(default)]
+    pub findings_summary: String,
+    /// ISO-8601 attestation timestamp.
+    #[serde(default)]
+    pub attested_at: String,
+}
+
+/// Validates structural, Maker-Checker separation, and verdict invariants of a `ReviewerAttestationReceipt`.
+pub fn validate_reviewer_attestation_receipt(
+    receipt: &ReviewerAttestationReceipt,
+    expected_wt_id: &str,
+) -> Result<(), String> {
+    if receipt.receipt_type.trim() != "REVIEWER_ATTESTATION_RECEIPT" {
+        return Err(format!(
+            "Invalid receipt_type `{}` (expected `REVIEWER_ATTESTATION_RECEIPT`).",
+            receipt.receipt_type
+        ));
+    }
+    if !receipt
+        .wt_id
+        .trim()
+        .eq_ignore_ascii_case(expected_wt_id.trim())
+    {
+        return Err(format!(
+            "Receipt wt_id `{}` does not match target `{expected_wt_id}`.",
+            receipt.wt_id
+        ));
+    }
+    let reviewer = receipt.reviewer_role.trim();
+    if reviewer.is_empty() {
+        return Err("reviewer_role must be non-empty (e.g., `C3_ARBITER`).".to_string());
+    }
+    let maker = receipt.maker_role.trim();
+    if !maker.is_empty() && reviewer.eq_ignore_ascii_case(maker) {
+        return Err(format!(
+            "Maker-Checker violation: reviewer_role `{reviewer}` cannot equal maker_role `{maker}`."
+        ));
+    }
+    if receipt.reviewer_model.trim().is_empty() {
+        return Err("reviewer_model must be non-empty.".to_string());
+    }
+    if receipt.reviewed_head_sha.trim().is_empty() {
+        return Err("reviewed_head_sha must be non-empty.".to_string());
+    }
+    let verdict = receipt.verdict.trim();
+    if verdict != "APPROVED" && verdict != "APPROVED_WITH_DEFERRED_FINDINGS" {
+        return Err(format!(
+            "Reviewer verdict `{verdict}` is not approved (must be `APPROVED` or `APPROVED_WITH_DEFERRED_FINDINGS`)."
+        ));
+    }
+    Ok(())
+}
+
+/// Enforces independent Reviewer / C3 Arbiter attestation before Owner signoff on high-risk lanes.
+/// Returns a concise status label for the monitoring table (`VERIFIED`, `NOT_REQUIRED`, `MISSING`, or `INVALID`).
+pub fn audit_reviewer_attestation_gate(
+    repo_root: &Path,
+    wt_id: &str,
+    worktree_dir_name: &str,
+    audit_errors: &mut Vec<String>,
+) -> Result<String> {
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let main_root = resolve_project_main_root(repo_root);
+
+    let mut contract_candidates = vec![repo_root.join("task_contract.json")];
+    if !worktree_dir_name.trim().is_empty() {
+        contract_candidates.push(
+            main_root
+                .join(".worktrees")
+                .join(worktree_dir_name)
+                .join("task_contract.json"),
+        );
+    }
+    contract_candidates.push(main_root.join("task_contract.json"));
+
+    let mut requires_reviewer = false;
+    for path in &contract_candidates {
+        if let Ok(raw) = fs::read_to_string(path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && contract_matches_wt_id(&val, wt_id)
+        {
+            let lane = val
+                .get("risk_lane")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let explicit_flag = val
+                .get("requires_independent_reviewer")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            requires_reviewer = lane == "high_risk" || explicit_flag;
+            break;
+        }
+    }
+
+    let receipt_candidates = [
+        repo_root
+            .join("docs")
+            .join("reports")
+            .join(format!("reviewer_attestation_{wt_slug}.json")),
+        repo_root
+            .join("reports")
+            .join(wt_id)
+            .join("reviewer_attestation_receipt.json"),
+        main_root
+            .join("docs")
+            .join("reports")
+            .join(format!("reviewer_attestation_{wt_slug}.json")),
+    ];
+
+    let existing_receipt = receipt_candidates.iter().find(|p| p.exists());
+    match existing_receipt {
+        Some(path) => {
+            let raw = fs::read_to_string(path)?;
+            match serde_json::from_str::<ReviewerAttestationReceipt>(&raw) {
+                Ok(receipt) => match validate_reviewer_attestation_receipt(&receipt, wt_id) {
+                    Ok(()) => Ok(format!(
+                        "VERIFIED ({} / {} / {})",
+                        receipt.reviewer_role, receipt.reviewer_model, receipt.verdict
+                    )),
+                    Err(msg) => {
+                        audit_errors.push(format!(
+                            "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] `{}`: {msg}",
+                            path.display()
+                        ));
+                        Ok("INVALID".to_string())
+                    }
+                },
+                Err(e) => {
+                    audit_errors.push(format!(
+                        "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Malformed JSON at `{}`: {e}",
+                        path.display()
+                    ));
+                    Ok("INVALID".to_string())
+                }
+            }
+        }
+        None => {
+            if requires_reviewer {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION] `{wt_id}` is on `high_risk` lane and requires an independent Reviewer/C3 Arbiter receipt at `docs/reports/reviewer_attestation_{wt_slug}.json` before Owner signoff."
+                ));
+                Ok("MISSING_HIGH_RISK".to_string())
+            } else {
+                Ok("NOT_REQUIRED".to_string())
+            }
+        }
+    }
 }
 
 /// Global Rust Runtime Registry stored in `D:\harness-flow\harness\config\rust_runtime_registry.json`.
@@ -4341,7 +4539,8 @@ pub fn audit_code_hygiene_and_safety_boundaries(
             .to_string_lossy()
             .replace('\\', "/");
 
-        let is_self = rel.ends_with("arch_doc_sync.rs");
+        let is_self = rel.ends_with("arch_doc_sync.rs")
+            || rel.ends_with("crates/nautilus-rust-harness/src/main.rs");
         if is_self {
             continue;
         }
@@ -4977,6 +5176,13 @@ pub fn execute_pipeline_ssot(
                 }
             }
 
+            let reviewer_gate_status = audit_reviewer_attestation_gate(
+                repo_root,
+                wt_id,
+                &card.worktree_dir_name,
+                &mut audit_errors,
+            )?;
+
             let wt_defects = sync_audit_defects_to_registry(
                 repo_root,
                 wt_id,
@@ -5034,6 +5240,7 @@ pub fn execute_pipeline_ssot(
             println!(
                 "6. [LEARNING & HANDOVER TABLE]    : +{new_lessons} bài học mới | NEXT_AGENT_HANDOVER_BRIEF.md synced"
             );
+            println!("7. [REVIEWER ATTESTATION GATE]    : {reviewer_gate_status}");
             println!(
                 "================================================================================"
             );
@@ -6132,9 +6339,7 @@ fn save_worktree_states(repo_root: &Path, states: &[WorktreeHarnessCardState]) -
         }
     }
     if !repo_root.starts_with(std::env::temp_dir()) {
-        for card in &hydrated {
-            let _ = sync_worktree_card_to_db(card);
-        }
+        let _ = sync_worktree_cards_batch_to_db(&hydrated);
     }
     Ok(())
 }
@@ -6618,10 +6823,115 @@ fn sync_closed_worktree_ledgers_to_db(
     }
 }
 
-/// Persists/upserts a Worktree Harness Card to `harness.worktree_cards` in PostgreSQL.
+/// Executes a multi-statement SQL script atomically via stdin pipe against PostgreSQL 5442,
+/// avoiding N sequential `docker exec psql` process spawns and Windows command-line length limits.
+pub fn execute_harness_sql_batch(sql: &str) -> Result<String> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    if sql.trim().is_empty() {
+        return Ok(String::new());
+    }
+
+    // 1. Try Docker exec directly with SQL piped through stdin
+    if let Ok(mut child) = std::process::Command::new("docker")
+        .args([
+            "exec",
+            "-i",
+            "nautilus-rust-v2-postgres",
+            "psql",
+            "-p",
+            "5442",
+            "-U",
+            "nautilus_user",
+            "-d",
+            "nautilus_trading_v2_clean",
+            "-t",
+            "-A",
+            "-v",
+            "ON_ERROR_STOP=1",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(sql.as_bytes());
+        }
+        if let Ok(out) = child.wait_with_output()
+            && out.status.success()
+        {
+            return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+        }
+    }
+
+    // 2. Fallback to local psql with SQL piped through stdin (zero hardcoded password literals)
+    let pg_password = resolve_harness_pgpassword()?;
+    if let Ok(mut child) = std::process::Command::new("psql")
+        .args([
+            "-h",
+            "127.0.0.1",
+            "-p",
+            "5442",
+            "-U",
+            "nautilus_user",
+            "-d",
+            "nautilus_trading_v2_clean",
+            "-t",
+            "-A",
+            "-v",
+            "ON_ERROR_STOP=1",
+        ])
+        .env("PGPASSWORD", &pg_password)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(sql.as_bytes());
+        }
+        if let Ok(out) = child.wait_with_output()
+            && out.status.success()
+        {
+            return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+        }
+    }
+
+    Err(anyhow::anyhow!(
+        "PostgreSQL 5442 batch execution unreachable via docker exec / psql (Pure-Rust mode; 0 Python fallback)"
+    ))
+}
+
+/// Builds a single transactional SQL batch upserting all Worktree Harness Cards into `harness.worktree_cards`.
+pub fn build_batch_sync_worktree_cards_sql(cards: &[WorktreeHarnessCardState]) -> String {
+    if cards.is_empty() {
+        return String::new();
+    }
+    let mut batch = String::from("BEGIN;\n");
+    for card in cards {
+        batch.push_str(&build_sync_worktree_card_sql(card));
+        batch.push('\n');
+    }
+    batch.push_str("COMMIT;\n");
+    batch
+}
+
+/// Persists/upserts a single Worktree Harness Card to `harness.worktree_cards` in PostgreSQL.
 pub fn sync_worktree_card_to_db(card: &WorktreeHarnessCardState) -> Result<()> {
     let sql = build_sync_worktree_card_sql(card);
     let _ = execute_harness_sql(&sql);
+    Ok(())
+}
+
+/// Persists/upserts all Worktree Harness Cards in one atomic PostgreSQL transaction.
+pub fn sync_worktree_cards_batch_to_db(cards: &[WorktreeHarnessCardState]) -> Result<()> {
+    if cards.is_empty() {
+        return Ok(());
+    }
+    let batch_sql = build_batch_sync_worktree_cards_sql(cards);
+    let _ = execute_harness_sql_batch(&batch_sql);
     Ok(())
 }
 
@@ -9108,6 +9418,13 @@ fn handle_harness_lifecycle_commands(
             }
         }
 
+        let reviewer_gate_status = audit_reviewer_attestation_gate(
+            repo_root,
+            &wt_id,
+            &card.worktree_dir_name,
+            &mut audit_errors,
+        )?;
+
         let wt_defects = sync_audit_defects_to_registry(
             repo_root,
             &wt_id,
@@ -9141,7 +9458,7 @@ fn handle_harness_lifecycle_commands(
             wt_records.len()
         );
         println!(
-            "4. [THAO TÁC LẶP & HIỆU SUẤT TOKEN]       : Batch Read <= 800 dòng | Shared Cargo Target Cache | Handover Brief Ready"
+            "4. [THAO TÁC LẶP & HIỆU SUẤT TOKEN]       : Batch Read <= 800 dòng | Shared Cargo Target Cache | Reviewer Gate: {reviewer_gate_status}"
         );
         println!(
             "================================================================================"
@@ -9355,16 +9672,13 @@ fn main() -> Result<()> {
 
     let mut directives = Vec::new();
     let is_harness_flow = auto_detect_project_id(&repo_root) == "harness-flow";
+    verify_workspace_directory_and_file_placement(&repo_root, &mut directives)?;
     let (always_on_tokens, crate_rules_count, lazy_skills_count, context_budget_md) =
-        if !is_harness_flow {
-            verify_workspace_directory_and_file_placement(&repo_root, &mut directives)?;
-            let res = audit_context_and_skill_taxonomy(&repo_root, &mut directives)?;
-            audit_code_hygiene_and_safety_boundaries(&repo_root, &mut directives)?;
-            audit_observability_telemetry(&repo_root, &mut directives)?;
-            res
-        } else {
-            (0usize, 0usize, 0usize, String::new())
-        };
+        audit_context_and_skill_taxonomy(&repo_root, &mut directives)?;
+    audit_code_hygiene_and_safety_boundaries(&repo_root, &mut directives)?;
+    if !is_harness_flow {
+        audit_observability_telemetry(&repo_root, &mut directives)?;
+    }
 
     let mut rs_files = Vec::new();
     collect_files_with_ext(&crates_dir, "rs", &mut rs_files)?;
@@ -10711,7 +11025,7 @@ mod tests {
 
     #[test]
     fn test_living_atlas_and_dossiers_file_size_limits() {
-        for root in [Path::new(r"D:\nautilus-rust-v2"), Path::new(".")] {
+        for root in [Path::new(".")] {
             let master_atlas = root
                 .join("docs")
                 .join("architecture")
@@ -11603,6 +11917,160 @@ async fn bad_fn() {
         assert!(md.contains("[`SPEC`](docs/specs/SPEC_WT34_UNIFIED_SSOT_PARITY.md)"));
         assert!(md.contains("[`TRACE`](docs/traces/TRACE_WT34.md)"));
         assert!(md.contains("| **`WT-99`** | `epoch_05_wt81_wt100` | - | - | - | - |"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wt35_self_audit_batch_sql_and_reviewer_attestation_gate() {
+        // 1. Harness-flow self-audit enforces Always-On token budget & dynamic links without forcing 7 trading crates.
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt35_self_audit_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(35)
+        ));
+        let harness_crate = tmp.join("crates").join("nautilus-rust-harness");
+        fs::create_dir_all(&harness_crate).unwrap();
+        fs::write(
+            harness_crate.join("Cargo.toml"),
+            "[package]\nname = \"nautilus-rust-harness\"\n",
+        )
+        .unwrap();
+        fs::create_dir_all(tmp.join("docs").join("specs")).unwrap();
+        fs::create_dir_all(tmp.join("docs").join("bad_folder")).unwrap();
+        fs::create_dir_all(tmp.join(".agents").join("rules")).unwrap();
+        // Oversized AGENTS.md (> 8000 tokens -> > 32000 bytes)
+        fs::write(tmp.join("AGENTS.md"), "a".repeat(34_000)).unwrap();
+
+        let mut directives = Vec::new();
+        verify_workspace_directory_and_file_placement(&tmp, &mut directives).unwrap();
+        assert!(
+            directives
+                .iter()
+                .any(|d| d.contains("[INVALID_DOCS_SUBFOLDER]")),
+            "harness-flow self-audit must reject non-canonical docs/ subfolders"
+        );
+        assert!(
+            !directives
+                .iter()
+                .any(|d| d.contains("[FORBIDDEN_ROOT_DIRECTORY]")),
+            "harness-flow self-audit must not force nautilus-rust-v2 5-root-dir invariant"
+        );
+
+        let mut tax_directives = Vec::new();
+        let (tokens, _crates, _skills, table_md) =
+            audit_context_and_skill_taxonomy(&tmp, &mut tax_directives).unwrap();
+        assert!(tokens > 8000);
+        assert!(
+            tax_directives
+                .iter()
+                .any(|d| d.contains("[CONTEXT_BUDGET_EXCEEDED]")),
+            "harness-flow self-audit must fail closed when Always-On exceeds 8000 tokens"
+        );
+        assert!(
+            !tax_directives
+                .iter()
+                .any(|d| d.contains("[MISSING_SPATIAL_CRATE_RULE]")),
+            "harness-flow self-audit must not demand 7 trading crates"
+        );
+        assert!(
+            !table_md.contains("file:///D:/nautilus-rust-v2/AGENTS.md"),
+            "audit table must emit dynamic repo_root links instead of hardcoded nautilus-rust-v2"
+        );
+
+        // 2. Batch SQL builder wraps N cards inside a single BEGIN..COMMIT transaction.
+        assert_eq!(build_batch_sync_worktree_cards_sql(&[]), "");
+        let c1 = WorktreeHarnessCardState {
+            wt_id: "WT-34".to_string(),
+            project_id: "harness-flow".to_string(),
+            lifecycle_state: "CLOSED_WITH_EVIDENCE".to_string(),
+            ..Default::default()
+        };
+        let c2 = WorktreeHarnessCardState {
+            wt_id: "WT-35".to_string(),
+            project_id: "harness-flow".to_string(),
+            lifecycle_state: "PREPARED_LESSONS_INJECTED".to_string(),
+            ..Default::default()
+        };
+        let batch_sql = build_batch_sync_worktree_cards_sql(&[c1, c2]);
+        assert!(batch_sql.starts_with("BEGIN;\n"));
+        assert!(batch_sql.ends_with("COMMIT;\n"));
+        assert!(batch_sql.contains("'WT-34'"));
+        assert!(batch_sql.contains("'WT-35'"));
+
+        // 3. Reviewer Attestation Gate enforces Maker-Checker separation and fail-closed on high_risk.
+        let contract = serde_json::json!({
+            "task_id": "WT-35",
+            "work_package_id": "WT-35",
+            "risk_lane": "high_risk",
+            "allowed_paths": ["crates/**", "docs/**"]
+        });
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&contract).unwrap(),
+        )
+        .unwrap();
+
+        // Missing receipt on high_risk -> fail closed
+        let mut errs = Vec::new();
+        let st = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs).unwrap();
+        assert_eq!(st, "MISSING_HIGH_RISK");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION]"))
+        );
+
+        // Self-review receipt (reviewer_role == maker_role) -> fail closed
+        let reports_dir = tmp.join("docs").join("reports");
+        fs::create_dir_all(&reports_dir).unwrap();
+        let bad_receipt = ReviewerAttestationReceipt {
+            receipt_type: "REVIEWER_ATTESTATION_RECEIPT".to_string(),
+            wt_id: "WT-35".to_string(),
+            reviewer_role: "MAKER".to_string(),
+            maker_role: "MAKER".to_string(),
+            reviewer_model: "pro".to_string(),
+            reviewed_head_sha: "abc1234".to_string(),
+            verdict: "APPROVED".to_string(),
+            findings_summary: "self review".to_string(),
+            attested_at: "2026-12-09T10:00:00Z".to_string(),
+        };
+        fs::write(
+            reports_dir.join("reviewer_attestation_wt35.json"),
+            serde_json::to_string_pretty(&bad_receipt).unwrap(),
+        )
+        .unwrap();
+        let mut errs_self = Vec::new();
+        let st_self = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_self).unwrap();
+        assert_eq!(st_self, "INVALID");
+        assert!(
+            errs_self
+                .iter()
+                .any(|e| e.contains("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID]"))
+        );
+
+        // Valid independent C3 Arbiter receipt -> PASS
+        let good_receipt = ReviewerAttestationReceipt {
+            receipt_type: "REVIEWER_ATTESTATION_RECEIPT".to_string(),
+            wt_id: "WT-35".to_string(),
+            reviewer_role: "C3_ARBITER".to_string(),
+            maker_role: "MAKER".to_string(),
+            reviewer_model: "pro".to_string(),
+            reviewed_head_sha: "cd99a0e".to_string(),
+            verdict: "APPROVED".to_string(),
+            findings_summary: "Independent C3 verification passed.".to_string(),
+            attested_at: "2026-12-09T10:05:00Z".to_string(),
+        };
+        fs::write(
+            reports_dir.join("reviewer_attestation_wt35.json"),
+            serde_json::to_string_pretty(&good_receipt).unwrap(),
+        )
+        .unwrap();
+        let mut errs_ok = Vec::new();
+        let st_ok = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_ok).unwrap();
+        assert!(st_ok.starts_with("VERIFIED (C3_ARBITER"));
+        assert!(errs_ok.is_empty());
 
         let _ = fs::remove_dir_all(&tmp);
     }

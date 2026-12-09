@@ -17,6 +17,23 @@
       "order": 10,
       "timeoutMs": 15000,
       "failurePolicy": "block"
+    },
+    {
+      "name": "post-tool-lint-guard",
+      "events": ["post_tool"],
+      "argv": [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        ".agents/hooks/post_tool_lint.ps1",
+        "-AntigravityJson"
+      ],
+      "cwd": ".",
+      "order": 20,
+      "timeoutMs": 10000,
+      "failurePolicy": "warn"
     }
   ]
 }
