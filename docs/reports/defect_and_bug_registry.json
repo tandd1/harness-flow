@@ -241,5 +241,50 @@
     "root_cause": "worktree_cards lacked project_id in PK and NRH only upserted 12 legacy columns",
     "fix_applied": "Migrated worktree_cards + 3 FKs to composite (project_id, wt_id) and wired 7-column + ledger + TRACE_REGISTRY sync into NRH",
     "lesson_candidate": "Scope shared governance tables by (project_id, wt_id) and bind all sync steps inside existing NRH entrypoints"
+  },
+  {
+    "wt_id": "WT-35",
+    "failure_signature_hash": "1f400d417a3dff4f",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT35.md` documents 4 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-35`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-35",
+    "failure_signature_hash": "0fe793c9e29179e6",
+    "attempt_count": 1,
+    "symptom": "harness-flow bypassed Living Doct & Always-On self-audit and hardcoded nautilus-rust-v2 links",
+    "root_cause": "audit_context_and_skill_taxonomy hardcoded D:/nautilus-rust-v2 paths and main() skipped self-audit",
+    "fix_applied": "Parameterized repo_root links and project-aware crate discovery in crates/nautilus-rust-harness/src/main.rs",
+    "lesson_candidate": "Parameterize repo-specific invariants instead of bypassing self-audit"
+  },
+  {
+    "wt_id": "WT-35",
+    "failure_signature_hash": "3b1292b3239a827d",
+    "attempt_count": 1,
+    "symptom": "save_worktree_states spawned N sequential docker exec psql calls taking ~115s",
+    "root_cause": "Per-row psql subprocess loop inside save_worktree_states",
+    "fix_applied": "Batched all worktree card upserts into one atomic BEGIN..COMMIT stdin pipe SQL transaction",
+    "lesson_candidate": "Batch multi-row PostgreSQL SSOT syncs over a single stdin transaction"
+  },
+  {
+    "wt_id": "WT-35",
+    "failure_signature_hash": "517bdcb79c8d9853",
+    "attempt_count": 1,
+    "symptom": "pre_tool_guard.ps1 triggered false-positive ZERO_SECRETS_LEAK on edit_file(Edits=[...])",
+    "root_cause": "Hook only extracted ReplacementChunks and ignored Edits[].Replacement, falling back to full-file scan",
+    "fix_applied": "Added Edits[].Replacement extraction in .agents/hooks/pre_tool_guard.ps1 and verified with smoke test",
+    "lesson_candidate": "Always parse every edit tool schema field before falling back to whole-file secret scanning"
+  },
+  {
+    "wt_id": "WT-35",
+    "failure_signature_hash": "f5f69a166c4100b3",
+    "attempt_count": 1,
+    "symptom": "test_living_atlas_and_dossiers_file_size_limits failed on sibling repo MODULE_A_DATA_PLANE_DOSSIER.md (50836 > 45000 bytes)",
+    "root_cause": "Unit test inside harness-flow hardcoded absolute path D:/nautilus-rust-v2",
+    "fix_applied": "With Owner approval (Red Line #2), isolated test to check current repo Path::new(.) only; 55/55 tests PASS",
+    "lesson_candidate": "Never hardcode sibling repository absolute paths inside harness-flow unit tests"
   }
 ]
