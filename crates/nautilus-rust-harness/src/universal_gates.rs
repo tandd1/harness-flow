@@ -2764,4 +2764,83 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn test_nrh_1_4_10_blast_radius_guard_impact_analysis_gate() {
+        let tmp =
+            std::env::temp_dir().join(format!("nrh_1_4_10_blast_guard_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("crates/core/src")).unwrap();
+        let contract = serde_json::json!({
+            "task_id": "WT-52",
+            "allowed_paths": ["task_contract.json", "crates/**"],
+            "forbidden_paths": []
+        });
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&contract).unwrap(),
+        )
+        .unwrap();
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "test@example.com"]);
+        run_git(&["config", "user.name", "Test User"]);
+        run_git(&["add", "."]);
+        run_git(&["commit", "-m", "init"]);
+
+        // Create 8 dirty .rs source files (> 7 threshold) inside allowed_paths.
+        for i in 0..8 {
+            fs::write(
+                tmp.join(format!("crates/core/src/f{i}.rs")),
+                format!("pub fn f{i}() {{}}\n"),
+            )
+            .unwrap();
+        }
+
+        // Without Impact Analysis -> BLOCKED
+        let mut findings_blocked = Vec::new();
+        run_pure_rust_scope_and_blast_guard(
+            &tmp,
+            "WT-52",
+            Some("# PLAN\nNo section\n"),
+            &mut findings_blocked,
+        )
+        .unwrap();
+        assert!(
+            findings_blocked
+                .iter()
+                .any(|f| f.rule_id == "BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS"),
+            "8 touched .rs files without Impact Analysis must be BLOCKED"
+        );
+
+        // With `## Impact Analysis` -> VERIFIED
+        let mut findings_ok = Vec::new();
+        run_pure_rust_scope_and_blast_guard(
+            &tmp,
+            "WT-52",
+            Some("# PLAN\n## Impact Analysis\n- 8 files verified\n"),
+            &mut findings_ok,
+        )
+        .unwrap();
+        assert!(
+            findings_ok
+                .iter()
+                .any(|f| f.rule_id == "PURE_RUST_SCOPE_AND_BLAST_RADIUS_OK"),
+            "8 touched .rs files with `## Impact Analysis` must PASS"
+        );
+        assert!(
+            !findings_ok
+                .iter()
+                .any(|f| f.severity == FindingSeverity::Blocked)
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
