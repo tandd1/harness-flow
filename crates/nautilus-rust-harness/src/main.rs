@@ -5430,9 +5430,10 @@ pub fn count_trace_decisions(trace_path: &Path) -> usize {
     count
 }
 
-fn repo_rel_forward(main_root: &Path, full_path: &Path) -> String {
+fn repo_rel_forward_for_roots(repo_root: &Path, main_root: &Path, full_path: &Path) -> String {
     full_path
-        .strip_prefix(main_root)
+        .strip_prefix(repo_root)
+        .or_else(|_| full_path.strip_prefix(main_root))
         .unwrap_or(full_path)
         .to_string_lossy()
         .replace('\\', "/")
@@ -5455,9 +5456,9 @@ pub fn hydrate_worktree_card_metadata(repo_root: &Path, card: &mut WorktreeHarne
         card.epoch = expected_epoch;
     }
 
-    let (spec_opt, plan_opt) = find_spec_and_plan_paths(&main_root, &card.wt_id);
+    let (spec_opt, plan_opt) = find_spec_and_plan_paths(repo_root, &card.wt_id);
     if let Some(sp) = spec_opt {
-        let rel = repo_rel_forward(&main_root, &sp);
+        let rel = repo_rel_forward_for_roots(repo_root, &main_root, &sp);
         if !rel.is_empty() {
             card.spec_path = rel;
         }
@@ -5467,7 +5468,7 @@ pub fn hydrate_worktree_card_metadata(repo_root: &Path, card: &mut WorktreeHarne
         }
     }
     if let Some(pp) = plan_opt {
-        let rel = repo_rel_forward(&main_root, &pp);
+        let rel = repo_rel_forward_for_roots(repo_root, &main_root, &pp);
         if !rel.is_empty() {
             card.plan_path = rel;
         }
@@ -5644,39 +5645,49 @@ fn normalize_wt_id_parts(wt_id: &str) -> (String, String, String) {
     (wt_num, wt_upper, wt_slug)
 }
 
-fn find_spec_and_plan_paths(main_root: &Path, wt_id: &str) -> (Option<PathBuf>, Option<PathBuf>) {
+fn find_spec_and_plan_paths(repo_root: &Path, wt_id: &str) -> (Option<PathBuf>, Option<PathBuf>) {
     let (_, wt_upper, wt_slug) = normalize_wt_id_parts(wt_id);
+    let main_root = resolve_project_main_root(repo_root);
+    let mut search_roots: Vec<&Path> = vec![repo_root];
+    if main_root.as_path() != repo_root {
+        search_roots.push(main_root.as_path());
+    }
     let find_matching = |subdir: &str, prefix_kind: &str| -> Option<PathBuf> {
-        let dir = main_root.join("docs").join(subdir);
-        let Ok(entries) = fs::read_dir(&dir) else {
-            return None;
-        };
         let p1 = format!("{prefix_kind}_{wt_slug}_").to_ascii_uppercase();
         let p2 = format!("{prefix_kind}_{wt_slug}.").to_ascii_uppercase();
         let p3 = format!("{prefix_kind}_{wt_upper}_").to_ascii_uppercase();
         let p4 = format!("{prefix_kind}_{wt_upper}.").to_ascii_uppercase();
-        let mut matches: Vec<PathBuf> = entries
-            .flatten()
-            .filter_map(|e| {
-                let p = e.path();
-                if !p.is_file() {
-                    return None;
-                }
-                let name = p.file_name()?.to_string_lossy().to_ascii_uppercase();
-                if name.ends_with(".MD")
-                    && (name.starts_with(&p1)
-                        || name.starts_with(&p2)
-                        || name.starts_with(&p3)
-                        || name.starts_with(&p4))
-                {
-                    Some(p)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        matches.sort();
-        matches.into_iter().next()
+        for root in &search_roots {
+            let dir = root.join("docs").join(subdir);
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            let mut matches: Vec<PathBuf> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    if !p.is_file() {
+                        return None;
+                    }
+                    let name = p.file_name()?.to_string_lossy().to_ascii_uppercase();
+                    if name.ends_with(".MD")
+                        && (name.starts_with(&p1)
+                            || name.starts_with(&p2)
+                            || name.starts_with(&p3)
+                            || name.starts_with(&p4))
+                    {
+                        Some(p)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            matches.sort();
+            if let Some(found) = matches.into_iter().next() {
+                return Some(found);
+            }
+        }
+        None
     };
     (
         find_matching("specs", "SPEC"),
@@ -6043,11 +6054,7 @@ fn provision_worktree_contract_and_git_dir(
     let rel_or_empty = |opt_p: Option<&Path>| -> serde_json::Value {
         match opt_p {
             Some(p) => {
-                let rel = p
-                    .strip_prefix(&main_root)
-                    .unwrap_or(p)
-                    .to_string_lossy()
-                    .replace('\\', "/");
+                let rel = repo_rel_forward_for_roots(repo_root, &main_root, p);
                 serde_json::Value::String(rel)
             }
             None => serde_json::Value::Null,
@@ -6124,7 +6131,7 @@ fn discover_and_create_worktree_card(
 ) -> Result<WorktreeHarnessCardState> {
     let main_root = resolve_project_main_root(repo_root);
     let (wt_num, _, _) = normalize_wt_id_parts(wt_id);
-    let (spec_opt, _) = find_spec_and_plan_paths(&main_root, wt_id);
+    let (spec_opt, _) = find_spec_and_plan_paths(repo_root, wt_id);
     let spec_targets = spec_opt
         .as_deref()
         .map(extract_yaml_target_files_from_spec)
@@ -7491,7 +7498,30 @@ pub fn execute_quality_audit_with_options(
     // Layer 4: Pure-Rust Scope Containment, 7-File Blast Radius & Multi-Binary Impact Matrix (0 Python)
     println!("\n[Lớp 4/5] Pure-Rust Scope, 7-File Blast Radius & Multi-Binary Impact Matrix...");
     if is_git_workspace {
-        let (_, plan_opt) = find_spec_and_plan_paths(&resolve_project_main_root(repo_root), wt_id);
+        let tc_path = repo_root.join("task_contract.json");
+        let tc_val_opt = if tc_path.exists() {
+            fs::read_to_string(&tc_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        } else {
+            None
+        };
+        let contract_plan_opt = tc_val_opt
+            .as_ref()
+            .and_then(|tc| tc.get("plan_path"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|rel| {
+                let in_wt = repo_root.join(rel);
+                if in_wt.is_file() {
+                    Some(in_wt)
+                } else {
+                    let in_main = resolve_project_main_root(repo_root).join(rel);
+                    in_main.is_file().then_some(in_main)
+                }
+            });
+        let plan_opt = contract_plan_opt.or_else(|| find_spec_and_plan_paths(repo_root, wt_id).1);
         let plan_text_opt = plan_opt.as_ref().and_then(|p| fs::read_to_string(p).ok());
         universal_gates::run_pure_rust_scope_and_blast_guard(
             repo_root,
@@ -7499,15 +7529,11 @@ pub fn execute_quality_audit_with_options(
             plan_text_opt.as_deref(),
             &mut findings,
         )?;
-        let tc_path = repo_root.join("task_contract.json");
-        if tc_path.exists()
-            && let Ok(tc_raw) = fs::read_to_string(&tc_path)
-            && let Ok(tc_val) = serde_json::from_str::<serde_json::Value>(&tc_raw)
-        {
+        if let Some(ref tc_val) = tc_val_opt {
             universal_gates::audit_multi_binary_impact_matrix(
                 repo_root,
                 &dirty_paths,
-                &tc_val,
+                tc_val,
                 &mut findings,
             );
         }
@@ -9059,7 +9085,7 @@ fn handle_harness_lifecycle_commands(
             .unwrap_or_default();
 
         let main_root = resolve_project_main_root(repo_root);
-        let (spec_opt, plan_opt) = find_spec_and_plan_paths(&main_root, &wt_id);
+        let (spec_opt, plan_opt) = find_spec_and_plan_paths(repo_root, &wt_id);
         let fresh_card = discover_and_create_worktree_card(repo_root, &wt_id)?;
         let mut states = load_or_init_worktree_states(repo_root)?;
         let is_new = !states.iter().any(|c| c.wt_id == wt_id);
@@ -12074,5 +12100,56 @@ async fn bad_fn() {
         assert!(errs_ok.is_empty());
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_nrh_1_4_10_find_spec_and_plan_paths_worktree_first_ssot() {
+        let base =
+            std::env::temp_dir().join(format!("nrh_1_4_10_spec_plan_ssot_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let wt_root = base.join(".worktrees").join("wt52-sample");
+        fs::create_dir_all(base.join("docs").join("specs")).unwrap();
+        fs::create_dir_all(base.join("docs").join("plans")).unwrap();
+        fs::create_dir_all(wt_root.join("docs").join("specs")).unwrap();
+        fs::create_dir_all(wt_root.join("docs").join("plans")).unwrap();
+
+        // Case 1: Clean-main pattern — SPEC & PLAN live ONLY inside worktree.
+        let wt_spec = wt_root
+            .join("docs")
+            .join("specs")
+            .join("SPEC_WT52_SAMPLE.md");
+        let wt_plan = wt_root
+            .join("docs")
+            .join("plans")
+            .join("PLAN_WT52_SAMPLE.md");
+        fs::write(&wt_spec, "# SPEC WT52\n").unwrap();
+        fs::write(&wt_plan, "# PLAN WT52\n## Impact Analysis\n- OK\n").unwrap();
+
+        let (found_spec, found_plan) = find_spec_and_plan_paths(&wt_root, "WT-52");
+        assert_eq!(found_spec.as_deref(), Some(wt_spec.as_path()));
+        assert_eq!(found_plan.as_deref(), Some(wt_plan.as_path()));
+
+        // Metadata hydration must record clean relative paths without `.worktrees/`.
+        let mut card = WorktreeHarnessCardState {
+            wt_id: "WT-52".to_string(),
+            ..Default::default()
+        };
+        hydrate_worktree_card_metadata(&wt_root, &mut card);
+        assert_eq!(card.spec_path, "docs/specs/SPEC_WT52_SAMPLE.md");
+        assert_eq!(card.plan_path, "docs/plans/PLAN_WT52_SAMPLE.md");
+        assert!(!card.plan_path.contains(".worktrees"));
+
+        // Case 2: Stale draft on main must NOT override authoritative worktree PLAN.
+        let main_plan = base.join("docs").join("plans").join("PLAN_WT52_SAMPLE.md");
+        fs::write(&main_plan, "# STALE PLAN WITHOUT IMPACT\n").unwrap();
+        let (_, preferred_plan) = find_spec_and_plan_paths(&wt_root, "WT-52");
+        assert_eq!(preferred_plan.as_deref(), Some(wt_plan.as_path()));
+
+        // Case 3: Fallback to main_root when worktree does not yet hold the PLAN.
+        fs::remove_file(&wt_plan).unwrap();
+        let (_, fallback_plan) = find_spec_and_plan_paths(&wt_root, "WT-52");
+        assert_eq!(fallback_plan.as_deref(), Some(main_plan.as_path()));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
