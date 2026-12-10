@@ -1,6 +1,6 @@
 {
-  "repository_root": "D:/harness-flow/.worktrees/wt35-always-on-hygiene-self-audit-and-single-engine",
-  "elapsed_ms": 237,
+  "repository_root": "D:/harness-flow",
+  "elapsed_ms": 1466,
   "rust_files_scanned": 3,
   "public_symbols_indexed": 167,
   "config_files_count": 2,

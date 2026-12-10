@@ -682,7 +682,7 @@
     "cicd_verified": true,
     "defects_logged": 5,
     "owner_signature_hash": "3cf1b3d6f6f2a094e50825217e9fea0073abbeb610d35d974c11c69e8a1c8ff71e78a9b4f8a813e24ac614955f0b814037502f5746b0d56b7780dd8c5f2d0005",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "merged_main_sha": "47fd338",
     "project_id": "harness-flow",
     "epoch": "epoch_02_wt21_wt40",
     "topic": "ALWAYS_ON_HYGIENE_SELF_AUDIT_AND_SINGLE_ENGINE",
