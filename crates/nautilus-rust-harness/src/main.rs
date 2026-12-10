@@ -2059,7 +2059,8 @@ fn audit_context_and_skill_taxonomy(
     const MAX_SKILL_LINES: usize = 150;
 
     let is_harness_flow = auto_detect_project_id(repo_root) == "harness-flow";
-    let repo_url_raw = repo_root.to_string_lossy().replace('\\', "/");
+    let canonical_link_root = resolve_project_main_root(repo_root);
+    let repo_url_raw = canonical_link_root.to_string_lossy().replace('\\', "/");
     let repo_url = repo_url_raw.trim_end_matches('/');
 
     let mut out = String::new();
