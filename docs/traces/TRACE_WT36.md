@@ -5,7 +5,8 @@
 - `D-02`: Backfilled `SPEC_WT36_WORKTREE_URI_NORMALIZATION.md`, `PLAN_WT36_WORKTREE_URI_NORMALIZATION.md`, and `TRACE_WT36.md` in `.worktrees/wt36-task` for `--audit-quality WT-36` and `--close-prepare` readiness.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- Zero execution defects logged during `WT-36` (`0` entries in `defect_and_bug_registry.json`; the primary task deliverable fixing `.worktrees/` URI leakage in `audit_context_and_skill_taxonomy` is recorded under `D-01`).
+- `[b6714685907433e6]` (`DISHONEST_TRACE_RECONCILIATION`): Initial post-merge backfill in `TRACE_WT36.md` claimed an empty defect registry while documenting the `WORKTREE_URI` fix under `## [DEFECTS_AND_BUGS_FIXED]`; reconciled with `docs/reports/defect_and_bug_registry.json`.
+- `WORKTREE_URI` normalization fix (`407e5c1`, merged to `main` via `a9baab8`): Normalized `repo_root` via `resolve_project_main_root(repo_root)` inside `audit_context_and_skill_taxonomy` in `crates/nautilus-rust-harness/src/main.rs` (`+2/-1` lines) to stop `.worktrees/` URI leakage into `04_CONTEXT_ROUTING_AND_SKILL_TAXONOMY_SSOT.md`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Scope: Minimal 1-file surgical patch (`crates/nautilus-rust-harness/src/main.rs` in `407e5c1`) plus `SPEC`/`PLAN`/`TRACE` closure docs.
