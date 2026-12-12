@@ -1,0 +1,38 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-36",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "MAKER",
+  "reviewer_model": "pro",
+  "auditor": "independent-c3-arbiter-pro",
+  "c3_arbiter": "independent-c3-arbiter-pro",
+  "reviewed_head_sha": "407e5c1e46f256c6966a3c537391546ee7cf48aa",
+  "head_tree_oid": "df02c54c25f4216d8271c74a2518390e263359b4",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "decision": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/main.rs",
+    "docs/traces/TRACE_WT36.md",
+    ".worktrees/wt36-task/task_contract.json",
+    "docs/reports/worktree_harness_state.json"
+  ],
+  "reasons": [
+    "Commit 407e5c1 (+2/-1 in crates/nautilus-rust-harness/src/main.rs) is strictly within allowed_paths (crates/**) with zero edits to forbidden arch_doc_sync.rs.",
+    "audit_context_and_skill_taxonomy cleanly normalizes repo_root through resolve_project_main_root(repo_root) before building file:/// links.",
+    "Merged to main via a9baab8a94ae04d24f43f16dfcc7a5c6330c8002 and superseded cleanly into NRH-1.4.9..1.4.11 (54b96ea)."
+  ],
+  "critical_findings": [],
+  "findings": [
+    "TRACE_WT36.md was backfilled post-merge in 54b96ea without recapturing original pre-merge cargo test stdout or turn telemetry.",
+    "No SPEC_WT36_*.md or PLAN_WT36_*.md exists, and worktree_harness_state.json still lists WT-36 as PREPARED_LESSONS_INJECTED (cicd_verified=false, merged_main_sha=\"\").",
+    ".worktrees/wt36-task retains uncommitted edits (M .agents/rules/maker_checker_policy.md, M task_contract.json).",
+    "Other worktree URI leaks (archify_html_compiler.rs, verify_and_heal_markdown_links) were outside 407e5c1 and resolved subsequently in WT-37/WT-38."
+  ],
+  "warnings": [
+    "Historical pre-merge cargo test stdout was not captured during post-merge trace backfill.",
+    "Clean up or reconcile worktree_harness_state.json and .worktrees/wt36-task metadata before archive."
+  ],
+  "summary": "Independent C3 Arbiter static audit of WT-36 commit 407e5c1e46f256c6966a3c537391546ee7cf48aa (merged via a9baab8) confirms minimal, scope-compliant normalization of repo_root via resolve_project_main_root in audit_context_and_skill_taxonomy. Approved with deferred closure/backfill findings (missing SPEC/PLAN, post-merge TRACE_WT36.md backfill without pre-merge test stdout, unclosed worktree_harness_state card, and dirty wt36-task policy/contract files).",
+  "findings_summary": "WT-36 (407e5c1 / merge a9baab8) +2/-1 surgical fix in main.rs is scope-compliant and valid; deferred findings: post-merge TRACE_WT36.md backfill without original test stdout, missing SPEC/PLAN, unclosed worktree_harness_state card, and dirty wt36-task working tree.",
+  "attested_at": "2026-12-12T06:45:00Z"
+}
