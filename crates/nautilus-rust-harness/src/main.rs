@@ -1753,54 +1753,106 @@ fn build_auto_mindmap_mermaid(records: &[RustFileDoctRecord]) -> String {
     out
 }
 
-/// Generates the auto-synced Markdown inventory table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
-fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
+fn sanitize_doct_table_cell(raw: &str) -> String {
+    raw.replace(['\r', '\n'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace('|', "\\|")
+}
+
+/// Formats a compact, bounded public symbol summary without repeating `file:///` URLs per symbol.
+fn format_compact_symbol_summary(symbols: &[SymbolMetadata]) -> String {
+    if symbols.is_empty() {
+        return "*(Binary Entrypoint / Crate Root)*".to_string();
+    }
+    const MAX_TYPES: usize = 5;
+    const MAX_APIS: usize = 5;
+
+    let mut types: Vec<&str> = Vec::new();
+    let mut apis: Vec<&str> = Vec::new();
+    for s in symbols {
+        match s.kind.as_str() {
+            "struct" | "enum" | "trait" | "type" => types.push(s.name.as_str()),
+            _ => apis.push(s.name.as_str()),
+        }
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    if !types.is_empty() {
+        let shown: Vec<String> = types
+            .iter()
+            .take(MAX_TYPES)
+            .map(|n| format!("`{n}`"))
+            .collect();
+        let extra = types.len().saturating_sub(MAX_TYPES);
+        if extra > 0 {
+            parts.push(format!("Types: {} (+{extra})", shown.join(", ")));
+        } else {
+            parts.push(format!("Types: {}", shown.join(", ")));
+        }
+    }
+    if !apis.is_empty() {
+        let shown: Vec<String> = apis
+            .iter()
+            .take(MAX_APIS)
+            .map(|n| format!("`{n}`"))
+            .collect();
+        let extra = apis.len().saturating_sub(MAX_APIS);
+        if extra > 0 {
+            parts.push(format!("APIs: {} (+{extra})", shown.join(", ")));
+        } else {
+            parts.push(format!("APIs: {}", shown.join(", ")));
+        }
+    }
+    format!("`{} syms` — {}", symbols.len(), parts.join("; "))
+}
+
+/// Generates the compact auto-synced Markdown inventory table using a canonical `file:///` repository URL prefix.
+fn build_auto_inventory_markdown_with_root(
+    records: &[RustFileDoctRecord],
+    canonical_repo_url: &str,
+) -> String {
+    let base_url = canonical_repo_url.trim_end_matches('/');
     let mut out = String::new();
-    out.push_str("| Module & Phạm Vi (`Scope`) | File `.rs` (Click để mở) | Public Structs / Enums / Fns (Tự động link dòng `#L`) | Q1: Làm Gì & Sở Hữu Gì | Q2: Kết Nối (Upstream $\\to$ Downstream) | Q3: Đơn Vị & Dải Biên `[Min, Max]` | Q4: Unit Test Bảo Vệ |\n");
+    out.push_str("| Module & Scope | File `.rs` (Click để mở) | Public API Summary (`struct`/`enum`/`fn`) | Q1: Làm Gì & Sở Hữu Gì | Q2: Kết Nối (Upstream $\\to$ Downstream) | Q3: Đơn Vị & Dải Biên `[Min, Max]` | Q4: Unit Test Bảo Vệ |\n");
     out.push_str("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n");
 
     for rec in records {
         let module = rec.tags.get("@module").cloned().unwrap_or_default();
         let pillar = rec.tags.get("@pillar").cloned().unwrap_or_default();
-        let q1 = rec.tags.get("@q1_owner").cloned().unwrap_or_default();
-        let q2 = rec.tags.get("@q2_coupling").cloned().unwrap_or_default();
-        let q3 = rec.tags.get("@q3_bounds").cloned().unwrap_or_default();
-        let q4 = rec.tags.get("@q4_test").cloned().unwrap_or_default();
+        let q1 =
+            sanitize_doct_table_cell(rec.tags.get("@q1_owner").map(String::as_str).unwrap_or(""));
+        let q2 = sanitize_doct_table_cell(
+            rec.tags
+                .get("@q2_coupling")
+                .map(String::as_str)
+                .unwrap_or(""),
+        );
+        let q3 =
+            sanitize_doct_table_cell(rec.tags.get("@q3_bounds").map(String::as_str).unwrap_or(""));
+        let q4 =
+            sanitize_doct_table_cell(rec.tags.get("@q4_test").map(String::as_str).unwrap_or(""));
 
         let file_link = format!(
-            "[`{}`](file:///D:/nautilus-rust-v2/{}#L1-L{})",
+            "[`{}`]({base_url}/{}#L1-L{})",
             rec.rel_path, rec.rel_path, rec.total_lines
         );
-
-        let sym_links: Vec<String> = if rec.symbols.is_empty() {
-            vec!["*(Binary Entrypoint / Crate Root)*".to_string()]
-        } else {
-            rec.symbols
-                .iter()
-                .map(|s| {
-                    format!(
-                        "[`{}`](file:///D:/nautilus-rust-v2/{}#L{}) ({})",
-                        s.name, rec.rel_path, s.line, s.kind
-                    )
-                })
-                .collect()
-        };
+        let sym_summary = format_compact_symbol_summary(&rec.symbols);
 
         out.push_str(&format!(
             "| **`{}`**<br>🏷️ `{}`<br>`{}` | {} | {} | {} | {} | {} | `{}` |\n",
-            module,
-            rec.taxonomy_scope,
-            pillar,
-            file_link,
-            sym_links.join(", "),
-            q1.replace('|', "\\|"),
-            q2.replace('|', "\\|"),
-            q3.replace('|', "\\|"),
-            q4.replace('|', "\\|")
+            module, rec.taxonomy_scope, pillar, file_link, sym_summary, q1, q2, q3, q4
         ));
     }
 
     out
+}
+
+/// Generates the auto-synced Markdown inventory table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
+#[cfg(test)]
+fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
+    build_auto_inventory_markdown_with_root(records, "file:///D:/nautilus-rust-v2")
 }
 
 /// Generates the concise high-level architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (<= 5 KB).
@@ -1929,6 +1981,24 @@ fn build_master_atlas_sitemap_markdown(records: &[RustFileDoctRecord]) -> String
 }
 
 /// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
+fn build_scoped_inventory_markdown_for_root(
+    repo_root: &Path,
+    records: &[RustFileDoctRecord],
+    target_crate_prefix: &str,
+) -> String {
+    let canonical_link_root = resolve_project_main_root(repo_root);
+    let root_norm = canonical_link_root.to_string_lossy().replace('\\', "/");
+    let canonical_url = format!("file:///{}", root_norm.trim_end_matches('/'));
+    let scoped: Vec<RustFileDoctRecord> = records
+        .iter()
+        .filter(|r| r.rel_path.starts_with(target_crate_prefix))
+        .cloned()
+        .collect();
+    build_auto_inventory_markdown_with_root(&scoped, &canonical_url)
+}
+
+/// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
+#[cfg(test)]
 fn build_scoped_inventory_markdown(
     records: &[RustFileDoctRecord],
     target_crate_prefix: &str,
@@ -2301,6 +2371,47 @@ fn strip_file_repo_prefix<'a>(url: &'a str, repo_name: &str) -> Option<&'a str> 
     }
 }
 
+/// Enforces byte-size budgets for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (<= 48,000 B) and `dossiers/*.md` (<= 45,000 B).
+fn verify_atlas_and_dossier_size_limits(arch_docs_dir: &Path, directives: &mut Vec<String>) {
+    let master_atlas = arch_docs_dir.join("00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
+    if master_atlas.exists()
+        && let Ok(meta) = fs::metadata(&master_atlas)
+        && meta.len() > 48_000
+    {
+        directives.push(format!(
+            "[ATLAS_SIZE_LIMIT_EXCEEDED] `docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` is {} bytes (> 48,000 B limit).\n  \
+             👉 AGENT ACTION: Run `--sync --verify` or trim manual sections so Master Atlas stays <= 48,000 B.",
+            meta.len()
+        ));
+    }
+    let dossiers_dir = arch_docs_dir.join("dossiers");
+    if dossiers_dir.exists()
+        && let Ok(entries) = fs::read_dir(&dossiers_dir)
+    {
+        let mut dossier_paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("md"))
+            .collect();
+        dossier_paths.sort();
+        for path in dossier_paths {
+            if let Ok(meta) = fs::metadata(&path)
+                && meta.len() > 45_000
+            {
+                let fname = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("dossier.md");
+                directives.push(format!(
+                    "[DOSSIER_SIZE_LIMIT_EXCEEDED] `docs/architecture/dossiers/{fname}` is {} bytes (> 45,000 B limit).\n  \
+                     👉 AGENT ACTION: Run `--sync --verify` with compact auto-inventory or split manual sections so every dossier stays <= 45,000 B.",
+                    meta.len()
+                ));
+            }
+        }
+    }
+}
+
 /// Verifies (and optionally auto-heals) all `file:///D:/nautilus-rust-v2/...` and `file:///D:/harness-flow/...` links across `docs/`.
 fn verify_and_heal_markdown_links(
     repo_root: &Path,
@@ -2319,7 +2430,8 @@ fn verify_and_heal_markdown_links(
         }
     }
 
-    let current_project = auto_detect_project_id(repo_root);
+    let main_root = resolve_project_main_root(repo_root);
+    let current_project = auto_detect_project_id(&main_root);
     let mut total_verified = 0usize;
     let mut total_healed = 0usize;
 
@@ -2358,9 +2470,35 @@ fn verify_and_heal_markdown_links(
                         continue;
                     };
 
-                let (rel_target, anchor_opt) = match stripped.split_once("#L") {
+                let (normalized_stripped, leaked_worktree) =
+                    if let Some(after_wt) = stripped.strip_prefix(".worktrees/") {
+                        if let Some((_, rest)) = after_wt.split_once('/') {
+                            (rest, true)
+                        } else {
+                            (stripped, true)
+                        }
+                    } else {
+                        (stripped, false)
+                    };
+
+                if leaked_worktree {
+                    if auto_heal {
+                        let old_link = format!("[{label}]({url})");
+                        let healed_url = format!("file:///D:/{url_repo}/{normalized_stripped}");
+                        let new_link = format!("[{label}]({healed_url})");
+                        new_content = new_content.replace(&old_link, &new_link);
+                        total_healed += 1;
+                    } else {
+                        directives.push(format!(
+                            "[WORKTREE_URI_LEAK] In `{rel_md}`: link `[{label}]({url})` leaks `.worktrees/` instead of canonical `main_root`.\n  \
+                             👉 AGENT ACTION: Run `--sync --verify` to normalize worktree URIs to `file:///D:/{url_repo}/{normalized_stripped}`."
+                        ));
+                    }
+                }
+
+                let (rel_target, anchor_opt) = match normalized_stripped.split_once("#L") {
                     Some((p, a)) => (p, Some(a)),
-                    None => (stripped, None),
+                    None => (normalized_stripped, None),
                 };
 
                 let target_fs_path = if url_repo == current_project {
@@ -9831,7 +9969,8 @@ fn main() -> Result<()> {
 
         for (prefix, dossier_file) in &crate_dossier_pairs {
             if dossier_file.exists() {
-                let scoped_inv = build_scoped_inventory_markdown(&records, prefix);
+                let scoped_inv =
+                    build_scoped_inventory_markdown_for_root(&repo_root, &records, prefix);
                 let _ = replace_auto_block_in_file(
                     dossier_file,
                     "<!-- AUTO-GENERATED-DOCT-INVENTORY:START -->",
@@ -9855,6 +9994,9 @@ fn main() -> Result<()> {
         fs::write(&ssot_json_path, serde_json::to_string_pretty(&records)?)?;
     }
 
+    let canonical_repo_root_str = resolve_project_main_root(&repo_root)
+        .to_string_lossy()
+        .replace('\\', "/");
     let should_persist_doct_reports = do_sync || do_verify;
     let should_verify_links = do_sync
         || do_verify
@@ -9865,7 +10007,7 @@ fn main() -> Result<()> {
     if should_persist_doct_reports {
         // Write status and summary files BEFORE verifying Markdown links so links to these JSON files always succeed on first run!
         let pre_report = LivingAtlasStatusReport {
-            repository_root: repo_root.to_string_lossy().replace('\\', "/"),
+            repository_root: canonical_repo_root_str.clone(),
             elapsed_ms: 0,
             rust_files_scanned: records.len(),
             public_symbols_indexed: total_symbols,
@@ -9912,7 +10054,15 @@ fn main() -> Result<()> {
     collect_files_with_ext(&docs_dir, "md", &mut md_files)?;
 
     let (links_verified, anchors_healed) = if should_verify_links {
-        verify_and_heal_markdown_links(&repo_root, &md_files, &records, do_sync, &mut directives)?
+        let res = verify_and_heal_markdown_links(
+            &repo_root,
+            &md_files,
+            &records,
+            do_sync,
+            &mut directives,
+        )?;
+        verify_atlas_and_dossier_size_limits(&arch_docs_dir, &mut directives);
+        res
     } else {
         (0, 0)
     };
@@ -9927,7 +10077,7 @@ fn main() -> Result<()> {
     };
 
     let report = LivingAtlasStatusReport {
-        repository_root: repo_root.to_string_lossy().replace('\\', "/"),
+        repository_root: canonical_repo_root_str,
         elapsed_ms,
         rust_files_scanned: records.len(),
         public_symbols_indexed: total_symbols,
@@ -11086,6 +11236,155 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_direction_a_compact_inventory_under_budget() {
+        let mut records = Vec::new();
+        for f_idx in 0..12 {
+            let mut tags = std::collections::BTreeMap::new();
+            tags.insert("@module".to_string(), "MODULE_C_LEARNING_LOOP".to_string());
+            tags.insert(
+                "@pillar".to_string(),
+                "P3_STRATEGY_AND_GATE_LOGIC".to_string(),
+            );
+            tags.insert(
+                "@q1_owner".to_string(),
+                "Walk-Forward optimizer and regime filter state machine".to_string(),
+            );
+            tags.insert(
+                "@q2_coupling".to_string(),
+                "Upstream(sim2real_worker) -> Downstream(module-b, configs/)".to_string(),
+            );
+            tags.insert(
+                "@q3_bounds".to_string(),
+                "ratio in [0.0, 1.35]; finite only".to_string(),
+            );
+            tags.insert(
+                "@q4_test".to_string(),
+                format!("crates/module-c-learning-loop/src/shared_mod_{f_idx}.rs::test_case"),
+            );
+
+            let mut symbols = Vec::new();
+            for s_idx in 0..80 {
+                let kind = if s_idx % 4 == 0 { "struct" } else { "fn" };
+                symbols.push(SymbolMetadata {
+                    name: format!("very_descriptive_quant_symbol_{f_idx}_{s_idx}"),
+                    kind: kind.to_string(),
+                    line: (s_idx + 1) * 10,
+                    doc_summary: "Synthetic symbol".to_string(),
+                });
+            }
+
+            records.push(RustFileDoctRecord {
+                rel_path: format!("crates/module-c-learning-loop/src/shared_mod_{f_idx}.rs"),
+                taxonomy_scope: "SHARED_LEARNING_AND_REGIME_FILTER".to_string(),
+                total_lines: 1200,
+                executable_code_lines: 900,
+                safety_guard_count: 15,
+                stub_violation_count: 0,
+                protecting_test_target: format!("test_case_{f_idx}"),
+                test_assertion_count: 20,
+                maturity_tier: "TIER_3_PRODUCTION_VERIFIED".to_string(),
+                legacy_origins_evidence: Vec::new(),
+                tags,
+                symbols,
+                unit_tests: vec![format!("test_case_{f_idx}")],
+            });
+        }
+
+        let compact = build_auto_inventory_markdown(&records);
+        assert!(
+            compact.len() <= 20_000,
+            "Compact auto-inventory for 12 files x 80 symbols must be <= 20 KB, got {} bytes",
+            compact.len()
+        );
+        assert!(compact.contains("crates/module-c-learning-loop/src/shared_mod_0.rs#L1-L1200"));
+        assert!(compact.contains("`80 syms`"));
+        assert!(
+            !compact.contains("#L20)"),
+            "Compact inventory must not repeat file:/// URLs per symbol"
+        );
+    }
+
+    #[test]
+    fn test_worktree_link_normalization_in_verify_and_heal() {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt37_link_norm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let wt_root = tmp.join(".worktrees").join("wt99-test");
+        let docs_dir = wt_root.join("docs").join("architecture");
+        let crate_src = wt_root.join("crates").join("common-icd").join("src");
+        fs::create_dir_all(&docs_dir).unwrap();
+        fs::create_dir_all(&crate_src).unwrap();
+        fs::write(crate_src.join("lib.rs"), "pub fn ok() {}\n").unwrap();
+
+        let md_path = docs_dir.join("sample.md");
+        fs::write(
+            &md_path,
+            "[`lib.rs`](file:///D:/nautilus-rust-v2/.worktrees/wt99-test/crates/common-icd/src/lib.rs#L1)\n",
+        )
+        .unwrap();
+
+        let mut directives = Vec::new();
+        let (verified, healed) = verify_and_heal_markdown_links(
+            &wt_root,
+            std::slice::from_ref(&md_path),
+            &[],
+            false,
+            &mut directives,
+        )
+        .unwrap();
+        assert_eq!(verified, 1);
+        assert_eq!(healed, 0);
+        assert!(
+            directives.iter().any(|d| d.contains("[WORKTREE_URI_LEAK]")),
+            "Expected [WORKTREE_URI_LEAK] directive, got: {directives:?}"
+        );
+
+        let mut heal_directives = Vec::new();
+        let (verified2, healed2) = verify_and_heal_markdown_links(
+            &wt_root,
+            std::slice::from_ref(&md_path),
+            &[],
+            true,
+            &mut heal_directives,
+        )
+        .unwrap();
+        assert_eq!(verified2, 1);
+        assert_eq!(healed2, 1);
+        assert!(
+            heal_directives.is_empty(),
+            "Unexpected directives after heal: {heal_directives:?}"
+        );
+        let updated = fs::read_to_string(&md_path).unwrap();
+        assert!(!updated.contains(".worktrees/wt99-test"));
+        assert!(updated.contains("file:///D:/nautilus-rust-v2/crates/common-icd/src/lib.rs#L1"));
+
+        let dossiers_dir = wt_root.join("docs").join("architecture").join("dossiers");
+        fs::create_dir_all(&dossiers_dir).unwrap();
+        fs::write(
+            dossiers_dir.join("OVERSIZED_DOSSIER.md"),
+            "x".repeat(45_001),
+        )
+        .unwrap();
+        let mut size_directives = Vec::new();
+        verify_atlas_and_dossier_size_limits(
+            &wt_root.join("docs").join("architecture"),
+            &mut size_directives,
+        );
+        assert!(
+            size_directives
+                .iter()
+                .any(|d| d.contains("[DOSSIER_SIZE_LIMIT_EXCEEDED]")),
+            "Expected [DOSSIER_SIZE_LIMIT_EXCEEDED], got: {size_directives:?}"
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
