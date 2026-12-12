@@ -133,12 +133,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 12454,
-    "executable_code_lines": 11198,
+    "total_lines": 12631,
+    "executable_code_lines": 11361,
     "safety_guard_count": 102,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_trace_template_content_has_all_6_blocks",
-    "test_assertion_count": 245,
+    "test_assertion_count": 270,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [
       {
@@ -396,547 +396,547 @@
       {
         "kind": "struct",
         "name": "WorktreeHarnessCardState",
-        "line": 2582,
+        "line": 2580,
         "doc_summary": "Canonical definition of one Worktree Execution Card (`WT-0` .. `WT-N`) in the 8-Stage Harness Pipeline."
       },
       {
         "kind": "struct",
         "name": "DefectRegistryEntry",
-        "line": 2633,
+        "line": 2631,
         "doc_summary": "Defect / Bug entry persisted in `docs/reports/defect_and_bug_registry.json`."
       },
       {
         "kind": "struct",
         "name": "DbTestCanaryReceipt",
-        "line": 2652,
+        "line": 2650,
         "doc_summary": "DBTest Canary & SQL Schema Parity Receipt emitted by `--dbtest-verify <WT-X>`."
       },
       {
         "kind": "struct",
         "name": "CiCdAttestationReceipt",
-        "line": 2677,
+        "line": 2675,
         "doc_summary": "Git CI/CD Attestation Receipt emitted by `--cicd-verify <WT-X>`."
       },
       {
         "kind": "struct",
         "name": "ReviewerAttestationReceipt",
-        "line": 2698,
+        "line": 2696,
         "doc_summary": "Independent Reviewer / C3 Arbiter Attestation Receipt required before Owner signoff on high-risk lanes."
       },
       {
         "kind": "fn",
         "name": "validate_reviewer_attestation_receipt",
-        "line": 2723,
+        "line": 2721,
         "doc_summary": "Validates structural, Maker-Checker separation, and verdict invariants of a `ReviewerAttestationReceipt`."
       },
       {
         "kind": "fn",
         "name": "audit_reviewer_attestation_gate",
-        "line": 2770,
+        "line": 2768,
         "doc_summary": "Enforces independent Reviewer / C3 Arbiter attestation before Owner signoff on high-risk lanes."
       },
       {
         "kind": "struct",
         "name": "RustRuntimeRegistry",
-        "line": 2868,
+        "line": 2866,
         "doc_summary": "Global Rust Runtime Registry stored in `D:\\harness-flow\\harness\\config\\rust_runtime_registry.json`."
       },
       {
         "kind": "struct",
         "name": "ProjectRuntimePin",
-        "line": 2880,
+        "line": 2878,
         "doc_summary": "Per-project version pin stored in `<PROJECT>\\configs\\runtime\\runtime_registry.json` (~1 KB)."
       },
       {
         "kind": "struct",
         "name": "RustBinaryReleaseManifest",
-        "line": 2891,
+        "line": 2889,
         "doc_summary": "Detailed release manifest for SLSA Level 3 provenance."
       },
       {
         "kind": "struct",
         "name": "WatchdogCognitiveReport",
-        "line": 2904,
+        "line": 2902,
         "doc_summary": "Cognitive contamination report emitted by `--watchdog-check <WT-X>`."
       },
       {
         "kind": "struct",
         "name": "SettledStateCard",
-        "line": 2931,
+        "line": 2929,
         "doc_summary": "Compact settled state card emitted before/after `/compact` (<= 2048 bytes)."
       },
       {
         "kind": "struct",
         "name": "AerrCheckpoint",
-        "line": 2944,
+        "line": 2942,
         "doc_summary": "Circuit-breaker AERR checkpoint emitted when C_h >= 0.75 (<= 2048 bytes)."
       },
       {
         "kind": "struct",
         "name": "LessonScoreItem",
-        "line": 2961,
+        "line": 2959,
         "doc_summary": "Quantitative evaluation of a single engineering or Harness OS lesson (0..100 points)."
       },
       {
         "kind": "struct",
         "name": "LearningLoopScorecard",
-        "line": 2983,
+        "line": 2981,
         "doc_summary": "Machine-generated Learning Loop Scorecard emitted to `docs/reports/learning_loop_scorecard.json` (Project)"
       },
       {
         "kind": "fn",
         "name": "score_single_lesson_row",
-        "line": 3005,
+        "line": 3003,
         "doc_summary": "Evaluates a single Markdown table row from a Lessons Ledger on the 4x25=100 point rubric."
       },
       {
         "kind": "fn",
         "name": "count_open_harness_escalations",
-        "line": 3101,
+        "line": 3099,
         "doc_summary": "Counts open `OPEN_NEEDS_HARNESS_BUILD` tickets in `D:\\harness-flow\\docs\\traces\\HARNESS_INBOX_ESCALATIONS.md`."
       },
       {
         "kind": "fn",
         "name": "append_harness_escalation_ticket",
-        "line": 3117,
+        "line": 3115,
         "doc_summary": "Appends a new Harness escalation ticket into `D:\\harness-flow\\docs\\traces\\HARNESS_INBOX_ESCALATIONS.md`."
       },
       {
         "kind": "fn",
         "name": "resolve_all_open_harness_escalations",
-        "line": 3149,
+        "line": 3147,
         "doc_summary": "Marks all `OPEN_NEEDS_HARNESS_BUILD` or `PENDING_EXECUTION_` tickets in `HARNESS_INBOX_ESCALATIONS.md` as `RESOLVED_BY_<release_id>`."
       },
       {
         "kind": "fn",
         "name": "evaluate_and_save_learning_scorecards",
-        "line": 3193,
+        "line": 3191,
         "doc_summary": "Evaluates and writes independent Learning Loop Scorecards (`0..100` rubric) for both `D:\\harness-flow` and the target project."
       },
       {
         "kind": "fn",
         "name": "find_latest_transcript",
-        "line": 3319,
+        "line": 3317,
         "doc_summary": "Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders."
       },
       {
         "kind": "fn",
         "name": "resolve_project_main_root",
-        "line": 3360,
+        "line": 3358,
         "doc_summary": "Resolves the main project root if `repo_root` is inside `.worktrees/<wt_name>`."
       },
       {
         "kind": "fn",
         "name": "collect_intra_project_targets",
-        "line": 3372,
+        "line": 3370,
         "doc_summary": "Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization."
       },
       {
         "kind": "fn",
         "name": "ensure_runtime_binary_auto_synced",
-        "line": 3404,
+        "line": 3402,
         "doc_summary": "Ensures the local repository and all worktrees have synchronized version pins (< 5ms)."
       },
       {
         "kind": "fn",
         "name": "push_runtime_to_project",
-        "line": 3458,
+        "line": 3456,
         "doc_summary": "Pushes runtime version pin (`.agents/harness_runtime_lock.json`) and release manifest into a project and all its worktrees."
       },
       {
         "kind": "fn",
         "name": "verify_candidate_diff_and_halt_gates",
-        "line": 3507,
+        "line": 3505,
         "doc_summary": "Interactive Halt Gate: Verifies that working tree modifications do NOT violate the 4 Red Lines."
       },
       {
         "kind": "fn",
         "name": "sync_governance_to_all_projects",
-        "line": 3749,
+        "line": 3747,
         "doc_summary": "Synchronizes AGENTS.md 4 Red Lines, maker_checker_policy.md, and task_contract schemas"
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 3955,
+        "line": 3953,
         "doc_summary": "Builds release binary strictly from `D:\\harness-flow`, packages into Central Vault, and auto-pushes across projects."
       },
       {
         "kind": "fn",
         "name": "read_transcript_tail",
-        "line": 4167,
+        "line": 4165,
         "doc_summary": "Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line."
       },
       {
         "kind": "fn",
         "name": "parse_watchdog_token_metrics",
-        "line": 4190,
+        "line": 4188,
         "doc_summary": "Extracts `(peak_input_tokens, latest_input_tokens, latest_cache_read_tokens, total_output_tokens, latest_model)` from transcript JSONL lines, resetting window counters after `/compact`."
       },
       {
         "kind": "fn",
         "name": "execute_watchdog_check",
-        "line": 4287,
+        "line": 4285,
         "doc_summary": "Executes `--watchdog-check <WT-X>`: scans bounded tail of transcript.jsonl and assesses cognitive contamination C_h plus token telemetry."
       },
       {
         "kind": "fn",
         "name": "audit_code_hygiene_and_safety_boundaries",
-        "line": 4666,
+        "line": 4664,
         "doc_summary": "Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), Anti-Patchwork (TODO/FIXME), GAP-08, and 4-Layer Boundary."
       },
       {
         "kind": "fn",
         "name": "audit_observability_telemetry",
-        "line": 4779,
+        "line": 4777,
         "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity."
       },
       {
         "kind": "fn",
         "name": "audit_worktree_maturity_and_trace",
-        "line": 4817,
+        "line": 4815,
         "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections."
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 4869,
+        "line": 4867,
         "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md` and appends new `L-XXX` entries to `ENGINEERING_LESSONS_LEDGER.md` and `NEXT_AGENT_HANDOVER_BRIEF.md` across repositories."
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 5084,
+        "line": 5082,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP."
       },
       {
         "kind": "fn",
         "name": "is_cicd_status_passed",
-        "line": 5107,
+        "line": 5105,
         "doc_summary": "Returns `true` when a CI/CD attestation status indicates verified passing gates (`REMOTE_CI_PASSED` or legacy `PASS`)."
       },
       {
         "kind": "fn",
         "name": "execute_pipeline_ssot",
-        "line": 5112,
+        "line": 5110,
         "doc_summary": "Coordinates the Single-Flow SSOT Pipeline (`--pipeline <WT-X>`) as a deterministic 2-Pass State Machine."
       },
       {
         "kind": "fn",
         "name": "derive_epoch_for_wt_id",
-        "line": 5517,
+        "line": 5515,
         "doc_summary": "Derives the canonical 20-worktree Epoch bucket (`epoch_01_wt01_wt20`, `epoch_02_wt21_wt40`, ...)."
       },
       {
         "kind": "fn",
         "name": "derive_topic_from_spec_path",
-        "line": 5530,
+        "line": 5528,
         "doc_summary": "Extracts uppercase `<TOPIC>` from symmetric `SPEC_WT<X>_<TOPIC>.md` filenames."
       },
       {
         "kind": "fn",
         "name": "count_trace_decisions",
-        "line": 5549,
+        "line": 5547,
         "doc_summary": "Counts bullet items recorded inside `## [DECISIONS]` of `TRACE_WT<X>.md`."
       },
       {
         "kind": "fn",
         "name": "hydrate_worktree_card_metadata",
-        "line": 5582,
+        "line": 5580,
         "doc_summary": "Populates `project_id`, `epoch`, `topic`, `spec_path`, `plan_path`, `trace_path`, `rubric_score`,"
       },
       {
         "kind": "fn",
         "name": "default_worktree_cards",
-        "line": 5632,
+        "line": 5630,
         "doc_summary": "Returns the default 6 Worktree cards (`WT-1` .. `WT-6`) with their canonical `requires_db_test` flags."
       },
       {
         "kind": "fn",
         "name": "auto_detect_project_id",
-        "line": 6667,
+        "line": 6665,
         "doc_summary": "Auto-detects project ID based on repository root."
       },
       {
         "kind": "fn",
         "name": "resolve_harness_pgpassword",
-        "line": 6685,
+        "line": 6683,
         "doc_summary": "Resolves the PostgreSQL password from `HARNESS_PGPASSWORD` or `PGPASSWORD` environment variables (`L5_FAIL_CLOSED`)."
       },
       {
         "kind": "fn",
         "name": "execute_harness_sql",
-        "line": 6699,
+        "line": 6697,
         "doc_summary": "Executes arbitrary SQL statement against PostgreSQL 5442 (nautilus_trading_v2_clean)."
       },
       {
         "kind": "fn",
         "name": "build_sync_worktree_card_sql",
-        "line": 6756,
+        "line": 6754,
         "doc_summary": "Builds an idempotent SQL upsert for `harness.worktree_cards` scoped by `(project_id, wt_id)`."
       },
       {
         "kind": "fn",
         "name": "build_sync_task_execution_ledger_sql",
-        "line": 6799,
+        "line": 6797,
         "doc_summary": "Builds an idempotent SQL upsert into `harness.task_execution_ledger` for a sealed Worktree."
       },
       {
         "kind": "fn",
         "name": "build_sync_session_handover_sql",
-        "line": 6856,
+        "line": 6854,
         "doc_summary": "Builds an idempotent SQL insert/refresh for `harness.session_handovers` scoped by `(project_id, wt_id)`."
       },
       {
         "kind": "fn",
         "name": "build_sync_defect_registry_sql",
-        "line": 6901,
+        "line": 6899,
         "doc_summary": "Builds an idempotent SQL insert into `harness.defect_registry` scoped by `(project_id, wt_id)`."
       },
       {
         "kind": "fn",
         "name": "execute_harness_sql_batch",
-        "line": 6974,
+        "line": 6972,
         "doc_summary": "Executes a multi-statement SQL script atomically via stdin pipe against PostgreSQL 5442,"
       },
       {
         "kind": "fn",
         "name": "build_batch_sync_worktree_cards_sql",
-        "line": 7054,
+        "line": 7052,
         "doc_summary": "Builds a single transactional SQL batch upserting all Worktree Harness Cards into `harness.worktree_cards`."
       },
       {
         "kind": "fn",
         "name": "sync_worktree_card_to_db",
-        "line": 7068,
+        "line": 7066,
         "doc_summary": "Persists/upserts a single Worktree Harness Card to `harness.worktree_cards` in PostgreSQL."
       },
       {
         "kind": "fn",
         "name": "sync_worktree_cards_batch_to_db",
-        "line": 7075,
+        "line": 7073,
         "doc_summary": "Persists/upserts all Worktree Harness Cards in one atomic PostgreSQL transaction."
       },
       {
         "kind": "fn",
         "name": "fetch_jit_lessons_from_db",
-        "line": 7085,
+        "line": 7083,
         "doc_summary": "Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`."
       },
       {
         "kind": "struct",
         "name": "AcceptanceCriterion",
-        "line": 7110,
+        "line": 7108,
         "doc_summary": "Individual acceptance criterion linked to an exact evidence path and expected SHA-256 hash."
       },
       {
         "kind": "struct",
         "name": "ExecutionContract",
-        "line": 7122,
+        "line": 7120,
         "doc_summary": "Hardened execution contract binding a work package to allowed files, ACs and terminal state."
       },
       {
         "kind": "const",
         "name": "VALID_EXECUTION_CONTRACT_TERMINAL_STATES",
-        "line": 7144,
+        "line": 7142,
         "doc_summary": "The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1)."
       },
       {
         "kind": "fn",
         "name": "validate_execution_contract_terminal_state",
-        "line": 7152,
+        "line": 7150,
         "doc_summary": "Validates that a contract terminal state strictly belongs to the 4 standardized outcomes."
       },
       {
         "kind": "fn",
         "name": "audit_execution_contract_and_evidence",
-        "line": 7162,
+        "line": 7160,
         "doc_summary": "Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files (zero WT fallback)."
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit",
-        "line": 7412,
+        "line": 7410,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`)."
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_options",
-        "line": 7417,
+        "line": 7415,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification."
       },
       {
         "kind": "fn",
         "name": "export_ledger_to_markdown",
-        "line": 7722,
+        "line": 7720,
         "doc_summary": "Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger."
       },
       {
         "kind": "fn",
         "name": "build_trace_registry_markdown",
-        "line": 7763,
+        "line": 7761,
         "doc_summary": "Formats `docs/traces/TRACE_REGISTRY.md` deterministically from `harness.trace_registry` rows."
       },
       {
         "kind": "fn",
         "name": "export_trace_registry_to_markdown",
-        "line": 7831,
+        "line": 7829,
         "doc_summary": "Queries `harness.trace_registry` for the current `project_id` and writes `docs/traces/TRACE_REGISTRY.md`."
       },
       {
         "kind": "fn",
         "name": "export_state_to_json",
-        "line": 7960,
+        "line": 7958,
         "doc_summary": "Exports all Worktree Cards from PostgreSQL `harness.worktree_cards` to JSON."
       },
       {
         "kind": "struct",
         "name": "VectorDocument",
-        "line": 8048,
+        "line": 8046,
         "doc_summary": "Canonical vector document record storing ingestion metadata and chunk counts."
       },
       {
         "kind": "struct",
         "name": "DocumentChunk",
-        "line": 8059,
+        "line": 8057,
         "doc_summary": "Bounded document chunk enriched with contextual retrieval and optional embedding vector."
       },
       {
         "kind": "struct",
         "name": "RrfSearchResult",
-        "line": 8070,
+        "line": 8068,
         "doc_summary": "Search result item produced by Reciprocal Rank Fusion combining dense and sparse passes."
       },
       {
         "kind": "fn",
         "name": "compute_rrf_score",
-        "line": 8082,
+        "line": 8080,
         "doc_summary": "Computes Reciprocal Rank Fusion (RRF) score for hybrid search."
       },
       {
         "kind": "fn",
         "name": "chunk_text",
-        "line": 8095,
+        "line": 8093,
         "doc_summary": "Chunks text into bounded windows with token overlap."
       },
       {
         "kind": "fn",
         "name": "contextualize_chunk",
-        "line": 8120,
+        "line": 8118,
         "doc_summary": "Applies Anthropic Contextual Retrieval enrichment to a chunk."
       },
       {
         "kind": "fn",
         "name": "convert_gdocs_to_markdown",
-        "line": 8125,
+        "line": 8123,
         "doc_summary": "Google Drive SaaS Adapter: Converts Google Docs JSON to clean Markdown."
       },
       {
         "kind": "fn",
         "name": "convert_gsheets_to_csv",
-        "line": 8153,
+        "line": 8151,
         "doc_summary": "Google Drive SaaS Adapter: Converts Google Sheets JSON to RFC 4180 CSV."
       },
       {
         "kind": "enum",
         "name": "SecurityScanVerdict",
-        "line": 8182,
+        "line": 8180,
         "doc_summary": "Semantic Security Firewall Verdict."
       },
       {
         "kind": "struct",
         "name": "SemanticSecurityFirewall",
-        "line": 8188,
+        "line": 8186,
         "doc_summary": "Semantic Security Firewall (3-Tier Defense: Input, Retrieval, Output Rails)."
       },
       {
         "kind": "fn",
         "name": "sanitize_input_rails",
-        "line": 8192,
+        "line": 8190,
         "doc_summary": "Evaluates input rails against prompt injection signatures and masks PII tokens."
       },
       {
         "kind": "fn",
         "name": "sanitize_retrieval_rails",
-        "line": 8221,
+        "line": 8219,
         "doc_summary": "Evaluates retrieved text against indirect prompt injection vectors."
       },
       {
         "kind": "fn",
         "name": "sanitize_output_rails",
-        "line": 8245,
+        "line": 8243,
         "doc_summary": "Evaluates generated output against credential leakage indicators and private keys."
       },
       {
         "kind": "fn",
         "name": "mask_pii",
-        "line": 8269,
+        "line": 8267,
         "doc_summary": "Redacts personally identifiable information (emails and phone numbers) with placeholder tokens."
       },
       {
         "kind": "struct",
         "name": "OtelGenAiSpan",
-        "line": 8298,
+        "line": 8296,
         "doc_summary": "OpenTelemetry GenAI Semantic Conventions Span."
       },
       {
         "kind": "struct",
         "name": "RagasTriadScores",
-        "line": 8311,
+        "line": 8309,
         "doc_summary": "Ragas RAG Triad Evaluation Scores."
       },
       {
         "kind": "fn",
         "name": "evaluate_ragas_triad",
-        "line": 8318,
+        "line": 8316,
         "doc_summary": "Evaluates RAG Triad (Faithfulness >= 0.85, Answer Relevance >= 0.85, Context Precision >= 0.80)."
       },
       {
         "kind": "fn",
         "name": "execute_dbtest_verification",
-        "line": 8347,
+        "line": 8345,
         "doc_summary": "Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity and Layer-4 Transaction Rollback Canary."
       },
       {
         "kind": "fn",
         "name": "execute_cicd_verification",
-        "line": 8756,
+        "line": 8754,
         "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies `.github/workflows/rust_aerospace_ci.yml` and CI parity."
       },
       {
         "kind": "fn",
         "name": "validate_bounded_sql_query",
-        "line": 10195,
+        "line": 10197,
         "doc_summary": "Anti-Full-Table-Scan guard for Harness DB probes (`L3_NO_FULL_TABLE_SCAN`)."
       },
       {
         "kind": "fn",
         "name": "extract_rust_sql_table_references",
-        "line": 10231,
+        "line": 10233,
         "doc_summary": "Extracts literal `INSERT INTO [public.]<table>` and `UPDATE [public.]<table>` targets from Rust production files."
       },
       {
         "kind": "fn",
         "name": "audit_silent_error_and_unbounded_queries",
-        "line": 10269,
+        "line": 10271,
         "doc_summary": "Scans production Rust files for silent async DB/WS error swallowing and unbounded queries on large tables."
       },
       {
         "kind": "enum",
         "name": "RuntimeProbeStatus",
-        "line": 10354,
+        "line": 10356,
         "doc_summary": "Bounded live runtime probe outcome distinguishing healthy, unavailable (Docker/container stopped), and failed (`P4` fail-closed)."
       },
       {
         "kind": "fn",
         "name": "execute_bounded_runtime_verification",
-        "line": 10535,
+        "line": 10537,
         "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`)."
       },
       {
         "kind": "fn",
         "name": "probe_bounded_runtime_status",
-        "line": 10547,
+        "line": 10549,
         "doc_summary": "Executes bounded live container, PostgreSQL `:5442`, TimescaleDB `:5443`, and HTTP `:8089` freshness probes (`[150ms..2000ms]` timeouts)."
       }
     ],
@@ -986,18 +986,21 @@
       "test_wt33_link_parser_cicd_parity_watchdog_tokens_and_zero_hardcoded_pw",
       "test_wt34_db_ssot_metadata_ledger_trace_registry_and_project_isolation",
       "test_wt35_self_audit_batch_sql_and_reviewer_attestation_gate",
-      "test_nrh_1_4_10_find_spec_and_plan_paths_worktree_first_ssot"
+      "test_nrh_1_4_10_find_spec_and_plan_paths_worktree_first_ssot",
+      "test_wt38_verify_readonly_report_persistence_flag",
+      "test_wt38_bare_worktree_link_and_simultaneous_anchor_heal",
+      "test_wt38_sanitize_doct_table_cell_across_inventory_and_parity"
     ]
   },
   {
     "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2846,
-    "executable_code_lines": 2560,
+    "total_lines": 3105,
+    "executable_code_lines": 2795,
     "safety_guard_count": 20,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
-    "test_assertion_count": 49,
+    "test_assertion_count": 56,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [
       {
@@ -1213,61 +1216,61 @@
       {
         "kind": "fn",
         "name": "evaluate_invariant_manifest",
-        "line": 1093,
+        "line": 1272,
         "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic)."
       },
       {
         "kind": "fn",
         "name": "discover_workspace_binaries",
-        "line": 1378,
+        "line": 1558,
         "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix)."
       },
       {
         "kind": "fn",
         "name": "audit_multi_binary_impact_matrix",
-        "line": 1444,
+        "line": 1624,
         "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`)."
       },
       {
         "kind": "fn",
         "name": "count_identifier_occurrences",
-        "line": 1509,
+        "line": 1689,
         "doc_summary": "Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`)."
       },
       {
         "kind": "fn",
         "name": "inspect_graph_index_freshness",
-        "line": 1532,
+        "line": 1712,
         "doc_summary": "Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` short SHA and reports `.codegraph/` presence."
       },
       {
         "kind": "fn",
         "name": "audit_unwired_new_pub_symbols",
-        "line": 1626,
+        "line": 1806,
         "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`)."
       },
       {
         "kind": "fn",
         "name": "validate_execution_binding",
-        "line": 1714,
+        "line": 1888,
         "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python)."
       },
       {
         "kind": "fn",
         "name": "resolve_workspace_test_threads",
-        "line": 1853,
+        "line": 2027,
         "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`)."
       },
       {
         "kind": "fn",
         "name": "build_cargo_test_args",
-        "line": 1874,
+        "line": 2048,
         "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set."
       },
       {
         "kind": "fn",
         "name": "execute_local_rust_verification_suite",
-        "line": 1890,
+        "line": 2064,
         "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`)."
       }
     ],
@@ -1283,7 +1286,8 @@
       "test_local_rust_verification_suite_enforces_rustfmt_when_configured",
       "test_branch_base_diff_catches_committed_changes_after_git_commit",
       "test_word_boundary_unwired_symbol_and_graph_freshness",
-      "test_nrh_1_4_10_blast_radius_guard_impact_analysis_gate"
+      "test_nrh_1_4_10_blast_radius_guard_impact_analysis_gate",
+      "test_midfile_cfg_test_helper_does_not_hide_production_code_below"
     ]
   }
 ]

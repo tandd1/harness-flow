@@ -1819,8 +1819,11 @@ fn build_auto_inventory_markdown_with_root(
     out.push_str("| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n");
 
     for rec in records {
-        let module = rec.tags.get("@module").cloned().unwrap_or_default();
-        let pillar = rec.tags.get("@pillar").cloned().unwrap_or_default();
+        let module =
+            sanitize_doct_table_cell(rec.tags.get("@module").map(String::as_str).unwrap_or(""));
+        let scope = sanitize_doct_table_cell(&rec.taxonomy_scope);
+        let pillar =
+            sanitize_doct_table_cell(rec.tags.get("@pillar").map(String::as_str).unwrap_or(""));
         let q1 =
             sanitize_doct_table_cell(rec.tags.get("@q1_owner").map(String::as_str).unwrap_or(""));
         let q2 = sanitize_doct_table_cell(
@@ -1841,18 +1844,11 @@ fn build_auto_inventory_markdown_with_root(
         let sym_summary = format_compact_symbol_summary(&rec.symbols);
 
         out.push_str(&format!(
-            "| **`{}`**<br>🏷️ `{}`<br>`{}` | {} | {} | {} | {} | {} | `{}` |\n",
-            module, rec.taxonomy_scope, pillar, file_link, sym_summary, q1, q2, q3, q4
+            "| **`{module}`**<br>🏷️ `{scope}`<br>`{pillar}` | {file_link} | {sym_summary} | {q1} | {q2} | {q3} | `{q4}` |\n"
         ));
     }
 
     out
-}
-
-/// Generates the auto-synced Markdown inventory table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
-#[cfg(test)]
-fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
-    build_auto_inventory_markdown_with_root(records, "file:///D:/nautilus-rust-v2")
 }
 
 /// Generates the concise high-level architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (<= 5 KB).
@@ -1997,20 +1993,6 @@ fn build_scoped_inventory_markdown_for_root(
     build_auto_inventory_markdown_with_root(&scoped, &canonical_url)
 }
 
-/// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
-#[cfg(test)]
-fn build_scoped_inventory_markdown(
-    records: &[RustFileDoctRecord],
-    target_crate_prefix: &str,
-) -> String {
-    let scoped: Vec<RustFileDoctRecord> = records
-        .iter()
-        .filter(|r| r.rel_path.starts_with(target_crate_prefix))
-        .cloned()
-        .collect();
-    build_auto_inventory_markdown(&scoped)
-}
-
 /// Generates the auto-synced Python-to-Rust migration parity table for `01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`.
 fn build_auto_parity_markdown(records: &[RustFileDoctRecord]) -> String {
     let mut out = String::new();
@@ -2018,10 +2000,23 @@ fn build_auto_parity_markdown(records: &[RustFileDoctRecord]) -> String {
     out.push_str("| :--- | :--- | :--- | :--- | :--- | :--- |\n");
 
     for rec in records {
-        let module = rec.tags.get("@module").cloned().unwrap_or_default();
-        let py_origin = rec.tags.get("@python_origin").cloned().unwrap_or_default();
-        let icd = rec.tags.get("@icd_layers").cloned().unwrap_or_default();
-        let q4 = rec.tags.get("@q4_test").cloned().unwrap_or_default();
+        let module =
+            sanitize_doct_table_cell(rec.tags.get("@module").map(String::as_str).unwrap_or(""));
+        let scope = sanitize_doct_table_cell(&rec.taxonomy_scope);
+        let py_origin = sanitize_doct_table_cell(
+            rec.tags
+                .get("@python_origin")
+                .map(String::as_str)
+                .unwrap_or(""),
+        );
+        let icd = sanitize_doct_table_cell(
+            rec.tags
+                .get("@icd_layers")
+                .map(String::as_str)
+                .unwrap_or(""),
+        );
+        let q4 =
+            sanitize_doct_table_cell(rec.tags.get("@q4_test").map(String::as_str).unwrap_or(""));
 
         let file_link = format!(
             "[`{}`](file:///D:/nautilus-rust-v2/{}#L1-L{})",
@@ -2045,8 +2040,8 @@ fn build_auto_parity_markdown(records: &[RustFileDoctRecord]) -> String {
         out.push_str(&format!(
             "| **`{}`**<br>🏷️ `{}` | `{}` | {} | `{}` | {} | `{}` |\n",
             module,
-            rec.taxonomy_scope,
-            py_origin.replace('|', "\\|"),
+            scope,
+            py_origin,
             file_link,
             icd,
             sym_names.join(", "),
@@ -2064,9 +2059,10 @@ fn build_auto_migration_ssot_markdown(records: &[RustFileDoctRecord]) -> String 
     out.push_str("| :--- | :--- | :--- | :--- | :--- | :--- |\n");
 
     for rec in records {
+        let scope = sanitize_doct_table_cell(&rec.taxonomy_scope);
         let file_link = format!(
             "[`{}`](file:///D:/nautilus-rust-v2/{}#L1-L{})<br>🏷️ `{}`",
-            rec.rel_path, rec.rel_path, rec.total_lines, rec.taxonomy_scope
+            rec.rel_path, rec.rel_path, rec.total_lines, scope
         );
 
         let py_evidence_strs: Vec<String> = rec
@@ -2475,18 +2471,20 @@ fn verify_and_heal_markdown_links(
                         if let Some((_, rest)) = after_wt.split_once('/') {
                             (rest, true)
                         } else {
-                            (stripped, true)
+                            ("", true)
                         }
                     } else {
                         (stripped, false)
                     };
 
+                let mut current_url = url.clone();
                 if leaked_worktree {
                     if auto_heal {
-                        let old_link = format!("[{label}]({url})");
+                        let old_link = format!("[{label}]({current_url})");
                         let healed_url = format!("file:///D:/{url_repo}/{normalized_stripped}");
                         let new_link = format!("[{label}]({healed_url})");
                         new_content = new_content.replace(&old_link, &new_link);
+                        current_url = healed_url;
                         total_healed += 1;
                     } else {
                         directives.push(format!(
@@ -2541,7 +2539,7 @@ fn verify_and_heal_markdown_links(
                         && !anchor_str.contains("-L")
                         && actual_sym_line != parsed_start
                     {
-                        let old_link = format!("[{label}]({url})");
+                        let old_link = format!("[{label}]({current_url})");
                         let healed_url =
                             format!("file:///D:/{url_repo}/{rel_target}#L{actual_sym_line}");
                         let new_link = format!("[{label}]({healed_url})");
@@ -2552,7 +2550,7 @@ fn verify_and_heal_markdown_links(
 
                     if parsed_start > max_lines {
                         if auto_heal {
-                            let old_link = format!("[{label}]({url})");
+                            let old_link = format!("[{label}]({current_url})");
                             let healed_url =
                                 format!("file:///D:/{url_repo}/{rel_target}#L1-L{max_lines}");
                             let new_link = format!("[{label}]({healed_url})");
@@ -9804,6 +9802,10 @@ fn finalize_worktree_closure_persistence(
     Ok(new_lessons)
 }
 
+fn should_persist_doct_reports(do_sync: bool) -> bool {
+    do_sync
+}
+
 fn main() -> Result<()> {
     let start = Instant::now();
     let args: Vec<String> = std::env::args().collect();
@@ -9997,14 +9999,14 @@ fn main() -> Result<()> {
     let canonical_repo_root_str = resolve_project_main_root(&repo_root)
         .to_string_lossy()
         .replace('\\', "/");
-    let should_persist_doct_reports = do_sync || do_verify;
+    let persist_doct_reports = should_persist_doct_reports(do_sync);
     let should_verify_links = do_sync
         || do_verify
         || args
             .iter()
             .any(|a| a == "--close-prepare" || a == "--pipeline" || a == "--cicd-verify");
 
-    if should_persist_doct_reports {
+    if persist_doct_reports {
         // Write status and summary files BEFORE verifying Markdown links so links to these JSON files always succeed on first run!
         let pre_report = LivingAtlasStatusReport {
             repository_root: canonical_repo_root_str.clone(),
@@ -10093,7 +10095,7 @@ fn main() -> Result<()> {
         files: records,
     };
 
-    if should_persist_doct_reports {
+    if persist_doct_reports {
         if arch_docs_dir.exists() {
             fs::write(
                 arch_docs_dir.join("living_atlas_status.json"),
@@ -10795,6 +10797,24 @@ fn strip_rust_string_literals_line(line: &str, in_multiline_str: &mut bool) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Generates the auto-synced Markdown inventory table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
+    fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
+        build_auto_inventory_markdown_with_root(records, "file:///D:/nautilus-rust-v2")
+    }
+
+    /// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
+    fn build_scoped_inventory_markdown(
+        records: &[RustFileDoctRecord],
+        target_crate_prefix: &str,
+    ) -> String {
+        let scoped: Vec<RustFileDoctRecord> = records
+            .iter()
+            .filter(|r| r.rel_path.starts_with(target_crate_prefix))
+            .cloned()
+            .collect();
+        build_auto_inventory_markdown(&scoped)
+    }
 
     #[test]
     fn test_extract_pub_symbol_variants() {
@@ -12450,5 +12470,162 @@ async fn bad_fn() {
         assert_eq!(fallback_plan.as_deref(), Some(main_plan.as_path()));
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_wt38_verify_readonly_report_persistence_flag() {
+        assert!(!should_persist_doct_reports(false));
+        assert!(should_persist_doct_reports(true));
+    }
+
+    #[test]
+    fn test_wt38_bare_worktree_link_and_simultaneous_anchor_heal() {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt38_link_heal_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        let wt_root = tmp.join(".worktrees").join("wt38-sample");
+        let docs_dir = wt_root.join("docs").join("architecture");
+        let crate_src = wt_root.join("crates").join("common-icd").join("src");
+        fs::create_dir_all(&docs_dir).unwrap();
+        fs::create_dir_all(&crate_src).unwrap();
+        fs::write(crate_src.join("lib.rs"), "// header\npub fn ok() {}\n").unwrap();
+
+        let md_path = docs_dir.join("sample.md");
+        fs::write(
+            &md_path,
+            concat!(
+                "[`wt`](file:///D:/nautilus-rust-v2/.worktrees/wt38-sample)\n",
+                "[`ok`](file:///D:/nautilus-rust-v2/.worktrees/wt38-sample/crates/common-icd/src/lib.rs#L99)\n",
+                "[`lib.rs`](file:///D:/nautilus-rust-v2/.worktrees/wt38-sample/crates/common-icd/src/lib.rs#L500)\n",
+            ),
+        )
+        .unwrap();
+
+        let rec = RustFileDoctRecord {
+            rel_path: "crates/common-icd/src/lib.rs".to_string(),
+            taxonomy_scope: "SHARED_ICD_CONTRACT".to_string(),
+            total_lines: 2,
+            executable_code_lines: 1,
+            safety_guard_count: 0,
+            stub_violation_count: 0,
+            protecting_test_target: "test_ok".to_string(),
+            test_assertion_count: 1,
+            maturity_tier: "TIER_3_PRODUCTION_VERIFIED".to_string(),
+            legacy_origins_evidence: Vec::new(),
+            tags: std::collections::BTreeMap::new(),
+            symbols: vec![SymbolMetadata {
+                name: "ok".to_string(),
+                kind: "fn".to_string(),
+                line: 2,
+                doc_summary: String::new(),
+            }],
+            unit_tests: vec!["test_ok".to_string()],
+        };
+
+        let mut heal_directives = Vec::new();
+        let (verified, healed) = verify_and_heal_markdown_links(
+            &wt_root,
+            std::slice::from_ref(&md_path),
+            &[rec.clone()],
+            true,
+            &mut heal_directives,
+        )
+        .unwrap();
+        assert_eq!(verified, 3);
+        assert!(healed >= 3);
+        assert!(
+            heal_directives.is_empty(),
+            "Unexpected directives after heal: {heal_directives:?}"
+        );
+
+        let updated = fs::read_to_string(&md_path).unwrap();
+        assert!(!updated.contains(".worktrees/wt38-sample"));
+        assert!(updated.contains("[`wt`](file:///D:/nautilus-rust-v2/)"));
+        assert!(
+            updated.contains("[`ok`](file:///D:/nautilus-rust-v2/crates/common-icd/src/lib.rs#L2)")
+        );
+        assert!(updated.contains(
+            "[`lib.rs`](file:///D:/nautilus-rust-v2/crates/common-icd/src/lib.rs#L1-L2)"
+        ));
+
+        // Re-verify read-only must be completely clean and idempotent.
+        let mut reverify_directives = Vec::new();
+        let (verified_after, healed_after) = verify_and_heal_markdown_links(
+            &wt_root,
+            std::slice::from_ref(&md_path),
+            &[rec],
+            false,
+            &mut reverify_directives,
+        )
+        .unwrap();
+        assert_eq!(verified_after, 3);
+        assert_eq!(healed_after, 0);
+        assert!(reverify_directives.is_empty(), "{reverify_directives:?}");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wt38_sanitize_doct_table_cell_across_inventory_and_parity() {
+        let mut tags = std::collections::BTreeMap::new();
+        tags.insert("@module".to_string(), "MOD_A | MOD_B\nLINE2".to_string());
+        tags.insert("@pillar".to_string(), "P1 | P2\nP3".to_string());
+        tags.insert("@icd_layers".to_string(), "L1 | L5\nFAIL".to_string());
+        tags.insert(
+            "@python_origin".to_string(),
+            "a.py | b.py\nc.py".to_string(),
+        );
+        tags.insert("@q1_owner".to_string(), "owner | role\nx".to_string());
+        tags.insert("@q2_coupling".to_string(), "in | out\nz".to_string());
+        tags.insert("@q3_bounds".to_string(), "[0, 1] | finite\nok".to_string());
+        tags.insert(
+            "@q4_test".to_string(),
+            "mod::test_a | mod::test_b\nline2".to_string(),
+        );
+
+        let rec = RustFileDoctRecord {
+            rel_path: "crates/common-icd/src/lib.rs".to_string(),
+            taxonomy_scope: "SCOPE_A | SCOPE_B\nSUB".to_string(),
+            total_lines: 10,
+            executable_code_lines: 8,
+            safety_guard_count: 1,
+            stub_violation_count: 0,
+            protecting_test_target: "test_a | test_b".to_string(),
+            test_assertion_count: 1,
+            maturity_tier: "TIER_3_PRODUCTION_VERIFIED".to_string(),
+            legacy_origins_evidence: Vec::new(),
+            tags,
+            symbols: Vec::new(),
+            unit_tests: Vec::new(),
+        };
+
+        let inv = build_auto_inventory_markdown_with_root(
+            std::slice::from_ref(&rec),
+            "file:///D:/harness-flow",
+        );
+        let inv_rows: Vec<&str> = inv.lines().collect();
+        assert_eq!(inv_rows.len(), 3);
+        let inv_data = inv_rows[2];
+        assert!(inv_data.contains("MOD_A \\| MOD_B LINE2"));
+        assert!(inv_data.contains("SCOPE_A \\| SCOPE_B SUB"));
+        assert!(inv_data.contains("P1 \\| P2 P3"));
+        assert!(inv_data.contains("mod::test_a \\| mod::test_b line2"));
+        assert_eq!(inv_data.replace("\\|", "").matches('|').count(), 8);
+
+        let parity = build_auto_parity_markdown(std::slice::from_ref(&rec));
+        let parity_rows: Vec<&str> = parity.lines().collect();
+        assert_eq!(parity_rows.len(), 3);
+        let parity_data = parity_rows[2];
+        assert!(parity_data.contains("MOD_A \\| MOD_B LINE2"));
+        assert!(parity_data.contains("SCOPE_A \\| SCOPE_B SUB"));
+        assert!(parity_data.contains("a.py \\| b.py c.py"));
+        assert!(parity_data.contains("L1 \\| L5 FAIL"));
+        assert!(parity_data.contains("mod::test_a \\| mod::test_b line2"));
+        assert_eq!(parity_data.replace("\\|", "").matches('|').count(), 7);
     }
 }

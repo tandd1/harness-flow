@@ -15,17 +15,17 @@
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 11198,
+      "executable_code_lines": 11361,
       "safety_guard_count": 102,
-      "test_assertion_count": 245
+      "test_assertion_count": 270
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2560,
+      "executable_code_lines": 2795,
       "safety_guard_count": 20,
-      "test_assertion_count": 49
+      "test_assertion_count": 56
     }
   }
 }

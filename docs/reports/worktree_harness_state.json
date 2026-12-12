@@ -730,8 +730,29 @@
     "topic": "",
     "spec_path": "",
     "plan_path": "",
-    "trace_path": "",
+    "trace_path": "docs/traces/TRACE_WT37.md",
     "rubric_score": 100,
-    "decisions_count": 0
+    "decisions_count": 3
+  },
+  {
+    "wt_id": "WT-38",
+    "worktree_dir_name": "wt38-task",
+    "branch_name": "feat/wt38-task",
+    "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 1,
+    "owner_signature_hash": "",
+    "merged_main_sha": "",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "NRH_VERIFY_READONLY_AND_LINK_SANITIZATION",
+    "spec_path": "docs/specs/SPEC_WT38_NRH_VERIFY_READONLY_AND_LINK_SANITIZATION.md",
+    "plan_path": "docs/plans/PLAN_WT38_NRH_VERIFY_READONLY_AND_LINK_SANITIZATION.md",
+    "trace_path": "docs/traces/TRACE_WT38.md",
+    "rubric_score": 100,
+    "decisions_count": 1
   }
 ]

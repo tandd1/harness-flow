@@ -1,0 +1,39 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-38",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "MAKER",
+  "reviewer_model": "pro",
+  "auditor": "independent-c3-arbiter-pro",
+  "c3_arbiter": "independent-c3-arbiter-pro",
+  "reviewed_head_sha": "bd5368a6688e6f508410e5987a6a5756b461b3fc",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "decision": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/main.rs",
+    "crates/nautilus-rust-harness/src/universal_gates.rs",
+    "docs/traces/TRACE_WT38.md",
+    "docs/reports/migration_audit_summary.json",
+    "docs/reports/reviewer_attestation_wt38.json"
+  ],
+  "reasons": [
+    "Commit bd5368a (diff adb854f..bd5368a) cleanly relocates the two mid-file #[cfg(test)] helper functions (build_auto_inventory_markdown, build_scoped_inventory_markdown) in crates/nautilus-rust-harness/src/main.rs into mod tests without changing production behavior or visibility.",
+    "extract_production_lines and extract_production_code in crates/nautilus-rust-harness/src/universal_gates.rs replace naive take_while/break truncation across all 4 production-only scan paths (forbidden_patterns, required_call_edges, audit_unwired_new_pub_symbols, and test_no_python_subprocess_in_production_code), preserving exact 1-based line numbers and protecting mid-file production symbols below #[cfg(test)] items.",
+    "Lexing state machine in extract_production_lines properly tracks nested /* ... */ block comments, escaped standard strings, r/br/cr raw strings with arbitrary # counts, char literals (distinguishing '{' and '\\'' from lifetimes like 'a), bracket_depth inside #[...], and brace_depth/semicolon termination relative to skip_start_depth without UTF-8 indexing hazards.",
+    "New regression test test_midfile_cfg_test_helper_does_not_hide_production_code_below covers mid-file #[cfg(test)] fn with braces inside strings, #[cfg(test)] use statement, visible production symbol is_cicd_status_passed below them, and trailing mod tests exclusion; TRACE_WT38.md reports cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test (63/63), and cargo run -- --sync --verify (246 links) all passing."
+  ],
+  "critical_findings": [],
+  "findings": [
+    "Non-blocking edge-case limit in extract_production_lines: literal byte prefix #[cfg(test)] does not match whitespace variants like #[ cfg(test) ] or compound predicates like #[cfg(all(test, ...))] (consistent with prior starts_with behavior and rustfmt canonical output).",
+    "Non-blocking edge-case limit in extract_production_lines: line-level emission drops an entire line if a #[cfg(test)] item shares a line with production code (non-issue under rustfmt), and a #[cfg(test)] item with multiple top-level brace blocks before its trailing semicolon (e.g. multi-line const X: usize = { 1 } + { 2 };) would end skip after the first closing brace.",
+    "Carry-forward non-blocking findings from commit 4404070: verify_and_heal_markdown_links double-increments total_healed when both sym-line and max_lines #L healing trigger on the same link, and task_contract.json retains null spec_path/plan_path due to immutable contract hook.",
+    "Deferred operational steps per TRACE_WT38.md: NRH-1.4.12 release binary build, E2E CLI --verify against freshly compiled NRH-1.4.12, --close-prepare/--complete-seal, and merge to main remain deferred pending Owner signoff."
+  ],
+  "warnings": [
+    "Cargo checks (63/63 tests, clippy, fmt, --sync --verify) were not re-executed during this read-only C3 Arbiter review and are cited as reported in TRACE_WT38.md and migration_audit_summary.json.",
+    ".worktrees/wt38-task working tree contains unstaged modifications to docs/reports/defect_and_bug_registry.json and docs/reports/worktree_harness_state.json plus untracked docs/reports/audit_findings_wt38.json."
+  ],
+  "summary": "Independent C3 Arbiter review of commit bd5368a6688e6f508410e5987a6a5756b461b3fc (diff adb854f..bd5368a) in .worktrees/wt38-task confirms clean relocation of the two mid-file #[cfg(test)] helpers into mod tests in main.rs and sound brace-depth-aware extract_production_lines/extract_production_code scanning in universal_gates.rs with zero blocking defects. Approved with deferred NRH-1.4.12 release packaging and minor non-blocking lexer/carry-forward observations.",
+  "findings_summary": "bd5368a passes C3 Arbiter code inspection with 0 blockers: main.rs helper relocation is clean and universal_gates.rs extract_production_lines correctly handles comments, strings, raw strings, char literals, brackets, and brace-depth/semicolon item termination (63/63 tests & 246 links reported passing in TRACE_WT38.md). Deferred: NRH-1.4.12 build/CLI E2E --verify, minor #[cfg(test)] whitespace/multi-brace-expr edge cases, and prior 4404070 double-heal-count observation.",
+  "attested_at": "2026-12-12T07:35:00Z"
+}
