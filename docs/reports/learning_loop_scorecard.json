@@ -1,6 +1,6 @@
 {
   "plane_owner": "TARGET_PROJECT",
-  "repository_root": ".",
+  "repository_root": "D:/harness-flow",
   "ledger_file": "docs/traces/ENGINEERING_LESSONS_LEDGER.md",
   "total_lessons_count": 20,
   "average_score": 92.75,
