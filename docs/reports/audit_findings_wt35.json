@@ -1,0 +1,74 @@
+{
+  "wt_id": "WT-35",
+  "head_tree_oid": "8b560d05075e89a86d0d35e8ad19ebf4c05c201d",
+  "terminal_verdict": "BLOCKED",
+  "blocked_count": 3,
+  "unverified_count": 0,
+  "degraded_count": 0,
+  "verified_count": 6,
+  "findings": [
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LAYER1_PRODUCTION_SAFETY_CLEAN",
+      "location": "crates/",
+      "message": "0 unwrap/expect, 0 unbounded queries, 0 swallowed Command/DB errors.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "BLOCKED",
+      "rule_id": "CONTRACT_EVIDENCE_FAILED",
+      "location": "reports/WT-35/execution_contract.json",
+      "message": "[AUDIT_FAIL: MISSING_EXECUTION_CONTRACT] Không tìm thấy `reports/WT-35/execution_contract.json` hoặc `task_contract.json` khớp `WT-35` (0 fallback sang WT cũ)!",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "CLIPPY_JSON_AST_DEAD_CODE_CLEAN",
+      "location": "Cargo.toml",
+      "message": "0 new dead_code warnings and 0 compiler lint errors in workspace diff.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LOCAL_RUSTFMT_PASS",
+      "location": "rustfmt.toml",
+      "message": "cargo fmt --all -- --check exited 0.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LOCAL_CLIPPY_STRICT_PASS",
+      "location": "Cargo.toml",
+      "message": "cargo clippy --workspace --all-targets -- -D warnings exited 0.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LOCAL_CARGO_TEST_PASS",
+      "location": "Cargo.toml",
+      "message": "cargo test --workspace passed and executed 3 required protecting tests.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "UNIVERSAL_INVARIANT_MANIFEST_CLEAN",
+      "location": "configs/gates/harness_invariants.json",
+      "message": "Verified 2 pattern rules, 1 call-edges, 0 config bounds, 0 key separations.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "BLOCKED",
+      "rule_id": "SCOPE_EXPANSION_OUTSIDE_CONTRACT",
+      "location": "harness/config/rust_runtime_registry.json",
+      "message": "Dirty path `harness/config/rust_runtime_registry.json` is outside `task_contract.json.allowed_paths`.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "BLOCKED",
+      "rule_id": "UNTRACKED_FILE_OUTSIDE_SCOPE",
+      "location": "reports/WT-30/evidence_wp01_db_schema.json",
+      "message": "Dirty path `reports/WT-30/evidence_wp01_db_schema.json` is outside `task_contract.json.allowed_paths`.",
+      "waiver_ticket": null
+    }
+  ]
+}

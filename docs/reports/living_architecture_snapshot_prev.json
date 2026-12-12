@@ -7,25 +7,25 @@
       "file": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1876,
+      "executable_code_lines": 1899,
       "safety_guard_count": 1,
-      "test_assertion_count": 13
+      "test_assertion_count": 15
     },
     "crates/nautilus-rust-harness/src/main.rs": {
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 10854,
+      "executable_code_lines": 11198,
       "safety_guard_count": 102,
-      "test_assertion_count": 225
+      "test_assertion_count": 245
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2489,
+      "executable_code_lines": 2560,
       "safety_guard_count": 20,
-      "test_assertion_count": 45
+      "test_assertion_count": 49
     }
   }
 }
