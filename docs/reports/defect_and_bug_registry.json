@@ -304,5 +304,14 @@
     "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-36`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-37",
+    "failure_signature_hash": "45f054a049e5baf9",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT37.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-37`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]

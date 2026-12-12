@@ -1,0 +1,38 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-37",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "MAKER",
+  "reviewer_model": "pro",
+  "auditor": "independent-c3-arbiter-pro",
+  "c3_arbiter": "independent-c3-arbiter-pro",
+  "reviewed_head_sha": "ad97bdfe35ef7ab0c62ce665286d3ebdfc91a9b8",
+  "head_tree_oid": "3b7ac32046982bef5881457c04b65bb9e21491e6",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "decision": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/main.rs",
+    "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
+    "docs/traces/TRACE_WT37.md",
+    ".worktrees/wt37-compact-doct-inventory/task_contract.json",
+    "docs/reports/worktree_harness_state.json"
+  ],
+  "reasons": [
+    "Commit ad97bdf (+365/-42 across main.rs and archify_html_compiler.rs) is strictly contained in allowed_paths (crates/**) with zero edits to forbidden arch_doc_sync.rs.",
+    "Implements compact DOCT auto-inventory (format_compact_symbol_summary), byte-size enforcement (48,000 B Master Atlas / 45,000 B Dossiers), and resolve_project_main_root normalization across archify HTML renderers, scoped inventory, and LivingAtlasStatusReport.",
+    "Includes targeted unit tests (test_direction_a_compact_inventory_under_budget, test_worktree_link_normalization_in_verify_and_heal, and archify HTML worktree test), merged via 6f49eb9 and packaged as NRH-1.4.11 (54b96ea)."
+  ],
+  "critical_findings": [],
+  "findings": [
+    "ad97bdf retained 3 residual edge-case bugs (subsequently fixed in WT-38 commit 4404070): should_persist_doct_reports = do_sync || do_verify mutated JSON reports on --verify; bare .worktrees/<name> links without trailing '/' stayed unstripped and #L healing matched stale original url; and @module/taxonomy_scope/@pillar cells lacked sanitize_doct_table_cell.",
+    "TRACE_WT37.md was backfilled post-merge in 54b96ea without original pre-merge cargo test stdout; no SPEC_WT37_*.md or PLAN_WT37_*.md exists.",
+    "worktree_harness_state.json still lists WT-37 as PREPARED_LESSONS_INJECTED (cicd_verified=false, merged_main_sha=\"\"), and .worktrees/wt37-compact-doct-inventory has uncommitted edits (M .agents/rules/maker_checker_policy.md, M task_contract.json)."
+  ],
+  "warnings": [
+    "Active NRH-1.4.11 binary on main retains the --verify write mutation and bare worktree link bugs until WT-38 is merged and packaged as NRH-1.4.12.",
+    "Historical pre-merge cargo test stdout was not captured during post-merge trace backfill."
+  ],
+  "summary": "Independent C3 Arbiter static audit of WT-37 commit ad97bdfe35ef7ab0c62ce665286d3ebdfc91a9b8 (merged via 6f49eb9, packaged as NRH-1.4.11) confirms scope compliance, compact inventory/size budget implementation, archify HTML root normalization, and unit test coverage. Approved with deferred findings: 3 residual edge-case bugs (remediated in WT-38), post-merge TRACE_WT37.md backfill without pre-merge stdout, missing SPEC/PLAN, unclosed worktree_harness_state card, and dirty wt37 worktree metadata.",
+  "findings_summary": "WT-37 (ad97bdf / merge 6f49eb9) compact DOCT inventory, 48KB/45KB size budgets, and archify URI normalization are scope-compliant; deferred findings: 3 residual edge-case bugs fixed in WT-38, post-merge trace backfill, missing SPEC/PLAN, unclosed state card, and dirty wt37 files.",
+  "attested_at": "2026-12-12T06:45:00Z"
+}
