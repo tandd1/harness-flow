@@ -7,7 +7,8 @@
 - `D-04`: Backfilled `SPEC_WT37_COMPACT_DOCT_INVENTORY_AND_URI_NORMALIZATION.md`, `PLAN_WT37_COMPACT_DOCT_INVENTORY_AND_URI_NORMALIZATION.md`, and `TRACE_WT37.md` in `.worktrees/wt37-compact-doct-inventory` for `--audit-quality WT-37` and `--close-prepare` readiness.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- Zero execution defects logged during `WT-37` (`0` entries in `defect_and_bug_registry.json`; the primary task deliverables resolving Atlas/Dossier byte-budget bloat and HTML/Markdown worktree URI leakage are recorded under `D-01`..`D-03`).
+- `[45f054a049e5baf9]` (`DISHONEST_TRACE_RECONCILIATION`): Initial post-merge backfill in `TRACE_WT37.md` claimed an empty defect registry while documenting the Atlas/Dossier bloat and URI normalization fixes under `## [DEFECTS_AND_BUGS_FIXED]`; reconciled with `docs/reports/defect_and_bug_registry.json`.
+- Compact DOCT inventory & URI normalization fixes (`ad97bdf`, merged to `main` via `6f49eb9`): Replaced per-symbol `file:///` URLs with `format_compact_symbol_summary` + `sanitize_doct_table_cell`, added `verify_atlas_and_dossier_size_limits` (`<= 48,000 B` Atlas / `<= 45,000 B` Dossier), and normalized `file:///` prefixes via `resolve_project_main_root` across `archify_html_compiler.rs`, `build_scoped_inventory_markdown_for_root`, `LivingAtlasStatusReport::repository_root`, and `verify_and_heal_markdown_links`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Scope: 2 files modified in `ad97bdf` (`main.rs` and `archify_html_compiler.rs`, `+365/-42` total) plus `SPEC`/`PLAN`/`TRACE` closure docs.
