@@ -286,5 +286,14 @@
     "root_cause": "Unit test inside harness-flow hardcoded absolute path D:/nautilus-rust-v2",
     "fix_applied": "With Owner approval (Red Line #2), isolated test to check current repo Path::new(.) only; 55/55 tests PASS",
     "lesson_candidate": "Never hardcode sibling repository absolute paths inside harness-flow unit tests"
+  },
+  {
+    "wt_id": "WT-36",
+    "failure_signature_hash": "b6714685907433e6",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT36.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-36`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]
