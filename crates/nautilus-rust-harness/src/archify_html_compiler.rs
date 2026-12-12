@@ -727,7 +727,9 @@ pub fn render_archify_interactive_html(
     ledger_entries: &[LedgerTimelineEntry],
     links_verified: usize,
 ) -> String {
-    let repo_prefix = repo_root.to_string_lossy().replace('\\', "/");
+    let canonical_root = crate::resolve_project_main_root(repo_root);
+    let repo_prefix_raw = canonical_root.to_string_lossy().replace('\\', "/");
+    let repo_prefix = repo_prefix_raw.trim_end_matches('/');
     let tier3_count = rust_records
         .iter()
         .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
@@ -1287,7 +1289,9 @@ pub fn render_archify_6pillars_html(
     ledger_entries: &[LedgerTimelineEntry],
     links_verified: usize,
 ) -> String {
-    let repo_prefix = repo_root.to_string_lossy().replace('\\', "/");
+    let canonical_root = crate::resolve_project_main_root(repo_root);
+    let repo_prefix_raw = canonical_root.to_string_lossy().replace('\\', "/");
+    let repo_prefix = repo_prefix_raw.trim_end_matches('/');
     let tier3_count = rust_records
         .iter()
         .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
@@ -1546,7 +1550,9 @@ pub fn render_archify_dataflow_html(
     ledger_entries: &[LedgerTimelineEntry],
     links_verified: usize,
 ) -> String {
-    let repo_prefix = repo_root.to_string_lossy().replace('\\', "/");
+    let canonical_root = crate::resolve_project_main_root(repo_root);
+    let repo_prefix_raw = canonical_root.to_string_lossy().replace('\\', "/");
+    let repo_prefix = repo_prefix_raw.trim_end_matches('/');
     let tier3_count = rust_records
         .iter()
         .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
@@ -1849,7 +1855,8 @@ pub fn sync_archify_interactive_atlas(
     _always_on_tokens: usize,
     links_verified: usize,
 ) -> Result<ArchitectureDeltaSummary> {
-    let repository_id = repo_root
+    let canonical_root = crate::resolve_project_main_root(repo_root);
+    let repository_id = canonical_root
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("nautilus-rust-v2");
@@ -2026,5 +2033,22 @@ mod tests {
         assert!(html.contains(r#"data-node-id="step03""#));
         assert!(html.contains("?theme=dark&amp;present=1"));
         assert!(html.contains("@media (prefers-reduced-motion: reduce)"));
+
+        let wt_root = PathBuf::from("D:/nautilus-rust-v2/.worktrees/wt58-test");
+        let wt_html = render_archify_interactive_html(
+            &wt_root,
+            "nautilus-rust-v2",
+            &curr_records,
+            &delta,
+            &[],
+            1638,
+        );
+        assert!(
+            !wt_html.contains(".worktrees/wt58-test"),
+            "Archify HTML must normalize worktree URIs to main_root"
+        );
+        assert!(wt_html.contains(
+            "file:///D:/nautilus-rust-v2/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
+        ));
     }
 }
