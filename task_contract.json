@@ -1,73 +1,64 @@
 {
-    "acceptance_criteria":  [
-                                {
-                                    "ac_id":  "AC-TRACE-WT35",
-                                    "description":  "Maintain DO-178C 6-section execution trace for WT-35",
-                                    "evidence_path":  "docs/traces/TRACE_WT35.md",
-                                    "evidence_sha256":  null,
-                                    "target_file":  "docs/traces/TRACE_WT35.md",
-                                    "verification_command":  "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-35"
-                                },
-                                {
-                                    "ac_id":  "AC-DOCT-SSOT-WT35",
-                                    "description":  "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-35",
-                                    "evidence_path":  "docs/reports/migration_audit_summary.json",
-                                    "evidence_sha256":  null,
-                                    "target_file":  "docs/",
-                                    "verification_command":  "cargo run --bin arch_doc_sync -- --sync --verify"
-                                }
-                            ],
-    "allowed_paths":  [
-                          "task_contract.json",
-                          "crates/**",
-                          "docs/**",
-                          ".agents/**",
-                          ".cloud-harness/**",
-                          "AGENTS.md",
-                          "CLAUDE.md",
-                          "README.md"
-                      ],
-    "allowed_source_files":  [
-                                 "crates/**"
-                             ],
-    "behavioral_acs":  [
-                           {
-                               "ac_id":  "AC-BEHAVIOR-WT35",
-                               "description":  "Execute Pure-Rust workspace tests \u0026 clippy parity for WT-35",
-                               "evidence_path":  "docs/reports/audit_findings_wt35.json",
-                               "evidence_sha256":  null,
-                               "target_file":  "crates/**",
-                               "verification_command":  "cargo test --workspace"
-                           }
-                       ],
-    "branch_name":  "feat/wt35-always-on-hygiene-self-audit-and-single-engine",
-    "created_epoch_secs":  1796809493,
-    "forbidden_paths":  [
-                            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
-                        ],
-    "impacted_binaries":  {
-                              "nautilus-rust-harness":  ""
-                          },
-    "permitted_dependencies":  [
-
-                               ],
-    "plan_path":  "docs/plans/PLAN_WT35_ALWAYS_ON_HYGIENE_SELF_AUDIT_AND_SINGLE_ENGINE.md",
-    "regression_or_parity_test":  null,
-    "required_sql_objects":  [
-
-                             ],
-    "requires_db_test":  false,
-    "risk_lane":  "high_risk",
-    "risk_lane_approval":  {
-                               "approved_by":  "owner_via_prepare_wt",
-                               "epoch_secs":  1796809493,
-                               "selected_lane":  "high_risk"
-                           },
-    "schema_version":  "1.0.0",
-    "spec_path":  "docs/specs/SPEC_WT35_ALWAYS_ON_HYGIENE_SELF_AUDIT_AND_SINGLE_ENGINE.md",
-    "status":  "PREPARED_AUTO_CONTRACT",
-    "task_id":  "WT-35",
-    "work_package_id":  "WT-35",
-    "worktree":  "wt35-always-on-hygiene-self-audit-and-single-engine",
-    "wt_kind":  "feature"
+  "acceptance_criteria": [
+    {
+      "ac_id": "AC-TRACE-WT37",
+      "description": "Maintain DO-178C 6-section execution trace for WT-37",
+      "evidence_path": "docs/traces/TRACE_WT37.md",
+      "evidence_sha256": null,
+      "target_file": "docs/traces/TRACE_WT37.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-37"
+    },
+    {
+      "ac_id": "AC-DOCT-SSOT-WT37",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-37",
+      "evidence_path": "docs/reports/migration_audit_summary.json",
+      "evidence_sha256": null,
+      "target_file": "docs/",
+      "verification_command": "cargo run --bin arch_doc_sync -- --sync --verify"
+    }
+  ],
+  "allowed_paths": [
+    "task_contract.json",
+    "crates/**",
+    "docs/**"
+  ],
+  "allowed_source_files": [
+    "crates/**"
+  ],
+  "behavioral_acs": [
+    {
+      "ac_id": "AC-BEHAVIOR-WT37",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-37",
+      "evidence_path": "docs/reports/audit_findings_wt37.json",
+      "evidence_sha256": null,
+      "target_file": "crates/**",
+      "verification_command": "cargo test --workspace"
+    }
+  ],
+  "branch_name": "feat/wt37-compact-doct-inventory",
+  "created_epoch_secs": 1797032865,
+  "forbidden_paths": [
+    "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
+  ],
+  "impacted_binaries": {
+    "nautilus-rust-harness": ""
+  },
+  "permitted_dependencies": [],
+  "plan_path": null,
+  "regression_or_parity_test": null,
+  "required_sql_objects": [],
+  "requires_db_test": false,
+  "risk_lane": "high_risk",
+  "risk_lane_approval": {
+    "approved_by": "owner_via_prepare_wt",
+    "epoch_secs": 1797032865,
+    "selected_lane": "high_risk"
+  },
+  "schema_version": "1.0.0",
+  "spec_path": null,
+  "status": "PREPARED_AUTO_CONTRACT",
+  "task_id": "WT-37",
+  "work_package_id": "WT-37",
+  "worktree": "wt37-compact-doct-inventory",
+  "wt_kind": "feature"
 }
