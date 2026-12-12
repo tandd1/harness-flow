@@ -740,12 +740,12 @@
     "branch_name": "feat/wt38-task",
     "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
     "requires_db_test": false,
-    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
     "dbtest_verified": false,
-    "cicd_verified": false,
+    "cicd_verified": true,
     "defects_logged": 1,
-    "owner_signature_hash": "",
-    "merged_main_sha": "",
+    "owner_signature_hash": "19bdb193a0149250ce0b1f6352292ae49245d1de0a5880b222142dab17476b41901e7bc9c8e42cc33b841d76ededbdcd122c2f66a37969d4fc82a093238ef209",
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
     "project_id": "harness-flow",
     "epoch": "epoch_02_wt21_wt40",
     "topic": "NRH_VERIFY_READONLY_AND_LINK_SANITIZATION",
@@ -753,6 +753,6 @@
     "plan_path": "docs/plans/PLAN_WT38_NRH_VERIFY_READONLY_AND_LINK_SANITIZATION.md",
     "trace_path": "docs/traces/TRACE_WT38.md",
     "rubric_score": 100,
-    "decisions_count": 1
+    "decisions_count": 5
   }
 ]
