@@ -286,5 +286,14 @@
     "root_cause": "Unit test inside harness-flow hardcoded absolute path D:/nautilus-rust-v2",
     "fix_applied": "With Owner approval (Red Line #2), isolated test to check current repo Path::new(.) only; 55/55 tests PASS",
     "lesson_candidate": "Never hardcode sibling repository absolute paths inside harness-flow unit tests"
+  },
+  {
+    "wt_id": "WT-38",
+    "failure_signature_hash": "9a549c5302e2f49f",
+    "attempt_count": 1,
+    "symptom": "[HARNESS-PASS2-CICD-PARITY] Pipeline Pass 2 and CI attestation must share is_cicd_status_passed supporting REMOTE_CI_PASSED",
+    "root_cause": "Quality gate `HARNESS-PASS2-CICD-PARITY` failed at `crates/nautilus-rust-harness/src/main.rs`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-38`)",
+    "lesson_candidate": "Resolve `HARNESS-PASS2-CICD-PARITY` (`crates/nautilus-rust-harness/src/main.rs`) and document in `TRACE` before `--close-prepare`."
   }
 ]
