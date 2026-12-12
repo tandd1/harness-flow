@@ -1089,6 +1089,185 @@ fn lookup_json_f64(val: &serde_json::Value, dot_path: &str) -> Option<f64> {
     cur.as_f64()
 }
 
+/// Extracts non-`#[cfg(test)]` lines as `(1-based line_no, line_slice)` with brace-depth-aware skipping.
+fn extract_production_lines(raw: &str) -> Vec<(usize, &str)> {
+    let mut out = Vec::new();
+    let mut brace_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
+    let mut block_comment_depth: usize = 0;
+    let mut in_string = false;
+    let mut raw_string_hashes: Option<usize> = None;
+
+    let mut skipping_cfg_test = false;
+    let mut skip_start_depth: usize = 0;
+    let mut saw_open_brace_in_skip = false;
+
+    for (idx, line) in raw.lines().enumerate() {
+        let line_no = idx + 1;
+        let was_skipping = skipping_cfg_test;
+        let mut started_skip_this_line = false;
+
+        let bytes = line.as_bytes();
+        let len = bytes.len();
+        let mut i = 0usize;
+
+        while i < len {
+            if block_comment_depth > 0 {
+                if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                    block_comment_depth += 1;
+                    i += 2;
+                } else if i + 1 < len && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    block_comment_depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+
+            if let Some(hashes) = raw_string_hashes {
+                if bytes[i] == b'"'
+                    && i + hashes < len
+                    && bytes[i + 1..=i + hashes].iter().all(|&b| b == b'#')
+                {
+                    raw_string_hashes = None;
+                    i += 1 + hashes;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+
+            if in_string {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(len);
+                } else if bytes[i] == b'"' {
+                    in_string = false;
+                    i += 1;
+                } else {
+                    i += 1;
+                }
+                continue;
+            }
+
+            if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+                break;
+            }
+            if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                block_comment_depth += 1;
+                i += 2;
+                continue;
+            }
+
+            if !skipping_cfg_test && bracket_depth == 0 && bytes[i..].starts_with(b"#[cfg(test)]") {
+                skipping_cfg_test = true;
+                started_skip_this_line = true;
+                skip_start_depth = brace_depth;
+                saw_open_brace_in_skip = false;
+                i += b"#[cfg(test)]".len();
+                continue;
+            }
+
+            if bytes[i] == b'r' {
+                let is_raw_prefix = i == 0
+                    || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_')
+                    || ((bytes[i - 1] == b'b' || bytes[i - 1] == b'c')
+                        && (i == 1
+                            || !(bytes[i - 2].is_ascii_alphanumeric() || bytes[i - 2] == b'_')));
+                if is_raw_prefix {
+                    let mut j = i + 1;
+                    while j < len && bytes[j] == b'#' {
+                        j += 1;
+                    }
+                    if j < len && bytes[j] == b'"' {
+                        raw_string_hashes = Some(j - (i + 1));
+                        i = j + 1;
+                        continue;
+                    }
+                }
+            }
+
+            if bytes[i] == b'"' {
+                in_string = true;
+                i += 1;
+                continue;
+            }
+
+            if bytes[i] == b'\'' {
+                if i + 1 < len && bytes[i + 1] == b'\\' {
+                    let mut k = i + 2;
+                    if k < len {
+                        k += 1;
+                    }
+                    while k < len && bytes[k] != b'\'' {
+                        k += 1;
+                    }
+                    i = if k < len { k + 1 } else { len };
+                    continue;
+                }
+                if let Some(ch) = line.get(i + 1..).and_then(|s| s.chars().next()) {
+                    let after_ch = i + 1 + ch.len_utf8();
+                    if ch != '\'' && after_ch < len && bytes[after_ch] == b'\'' {
+                        i = after_ch + 1;
+                        continue;
+                    }
+                }
+                i += 1;
+                continue;
+            }
+
+            match bytes[i] {
+                b'[' => bracket_depth += 1,
+                b']' => bracket_depth = bracket_depth.saturating_sub(1),
+                b'{' => {
+                    brace_depth += 1;
+                    if skipping_cfg_test && bracket_depth == 0 {
+                        saw_open_brace_in_skip = true;
+                    }
+                }
+                b'}' => {
+                    brace_depth = brace_depth.saturating_sub(1);
+                    if skipping_cfg_test
+                        && bracket_depth == 0
+                        && saw_open_brace_in_skip
+                        && brace_depth == skip_start_depth
+                    {
+                        skipping_cfg_test = false;
+                        saw_open_brace_in_skip = false;
+                    }
+                }
+                b';' => {
+                    if skipping_cfg_test
+                        && bracket_depth == 0
+                        && !saw_open_brace_in_skip
+                        && brace_depth == skip_start_depth
+                    {
+                        skipping_cfg_test = false;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+
+        if !was_skipping && !started_skip_this_line {
+            out.push((line_no, line));
+        }
+    }
+
+    out
+}
+
+/// Joins non-`#[cfg(test)]`, non-comment-only production lines for call-edge and dead-symbol scans.
+fn extract_production_code(raw: &str) -> String {
+    extract_production_lines(raw)
+        .into_iter()
+        .map(|(_, line)| line)
+        .filter(|l| !l.trim().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic).
 pub fn evaluate_invariant_manifest(
     repo_root: &Path,
@@ -1144,11 +1323,17 @@ pub fn evaluate_invariant_manifest(
             let Ok(content) = fs::read_to_string(file) else {
                 continue;
             };
-            for (idx, line) in content.lines().enumerate() {
+            let scanned_lines: Vec<(usize, &str)> = if rule.scope == "production_only" {
+                extract_production_lines(&content)
+            } else {
+                content
+                    .lines()
+                    .enumerate()
+                    .map(|(idx, line)| (idx + 1, line))
+                    .collect()
+            };
+            for (line_no, line) in scanned_lines {
                 let trimmed = line.trim();
-                if rule.scope == "production_only" && trimmed.starts_with("#[cfg(test)]") {
-                    break;
-                }
                 if trimmed.starts_with("//") || trimmed.starts_with("--") {
                     continue;
                 }
@@ -1167,7 +1352,7 @@ pub fn evaluate_invariant_manifest(
                     findings.push(AuditFinding {
                         severity: sev,
                         rule_id: rule.rule_id.clone(),
-                        location: format!("{rel}:{}", idx + 1),
+                        location: format!("{rel}:{line_no}"),
                         message: rule.message.clone(),
                         waiver_ticket: rule.waiver_ticket.clone(),
                     });
@@ -1191,12 +1376,7 @@ pub fn evaluate_invariant_manifest(
             continue;
         }
         let raw = fs::read_to_string(&src_path)?;
-        let prod_only: String = raw
-            .lines()
-            .take_while(|l| !l.trim().starts_with("#[cfg(test)]"))
-            .filter(|l| !l.trim().starts_with("//"))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let prod_only = extract_production_code(&raw);
         let hits = edge
             .target_symbols
             .iter()
@@ -1642,13 +1822,7 @@ pub fn audit_unwired_new_pub_symbols(
             continue;
         }
         if let Ok(raw) = fs::read_to_string(f) {
-            let prod_only: String = raw
-                .lines()
-                .take_while(|l| !l.trim().starts_with("#[cfg(test)]"))
-                .filter(|l| !l.trim().starts_with("//"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            prod_corpus.push((rel, prod_only));
+            prod_corpus.push((rel, extract_production_code(&raw)));
         }
     }
 
@@ -2547,15 +2721,12 @@ mod tests {
         assert!(!rs_files.is_empty());
         for f in rs_files {
             let content = fs::read_to_string(&f).unwrap();
-            for (idx, line) in content.lines().enumerate() {
-                if line.trim().starts_with("#[cfg(test)]") {
-                    break;
-                }
+            for (line_no, line) in extract_production_lines(&content) {
                 assert!(
                     !line.contains("Command::new(\"python\")"),
                     "Forbidden Python subprocess call in {} line {}: {}",
                     f.display(),
-                    idx + 1,
+                    line_no,
                     line
                 );
             }
@@ -2839,6 +3010,94 @@ mod tests {
             !findings_ok
                 .iter()
                 .any(|f| f.severity == FindingSeverity::Blocked)
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_midfile_cfg_test_helper_does_not_hide_production_code_below() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_midfile_cfg_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(73)
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("crates/app/src")).unwrap();
+
+        let sample_rs = concat!(
+            "pub fn before_helper() {}\n",
+            "#[cfg(test)]\n",
+            "fn test_only_helper() {\n",
+            "    let braces_in_str = \"{{{\";\n",
+            "    let _ = braces_in_str;\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "use std::collections::HashMap;\n",
+            "pub fn is_cicd_status_passed(status: &str) -> bool {\n",
+            "    status == \"REMOTE_CI_PASSED\"\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    #[test]\n",
+            "    fn hidden_in_tests() {\n",
+            "        let _ = \"FORBIDDEN_TOKEN\";\n",
+            "    }\n",
+            "}\n",
+        );
+        fs::write(tmp.join("crates/app/src/main.rs"), sample_rs).unwrap();
+
+        let prod_code = extract_production_code(sample_rs);
+        assert!(prod_code.contains("before_helper"));
+        assert!(!prod_code.contains("test_only_helper"));
+        assert!(!prod_code.contains("HashMap"));
+        assert!(
+            prod_code.contains("is_cicd_status_passed"),
+            "Production fn below mid-file #[cfg(test)] item must remain visible: {prod_code}"
+        );
+        assert!(prod_code.contains("REMOTE_CI_PASSED"));
+        assert!(!prod_code.contains("hidden_in_tests"));
+
+        let manifest = HarnessInvariantManifest {
+            schema_version: "1.0.0".to_string(),
+            forbidden_patterns: vec![ForbiddenPatternRule {
+                rule_id: "TEST_FORBIDDEN".to_string(),
+                scope: "production_only".to_string(),
+                file_path_contains: Vec::new(),
+                exclude_path_contains: Vec::new(),
+                contains_all_tokens: vec!["FORBIDDEN_TOKEN".to_string()],
+                severity: "BLOCKED".to_string(),
+                message: "Forbidden token in production".to_string(),
+                waiver_ticket: None,
+            }],
+            required_call_edges: vec![RequiredCallEdgeRule {
+                rule_id: "HARNESS-PASS2-CICD-PARITY".to_string(),
+                source_path: "crates/app/src/main.rs".to_string(),
+                target_symbols: vec![
+                    "is_cicd_status_passed".to_string(),
+                    "REMOTE_CI_PASSED".to_string(),
+                ],
+                mode: "all".to_string(),
+                message: "Parity symbol must be visible below mid-file #[cfg(test)]".to_string(),
+            }],
+            ..Default::default()
+        };
+
+        let mut findings = Vec::new();
+        evaluate_invariant_manifest(
+            &tmp,
+            "configs/gates/harness_invariants.json",
+            &manifest,
+            &mut findings,
+        )
+        .unwrap();
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.severity == FindingSeverity::Blocked),
+            "Unexpected blocked findings: {findings:?}"
         );
 
         let _ = fs::remove_dir_all(&tmp);

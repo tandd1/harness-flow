@@ -1851,12 +1851,6 @@ fn build_auto_inventory_markdown_with_root(
     out
 }
 
-/// Generates the auto-synced Markdown inventory table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
-#[cfg(test)]
-fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
-    build_auto_inventory_markdown_with_root(records, "file:///D:/nautilus-rust-v2")
-}
-
 /// Generates the concise high-level architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (<= 5 KB).
 fn build_master_topology_mermaid() -> String {
     let mut out = String::new();
@@ -1997,20 +1991,6 @@ fn build_scoped_inventory_markdown_for_root(
         .cloned()
         .collect();
     build_auto_inventory_markdown_with_root(&scoped, &canonical_url)
-}
-
-/// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
-#[cfg(test)]
-fn build_scoped_inventory_markdown(
-    records: &[RustFileDoctRecord],
-    target_crate_prefix: &str,
-) -> String {
-    let scoped: Vec<RustFileDoctRecord> = records
-        .iter()
-        .filter(|r| r.rel_path.starts_with(target_crate_prefix))
-        .cloned()
-        .collect();
-    build_auto_inventory_markdown(&scoped)
 }
 
 /// Generates the auto-synced Python-to-Rust migration parity table for `01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md`.
@@ -10817,6 +10797,24 @@ fn strip_rust_string_literals_line(line: &str, in_multiline_str: &mut bool) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Generates the auto-synced Markdown inventory table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
+    fn build_auto_inventory_markdown(records: &[RustFileDoctRecord]) -> String {
+        build_auto_inventory_markdown_with_root(records, "file:///D:/nautilus-rust-v2")
+    }
+
+    /// Generates the auto-synced scoped Markdown inventory table for a specific crate in `docs/architecture/dossiers/`.
+    fn build_scoped_inventory_markdown(
+        records: &[RustFileDoctRecord],
+        target_crate_prefix: &str,
+    ) -> String {
+        let scoped: Vec<RustFileDoctRecord> = records
+            .iter()
+            .filter(|r| r.rel_path.starts_with(target_crate_prefix))
+            .cloned()
+            .collect();
+        build_auto_inventory_markdown(&scoped)
+    }
 
     #[test]
     fn test_extract_pub_symbol_variants() {
