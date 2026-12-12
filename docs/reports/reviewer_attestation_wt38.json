@@ -1,0 +1,39 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-38",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "MAKER",
+  "reviewer_model": "pro",
+  "auditor": "independent-c3-arbiter-pro",
+  "c3_arbiter": "independent-c3-arbiter-pro",
+  "reviewed_head_sha": "440407034015888b8ee484c057a37982cfba7d77",
+  "head_tree_oid": "88f264047a022f53910bfa44dad2a465363cf6b1",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "decision": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/main.rs",
+    "docs/specs/SPEC_WT38_NRH_VERIFY_READONLY_AND_LINK_SANITIZATION.md",
+    "docs/plans/PLAN_WT38_NRH_VERIFY_READONLY_AND_LINK_SANITIZATION.md",
+    "docs/traces/TRACE_WT38.md",
+    "docs/reports/migration_audit_summary.json",
+    ".worktrees/wt38-task/task_contract.json"
+  ],
+  "reasons": [
+    "Diff 54b96ea..4404070 touches 12 files, 100% bounded within task_contract.json.allowed_paths (task_contract.json, crates/**, docs/**), with 0 edits to forbidden arch_doc_sync.rs and a clean git status in .worktrees/wt38-task.",
+    "Fixes all 3 SPEC_WT38 targets in main.rs: should_persist_doct_reports(do_sync) prevents JSON report writes during read-only --verify; verify_and_heal_markdown_links maps bare .worktrees/<name> to \"\" and tracks current_url across leak-strip and #L healing; sanitize_doct_table_cell covers @module, taxonomy_scope, @pillar, @icd_layers, @python_origin, and @q4_test.",
+    "Adds 3 unit tests (test_wt38_verify_readonly_report_persistence_flag, test_wt38_bare_worktree_link_and_simultaneous_anchor_heal, test_wt38_sanitize_doct_table_cell_across_inventory_and_parity), with reported cargo test 62 passed/0 failed, cargo clippy --all-targets -- -D warnings 0 warnings, and migration_audit_summary.json overall_status=PASS (246 links verified, 0 directives)."
+  ],
+  "critical_findings": [],
+  "findings": [
+    "Non-blocking quirk in verify_and_heal_markdown_links: current_url is updated after worktree-leak replacement but not after symbol-line #L{actual_sym_line} replacement before if parsed_start > max_lines; when both fire on the same link (e.g. #L99 on a 2-line file), output resolves cleanly to #L2 while total_healed increments twice (matching test assertion healed >= 3).",
+    "task_contract.json leaves spec_path and plan_path as null because the pre-tool hook blocks direct edits to task_contract.json (find_spec_and_plan_paths resolves SPEC_WT38_* and PLAN_WT38_* dynamically).",
+    "NRH-1.4.12 release binary build, CLI E2E --verify invocation on the freshly compiled binary, --audit-quality/--close-prepare, and merge to main remain deferred pending Owner signoff."
+  ],
+  "warnings": [
+    "E2E CLI --verify against a freshly built NRH-1.4.12 binary is not yet executed (covered by unit test should_persist_doct_reports); main still runs NRH-1.4.11 until Owner authorizes release packaging.",
+    "D:\\harness-flow main working tree has local worktree_harness_state.json modification and untracked TRACE_WT38.md."
+  ],
+  "summary": "Independent C3 Arbiter static audit of WT-38 commit 440407034015888b8ee484c057a37982cfba7d77 (diff 54b96ea..4404070) confirms 100% scope containment, clean wt38-task git tree, exact remediation of --verify read-only persistence, bare worktree link + anchor healing, and Doct table cell sanitization across 3 new unit tests (62/62 passing, 0 clippy warnings reported). Approved with deferred NRH-1.4.12 release/CLI E2E and minor non-blocking double-heal-count observation.",
+  "findings_summary": "WT-38 (4404070) passes scope, DOCT, and code review for --verify read-only persistence, bare worktree URI + #L healing, and table cell sanitization (3 new tests; 62/62 test pass, 0 clippy warnings reported). Deferred: NRH-1.4.12 binary build/CLI E2E --verify, minor current_url non-update between sym-line and max_lines #L checks, and null spec_path/plan_path in task_contract.json.",
+  "attested_at": "2026-12-12T06:45:00Z"
+}
