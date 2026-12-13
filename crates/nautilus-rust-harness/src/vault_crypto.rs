@@ -590,6 +590,15 @@ pub fn handle_vault_cli_commands(args: &[String]) -> Result<bool> {
     Ok(false)
 }
 
+fn resolve_vault_root_dir() -> PathBuf {
+    std::env::var("HARNESS_VAULT_ROOT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"D:\vault"))
+}
+
 /// Resolves the trusted Owner Public Key, validating its SHA-256 fingerprint against Master Vault PIN (`L5_FAIL_CLOSED`).
 pub fn resolve_owner_public_key_and_pin(
     repo_root: &Path,
@@ -614,6 +623,7 @@ pub fn resolve_owner_public_key_and_pin(
         }
     };
 
+    let vault_root = resolve_vault_root_dir();
     let mut candidates = Vec::new();
     if let Some(explicit) = get_arg_value(args, "--public-key") {
         candidates.push(PathBuf::from(explicit));
@@ -621,7 +631,7 @@ pub fn resolve_owner_public_key_and_pin(
     if let Ok(env_path) = std::env::var("HARNESS_OWNER_PUBLIC_KEY_PATH") {
         candidates.push(PathBuf::from(env_path));
     }
-    candidates.push(PathBuf::from(r"D:\vault\owner_public_key.pem"));
+    candidates.push(vault_root.join("owner_public_key.pem"));
     candidates.push(
         repo_root
             .join("harness")
@@ -729,6 +739,7 @@ pub fn resolve_or_create_owner_signature(
         return Ok((clean_hex, sig_bytes));
     }
 
+    let vault_root = resolve_vault_root_dir();
     let mut priv_candidates = Vec::new();
     if let Some(explicit) = get_arg_value(args, "--key-path") {
         priv_candidates.push(PathBuf::from(explicit));
@@ -736,7 +747,7 @@ pub fn resolve_or_create_owner_signature(
     if let Ok(env_path) = std::env::var("HARNESS_OWNER_PRIVATE_KEY_PATH") {
         priv_candidates.push(PathBuf::from(env_path));
     }
-    priv_candidates.push(PathBuf::from(r"D:\vault\owner_private_key.pem"));
+    priv_candidates.push(vault_root.join("owner_private_key.pem"));
     if let Ok(userprof) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
         priv_candidates.push(
             PathBuf::from(userprof)

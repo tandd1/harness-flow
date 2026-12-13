@@ -30,10 +30,21 @@
       "target_symbols": [
         "REMOTE_CI_PASSED",
         "is_cicd_status_passed",
-        "execute_cicd_verification"
+        "run_post_sign_ci"
       ],
       "mode": "all",
-      "message": "Pipeline Pass 2 and CI attestation must share is_cicd_status_passed supporting REMOTE_CI_PASSED"
+      "message": "Thin CLI entrypoint must route Pass-2 CI verification through run_post_sign_ci and verify is_cicd_status_passed supporting REMOTE_CI_PASSED"
+    },
+    {
+      "rule_id": "HARNESS-LIFECYCLE-CICD-EDGE",
+      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
+      "target_symbols": [
+        "run_post_sign_ci",
+        "execute_cicd_verification",
+        "CiVerdict::RemoteCiPassed"
+      ],
+      "mode": "all",
+      "message": "Lifecycle Stage 4 (run_post_sign_ci) must invoke execute_cicd_verification and enforce CiVerdict::RemoteCiPassed"
     }
   ],
   "config_bounds": [],

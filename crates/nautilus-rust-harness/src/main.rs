@@ -23,7 +23,7 @@ use nautilus_rust_harness::lifecycle::{
 };
 use nautilus_rust_harness::pg_store::StateStore;
 use nautilus_rust_harness::quality_audit::execute_watchdog_check;
-use nautilus_rust_harness::runtime_gates::{execute_cicd_verification, is_cicd_status_passed};
+use nautilus_rust_harness::runtime_gates::is_cicd_status_passed;
 use nautilus_rust_harness::vault_crypto::handle_vault_cli_commands;
 
 /// Canonical remote CI pass status token enforced symmetrically across Pass-2 gates.
@@ -53,35 +53,11 @@ fn dispatch_cicd_verify_command(
     wt_id: &str,
     doct_overall_pass: bool,
 ) -> Result<()> {
-    let cards = store.load_cards()?;
-    let maybe_worktree = cards
-        .iter()
-        .find(|c| c.wt_id == wt_id)
-        .map(|c| c.worktree_dir_name.clone());
-
-    if maybe_worktree.is_some() {
-        let receipt = run_post_sign_ci(config, store, wt_id, doct_overall_pass)?;
-        let passed = is_cicd_status_passed(&receipt.status)
-            && receipt.status.trim() == REMOTE_CI_PASSED_STATUS;
-        if passed {
-            println!("🎯 [CICD_PARITY_CONFIRMED] `{wt_id}` reached `{REMOTE_CI_PASSED_STATUS}`.");
-        }
-        return Ok(());
-    }
-
-    // Fallback for ad-hoc direct verification when card is not yet registered in StateStore
-    let receipt = execute_cicd_verification(config, wt_id, "", doct_overall_pass)?;
-    if receipt.verdict.is_hard_failure() {
-        anyhow::bail!(
-            "[CICD_FAIL] Direct `--cicd-verify {wt_id}` failed with status `{}`.",
-            receipt.status
-        );
-    }
-    if is_cicd_status_passed(&receipt.status) {
-        println!(
-            "✅ [CICD_REMOTE_CI_PASSED] `{wt_id}` status=`{}`.",
-            receipt.status
-        );
+    let receipt = run_post_sign_ci(config, store, wt_id, doct_overall_pass)?;
+    let passed =
+        is_cicd_status_passed(&receipt.status) && receipt.status.trim() == REMOTE_CI_PASSED_STATUS;
+    if passed {
+        println!("🎯 [CICD_PARITY_CONFIRMED] `{wt_id}` reached `{REMOTE_CI_PASSED_STATUS}`.");
     }
     Ok(())
 }

@@ -1,60 +1,59 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT39",
-      "description": "Maintain DO-178C 6-section execution trace for WT-39",
-      "evidence_path": "docs/traces/TRACE_WT39.md",
+      "ac_id": "AC-TRACE-WT40",
+      "description": "Maintain DO-178C 6-section execution trace for WT-40",
+      "evidence_path": "docs/traces/TRACE_WT40.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT39.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-39"
+      "target_file": "docs/traces/TRACE_WT40.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-40"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT39",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-39",
+      "ac_id": "AC-DOCT-SSOT-WT40",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-40",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "cargo run --bin arch_doc_sync -- --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT39",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-39",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt39.json",
+      "ac_id": "AC-SQL-CANARY-WT40",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-40",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt40.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-39"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-40"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "Cargo.toml",
+    "configs/**",
     "crates/nautilus-rust-harness/**",
-    "docs/**",
-    "Cargo.lock"
+    "docs/**"
   ],
   "allowed_source_files": [
     "crates/nautilus-rust-harness/**"
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT39",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-39",
-      "evidence_path": "docs/reports/audit_findings_wt39.json",
+      "ac_id": "AC-BEHAVIOR-WT40",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-40",
+      "evidence_path": "docs/reports/audit_findings_wt40.json",
       "evidence_sha256": null,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt39-harness-deterministic-state-engine",
-  "created_epoch_secs": 1797139823,
+  "branch_name": "feat/wt40-harness-invariant-hardening",
+  "created_epoch_secs": 1797154447,
   "forbidden_paths": [
     "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "UPDATED_AND_TESTED"
+    "nautilus-rust-harness": ""
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT39_HARNESS_DETERMINISTIC_STATE_ENGINE.md",
+  "plan_path": "docs/plans/PLAN_WT40_HARNESS_INVARIANT_HARDENING.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -65,17 +64,17 @@
     "session_handovers"
   ],
   "requires_db_test": true,
-  "risk_lane": "high_risk",
+  "risk_lane": "high",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797139823,
-    "selected_lane": "high_risk"
+    "epoch_secs": 1797154447,
+    "selected_lane": "high"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT39_HARNESS_DETERMINISTIC_STATE_ENGINE.md",
+  "spec_path": "docs/specs/SPEC_WT40_HARNESS_INVARIANT_HARDENING.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-39",
-  "work_package_id": "WT-39",
-  "worktree": "wt39-harness-deterministic-state-engine",
+  "task_id": "WT-40",
+  "work_package_id": "WT-40",
+  "worktree": "wt40-harness-invariant-hardening",
   "wt_kind": "feature"
 }

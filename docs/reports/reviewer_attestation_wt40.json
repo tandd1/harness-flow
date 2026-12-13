@@ -1,0 +1,16 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-40",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "443db4782fe1de1f7e1e96c65f654325cee9e0fa",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "blocking_findings": [],
+  "deferred_findings": [
+    "vault_crypto.rs:196,397,652,765: derive_vault_master_key() and resolve_vault_path() (plus PEM-not-found diagnostic strings) still reference D:\\vault directly rather than resolve_vault_root_dir() when HARNESS_VAULT_ROOT is set without HARNESS_VAULT_PATH (non-blocking; R6 PEM key resolution honors HARNESS_VAULT_ROOT).",
+    "runtime_gates.rs:679-687,718: wf_candidates and missing-workflow display fallback for harness-flow still mention rust_aerospace_ci.yml after harness_flow_ci.yml (non-blocking; workflow_jobs_ok still fails closed on exact harness-flow job names)."
+  ],
+  "findings_summary": "Independent C3 Arbiter re-attestation of WT-40 at HEAD 443db4782fe1de1f7e1e96c65f654325cee9e0fa confirms zero Rust source regressions since audited commit 6bfc81ea80b25a22b54673324bdee7e1d21eda89 and validates the delta in configs/gates/harness_invariants.json, task_contract.json, SPEC_WT40, PLAN_WT40, and TRACE_WT40. Splitting the pre-WT39 monolith rule so HARNESS-PASS2-CICD-PARITY enforces main.rs -> run_post_sign_ci + is_cicd_status_passed + REMOTE_CI_PASSED (mode=all) while HARNESS-LIFECYCLE-CICD-EDGE enforces lifecycle.rs -> run_post_sign_ci + execute_cicd_verification + CiVerdict::RemoteCiPassed (mode=all) accurately models the modular Pass-2 CI/CD call chain without weakening any gate, with task_contract.json (configs/**) and TRACE_WT40 (WT40-DEF-03, L-WT40-03) cleanly aligned and the two prior non-blocking vault/workflow path fallback items retained as deferred.",
+  "attested_at": "2026-12-13T09:36:00Z"
+}

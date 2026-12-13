@@ -626,6 +626,22 @@ pub fn run_complete_seal(
         );
     }
 
+    if !cards[card_idx].is_dbtest_valid_for(&tree_digest) {
+        anyhow::bail!(
+            "[SEAL_BLOCKED: DBTEST_STALE_OR_MISSING] `{wt_id}` lacks a fresh DBTest proof matching current HEAD^{{tree}} `{}`; run `--dbtest-verify {wt_id}` first.",
+            tree_digest.as_str()
+        );
+    }
+
+    let pre_ci_ed25519_ok =
+        verify_card_owner_ed25519(&config.repo.repo_root, args, &cards[card_idx], &tree_digest);
+    if !cards[card_idx].is_owner_signed_for(&tree_digest) || !pre_ci_ed25519_ok {
+        anyhow::bail!(
+            "[SEAL_BLOCKED: OWNER_SIGNATURE_TREE_MISMATCH / ED25519_REVERIFY_FAILED] `{wt_id}` is missing a valid Owner Ed25519 signature over current HEAD^{{tree}} `{}`; run `\\vault\\sign {wt_id}` first.",
+            tree_digest.as_str()
+        );
+    }
+
     // Run CI/CD verification if no fresh seal-eligible proof exists for the current tree
     if !cards[card_idx].is_cicd_valid_for(&tree_digest) {
         let ci_receipt = run_post_sign_ci(config, store, wt_id, doct_outcome.overall_pass)?;
@@ -644,20 +660,8 @@ pub fn run_complete_seal(
         .ok_or_else(|| anyhow::anyhow!("[SEAL_BLOCKED] Lost card `{wt_id}` after CI check."))?;
 
     // Cryptographic Ed25519 re-verification against live HEAD^{tree} (zero TOCTOU trust!)
-    let ed25519_verified = match resolve_owner_public_key_and_pin(&config.repo.repo_root, args) {
-        Ok((verifying_key, _, _)) => verify_owner_signature_for_tree(
-            &verifying_key,
-            wt_id,
-            &cards[card_idx].branch_name,
-            &tree_digest,
-            &cards[card_idx].owner_signature_hash,
-        )
-        .is_ok(),
-        Err(err) => {
-            eprintln!("🚨 [SEAL_ED25519_KEY_ERROR] {err}");
-            false
-        }
-    };
+    let ed25519_verified =
+        verify_card_owner_ed25519(&config.repo.repo_root, args, &cards[card_idx], &tree_digest);
 
     if let Err(seal_errs) = evaluate_seal(&cards[card_idx], &tree_digest, ed25519_verified) {
         anyhow::bail!("{}", seal_errs.join(" | "));
@@ -745,6 +749,28 @@ pub fn run_complete_seal(
     println!("💡 KHUYẾN NGHỊ: Chạy `/compact` ngay trước khi chuyển sang Worktree tiếp theo!");
     println!("================================================================================");
     Ok(())
+}
+
+fn verify_card_owner_ed25519(
+    repo_root: &Path,
+    args: &[String],
+    card: &WorktreeHarnessCardState,
+    tree_digest: &crate::domain::TreeDigest,
+) -> bool {
+    match resolve_owner_public_key_and_pin(repo_root, args) {
+        Ok((verifying_key, _, _)) => verify_owner_signature_for_tree(
+            &verifying_key,
+            &card.wt_id,
+            &card.branch_name,
+            tree_digest,
+            &card.owner_signature_hash,
+        )
+        .is_ok(),
+        Err(err) => {
+            eprintln!("🚨 [SEAL_ED25519_KEY_ERROR] {err}");
+            false
+        }
+    }
 }
 
 /// Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.

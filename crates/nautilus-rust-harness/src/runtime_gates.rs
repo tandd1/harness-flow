@@ -732,14 +732,19 @@ pub fn execute_cicd_verification(
         ]
     };
     let mut verified_ci_jobs = Vec::new();
+    let mut missing_ci_jobs = Vec::new();
     if let Some(p) = wf_path
         && let Ok(wf_text) = fs::read_to_string(p)
     {
         for &job in required_jobs {
             if wf_text.contains(job) {
                 verified_ci_jobs.push(job.to_string());
+            } else {
+                missing_ci_jobs.push(job.to_string());
             }
         }
+    } else {
+        missing_ci_jobs.extend(required_jobs.iter().map(|j| (*j).to_string()));
     }
 
     if let Some(threads) = universal_gates::resolve_workspace_test_threads(&target_git_dir) {
@@ -773,14 +778,17 @@ pub fn execute_cicd_verification(
         local_failure_details.push(msg);
     }
 
-    let workflow_jobs_ok = if is_harness_flow {
-        !verified_ci_jobs.is_empty()
-    } else {
-        true
-    };
+    let workflow_jobs_ok = verified_ci_jobs.len() == required_jobs.len();
     if !workflow_jobs_ok {
+        let missing_display = if missing_ci_jobs.is_empty() {
+            "none".to_string()
+        } else {
+            missing_ci_jobs.join(", ")
+        };
         let msg = format!(
-            "[Blocked] MISSING_CI_WORKFLOW_JOBS ({wf_rel}): 0 required CI jobs matched in workflow file"
+            "[Blocked] MISSING_CI_WORKFLOW_JOBS ({wf_rel}): matched {}/{} required CI jobs; missing: [{missing_display}]",
+            verified_ci_jobs.len(),
+            required_jobs.len()
         );
         eprintln!("  ❌ [LOCAL_CI_FINDING] {msg}");
         local_failure_details.push(msg);
@@ -1827,6 +1835,80 @@ mod tests {
                 .to_attestation_proof()
                 .is_some_and(|p| p.matches_tree(&wt_tree2))
         );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_cicd_verification_rejects_partial_workflow_jobs_symmetrically() -> Result<()> {
+        let root = unique_tmp_dir("wt40_partial_wf_test");
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(root.join(".github").join("workflows"))?;
+        fs::create_dir_all(root.join("crates").join("node").join("src"))?;
+        fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/node\"]\n",
+        )?;
+        fs::write(
+            root.join("crates/node/Cargo.toml"),
+            "[package]\nname = \"node\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fs::write(
+            root.join("crates/node/src/lib.rs"),
+            "pub fn ok() -> i32 {\n    1\n}\n",
+        )?;
+        fs::write(root.join("rustfmt.toml"), "max_width = 100\n")?;
+        // Deliberately omit `governance-and-signature-attestation` from nautilus-rust-v2 workflow
+        fs::write(
+            root.join(".github/workflows/rust_aerospace_ci.yml"),
+            "jobs:\n  rust-build-clippy-test:\n  doct-and-pipeline-order-guard:\n  dbtest-postgres-timescale-canary:\n",
+        )?;
+
+        git_run(&root, &["init", "-b", "main"])?;
+        git_run(&root, &["config", "user.email", "test@harness.local"])?;
+        git_run(&root, &["config", "user.name", "Harness Test"])?;
+        git_run(&root, &["add", "."])?;
+        git_run(&root, &["commit", "-m", "chore: init"])?;
+
+        let wt_dir = root.join(".worktrees").join("wt97-wf");
+        fs::create_dir_all(root.join(".worktrees"))?;
+        git_run(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/wt97-wf",
+                &wt_dir.to_string_lossy(),
+            ],
+        )?;
+
+        let cfg = HarnessRuntimeConfig::for_repo_root(root.clone());
+        let store = StateStore::new(&cfg);
+        let card = WorktreeHarnessCardState {
+            wt_id: "WT-97".to_string(),
+            worktree_dir_name: "wt97-wf".to_string(),
+            branch_name: "feat/wt97-wf".to_string(),
+            allowed_crate_prefix: "crates/**".to_string(),
+            requires_db_test: false,
+            lifecycle_state: "OWNER_SIGNED".to_string(),
+            project_id: "nautilus-rust-v2".to_string(),
+            ..Default::default()
+        };
+        store.upsert_card(&card)?;
+
+        let res = execute_cicd_verification(&cfg, "WT-97", "wt97-wf", true)?;
+        assert_eq!(res.verdict, CiVerdict::Fail);
+        assert!(!res.local_ci_parity_passed);
+        assert!(res.local_failure_details.iter().any(|d| {
+            d.contains("MISSING_CI_WORKFLOW_JOBS")
+                && d.contains("governance-and-signature-attestation")
+        }));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
