@@ -841,6 +841,7 @@ fn test_t7_structural_anti_debt_line_ceilings_and_workspace_lints() -> Result<()
         "fn convert_gdocs_to_markdown",
     ];
     let mut checked_modules = 0usize;
+    let mut quality_audit_prod_lines: Option<usize> = None;
     for entry in fs::read_dir(&src_dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -865,11 +866,20 @@ fn test_t7_structural_anti_debt_line_ceilings_and_workspace_lints() -> Result<()
             continue;
         }
         let prod_lines = count_production_lines(&content);
+        if file_name == "quality_audit.rs" {
+            quality_audit_prod_lines = Some(prod_lines);
+        }
         assert!(
             prod_lines <= 2500,
             "Structural regression: src/{file_name} has {prod_lines} production lines (ceiling <= 2500)"
         );
     }
+    let qa_prod_lines =
+        quality_audit_prod_lines.context("Expected src/quality_audit.rs to be scanned in T7")?;
+    assert!(
+        qa_prod_lines > 1500 && qa_prod_lines <= 2500,
+        "Expected quality_audit.rs production line count in (1500, 2500], got {qa_prod_lines}"
+    );
     assert!(
         checked_modules >= 12,
         "Expected >= 12 decomposed Rust modules under src/, found {checked_modules}"
@@ -893,7 +903,62 @@ fn test_t7_structural_anti_debt_line_ceilings_and_workspace_lints() -> Result<()
 }
 
 fn count_production_lines(src: &str) -> usize {
-    src.lines()
-        .take_while(|line| line.trim() != "#[cfg(test)]")
-        .count()
+    let lines: Vec<&str> = src.lines().collect();
+    for (idx, line) in lines.iter().enumerate() {
+        if line.trim() == "#[cfg(test)]" {
+            let next_sig = lines[idx + 1..]
+                .iter()
+                .map(|l| l.trim())
+                .find(|l| !l.is_empty() && !l.starts_with("//"));
+            if let Some(next_line) = next_sig
+                && (next_line.starts_with("mod tests") || next_line.starts_with("pub mod tests"))
+            {
+                return idx;
+            }
+        }
+    }
+    lines.len()
+}
+
+/// R2 Regression: `--complete-seal` on an unsigned worktree MUST fail closed immediately BEFORE invoking CI.
+#[test]
+fn test_e2e_complete_seal_unsigned_fails_closed_before_ci() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("r2_unsigned", "wt99-e2e", "feat/wt99-e2e")?;
+    fx.commit_in_wt("feature.txt", "unsigned work\n", "feat: unsigned commit")?;
+    fx.write_card(
+        "WT-99",
+        "wt99-e2e",
+        "feat/wt99-e2e",
+        LifecycleState::ReadyForOwnerSign,
+        false,
+    )?;
+
+    let out_seal = fx.run_harness(
+        &fx.wt_dir,
+        &[
+            "--repo-root",
+            &fx.wt_dir.to_string_lossy(),
+            "--complete-seal",
+            "WT-99",
+        ],
+    )?;
+    let log_seal = combined_output(&out_seal);
+    assert!(
+        !out_seal.status.success(),
+        "Unsigned --complete-seal MUST fail closed (non-zero exit), got:\n{log_seal}"
+    );
+    assert!(
+        log_seal.contains("OWNER_SIGNATURE_TREE_MISMATCH")
+            || log_seal.contains("ED25519_REVERIFY_FAILED"),
+        "Expected owner signature error on unsigned --complete-seal, got:\n{log_seal}"
+    );
+    assert!(
+        !fx.wt_dir
+            .join("docs")
+            .join("reports")
+            .join("ci_attestation_receipt_wt99.json")
+            .exists(),
+        "run_post_sign_ci must NOT be invoked when Owner signature is missing!"
+    );
+    Ok(())
 }

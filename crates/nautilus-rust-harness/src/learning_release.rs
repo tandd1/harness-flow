@@ -1481,6 +1481,7 @@ mod tests {
             repo: repo.clone(),
             pg: PgConnectionConfig::from_env(),
             state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
         };
         let appended = sync_lessons_and_handover_from_trace(&cfg, "WT-39", 6, 0, 0.05)?;
         assert_eq!(appended, 1);
@@ -1516,6 +1517,7 @@ mod tests {
             repo,
             pg: PgConnectionConfig::from_env(),
             state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
         };
         let res = execute_build_release_binary(&cfg, Some("NRH-9.9.9"));
         assert!(res.is_err());

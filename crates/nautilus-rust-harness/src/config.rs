@@ -41,17 +41,31 @@ pub struct PgConnectionConfig {
 impl PgConnectionConfig {
     /// Parses PostgreSQL connection settings once from process environment variables with safe defaults.
     pub fn from_env() -> Self {
-        Self {
-            docker_container: env_non_empty("HARNESS_PG_CONTAINER")
-                .unwrap_or_else(|| "nautilus-rust-v2-postgres".to_string()),
-            host: env_non_empty("HARNESS_PG_HOST").unwrap_or_else(|| "127.0.0.1".to_string()),
-            port: env_port("HARNESS_PG_PORT", 5442),
-            user: env_non_empty("HARNESS_PG_USER").unwrap_or_else(|| "nautilus_user".to_string()),
-            database: env_non_empty("HARNESS_PG_DB")
-                .unwrap_or_else(|| "nautilus_trading_v2_clean".to_string()),
-            dbtest_trading_port: env_port("HARNESS_DBTEST_TRADING_PORT", 5433),
-            dbtest_ticks_port: env_port("HARNESS_DBTEST_TICKS_PORT", 5434),
-        }
+        Self::from_env_checked().0
+    }
+
+    /// Parses PostgreSQL connection settings and collects any invalid/zero port override errors (`L5_FAIL_CLOSED`).
+    pub fn from_env_checked() -> (Self, Vec<String>) {
+        let mut errors = Vec::new();
+        let port = env_port_checked("HARNESS_PG_PORT", 5442, &mut errors);
+        let dbtest_trading_port =
+            env_port_checked("HARNESS_DBTEST_TRADING_PORT", 5433, &mut errors);
+        let dbtest_ticks_port = env_port_checked("HARNESS_DBTEST_TICKS_PORT", 5434, &mut errors);
+        (
+            Self {
+                docker_container: env_non_empty("HARNESS_PG_CONTAINER")
+                    .unwrap_or_else(|| "nautilus-rust-v2-postgres".to_string()),
+                host: env_non_empty("HARNESS_PG_HOST").unwrap_or_else(|| "127.0.0.1".to_string()),
+                port,
+                user: env_non_empty("HARNESS_PG_USER")
+                    .unwrap_or_else(|| "nautilus_user".to_string()),
+                database: env_non_empty("HARNESS_PG_DB")
+                    .unwrap_or_else(|| "nautilus_trading_v2_clean".to_string()),
+                dbtest_trading_port,
+                dbtest_ticks_port,
+            },
+            errors,
+        )
     }
 }
 
@@ -179,6 +193,8 @@ pub struct HarnessRuntimeConfig {
     pub pg: PgConnectionConfig,
     /// Active authoritative state backend (`Postgres` in prod, `FileOnly` in temp/E2E mode).
     pub state_backend: StateBackend,
+    /// Environment parsing / validation errors captured at startup for fail-closed `validate()`.
+    pub config_errors: Vec<String>,
 }
 
 impl HarnessRuntimeConfig {
@@ -193,24 +209,43 @@ impl HarnessRuntimeConfig {
     /// Constructs runtime configuration for an explicit repository root path.
     pub fn for_repo_root(repo_root: PathBuf) -> Self {
         let repo = RepoContext::from_repo_root(repo_root);
-        let pg = PgConnectionConfig::from_env();
-        let state_backend = resolve_state_backend(&repo.repo_root, &repo.main_root);
+        let (pg, mut config_errors) = PgConnectionConfig::from_env_checked();
+        let (state_backend, backend_err) =
+            resolve_state_backend_checked(&repo.repo_root, &repo.main_root);
+        if let Some(err) = backend_err {
+            config_errors.push(err);
+        }
         Self {
             repo,
             pg,
             state_backend,
+            config_errors,
         }
     }
 
-    /// Validates fail-closed runtime configuration bounds (non-empty project ID, host, and port > 0).
+    /// Validates fail-closed runtime configuration bounds (env overrides, project ID, host, and ports > 0).
     pub fn validate(&self) -> Result<(), String> {
+        let mut errs = self.config_errors.clone();
         if self.repo.project_id.trim().is_empty() {
-            return Err("project_id must be non-empty".to_string());
+            errs.push("project_id must be non-empty".to_string());
         }
-        if self.pg.host.trim().is_empty() || self.pg.port == 0 {
-            return Err("PostgreSQL host and port must be configured (> 0)".to_string());
+        if self.pg.host.trim().is_empty() {
+            errs.push("PostgreSQL host must be non-empty".to_string());
         }
-        Ok(())
+        if self.pg.port == 0 {
+            errs.push("HARNESS_PG_PORT must be > 0".to_string());
+        }
+        if self.pg.dbtest_trading_port == 0 {
+            errs.push("HARNESS_DBTEST_TRADING_PORT must be > 0".to_string());
+        }
+        if self.pg.dbtest_ticks_port == 0 {
+            errs.push("HARNESS_DBTEST_TICKS_PORT must be > 0".to_string());
+        }
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(errs.join("; "))
+        }
     }
 }
 
@@ -250,23 +285,52 @@ pub fn detect_project_id(repo_root: &Path) -> &'static str {
     }
 }
 
+/// Strictly parses a `HARNESS_STATE_BACKEND` raw string (`L5_FAIL_CLOSED`).
+pub fn parse_state_backend_str(raw: &str) -> Result<StateBackend, String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "file" | "file_only" | "fileonly" => Ok(StateBackend::FileOnly),
+        "postgres" | "pg" => Ok(StateBackend::Postgres),
+        other => Err(format!(
+            "Invalid HARNESS_STATE_BACKEND `{other}`: expected postgres|pg|file|file_only|fileonly"
+        )),
+    }
+}
+
+/// Strictly parses a TCP port string in `1..=65535` (`L5_FAIL_CLOSED`).
+pub fn parse_port_str(key: &str, raw: &str) -> Result<u16, String> {
+    let trimmed = raw.trim();
+    match trimmed.parse::<u16>() {
+        Ok(p) if p > 0 => Ok(p),
+        _ => Err(format!(
+            "Invalid {key} `{trimmed}`: expected integer port in 1..=65535"
+        )),
+    }
+}
+
 /// Resolves the authoritative `StateBackend` from `HARNESS_STATE_BACKEND` or temp-dir isolation rules.
 pub fn resolve_state_backend(repo_root: &Path, main_root: &Path) -> StateBackend {
+    resolve_state_backend_checked(repo_root, main_root).0
+}
+
+fn resolve_state_backend_checked(
+    repo_root: &Path,
+    main_root: &Path,
+) -> (StateBackend, Option<String>) {
+    let mut err_opt = None;
     if let Some(raw) = env_non_empty("HARNESS_STATE_BACKEND") {
-        let normalized = raw.to_ascii_lowercase();
-        if normalized == "file" || normalized == "file_only" || normalized == "fileonly" {
-            return StateBackend::FileOnly;
-        }
-        if normalized == "postgres" || normalized == "pg" {
-            return StateBackend::Postgres;
+        match parse_state_backend_str(&raw) {
+            Ok(backend) => return (backend, None),
+            Err(err) => err_opt = Some(err),
         }
     }
     let tmp = std::env::temp_dir();
-    if repo_root.starts_with(&tmp) || main_root.starts_with(&tmp) {
+    let default_backend = if repo_root.starts_with(&tmp) || main_root.starts_with(&tmp) {
         StateBackend::FileOnly
     } else {
         StateBackend::Postgres
-    }
+    };
+    (default_backend, err_opt)
 }
 
 fn env_non_empty(key: &str) -> Option<String> {
@@ -276,11 +340,17 @@ fn env_non_empty(key: &str) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn env_port(key: &str, default_port: u16) -> u16 {
-    env_non_empty(key)
-        .and_then(|v| v.parse::<u16>().ok())
-        .filter(|&p| p > 0)
-        .unwrap_or(default_port)
+fn env_port_checked(key: &str, default_port: u16, errors: &mut Vec<String>) -> u16 {
+    if let Some(raw) = env_non_empty(key) {
+        match parse_port_str(key, &raw) {
+            Ok(p) => return p,
+            Err(err) => {
+                errors.push(err);
+                return 0;
+            }
+        }
+    }
+    default_port
 }
 
 fn normalize_path_key(path: &Path) -> String {
@@ -351,5 +421,30 @@ mod tests {
             detect_project_id(Path::new(r"D:\nautilus-rust-v2")),
             "nautilus-rust-v2"
         );
+    }
+
+    #[test]
+    fn test_config_validate_fails_closed_on_invalid_backend_and_zero_port() {
+        assert!(parse_state_backend_str("sqlite").is_err());
+        assert_eq!(parse_state_backend_str("FILE"), Ok(StateBackend::FileOnly));
+        assert_eq!(parse_state_backend_str("pg"), Ok(StateBackend::Postgres));
+        assert!(parse_port_str("HARNESS_PG_PORT", "0").is_err());
+        assert!(parse_port_str("HARNESS_PG_PORT", "abc").is_err());
+        assert_eq!(parse_port_str("HARNESS_PG_PORT", "5442"), Ok(5442));
+
+        let tmp_repo = std::env::temp_dir().join("wt40_cfg_fail_closed_test");
+        let mut cfg = HarnessRuntimeConfig::for_repo_root(tmp_repo);
+        assert!(cfg.validate().is_ok());
+
+        cfg.pg.port = 0;
+        let err_zero = cfg.validate().err().unwrap_or_default();
+        assert!(err_zero.contains("HARNESS_PG_PORT"));
+
+        cfg.pg.port = 5442;
+        if let Err(err) = parse_state_backend_str("invalid_backend") {
+            cfg.config_errors.push(err);
+        }
+        let err_backend = cfg.validate().err().unwrap_or_default();
+        assert!(err_backend.contains("HARNESS_STATE_BACKEND"));
     }
 }

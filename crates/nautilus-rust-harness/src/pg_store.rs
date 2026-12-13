@@ -350,7 +350,8 @@ impl StateStore {
         let mut hydrated: Vec<WorktreeHarnessCardState> = cards.to_vec();
         for card in &mut hydrated {
             hydrate_worktree_card_metadata(&self.repo.repo_root, card);
-            card.refresh_derived_booleans(None);
+            let live_tree = resolve_live_tree_for_card(&self.repo.repo_root, card);
+            card.refresh_derived_booleans(live_tree.as_ref());
         }
         match self.backend {
             StateBackend::Postgres => {
@@ -373,7 +374,8 @@ impl StateStore {
     pub fn upsert_card(&self, card: &WorktreeHarnessCardState) -> Result<()> {
         let mut hydrated = card.clone();
         hydrate_worktree_card_metadata(&self.repo.repo_root, &mut hydrated);
-        hydrated.refresh_derived_booleans(None);
+        let live_tree = resolve_live_tree_for_card(&self.repo.repo_root, &hydrated);
+        hydrated.refresh_derived_booleans(live_tree.as_ref());
 
         match self.backend {
             StateBackend::Postgres => {
@@ -384,8 +386,16 @@ impl StateStore {
                         hydrated.wt_id
                     )
                 })?;
-                if let Ok(all_cards) = self.load_cards_from_postgres() {
-                    self.write_derived_main_json(&all_cards)?;
+                match self.load_cards_from_postgres() {
+                    Ok(all_cards) => {
+                        self.write_derived_main_json(&all_cards)?;
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "⚠️ [PG_STORE_DERIVED_EXPORT_WARN] Failed reloading cards from PostgreSQL after upserting `{}`: {err}",
+                            hydrated.wt_id
+                        );
+                    }
                 }
             }
             StateBackend::FileOnly => {
@@ -649,6 +659,26 @@ impl StateStore {
             .with_context(|| format!("Failed writing state JSON to {}", target_path.display()))?;
         Ok(target_path)
     }
+}
+
+fn resolve_live_tree_for_card(
+    repo_root: &Path,
+    card: &WorktreeHarnessCardState,
+) -> Option<crate::domain::TreeDigest> {
+    if card.lifecycle_state == crate::domain::LifecycleState::ClosedWithEvidence.as_str()
+        || card.worktree_dir_name.trim().is_empty()
+    {
+        return None;
+    }
+    let main_root = git_worktree::resolve_main_root(repo_root);
+    let wt_candidate = main_root
+        .join(".worktrees")
+        .join(card.worktree_dir_name.trim());
+    if !wt_candidate.is_dir() {
+        return None;
+    }
+    let wt_dir = git_worktree::resolve_worktree_git_dir(repo_root, &card.worktree_dir_name);
+    git_worktree::current_tree_digest(&wt_dir).ok()
 }
 
 fn default_jit_lessons() -> Vec<(String, String, String)> {
@@ -1949,7 +1979,7 @@ pub fn save_defect_registry(repo_root: &Path, entries: &[DefectRegistryEntry]) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{AttestationProof, CiVerdict, CommitSha, TreeDigest};
+    use crate::domain::{AttestationProof, CiVerdict};
 
     #[test]
     fn test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence() -> Result<()> {
@@ -1997,10 +2027,8 @@ mod tests {
         assert_eq!(cfg.state_backend, StateBackend::FileOnly);
         let store = StateStore::new(&cfg);
 
-        let tree = TreeDigest::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-            .map_err(anyhow::Error::msg)?;
-        let head = CommitSha::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
-            .map_err(anyhow::Error::msg)?;
+        let tree = git_worktree::current_tree_digest(&wt_dir)?;
+        let head = git_worktree::current_head_sha(&wt_dir)?;
         let card = WorktreeHarnessCardState {
             wt_id: "WT-88".to_string(),
             worktree_dir_name: "wt88-store".to_string(),
@@ -2055,6 +2083,95 @@ mod tests {
         assert!(sql.contains("owner_signed_tree_hash"));
         assert!(sql.contains("dbtest_proof"));
         assert!(sql.contains("ci_proof"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_pg_store_stale_proof_projects_false_when_head_tree_moves() -> Result<()> {
+        let unique = format!(
+            "wt40_pg_store_stale_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(&root)?;
+
+        let run_git = |dir: &Path, args: &[&str]| -> Result<()> {
+            let out = Command::new("git").arg("-C").arg(dir).args(args).output()?;
+            if !out.status.success() {
+                anyhow::bail!("git {args:?} failed");
+            }
+            Ok(())
+        };
+        run_git(&root, &["init", "-b", "main"])?;
+        run_git(&root, &["config", "user.email", "test@harness.local"])?;
+        run_git(&root, &["config", "user.name", "Harness Test"])?;
+        fs::write(root.join("README.md"), "init\n")?;
+        run_git(&root, &["add", "."])?;
+        run_git(&root, &["commit", "-m", "chore: init"])?;
+
+        let wt_dir = root.join(".worktrees").join("wt89-stale");
+        fs::create_dir_all(root.join(".worktrees"))?;
+        run_git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/wt89-stale",
+                &wt_dir.to_string_lossy(),
+            ],
+        )?;
+
+        let old_tree = git_worktree::current_tree_digest(&wt_dir)?;
+        let old_head = git_worktree::current_head_sha(&wt_dir)?;
+
+        // Advance HEAD^{tree} in the worktree so old_tree becomes stale
+        fs::write(wt_dir.join("moved.txt"), "new tree content\n")?;
+        run_git(&wt_dir, &["add", "."])?;
+        run_git(&wt_dir, &["commit", "-m", "feat: move HEAD tree"])?;
+
+        let cfg = HarnessRuntimeConfig::for_repo_root(wt_dir);
+        let store = StateStore::new(&cfg);
+        let card = WorktreeHarnessCardState {
+            wt_id: "WT-89".to_string(),
+            worktree_dir_name: "wt89-stale".to_string(),
+            branch_name: "feat/wt89-stale".to_string(),
+            requires_db_test: true,
+            lifecycle_state: "OWNER_SIGNED".to_string(),
+            dbtest_verified: true,
+            cicd_verified: true,
+            dbtest_proof: Some(AttestationProof {
+                tree_digest: old_tree.clone(),
+                head_sha: old_head.clone(),
+                verified_at: "2026-12-13T00:00:00Z".to_string(),
+            }),
+            ci_proof: Some(AttestationProof {
+                tree_digest: old_tree,
+                head_sha: old_head,
+                verified_at: "2026-12-13T00:01:00Z".to_string(),
+            }),
+            ci_verdict: Some(CiVerdict::RemoteCiPassed),
+            ..Default::default()
+        };
+
+        store.upsert_card(&card)?;
+        let reloaded = store.load_cards()?;
+        let found = reloaded
+            .iter()
+            .find(|c| c.wt_id == "WT-89")
+            .ok_or_else(|| anyhow::anyhow!("WT-89 card missing after upsert"))?;
+        assert!(!found.dbtest_verified);
+        assert!(!found.cicd_verified);
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");

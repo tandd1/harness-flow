@@ -315,15 +315,10 @@ impl WorktreeHarnessCardState {
             return;
         }
         if let Some(tree) = current_tree {
-            self.dbtest_verified = if self.requires_db_test {
-                self.dbtest_proof
-                    .as_ref()
-                    .is_some_and(|p| p.matches_tree(tree))
-            } else {
-                self.dbtest_proof
-                    .as_ref()
-                    .is_some_and(|p| p.matches_tree(tree))
-            };
+            self.dbtest_verified = self
+                .dbtest_proof
+                .as_ref()
+                .is_some_and(|p| p.matches_tree(tree));
             self.cicd_verified = self.is_cicd_valid_for(tree);
         } else {
             self.dbtest_verified = self.dbtest_proof.is_some();
@@ -572,11 +567,15 @@ mod tests {
         assert!(evaluate_seal(&card, &tree_a, true).is_ok());
         assert!(evaluate_seal(&card, &tree_a, false).is_err());
 
-        // 1-byte tree change invalidates every proof!
+        // 1-byte tree change invalidates every proof and projects false derived booleans!
         assert!(!card.is_dbtest_valid_for(&tree_b));
         assert!(!card.is_owner_signed_for(&tree_b));
         assert!(!card.is_cicd_valid_for(&tree_b));
         assert!(evaluate_seal(&card, &tree_b, true).is_err());
+
+        card.refresh_derived_booleans(Some(&tree_b));
+        assert!(!card.dbtest_verified);
+        assert!(!card.cicd_verified);
 
         // 6. Sentinel merged SHA detection
         assert!(is_placeholder_merged_sha(""));

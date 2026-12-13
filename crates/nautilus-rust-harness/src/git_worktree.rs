@@ -160,6 +160,14 @@ pub fn verify_reviewer_head_binding(
         return Ok(());
     }
 
+    if !is_ancestor_of_head(git_dir, reviewed.as_str()) {
+        return Err(format!(
+            "[REVIEWER_ATTESTATION_STALE_HEAD] reviewed_head_sha `{}` is not an ancestor of current HEAD `{}`.",
+            reviewed.as_str(),
+            head.as_str()
+        ));
+    }
+
     let range = format!("{}..{}", reviewed.as_str(), head.as_str());
     let count_raw = run_git_stdout(git_dir, &["rev-list", "--count", &range]).map_err(|_| {
         format!(
@@ -481,6 +489,70 @@ mod tests {
         let resolved =
             resolve_merge_commit_on_main(&root, Some(&sealed_head), "feat/wt99-unit", "WT-99")?;
         assert_eq!(resolved, Some(main_merge_sha));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_verify_reviewer_head_binding_rejects_amended_diverged_commit() -> Result<()> {
+        let unique = format!(
+            "wt40_reviewer_amend_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let root = std::env::temp_dir().join(unique);
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(&root)?;
+
+        git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "user.email", "test@harness.local"])?;
+        git(&root, &["config", "user.name", "Harness Test"])?;
+        fs::write(root.join("README.md"), "init\n")?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "chore: init main"])?;
+
+        let wt_dir = root.join(".worktrees").join("wt98-amend");
+        fs::create_dir_all(root.join(".worktrees"))?;
+        git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/wt98-amend",
+                &wt_dir.to_string_lossy(),
+            ],
+        )?;
+
+        fs::write(wt_dir.join("feature.txt"), "v1\n")?;
+        git(&wt_dir, &["add", "."])?;
+        git(&wt_dir, &["commit", "-m", "feat: initial"])?;
+        let reviewed_sha = current_head_sha(&wt_dir)?;
+        let tree_before = current_tree_digest(&wt_dir)?;
+
+        // Amend commit message with identical tree -> commit diverges (non-ancestor of HEAD)
+        git(&wt_dir, &["commit", "--amend", "-m", "feat: amended"])?;
+        let head_after = current_head_sha(&wt_dir)?;
+        let tree_after = current_tree_digest(&wt_dir)?;
+        assert_ne!(reviewed_sha, head_after);
+        assert_eq!(tree_before, tree_after);
+
+        let att_rel = "docs/reports/reviewer_attestation_wt98.json";
+        let res = verify_reviewer_head_binding(&wt_dir, reviewed_sha.as_str(), att_rel);
+        assert!(res.is_err());
+        let err_msg = res.err().unwrap_or_default();
+        assert!(
+            err_msg.contains("REVIEWER_ATTESTATION_STALE_HEAD")
+                && err_msg.contains("is not an ancestor of current HEAD"),
+            "Unexpected error message: {err_msg}"
+        );
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
