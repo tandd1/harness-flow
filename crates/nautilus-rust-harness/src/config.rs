@@ -201,6 +201,17 @@ impl HarnessRuntimeConfig {
             state_backend,
         }
     }
+
+    /// Validates fail-closed runtime configuration bounds (non-empty project ID, host, and port > 0).
+    pub fn validate(&self) -> Result<(), String> {
+        if self.repo.project_id.trim().is_empty() {
+            return Err("project_id must be non-empty".to_string());
+        }
+        if self.pg.host.trim().is_empty() || self.pg.port == 0 {
+            return Err("PostgreSQL host and port must be configured (> 0)".to_string());
+        }
+        Ok(())
+    }
 }
 
 /// Extracts the value immediately following a CLI `--flag` token.

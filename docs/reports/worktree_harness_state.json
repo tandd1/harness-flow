@@ -764,7 +764,7 @@
     "lifecycle_state": "PREPARED_LESSONS_INJECTED",
     "dbtest_verified": true,
     "cicd_verified": false,
-    "defects_logged": 8,
+    "defects_logged": 10,
     "owner_signature_hash": "",
     "merged_main_sha": "",
     "project_id": "harness-flow",

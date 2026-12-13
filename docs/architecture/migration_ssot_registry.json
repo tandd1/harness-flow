@@ -133,13 +133,13 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/config.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 344,
-    "executable_code_lines": 262,
-    "safety_guard_count": 0,
+    "total_lines": 355,
+    "executable_code_lines": 271,
+    "safety_guard_count": 3,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/config.rs::test_runtime_config_backend_and_repo_context",
     "test_assertion_count": 9,
-    "maturity_tier": "TIER_1_SKELETON_BASELINE",
+    "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
       "@icd_layers": "L1_AST, L2_CONTAINER_ENV, L4_JSON_WIRE, L5_FAIL_CLOSED",
@@ -238,26 +238,32 @@
       },
       {
         "kind": "fn",
+        "name": "validate",
+        "line": 206,
+        "doc_summary": "Validates fail-closed runtime configuration bounds (non-empty project ID, host, and port > 0)."
+      },
+      {
+        "kind": "fn",
         "name": "get_arg_value",
-        "line": 207,
+        "line": 218,
         "doc_summary": "Extracts the value immediately following a CLI `--flag` token."
       },
       {
         "kind": "fn",
         "name": "resolve_default_repo_root",
-        "line": 215,
+        "line": 226,
         "doc_summary": "Resolves the repository root from the current working directory (or fallback workspace root)."
       },
       {
         "kind": "fn",
         "name": "detect_project_id",
-        "line": 225,
+        "line": 236,
         "doc_summary": "Auto-detects the canonical project identifier (`harness-flow` or `nautilus-rust-v2`) from a repository root."
       },
       {
         "kind": "fn",
         "name": "resolve_state_backend",
-        "line": 243,
+        "line": 254,
         "doc_summary": "Resolves the authoritative `StateBackend` from `HARNESS_STATE_BACKEND` or temp-dir isolation rules."
       }
     ],
@@ -930,9 +936,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 227,
-    "executable_code_lines": 186,
-    "safety_guard_count": 5,
+    "total_lines": 230,
+    "executable_code_lines": 189,
+    "safety_guard_count": 6,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_thin_cli_shell_doct_and_cicd_parity",
     "test_assertion_count": 7,

@@ -385,5 +385,23 @@
     "root_cause": "Quality gate `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` failed at `crates/ (13 .rs files)`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
     "lesson_candidate": "Resolve `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` (`crates/ (13 .rs files)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "934eb958cfc3fd5c",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `crates/nautilus-rust-harness/src/config.rs` is `TIER_1_SKELETON_BASELINE` (exec_lines=262, guards=0, asserts=9).",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "b86361686d3b4de2",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT39.md` footer must declare `RISKS`.",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]

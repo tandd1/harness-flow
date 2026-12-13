@@ -96,6 +96,9 @@ fn main() -> Result<()> {
 
     // 2. Construct single centralized runtime configuration and authoritative StateStore
     let config = HarnessRuntimeConfig::from_args(&args);
+    if let Err(err) = config.validate() {
+        anyhow::bail!("[CONFIG_INVALID] {err}");
+    }
     if let Err(err) = ensure_runtime_binary_auto_synced(&config.repo) {
         eprintln!("⚠️ [RUNTIME_AUTO_SYNC_WARN] Non-fatal runtime auto-sync warning: {err}");
     }
