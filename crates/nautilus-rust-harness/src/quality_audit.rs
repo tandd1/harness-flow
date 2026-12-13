@@ -1,0 +1,2762 @@
+//! @module: NAUTILUS_RUST_NODE
+//! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
+//! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
+//! @python_origin: (Pure-Rust)
+//! @q1_owner: Five-layer quality audit engine, C3 reviewer commit-binding gate, cognitive watchdog, code hygiene scanner, execution contract verifier, and defect registry sync
+//! @q2_coupling: Upstream(lifecycle.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, universal_gates.rs, vault_crypto.rs)
+//! @q3_bounds: Zero unwrap/expect/panic/let_underscore; C3 reviewer head binding allows at most 1 attestation-only commit; C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes
+//! @q4_test: crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution
+
+use crate::config::{HarnessRuntimeConfig, StateBackend, detect_project_id};
+use crate::domain::DefectRegistryEntry;
+use crate::git_worktree::{
+    current_tree_digest, resolve_main_root, resolve_worktree_git_dir, verify_reviewer_head_binding,
+};
+use crate::pg_store::{
+    PgExecutor, StateStore, contract_matches_wt_id, find_spec_and_plan_paths, load_defect_registry,
+    normalize_wt_id_parts, save_defect_registry,
+};
+use crate::universal_gates;
+use crate::vault_crypto::compute_fnv1a64_hex;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const EXIT_AWAITING_OWNER_INPUT: i32 = 2;
+const WATCHDOG_TRANSCRIPT_TAIL_BYTES: usize = 262_144;
+const WATCHDOG_SAFE_TOKEN_CEILING: f64 = 150_000.0;
+
+/// Independent Reviewer / C3 Arbiter Attestation Receipt required before Owner signoff on high-risk lanes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReviewerAttestationReceipt {
+    /// Receipt type (`REVIEWER_ATTESTATION_RECEIPT`).
+    pub receipt_type: String,
+    /// Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Independent reviewer role (e.g., `C3_ARBITER`; must differ from `maker_role`).
+    pub reviewer_role: String,
+    /// Maker role who authored the implementation (optional; must differ from `reviewer_role`).
+    #[serde(default)]
+    pub maker_role: String,
+    /// Reviewer model identifier (e.g., `pro`).
+    pub reviewer_model: String,
+    /// Git HEAD SHA audited by the independent reviewer.
+    pub reviewed_head_sha: String,
+    /// Verdict (`APPROVED` or `APPROVED_WITH_DEFERRED_FINDINGS`; any other value fails closed).
+    pub verdict: String,
+    /// Concise summary of independent review findings.
+    #[serde(default)]
+    pub findings_summary: String,
+    /// ISO-8601 attestation timestamp.
+    #[serde(default)]
+    pub attested_at: String,
+}
+
+/// Validates structural, Maker-Checker separation, and verdict invariants of a `ReviewerAttestationReceipt`.
+pub fn validate_reviewer_attestation_receipt(
+    receipt: &ReviewerAttestationReceipt,
+    expected_wt_id: &str,
+) -> Result<(), String> {
+    if receipt.receipt_type.trim() != "REVIEWER_ATTESTATION_RECEIPT" {
+        return Err(format!(
+            "Invalid receipt_type `{}` (expected `REVIEWER_ATTESTATION_RECEIPT`).",
+            receipt.receipt_type
+        ));
+    }
+    if !receipt
+        .wt_id
+        .trim()
+        .eq_ignore_ascii_case(expected_wt_id.trim())
+    {
+        return Err(format!(
+            "Receipt wt_id `{}` does not match target `{expected_wt_id}`.",
+            receipt.wt_id
+        ));
+    }
+    let reviewer = receipt.reviewer_role.trim();
+    if reviewer.is_empty() {
+        return Err("reviewer_role must be non-empty (e.g., `C3_ARBITER`).".to_string());
+    }
+    let maker = receipt.maker_role.trim();
+    if !maker.is_empty() && reviewer.eq_ignore_ascii_case(maker) {
+        return Err(format!(
+            "Maker-Checker violation: reviewer_role `{reviewer}` cannot equal maker_role `{maker}`."
+        ));
+    }
+    if receipt.reviewer_model.trim().is_empty() {
+        return Err("reviewer_model must be non-empty.".to_string());
+    }
+    if receipt.reviewed_head_sha.trim().is_empty() {
+        return Err("reviewed_head_sha must be non-empty.".to_string());
+    }
+    let verdict = receipt.verdict.trim();
+    if verdict != "APPROVED" && verdict != "APPROVED_WITH_DEFERRED_FINDINGS" {
+        return Err(format!(
+            "Reviewer verdict `{verdict}` is not approved (must be `APPROVED` or `APPROVED_WITH_DEFERRED_FINDINGS`)."
+        ));
+    }
+    Ok(())
+}
+
+/// Enforces independent Reviewer / C3 Arbiter attestation and Git HEAD commit binding before Owner signoff.
+/// Returns a concise status label (`VERIFIED (...)`, `NOT_REQUIRED`, `MISSING_HIGH_RISK`, `INVALID`, or `STALE_HEAD`).
+pub fn audit_reviewer_attestation_gate(
+    repo_root: &Path,
+    wt_id: &str,
+    worktree_dir_name: &str,
+    audit_errors: &mut Vec<String>,
+) -> Result<String> {
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let main_root = resolve_main_root(repo_root);
+    let target_git_dir = resolve_worktree_git_dir(repo_root, worktree_dir_name);
+
+    let mut contract_candidates = vec![repo_root.join("task_contract.json")];
+    if !worktree_dir_name.trim().is_empty() {
+        contract_candidates.push(
+            main_root
+                .join(".worktrees")
+                .join(worktree_dir_name)
+                .join("task_contract.json"),
+        );
+    }
+    contract_candidates.push(main_root.join("task_contract.json"));
+
+    let mut requires_reviewer = false;
+    for path in &contract_candidates {
+        if let Ok(raw) = fs::read_to_string(path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && contract_matches_wt_id(&val, wt_id)
+        {
+            let lane = val
+                .get("risk_lane")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let explicit_flag = val
+                .get("requires_independent_reviewer")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            requires_reviewer = lane == "high_risk" || explicit_flag;
+            break;
+        }
+    }
+
+    let receipt_candidates = [
+        target_git_dir
+            .join("docs")
+            .join("reports")
+            .join(format!("reviewer_attestation_{wt_slug}.json")),
+        repo_root
+            .join("docs")
+            .join("reports")
+            .join(format!("reviewer_attestation_{wt_slug}.json")),
+        repo_root
+            .join("reports")
+            .join(wt_id)
+            .join("reviewer_attestation_receipt.json"),
+        main_root
+            .join("docs")
+            .join("reports")
+            .join(format!("reviewer_attestation_{wt_slug}.json")),
+    ];
+
+    let existing_receipt = receipt_candidates.iter().find(|p| p.exists());
+    match existing_receipt {
+        Some(path) => {
+            let raw = fs::read_to_string(path)?;
+            let receipt: ReviewerAttestationReceipt = match serde_json::from_str(&raw) {
+                Ok(r) => r,
+                Err(e) => {
+                    audit_errors.push(format!(
+                        "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Malformed JSON at `{}`: {e}",
+                        path.display()
+                    ));
+                    return Ok("INVALID".to_string());
+                }
+            };
+            if let Err(msg) = validate_reviewer_attestation_receipt(&receipt, wt_id) {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] `{}`: {msg}",
+                    path.display()
+                ));
+                return Ok("INVALID".to_string());
+            }
+
+            if target_git_dir.join(".git").exists() {
+                let expected_rel_path = path
+                    .strip_prefix(&target_git_dir)
+                    .or_else(|_| path.strip_prefix(repo_root))
+                    .or_else(|_| path.strip_prefix(&main_root))
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if let Err(stale_msg) = verify_reviewer_head_binding(
+                    &target_git_dir,
+                    &receipt.reviewed_head_sha,
+                    &expected_rel_path,
+                ) {
+                    audit_errors.push(format!(
+                        "[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] `{}`: {stale_msg}",
+                        path.display()
+                    ));
+                    return Ok("STALE_HEAD".to_string());
+                }
+            }
+
+            Ok(format!(
+                "VERIFIED ({} / {} / {})",
+                receipt.reviewer_role, receipt.reviewer_model, receipt.verdict
+            ))
+        }
+        None => {
+            if requires_reviewer {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION] `{wt_id}` is on `high_risk` lane and requires an independent Reviewer/C3 Arbiter receipt at `docs/reports/reviewer_attestation_{wt_slug}.json` before Owner signoff."
+                ));
+                Ok("MISSING_HIGH_RISK".to_string())
+            } else {
+                Ok("NOT_REQUIRED".to_string())
+            }
+        }
+    }
+}
+
+/// Cognitive contamination report emitted by `--watchdog-check <WT-X>`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatchdogCognitiveReport {
+    /// Target Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Path to scanned `transcript.jsonl` (or `NONE_DETECTED`).
+    pub transcript_path: String,
+    /// Total parsed session steps in the tail window.
+    pub session_steps: usize,
+    /// Composite cognitive contamination score `C_h` in `[0.0, 1.0]`.
+    pub c_h_score: f64,
+    /// Health classification (`GREEN: CLEAN_FOCUS`, `YELLOW: COMPACT_RECOMMENDED`, or `RED: CIRCUIT_BREAKER_TRIPPED`).
+    pub verdict: String,
+    /// Tool-call repetition loop component `[0.0, 1.0]`.
+    pub s_loop: f64,
+    /// Consecutive error component `[0.0, 1.0]`.
+    pub s_err: f64,
+    /// File-edit churn component `[0.0, 1.0]`.
+    pub s_churn: f64,
+    /// Consecutive stagnation component `[0.0, 1.0]`.
+    pub s_stag: f64,
+    /// Count of `DONE` steps wrapping a non-zero command exit code.
+    pub silent_command_failures_count: usize,
+    /// Count of narrow `read_file` slices under 120 lines.
+    pub small_slice_reads_count: usize,
+    /// Count of tool steps exceeding 60 seconds wall time.
+    pub latency_bottlenecks_count: usize,
+    /// Files edited at least 3 times in the scanned window.
+    pub high_churn_files: Vec<String>,
+    /// Whether `/compact` is recommended based on `C_h`, step count, or token ceiling.
+    pub compact_recommended: bool,
+    /// Peak input tokens observed since last `/compact`.
+    #[serde(default)]
+    pub peak_input_tokens: usize,
+    /// Latest prompt cache-read token count.
+    #[serde(default)]
+    pub latest_cache_read_tokens: usize,
+    /// Ratio of cached tokens to latest input tokens in `[0.0, 1.0]`.
+    #[serde(default)]
+    pub cache_hit_ratio: f64,
+    /// Percentage of the 150k safe token ceiling utilized at peak.
+    #[serde(default)]
+    pub ceiling_utilization_pct: f64,
+}
+
+/// Compact settled state card emitted before/after `/compact` (`<= 2048` bytes).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SettledStateCard {
+    /// Target Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Current lifecycle state string.
+    pub lifecycle_state: String,
+    /// Count of verified Tier-3 production files within scope.
+    pub verified_tier3_files: usize,
+    /// Derived DBTest verification flag.
+    pub dbtest_verified: bool,
+    /// Derived CI/CD verification flag.
+    pub cicd_verified: bool,
+    /// Latest cognitive contamination score `C_h`.
+    pub c_h_score: f64,
+    /// Digest summary of active JIT lessons.
+    pub active_lessons_digest: String,
+    /// Exact next Harness CLI command to execute.
+    pub next_exact_command: String,
+}
+
+/// Circuit-breaker AERR checkpoint emitted when `C_h >= 0.75` (`<= 2048` bytes).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AerrCheckpoint {
+    /// Checkpoint JSON schema version.
+    pub schema_version: String,
+    /// Target Worktree / Task ID.
+    pub task_id: String,
+    /// Deterministic run identifier.
+    pub run_id: String,
+    /// Pipeline stage where the circuit breaker tripped.
+    pub stage_id: String,
+    /// Active agent identifier.
+    pub subagent_id: String,
+    /// Candidate commit SHA or `UNCOMMITTED_IN_FLIGHT`.
+    pub candidate_commit_sha: String,
+    /// Git tree digest (`HEAD^{tree}`) captured at checkpoint time.
+    pub candidate_tree_hash: String,
+    /// Contract digest bound to this checkpoint.
+    pub contract_hash: String,
+    /// Lifecycle units already completed.
+    pub completed_units: Vec<String>,
+    /// Lifecycle unit currently in flight.
+    pub in_flight_unit: String,
+    /// Retry counters keyed by failure class.
+    pub retry_counts: BTreeMap<String, usize>,
+    /// UNIX epoch timestamp string when checkpoint was written.
+    pub created_at: String,
+}
+
+/// OpenTelemetry GenAI Semantic Conventions Span emitted by Watchdog telemetry.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OtelGenAiSpan {
+    /// Distributed trace identifier.
+    pub trace_id: String,
+    /// Span identifier within the trace.
+    pub span_id: String,
+    /// GenAI operation name (`watchdog_session_audit`, `chat`, etc.).
+    pub operation_name: String,
+    /// Active model identifier.
+    pub model_name: String,
+    /// Input token count.
+    pub input_tokens: usize,
+    /// Output token count.
+    pub output_tokens: usize,
+    /// Estimated USD cost.
+    pub cost_usd: f64,
+    /// Observed latency in milliseconds.
+    pub latency_ms: u64,
+}
+
+/// Lightweight per-file maturity projection consumed by `audit_worktree_maturity_and_trace`.
+#[derive(Debug, Clone)]
+pub struct FileMaturityProjection {
+    /// Repository-relative path using forward slashes.
+    pub rel_path: String,
+    /// Machine-calculated DO-178C maturity tier (`TIER_3_PRODUCTION_VERIFIED`, etc.).
+    pub maturity_tier: String,
+    /// Executable Rust code lines count.
+    pub executable_code_lines: usize,
+    /// Explicit safety/fail-closed guard count.
+    pub safety_guard_count: usize,
+    /// Protecting test assertion count.
+    pub test_assertion_count: usize,
+}
+
+/// Individual acceptance criterion linked to an exact evidence path and expected SHA-256 hash.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AcceptanceCriterion {
+    /// Acceptance criterion identifier (`AC-01`, `AC-BEHAVIOR-WT39`, etc.).
+    pub ac_id: String,
+    /// Human-readable criterion description.
+    pub description: String,
+    /// Target repository-relative file or scope.
+    pub target_file: String,
+    /// Command executed to verify this criterion.
+    #[serde(default)]
+    pub verification_command: String,
+    /// Repository-relative path to physical evidence artifact.
+    pub evidence_path: String,
+    /// Optional expected lowercase SHA-256 hex digest of `evidence_path`.
+    pub evidence_sha256: Option<String>,
+}
+
+/// Hardened execution contract binding a work package to allowed files, ACs, and terminal state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExecutionContract {
+    /// Worktree or Work Package identifier (`WT-X` or `WP-X`).
+    pub work_package_id: String,
+    /// Current contract lifecycle status.
+    pub status: String,
+    /// Allowed Rust/config source file globs.
+    #[serde(default)]
+    pub allowed_source_files: Vec<String>,
+    /// Explicitly permitted new dependencies.
+    #[serde(default)]
+    pub permitted_dependencies: Vec<String>,
+    /// Required acceptance criteria.
+    #[serde(default)]
+    pub acceptance_criteria: Vec<AcceptanceCriterion>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct ExtendedContractMetadata {
+    #[serde(default)]
+    wt_kind: Option<String>,
+    #[serde(default)]
+    regression_or_parity_test: Option<String>,
+    #[serde(default)]
+    behavioral_acs: Vec<AcceptanceCriterion>,
+}
+
+/// The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1).
+pub const VALID_EXECUTION_CONTRACT_TERMINAL_STATES: [&str; 4] = [
+    "ACCEPTED",
+    "ACCEPTED_WITH_DEFERRED_FINDINGS",
+    "BLOCKED",
+    "REJECTED",
+];
+
+/// Validates that a contract terminal state strictly belongs to the 4 standardized outcomes.
+#[cfg(test)]
+fn validate_execution_contract_terminal_state(state: &str) -> Result<()> {
+    if !VALID_EXECUTION_CONTRACT_TERMINAL_STATES.contains(&state) {
+        anyhow::bail!(
+            "[INVALID_TERMINAL_STATE: {state}] Invalid contract terminal state; must be one of: {VALID_EXECUTION_CONTRACT_TERMINAL_STATES:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Scope discriminator separating Quality Audit findings from Lifecycle Gate findings in the defect registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DefectAuditScope {
+    /// Findings produced by the 5-layer quality audit (`--audit-quality`).
+    QualityAudit,
+    /// Findings produced by lifecycle closure gates (`--close-prepare`).
+    GateAudit,
+}
+
+impl DefectAuditScope {
+    fn root_cause_prefix(self) -> &'static str {
+        match self {
+            Self::QualityAudit => "Quality gate ",
+            Self::GateAudit => "Lifecycle gate ",
+        }
+    }
+}
+
+fn check_halt_and_exit(title: &str, lines: &[String]) -> ! {
+    println!("================================================================================");
+    println!("🛑 [INTERACTIVE_HALT_GATE: {title}]");
+    for line in lines {
+        println!("   {line}");
+    }
+    println!("   Exit Code: 2 (AWAITING_OWNER_INPUT)");
+    println!("================================================================================");
+    std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+}
+
+/// Interactive Halt Gate: verifies that working tree modifications do NOT violate Red Line 1 (scope) or Red Line 2 (test mutation).
+/// Returns `Ok(())` when clean, or exits with `EXIT_AWAITING_OWNER_INPUT` (`2`) on violations.
+pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
+    let status_out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["status", "--porcelain", "-uall"])
+        .output()
+        .context("Failed to run `git status --porcelain -uall`")?;
+    if !status_out.status.success() {
+        anyhow::bail!(
+            "[GIT_STATUS_FAILED] `git status --porcelain -uall` exited non-zero in `{}`: {}",
+            repo_root.display(),
+            String::from_utf8_lossy(&status_out.stderr).trim()
+        );
+    }
+
+    let modified_files: Vec<String> = String::from_utf8_lossy(&status_out.stdout)
+        .lines()
+        .filter(|line| line.len() > 3)
+        .filter_map(|line| {
+            let rest = &line[3..];
+            let file_path = rest.rsplit(" -> ").next().unwrap_or(rest).trim();
+            let cleaned = file_path.trim_matches('"').replace('\\', "/");
+            (!cleaned.is_empty()).then_some(cleaned)
+        })
+        .collect();
+
+    if modified_files.is_empty() {
+        return Ok(());
+    }
+
+    let contract_path = repo_root.join("task_contract.json");
+    let mut allowed_paths: Vec<String> = Vec::new();
+    let mut forbidden_paths: Vec<String> = vec!["bin/releases/**".to_string()];
+    if contract_path.exists() {
+        let raw = fs::read_to_string(&contract_path)
+            .context("[CONTRACT_READ_ERROR] Failed to read task_contract.json")?;
+        let val: serde_json::Value = serde_json::from_str(&raw)
+            .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
+        if let Some(dir_name) = repo_root.file_name().and_then(|n| n.to_str())
+            && dir_name.starts_with("wt")
+            && !dir_name.starts_with("wt-")
+        {
+            if let Some(contract_wt) = val.get("worktree").and_then(|v| v.as_str())
+                && contract_wt != dir_name
+            {
+                check_halt_and_exit(
+                    "RED LINE 1 - CONTRACT WORKTREE MISMATCH",
+                    &[format!(
+                        "task_contract.json worktree (`{contract_wt}`) != active worktree directory (`{dir_name}`)!"
+                    )],
+                );
+            }
+            if let Some(contract_id) = val.get("task_id").and_then(|v| v.as_str()) {
+                let wt_slug = contract_id
+                    .trim_start_matches("WT-")
+                    .trim_start_matches("wt-")
+                    .to_ascii_lowercase();
+                if !dir_name
+                    .to_ascii_lowercase()
+                    .starts_with(&format!("wt{wt_slug}-"))
+                {
+                    check_halt_and_exit(
+                        "RED LINE 1 - CONTRACT TASK_ID MISMATCH",
+                        &[format!(
+                            "task_contract.json task_id (`{contract_id}`) does not match worktree (`{dir_name}`)!"
+                        )],
+                    );
+                }
+            }
+        }
+        for (key, dst) in [
+            ("allowed_paths", &mut allowed_paths),
+            ("forbidden_paths", &mut forbidden_paths),
+        ] {
+            if let Some(arr) = val.get(key).and_then(|v| v.as_array()) {
+                dst.extend(
+                    arr.iter()
+                        .filter_map(|v| v.as_str().map(|s| s.replace('\\', "/"))),
+                );
+            }
+        }
+    }
+
+    for file in &modified_files {
+        if file.starts_with("bin/releases/")
+            || file.starts_with("bin/")
+            || (file.ends_with(".exe") && !file.starts_with("target/"))
+        {
+            check_halt_and_exit(
+                "RED LINE 1 - SCOPE EXPANSION DETECTED",
+                &[
+                    format!("Unapproved modification to release packaging: `{file}`"),
+                    "Harness Invariant: Release binary packaging requires explicit Owner authorization.".to_string(),
+                ],
+            );
+        }
+        for forbidden in &forbidden_paths {
+            let pat = forbidden.trim_end_matches("/**").trim_end_matches("/*");
+            if file.starts_with(pat) || file == pat {
+                check_halt_and_exit(
+                    "RED LINE 1 - SCOPE EXPANSION DETECTED",
+                    &[format!(
+                        "File `{file}` matches forbidden_paths pattern `{forbidden}`!"
+                    )],
+                );
+            }
+        }
+        if !allowed_paths.is_empty() {
+            let is_allowed = allowed_paths.iter().any(|allowed| {
+                let pat = allowed.trim_end_matches("/**").trim_end_matches("/*");
+                file.starts_with(pat) || file == pat
+            });
+            let is_governance_doc = [
+                "docs/reports/",
+                "docs/traces/",
+                "docs/architecture/",
+                "docs/specs/",
+                "docs/plans/",
+                ".agents/",
+                ".git/",
+            ]
+            .iter()
+            .any(|p| file.starts_with(p));
+            if !is_allowed && !is_governance_doc {
+                check_halt_and_exit(
+                    "RED LINE 1 - SCOPE EXPANSION DETECTED",
+                    &[format!(
+                        "File `{file}` is outside task_contract.json allowed_paths: {allowed_paths:?}"
+                    )],
+                );
+            }
+        }
+    }
+
+    for file in &modified_files {
+        if (file.starts_with("tests/") || file.contains("/tests/"))
+            && file.ends_with(".rs")
+            && let Ok(diff) = Command::new("git")
+                .current_dir(repo_root)
+                .args(["diff", "-U0", "HEAD", "--", file])
+                .output()
+        {
+            for line in String::from_utf8_lossy(&diff.stdout).lines() {
+                if line.starts_with('-') && !line.starts_with("---") {
+                    let content = line[1..].trim();
+                    if content.contains("assert")
+                        || content.contains("assert_eq")
+                        || content.contains("assert_ne")
+                    {
+                        check_halt_and_exit(
+                            "RED LINE 2 - TEST MUTATION DETECTED",
+                            &[
+                                format!("File `{file}` mutated existing test assertion: `{content}`"),
+                                "Pre-existing tests are ground truth invariants. Never weaken assertions.".to_string(),
+                            ],
+                        );
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn parse_iso_seconds(s: &str) -> Option<i64> {
+    let (_, after_t) = s.split_once('T')?;
+    let time_clean = after_t.split('+').next()?.split('-').next()?;
+    let mut hms = time_clean.split(':');
+    let h: i64 = hms.next()?.parse().ok()?;
+    let m: i64 = hms.next()?.parse().ok()?;
+    let sec: i64 = hms.next()?.parse().ok()?;
+    Some(h * 3600 + m * 60 + sec)
+}
+
+/// Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders.
+pub fn find_latest_transcript() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(userprofile) = std::env::var("USERPROFILE") {
+        candidates.push(
+            PathBuf::from(userprofile)
+                .join(".gemini")
+                .join("antigravity-cli")
+                .join("brain"),
+        );
+    }
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        candidates.push(PathBuf::from(appdata).join("antigravity-cli").join("brain"));
+    }
+
+    let mut found = Vec::new();
+    for base in candidates {
+        if !base.exists() {
+            continue;
+        }
+        if let Ok(entries) = fs::read_dir(&base) {
+            for entry in entries.flatten() {
+                let p = entry
+                    .path()
+                    .join(".system_generated")
+                    .join("logs")
+                    .join("transcript.jsonl");
+                if p.exists()
+                    && let Ok(meta) = p.metadata()
+                    && let Ok(mtime) = meta.modified()
+                {
+                    found.push((p, mtime));
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.1.cmp(&a.1));
+    found.into_iter().next().map(|(p, _)| p)
+}
+
+/// Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line.
+pub fn read_transcript_tail(path: &Path, max_bytes: usize) -> Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = fs::File::open(path)?;
+    let len = file.metadata()?.len();
+    let max_u64 = max_bytes as u64;
+    if len <= max_u64 {
+        let mut buf = String::new();
+        file.read_to_string(&mut buf)?;
+        return Ok(buf);
+    }
+    let offset = len.saturating_sub(max_u64);
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::with_capacity(max_bytes);
+    file.read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    if let Some(nl) = text.find('\n') {
+        Ok(text[nl + 1..].to_string())
+    } else {
+        Ok(text.into_owned())
+    }
+}
+
+/// Extracts `(peak_input_tokens, latest_input_tokens, latest_cache_read_tokens, total_output_tokens, latest_model)` from transcript JSONL lines, resetting window counters after `/compact`.
+pub fn parse_watchdog_token_metrics(raw: &str) -> (usize, usize, usize, usize, String) {
+    let mut peak_input = 0usize;
+    let mut latest_input = 0usize;
+    let mut latest_cache = 0usize;
+    let mut total_output = 0usize;
+    let mut latest_model = "unknown".to_string();
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.contains("\"/compact\"") && trimmed.contains("\"USER_INPUT\"") {
+            peak_input = 0;
+            latest_input = 0;
+            latest_cache = 0;
+            total_output = 0;
+            continue;
+        }
+        if !trimmed.contains("input_tokens") && !trimmed.contains("output_tokens") {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        let usage = val.get("model_usage");
+        let inp = val
+            .get("input_tokens")
+            .or_else(|| usage.and_then(|u| u.get("input_tokens")))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize;
+        let cache = val
+            .get("cache_read_tokens")
+            .or_else(|| usage.and_then(|u| u.get("cache_read_tokens")))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize;
+        let out = val
+            .get("output_tokens")
+            .or_else(|| usage.and_then(|u| u.get("output_tokens")))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0) as usize;
+        if let Some(model) = val
+            .get("model")
+            .or_else(|| usage.and_then(|u| u.get("model")))
+            .and_then(|v| v.as_str())
+            && !model.trim().is_empty()
+        {
+            latest_model = model.trim().chars().take(64).collect();
+        }
+        let effective_inp = if inp >= cache { inp } else { inp + cache };
+        if effective_inp > 0 {
+            latest_input = effective_inp;
+            latest_cache = cache;
+            if effective_inp > peak_input {
+                peak_input = effective_inp;
+            }
+        }
+        total_output = total_output.saturating_add(out);
+    }
+
+    (
+        peak_input,
+        latest_input,
+        latest_cache,
+        total_output,
+        latest_model,
+    )
+}
+
+fn persist_watchdog_otel_summary(config: &HarnessRuntimeConfig, wt_id: &str, span: &OtelGenAiSpan) {
+    if config.state_backend == StateBackend::FileOnly || span.input_tokens == 0 {
+        return;
+    }
+    let esc = |s: &str| s.replace('\'', "''");
+    let wt_safe: String = wt_id.chars().take(32).collect();
+    let trace_safe: String = span.trace_id.chars().take(64).collect();
+    let model_safe: String = span.model_name.chars().take(64).collect();
+    let sql = format!(
+        "INSERT INTO harness.otel_trace_summaries (trace_id, project_id, wt_id, agent_role, model_name, input_tokens, output_tokens, cost_usd, latency_ms) \
+         SELECT '{}', wc.project_id, wc.wt_id, '{}', '{}', {}, {}, {:.6}, {} \
+         FROM harness.worktree_cards wc WHERE wc.project_id = '{}' AND wc.wt_id = '{}' \
+         ON CONFLICT (trace_id) DO UPDATE SET input_tokens = GREATEST(harness.otel_trace_summaries.input_tokens, EXCLUDED.input_tokens), output_tokens = EXCLUDED.output_tokens, latency_ms = EXCLUDED.latency_ms;",
+        esc(&trace_safe),
+        esc(&span.operation_name),
+        esc(&model_safe),
+        span.input_tokens,
+        span.output_tokens,
+        span.cost_usd.max(0.0),
+        span.latency_ms,
+        esc(&config.repo.project_id),
+        esc(&wt_safe),
+    );
+    let pg = PgExecutor::new(config.pg.clone());
+    if let Err(err) = pg.exec_sql(&sql) {
+        eprintln!("[WARN] Non-fatal OTel watchdog summary persistence skipped: {err}");
+    }
+}
+
+/// Executes `--watchdog-check <WT-X>`: scans bounded tail of `transcript.jsonl`, assesses cognitive contamination `C_h`, and emits `SettledStateCard` / `AerrCheckpoint`.
+pub fn execute_watchdog_check(
+    repo_root: &Path,
+    wt_id: &str,
+    verified_tier3_files: usize,
+) -> Result<WatchdogCognitiveReport> {
+    let config = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
+    let transcript_opt = find_latest_transcript();
+    let transcript_path_str = transcript_opt
+        .as_ref()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| "NONE_DETECTED".to_string());
+
+    let mut session_steps = 0usize;
+    let mut tool_calls_history: Vec<(String, String)> = Vec::new();
+    let mut consecutive_errors = 0usize;
+    let mut consecutive_stagnant = 0usize;
+    let mut file_edit_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut silent_command_failures = 0usize;
+    let mut small_slice_reads = 0usize;
+    let mut latency_bottlenecks = 0usize;
+    let mut peak_input_tokens = 0usize;
+    let mut latest_input_tokens = 0usize;
+    let mut latest_cache_read_tokens = 0usize;
+    let mut total_output_tokens = 0usize;
+    let mut latest_model = "unknown".to_string();
+
+    if let Some(ref t_path) = transcript_opt
+        && let Ok(raw) = read_transcript_tail(t_path, WATCHDOG_TRANSCRIPT_TAIL_BYTES)
+    {
+        (
+            peak_input_tokens,
+            latest_input_tokens,
+            latest_cache_read_tokens,
+            total_output_tokens,
+            latest_model,
+        ) = parse_watchdog_token_metrics(&raw);
+
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            session_steps += 1;
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+                continue;
+            };
+
+            let status = val.get("status").and_then(|v| v.as_str()).unwrap_or("DONE");
+            let content = val.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            let mut is_error = status == "ERROR";
+            if status == "DONE"
+                && let Some(pos) = content.find("Command exited with code ")
+            {
+                let sub = &content[pos + "Command exited with code ".len()..];
+                let num_str: String = sub
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '-')
+                    .collect();
+                if let Ok(code) = num_str.parse::<i32>()
+                    && code != 0
+                    && !content.contains("[AWAITING_OWNER_APPROVAL]")
+                {
+                    silent_command_failures += 1;
+                    is_error = true;
+                }
+            }
+
+            if let (Some(c_idx), Some(comp_idx)) =
+                (content.find("Created At: "), content.find("Completed At: "))
+            {
+                let created_str = content[c_idx + 12..].lines().next().unwrap_or("").trim();
+                let comp_str = content[comp_idx + 14..].lines().next().unwrap_or("").trim();
+                if let (Some(t_start), Some(t_end)) =
+                    (parse_iso_seconds(created_str), parse_iso_seconds(comp_str))
+                {
+                    let diff = if t_end >= t_start {
+                        t_end - t_start
+                    } else {
+                        t_end + 86_400 - t_start
+                    };
+                    if diff >= 60 {
+                        latency_bottlenecks += 1;
+                    }
+                }
+            }
+
+            if is_error {
+                consecutive_errors += 1;
+                consecutive_stagnant += 1;
+            } else {
+                consecutive_errors = 0;
+                consecutive_stagnant = 0;
+            }
+
+            if let Some(calls) = val.get("tool_calls").and_then(|v| v.as_array()) {
+                for call in calls {
+                    let name = call
+                        .get("name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("unknown")
+                        .to_string();
+                    let args = call.get("args").cloned().unwrap_or(serde_json::Value::Null);
+                    tool_calls_history.push((
+                        name.clone(),
+                        compute_fnv1a64_hex(args.to_string().as_bytes()),
+                    ));
+
+                    if name == "read_file" {
+                        let parse_u64 = |val: Option<&serde_json::Value>| -> Option<u64> {
+                            val.and_then(|v| {
+                                v.as_u64().or_else(|| {
+                                    v.as_str()
+                                        .and_then(|s| s.trim().trim_matches('"').parse().ok())
+                                })
+                            })
+                        };
+                        if let (Some(s_line), Some(e_line)) = (
+                            parse_u64(args.get("StartLine")),
+                            parse_u64(args.get("EndLine")),
+                        ) && e_line > s_line
+                            && (e_line - s_line) < 120
+                        {
+                            small_slice_reads += 1;
+                        }
+                    } else if (name == "edit_file" || name == "write_file")
+                        && let Some(path_str) = args.get("Path").and_then(|v| v.as_str())
+                    {
+                        let clean_path = path_str
+                            .trim()
+                            .trim_matches('\\')
+                            .trim_matches('"')
+                            .replace('\\', "/");
+                        *file_edit_counts.entry(clean_path).or_insert(0) += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let s_loop = if tool_calls_history.len() >= 2 {
+        let window = if tool_calls_history.len() > 6 {
+            &tool_calls_history[tool_calls_history.len() - 6..]
+        } else {
+            &tool_calls_history[..]
+        };
+        let mut counts: BTreeMap<&(String, String), usize> = BTreeMap::new();
+        for item in window {
+            *counts.entry(item).or_insert(0) += 1;
+        }
+        match counts.values().copied().max().unwrap_or(1) {
+            4.. => 1.0,
+            3 => 0.75,
+            2 => 0.40,
+            _ => 0.0,
+        }
+    } else {
+        0.0
+    };
+
+    let s_err = match consecutive_errors {
+        3.. => 1.0,
+        2 => 0.65,
+        1 => 0.30,
+        _ => 0.0,
+    };
+
+    let max_churn = file_edit_counts.values().copied().max().unwrap_or(0);
+    let s_churn = match max_churn {
+        5.. => 1.0,
+        3..=4 => 0.60,
+        2 => 0.25,
+        _ => 0.0,
+    };
+
+    let s_stag = (consecutive_stagnant as f64 / 15.0).min(1.0);
+    let c_h = (0.35 * s_loop + 0.30 * s_err + 0.20 * s_churn + 0.15 * s_stag).min(1.0);
+
+    let high_churn_files: Vec<String> = file_edit_counts
+        .iter()
+        .filter(|(_, count)| **count >= 3)
+        .map(|(f, count)| format!("{f} ({count}x)"))
+        .collect();
+
+    let verdict = if c_h >= 0.75 {
+        "RED: CIRCUIT_BREAKER_TRIPPED"
+    } else if c_h >= 0.45 || session_steps >= 120 {
+        "YELLOW: COMPACT_RECOMMENDED"
+    } else {
+        "GREEN: CLEAN_FOCUS"
+    };
+
+    let compact_recommended = c_h >= 0.45 || session_steps >= 120 || latest_input_tokens >= 105_000;
+    let cache_hit_ratio = if latest_input_tokens > 0 {
+        ((latest_cache_read_tokens as f64 / latest_input_tokens as f64).clamp(0.0, 1.0) * 10000.0)
+            .round()
+            / 10000.0
+    } else {
+        0.0
+    };
+    let ceiling_utilization_pct =
+        ((peak_input_tokens as f64 / WATCHDOG_SAFE_TOKEN_CEILING) * 1000.0).round() / 10.0;
+
+    let report = WatchdogCognitiveReport {
+        wt_id: wt_id.to_string(),
+        transcript_path: transcript_path_str.clone(),
+        session_steps,
+        c_h_score: (c_h * 10000.0).round() / 10000.0,
+        verdict: verdict.to_string(),
+        s_loop,
+        s_err,
+        s_churn,
+        s_stag,
+        silent_command_failures_count: silent_command_failures,
+        small_slice_reads_count: small_slice_reads,
+        latency_bottlenecks_count: latency_bottlenecks,
+        high_churn_files,
+        compact_recommended,
+        peak_input_tokens,
+        latest_cache_read_tokens,
+        cache_hit_ratio,
+        ceiling_utilization_pct,
+    };
+
+    let otel_span = OtelGenAiSpan {
+        trace_id: format!(
+            "wt-{}-{}",
+            wt_id.to_ascii_lowercase(),
+            compute_fnv1a64_hex(transcript_path_str.as_bytes())
+        ),
+        span_id: compute_fnv1a64_hex(format!("{wt_id}:{session_steps}").as_bytes()),
+        operation_name: "watchdog_session_audit".to_string(),
+        model_name: latest_model,
+        input_tokens: peak_input_tokens,
+        output_tokens: total_output_tokens,
+        cost_usd: 0.0,
+        latency_ms: (latency_bottlenecks as u64) * 60_000,
+    };
+    persist_watchdog_otel_summary(&config, wt_id, &otel_span);
+
+    let reports_dir = repo_root.join("docs").join("reports");
+    fs::create_dir_all(&reports_dir)?;
+    let wt_slug = wt_id.to_lowercase().replace('-', "");
+
+    let rep_json = serde_json::to_string_pretty(&report)?;
+    fs::write(
+        reports_dir.join(format!("watchdog_cognitive_report_{wt_slug}.json")),
+        &rep_json,
+    )?;
+
+    let states = StateStore::new(&config).load_cards().unwrap_or_default();
+    let current_card = states.iter().find(|c| c.wt_id == wt_id);
+    let lifecycle_state = current_card
+        .map(|c| c.lifecycle_state.clone())
+        .unwrap_or_else(|| "UNINITIALIZED".to_string());
+    let dbtest_verified = current_card.map(|c| c.dbtest_verified).unwrap_or(false);
+    let cicd_verified = current_card.map(|c| c.cicd_verified).unwrap_or(false);
+
+    let card = SettledStateCard {
+        wt_id: wt_id.to_string(),
+        lifecycle_state,
+        verified_tier3_files,
+        dbtest_verified,
+        cicd_verified,
+        c_h_score: report.c_h_score,
+        active_lessons_digest: "ENGINEERING_LESSONS_LEDGER.md indexed; token batching active"
+            .to_string(),
+        next_exact_command: format!("harness-rust.cmd --pipeline {wt_id}"),
+    };
+    let card_json = serde_json::to_string_pretty(&card)?;
+    fs::write(
+        reports_dir.join(format!("settled_state_card_{wt_slug}.json")),
+        &card_json,
+    )?;
+
+    if c_h >= 0.75 {
+        let mut retry_counts = BTreeMap::new();
+        retry_counts.insert("cognitive_loop".to_string(), 1);
+        let git_tree_hash = current_tree_digest(repo_root)
+            .map(|t| t.as_str().to_string())
+            .unwrap_or_else(|_| "0000000000000000".to_string());
+
+        let aerr = AerrCheckpoint {
+            schema_version: "1.0.0".to_string(),
+            task_id: wt_id.to_string(),
+            run_id: format!("RUN_{wt_slug}"),
+            stage_id: "AUDIT_WATCHDOG".to_string(),
+            subagent_id: "antigravity".to_string(),
+            candidate_commit_sha: "UNCOMMITTED_IN_FLIGHT".to_string(),
+            candidate_tree_hash: git_tree_hash,
+            contract_hash: "0000000000000000".to_string(),
+            completed_units: vec!["PREPARE".to_string()],
+            in_flight_unit: "AUDIT_PASS_1".to_string(),
+            retry_counts,
+            created_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs().to_string())
+                .unwrap_or_else(|_| "0".to_string()),
+        };
+        fs::write(
+            reports_dir.join(format!("aerr_checkpoint_{wt_slug}.json")),
+            serde_json::to_string_pretty(&aerr)?,
+        )?;
+    }
+
+    println!("================================================================================");
+    println!("🧠 [CONTAMINATION WATCHDOG & COGNITIVE HEALTH] -> {wt_id}");
+    println!("================================================================================");
+    println!(
+        "• Cognitive Score C_h  : {:.4} (Threshold Yellow: 0.45, Red: 0.75)",
+        report.c_h_score
+    );
+    println!("• Health Verdict       : {}", report.verdict);
+    println!(
+        "• Session Steps        : {session_steps} (Small reads < 120: {small_slice_reads}, Silent exits: {silent_command_failures})"
+    );
+    println!(
+        "• Component Scores     : S_loop={s_loop:.2}, S_err={s_err:.2}, S_churn={s_churn:.2}, S_stag={s_stag:.2}"
+    );
+    if !report.high_churn_files.is_empty() {
+        println!("• High Churn Files     : {:?}", report.high_churn_files);
+    }
+    if report.compact_recommended {
+        println!(
+            "--------------------------------------------------------------------------------"
+        );
+        println!("💡 [COMPACT RECOMMENDED]");
+        println!(
+            "   C_h or step count ({session_steps}) exceeded threshold. Run `/compact` to start a clean context window."
+        );
+        println!(
+            "--------------------------------------------------------------------------------"
+        );
+    }
+    if c_h >= 0.75 {
+        eprintln!(
+            "🛑 [CIRCUIT_BREAKER_TRIPPED] C_h >= 0.75! Halting execution to prevent cognitive drift."
+        );
+        std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+    }
+    println!("================================================================================");
+
+    Ok(report)
+}
+
+/// Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), GAP-08, destructive commands, and secrets.
+pub fn audit_code_hygiene_and_safety_boundaries(
+    repo_root: &Path,
+    directives: &mut Vec<String>,
+) -> Result<()> {
+    let crates_dir = repo_root.join("crates");
+    let mut rs_files = Vec::new();
+    collect_files_with_ext(&crates_dir, "rs", &mut rs_files)?;
+
+    let vacuous_patterns = [
+        concat!("assert!", "(true)"),
+        concat!("assert!", "(1 == 1)"),
+        concat!("assert_eq!", "(1, 1)"),
+        concat!("assert_eq!", "(0, 0)"),
+    ];
+    let naked_unwrap_tok = concat!(".", "unwrap", "()");
+    let drop_table_tok = concat!("DROP ", "TABLE");
+    let drop_db_tok = concat!("DROP ", "DATABASE");
+    let truncate_tok = concat!("TRUNCATE ", "TABLE");
+    let flush_all_tok = concat!("FLUSH", "ALL");
+    let flush_db_tok = concat!("FLUSH", "DB");
+    let priv_key_tok = concat!("BEGIN ", "PRIVATE KEY");
+
+    for f in rs_files {
+        let rel = f
+            .strip_prefix(repo_root)
+            .unwrap_or(&f)
+            .to_string_lossy()
+            .replace('\\', "/");
+
+        if rel.ends_with("arch_doc_sync.rs")
+            || rel.ends_with("crates/nautilus-rust-harness/src/main.rs")
+            || rel.ends_with("crates/nautilus-rust-harness/src/quality_audit.rs")
+        {
+            continue;
+        }
+        let is_test_file = rel.contains("/tests/");
+        let content = fs::read_to_string(&f)?;
+        let mut in_test_mod = false;
+
+        for (idx, line) in content.lines().enumerate() {
+            let line_no = idx + 1;
+            let trimmed = line.trim();
+
+            if trimmed.starts_with("#[cfg(test)]") {
+                in_test_mod = true;
+            }
+            if trimmed.starts_with("//") {
+                continue;
+            }
+
+            if vacuous_patterns.iter().any(|p| trimmed.contains(p)) {
+                directives.push(format!(
+                    "[ANTI_CHEAT_VACUOUS_ASSERT] File `{rel}` Line {line_no} contains vacuous assertion (`{trimmed}`).\n  \
+                     👉 AGENT ACTION: Replace with genuine state or boundary assertion."
+                ));
+            }
+
+            if trimmed.starts_with("#[ignore]")
+                && !trimmed.contains('=')
+                && !trimmed.contains("issue")
+            {
+                directives.push(format!(
+                    "[ANTI_CHEAT_UNEXPLAINED_IGNORE] File `{rel}` Line {line_no} uses `#[ignore]` without an issue tracking annotation.\n  \
+                     👉 AGENT ACTION: Annotate `#[ignore = \"ISSUE-XXXX: reason\"]` or remove ignore."
+                ));
+            }
+
+            if !is_test_file
+                && !in_test_mod
+                && trimmed.contains(naked_unwrap_tok)
+                && !trimmed.contains("unwrap_or")
+            {
+                directives.push(format!(
+                    "[UNSLOP_NAKED_UNWRAP] File `{rel}` Line {line_no} calls `{naked_unwrap_tok}` in production code.\n  \
+                     👉 AGENT ACTION: Use `?`, `ok_or_else()`, or explicit match handling."
+                ));
+            }
+
+            if (rel.contains("module-b-strategy-core") || rel.contains("module-e-risk-recon"))
+                && (trimmed.contains("TASK-")
+                    || trimmed.contains("story-auto-")
+                    || trimmed.contains("NHR-"))
+            {
+                directives.push(format!(
+                    "[GAP_08_HARDCODED_TASK_ID] File `{rel}` Line {line_no} contains hardcoded governance identifier.\n  \
+                     👉 AGENT ACTION: Remove task/story/NHR references from strategy logic (GAP-08)."
+                ));
+            }
+
+            let upper = trimmed.to_uppercase();
+            if upper.contains(drop_table_tok)
+                || upper.contains(drop_db_tok)
+                || upper.contains(truncate_tok)
+                || upper.contains(flush_all_tok)
+                || upper.contains(flush_db_tok)
+            {
+                directives.push(format!(
+                    "[DESTRUCTIVE_COMMAND_VIOLATION] File `{rel}` Line {line_no} contains forbidden destructive command.\n  \
+                     👉 AGENT ACTION: Remove destructive statements; preserve durability invariants."
+                ));
+            }
+
+            if trimmed.contains(priv_key_tok)
+                || (trimmed.contains("bot_token")
+                    && !trimmed.contains("${")
+                    && trimmed.contains("\": \"1"))
+            {
+                directives.push(format!(
+                    "[ZERO_SECRETS_VIOLATION] File `{rel}` Line {line_no} appears to leak credentials/tokens.\n  \
+                     👉 AGENT ACTION: Mask secrets as `***` or use environment variables (`${{VAR}}`)."
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity.
+pub fn audit_observability_telemetry(repo_root: &Path, directives: &mut Vec<String>) -> Result<()> {
+    let tele_path = repo_root
+        .join("configs")
+        .join("telemetry")
+        .join("telegram_routing.json");
+    if !tele_path.exists() {
+        directives.push(
+            "[MISSING_TELEMETRY_CONFIG] `configs/telemetry/telegram_routing.json` does not exist.\n  \
+             👉 AGENT ACTION: Create the canonical Telegram routing configuration."
+                .to_string(),
+        );
+        return Ok(());
+    }
+
+    let raw = fs::read_to_string(&tele_path)?;
+    let val: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            directives.push(format!(
+                "[INVALID_TELEMETRY_JSON] `configs/telemetry/telegram_routing.json` syntax error: {e}.\n  \
+                 👉 AGENT ACTION: Fix JSON formatting."
+            ));
+            return Ok(());
+        }
+    };
+
+    if val.get("routing_rules").is_none() || val.get("default_rule").is_none() {
+        directives.push(
+            "[INCOMPLETE_TELEMETRY_ROUTING] `telegram_routing.json` must contain `routing_rules` and `default_rule`.\n  \
+             👉 AGENT ACTION: Add mandatory telemetry routing rules."
+                .to_string(),
+        );
+    }
+
+    Ok(())
+}
+
+/// Audits `docs/traces/TRACE_WT<X>.md` for all 6 mandatory DO-178C sections and accountability footer keywords.
+pub fn audit_trace_file(
+    repo_root: &Path,
+    wt_id: &str,
+    audit_errors: &mut Vec<String>,
+) -> Result<()> {
+    let wt_slug = wt_id.replace('-', "");
+    let trace_file_name = format!("TRACE_{wt_slug}.md");
+    let trace_path = repo_root.join("docs").join("traces").join(&trace_file_name);
+    if !trace_path.exists() {
+        audit_errors.push(format!(
+            "[AUDIT_FAIL: MISSING_TRACE_FILE] `docs/traces/{trace_file_name}` does not exist! Required 6/6 sections."
+        ));
+        return Ok(());
+    }
+
+    let trace_text = fs::read_to_string(&trace_path).with_context(|| {
+        format!(
+            "Failed reading trace file `docs/traces/{trace_file_name}` at {}",
+            trace_path.display()
+        )
+    })?;
+    for req_sec in [
+        "## [DECISIONS]",
+        "## [DEFECTS_AND_BUGS_FIXED]",
+        "## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]",
+        "## [FRICTION_TAGS]",
+        "## [LESSON_CANDIDATES]",
+        "## [ACCOUNTABILITY_FOOTER]",
+    ] {
+        if !trace_text.contains(req_sec) {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: SCORE_TRACE_INCOMPLETE] `{trace_file_name}` is missing mandatory section `{req_sec}`."
+            ));
+        }
+    }
+    if trace_text.contains("## [ACCOUNTABILITY_FOOTER]") {
+        for kw in ["SKIPPED", "UNCHECKED", "RISKS"] {
+            if !trace_text.contains(kw) {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `{trace_file_name}` footer must declare `{kw}`."
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections.
+pub fn audit_worktree_maturity_and_trace(
+    repo_root: &Path,
+    wt_id: &str,
+    wt_records: &[FileMaturityProjection],
+    audit_errors: &mut Vec<String>,
+) -> Result<()> {
+    for r in wt_records {
+        if r.maturity_tier != "TIER_3_PRODUCTION_VERIFIED" {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `{}` is `{}` (exec_lines={}, guards={}, asserts={}).",
+                r.rel_path,
+                r.maturity_tier,
+                r.executable_code_lines,
+                r.safety_guard_count,
+                r.test_assertion_count
+            ));
+        }
+    }
+    audit_trace_file(repo_root, wt_id, audit_errors)
+}
+
+fn extract_bracket_rule_tag(err: &str) -> String {
+    if let Some(start) = err.find('[')
+        && let Some(end) = err[start + 1..].find(']')
+    {
+        return err[start + 1..start + 1 + end].trim().to_string();
+    }
+    "AUDIT_FAIL".to_string()
+}
+
+/// Auto-records failing quality/lifecycle gates into `defect_and_bug_registry.json` (`PENDING_FIX`)
+/// and transitions cleared gates within the same scope to `RESOLVED_ON_REVERIFY` when re-verified.
+pub fn sync_audit_defects_to_registry(
+    repo_root: &Path,
+    wt_id: &str,
+    scope: DefectAuditScope,
+    findings: &[universal_gates::AuditFinding],
+    extra_errors: &[String],
+) -> Result<Vec<DefectRegistryEntry>> {
+    let mut defects = load_defect_registry(repo_root);
+    let prefix = scope.root_cause_prefix();
+    let mut candidates: Vec<(String, String, String, String)> = Vec::new();
+
+    if scope == DefectAuditScope::QualityAudit {
+        for f in findings {
+            let is_actionable = f.severity == universal_gates::FindingSeverity::Blocked
+                || (f.severity == universal_gates::FindingSeverity::Unverified
+                    && f.waiver_ticket.is_none());
+            if is_actionable {
+                let sig = compute_fnv1a64_hex(
+                    format!("{wt_id}:AUTO:{}:{}", f.rule_id, f.location).as_bytes(),
+                );
+                candidates.push((
+                    sig,
+                    f.rule_id.clone(),
+                    f.location.clone(),
+                    format!("[{}] {}", f.rule_id, f.message),
+                ));
+            }
+        }
+    } else {
+        for err in extra_errors {
+            if err.starts_with("[AUDIT_FAIL: QUALITY_AUDIT]") {
+                continue;
+            }
+            let tag = extract_bracket_rule_tag(err);
+            let sig = compute_fnv1a64_hex(format!("{wt_id}:GATE:{tag}").as_bytes());
+            candidates.push((sig, tag, "close-prepare".to_string(), err.clone()));
+        }
+    }
+
+    let mut active_sigs = BTreeSet::new();
+    let mut changed = false;
+
+    for (sig, rule_id, location, symptom) in candidates {
+        active_sigs.insert(sig.clone());
+        if let Some(existing) = defects
+            .iter_mut()
+            .find(|d| d.wt_id == wt_id && d.failure_signature_hash == sig)
+        {
+            if existing.fix_applied != "PENDING_FIX" {
+                existing.attempt_count += 1;
+                existing.fix_applied = "PENDING_FIX".to_string();
+                existing.symptom = symptom;
+                changed = true;
+            } else if existing.symptom != symptom {
+                existing.symptom = symptom;
+                changed = true;
+            }
+        } else {
+            defects.push(DefectRegistryEntry {
+                wt_id: wt_id.to_string(),
+                failure_signature_hash: sig,
+                attempt_count: 1,
+                symptom,
+                root_cause: format!("{prefix}`{rule_id}` failed at `{location}`."),
+                fix_applied: "PENDING_FIX".to_string(),
+                lesson_candidate: format!(
+                    "Resolve `{rule_id}` (`{location}`) and document in `TRACE` before `--close-prepare`."
+                ),
+            });
+            changed = true;
+        }
+    }
+
+    for d in &mut defects {
+        if d.wt_id == wt_id
+            && d.root_cause.starts_with(prefix)
+            && d.fix_applied == "PENDING_FIX"
+            && !active_sigs.contains(&d.failure_signature_hash)
+        {
+            d.fix_applied = format!(
+                "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `{wt_id}`)"
+            );
+            changed = true;
+        }
+    }
+
+    let wt_defects: Vec<DefectRegistryEntry> = defects
+        .iter()
+        .filter(|d| d.wt_id == wt_id)
+        .cloned()
+        .collect();
+
+    if changed {
+        save_defect_registry(repo_root, &defects)?;
+        let cfg = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
+        if cfg.state_backend == StateBackend::Postgres || cfg.repo.main_state_json_path().exists() {
+            let store = StateStore::new(&cfg);
+            if let Ok(cards) = store.load_cards()
+                && let Some(mut card) = cards.into_iter().find(|c| c.wt_id == wt_id)
+                && card.defects_logged != wt_defects.len()
+            {
+                card.defects_logged = wt_defects.len();
+                store.upsert_card(&card)?;
+            }
+        }
+    }
+
+    Ok(wt_defects)
+}
+
+/// Prints formatted per-Worktree defect summary lines to stdout.
+pub fn print_wt_defect_lines(
+    wt_defects: &[DefectRegistryEntry],
+    header_label: &str,
+    count_suffix: &str,
+) {
+    println!("{header_label}: {} {count_suffix}", wt_defects.len());
+    for d in wt_defects {
+        println!(
+            "   - [{}] Symptom: {} | Cause: {} | Fix: {}",
+            d.failure_signature_hash, d.symptom, d.root_cause, d.fix_applied
+        );
+    }
+}
+
+/// Audits physical existence, non-zero byte size, and SHA-256 hash parity of all AC evidence files (zero WT fallback).
+#[cfg(test)]
+fn audit_execution_contract_and_evidence(
+    repo_root: &Path,
+    wt_id: &str,
+    errors: &mut Vec<String>,
+) -> Result<bool> {
+    audit_execution_contract_and_evidence_with_opts(repo_root, wt_id, errors, false)
+}
+
+fn audit_execution_contract_and_evidence_with_opts(
+    repo_root: &Path,
+    wt_id: &str,
+    errors: &mut Vec<String>,
+    defer_self_audit_finding_ac: bool,
+) -> Result<bool> {
+    let wt_num = wt_id
+        .trim_start_matches("WT-")
+        .trim_start_matches("wt-")
+        .trim_start_matches("WT")
+        .trim_start_matches("wt");
+
+    let explicit_candidates = [
+        repo_root.join(format!("reports/{wt_id}/execution_contract.json")),
+        repo_root.join(format!("reports/WP-{wt_num}/execution_contract.json")),
+    ];
+
+    let mut contract_file = explicit_candidates.iter().find(|p| p.exists()).cloned();
+    if contract_file.is_none() {
+        let root_contract = repo_root.join("task_contract.json");
+        if root_contract.exists()
+            && let Ok(raw_root) = fs::read_to_string(&root_contract)
+            && let Ok(val_root) = serde_json::from_str::<serde_json::Value>(&raw_root)
+            && contract_matches_wt_id(&val_root, wt_id)
+        {
+            contract_file = Some(root_contract);
+        }
+    }
+
+    let Some(contract_path) = contract_file else {
+        errors.push(format!(
+            "[AUDIT_FAIL: MISSING_EXECUTION_CONTRACT] Missing `reports/{wt_id}/execution_contract.json` or matching `task_contract.json` for `{wt_id}` (zero WT fallback)!"
+        ));
+        return Ok(false);
+    };
+
+    let contract_content = fs::read_to_string(&contract_path)?;
+    let ext_meta: ExtendedContractMetadata =
+        serde_json::from_str(&contract_content).unwrap_or_default();
+    let contract: ExecutionContract = match serde_json::from_str(&contract_content) {
+        Ok(c) => c,
+        Err(e) => {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&contract_content)
+                && let Some(req_objs) = val.get("required_sql_objects").and_then(|v| v.as_array())
+            {
+                let mut acs = Vec::new();
+                for obj in req_objs {
+                    if let Some(s) = obj.as_str() {
+                        acs.push(AcceptanceCriterion {
+                            ac_id: format!("AC-SQL-{s}"),
+                            description: format!("Verify SQL table {s}"),
+                            target_file: "sql/".to_string(),
+                            verification_command: "psql".to_string(),
+                            evidence_path: format!("reports/{wt_id}/evidence_wp01_db_schema.json"),
+                            evidence_sha256: None,
+                        });
+                    }
+                }
+                ExecutionContract {
+                    work_package_id: wt_id.to_string(),
+                    status: "LOCKED".to_string(),
+                    allowed_source_files: val
+                        .get("allowed_paths")
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|x| x.as_str().map(str::to_string))
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    permitted_dependencies: Vec::new(),
+                    acceptance_criteria: acs,
+                }
+            } else {
+                errors.push(format!(
+                    "[AUDIT_FAIL: MALFORMED_CONTRACT] Failed parsing contract JSON `{}`: {e}",
+                    contract_path.display()
+                ));
+                return Ok(false);
+            }
+        }
+    };
+
+    let wp_norm = normalize_wt_id_parts(&contract.work_package_id).1;
+    let wt_norm = normalize_wt_id_parts(wt_id).1;
+    if wp_norm != wt_norm && contract.work_package_id != format!("WP-{wt_num}") {
+        errors.push(format!(
+            "[AUDIT_FAIL: CONTRACT_WT_MISMATCH] Contract `work_package_id` (`{}`) does not match `{wt_id}`!",
+            contract.work_package_id
+        ));
+        return Ok(false);
+    }
+
+    if contract.acceptance_criteria.is_empty() && ext_meta.behavioral_acs.is_empty() {
+        errors.push(format!(
+            "[AUDIT_FAIL: EMPTY_ACCEPTANCE_CRITERIA] Contract `{}` declares zero acceptance criteria!",
+            contract.work_package_id
+        ));
+        return Ok(false);
+    }
+
+    let is_real_rust_git = repo_root.join(".git").exists() && repo_root.join("Cargo.toml").exists();
+    if is_real_rust_git {
+        let touches_code = contract
+            .allowed_source_files
+            .iter()
+            .any(|p| p.starts_with("crates/") || p.starts_with("configs/"));
+        let has_behavioral = !ext_meta.behavioral_acs.is_empty()
+            || contract.acceptance_criteria.iter().any(|ac| {
+                let cmd = ac.verification_command.trim();
+                !cmd.is_empty()
+                    && !cmd.contains("--audit-quality")
+                    && !cmd.contains("--dbtest-verify")
+                    && !cmd.contains("arch_doc_sync")
+            });
+        if touches_code && !has_behavioral {
+            errors.push(format!(
+                "[AUDIT_FAIL: BOILERPLATE_CONTRACT_ONLY] `{wt_id}` touches code/config without a Behavioral AC (`behavioral_acs` or executable test command)!"
+            ));
+        }
+        if let Some(ref kind) = ext_meta.wt_kind
+            && (kind.eq_ignore_ascii_case("bugfix") || kind.eq_ignore_ascii_case("parity"))
+            && ext_meta
+                .regression_or_parity_test
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
+        {
+            errors.push(format!(
+                "[AUDIT_FAIL: BUGFIX_MISSING_REGRESSION_TEST] `{wt_id}` has wt_kind `{kind}` without `regression_or_parity_test`!"
+            ));
+        }
+    }
+
+    let all_acs: Vec<&AcceptanceCriterion> = contract
+        .acceptance_criteria
+        .iter()
+        .chain(ext_meta.behavioral_acs.iter())
+        .collect();
+    let wt_lower = wt_id.to_lowercase().replace('-', "");
+    let expected_self_audit_path = format!("docs/reports/audit_findings_{wt_lower}.json");
+    let mut ac_passed = 0usize;
+    for ac in &all_acs {
+        let evidence_file = repo_root.join(&ac.evidence_path);
+        if defer_self_audit_finding_ac
+            && ac.ac_id.starts_with("AC-BEHAVIOR-")
+            && ac.evidence_path.replace('\\', "/") == expected_self_audit_path
+        {
+            println!(
+                "    • AC `{}` -> Deferred to live Layer 3+5 verification (`{}`)",
+                ac.ac_id, ac.evidence_path
+            );
+            ac_passed += 1;
+            continue;
+        }
+        if !evidence_file.exists() {
+            errors.push(format!(
+                "[AUDIT_FAIL: MISSING_EVIDENCE] AC `{}` missing evidence file at `{}`!",
+                ac.ac_id, ac.evidence_path
+            ));
+            continue;
+        }
+
+        let metadata = match fs::metadata(&evidence_file) {
+            Ok(m) => m,
+            Err(e) => {
+                errors.push(format!(
+                    "[AUDIT_FAIL: CANNOT_READ_EVIDENCE] AC `{}` cannot read metadata `{}`: {e}",
+                    ac.ac_id, ac.evidence_path
+                ));
+                continue;
+            }
+        };
+
+        if metadata.len() == 0 {
+            errors.push(format!(
+                "[AUDIT_FAIL: EMPTY_EVIDENCE] AC `{}` evidence file is empty (0 bytes) at `{}`!",
+                ac.ac_id, ac.evidence_path
+            ));
+            continue;
+        }
+
+        let bytes = match fs::read(&evidence_file) {
+            Ok(b) => b,
+            Err(e) => {
+                errors.push(format!(
+                    "[AUDIT_FAIL: EVIDENCE_READ_ERROR] AC `{}` failed reading bytes from `{}`: {e}",
+                    ac.ac_id, ac.evidence_path
+                ));
+                continue;
+            }
+        };
+
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let calculated_hash = format!("{:x}", hasher.finalize());
+
+        if let Some(expected_hash) = &ac.evidence_sha256
+            && !expected_hash.is_empty()
+            && calculated_hash.to_lowercase() != expected_hash.to_lowercase()
+        {
+            errors.push(format!(
+                "[AUDIT_FAIL: EVIDENCE_HASH_MISMATCH] AC `{}` actual SHA-256 ({calculated_hash}) != expected ({expected_hash})!",
+                ac.ac_id
+            ));
+            continue;
+        }
+
+        let hash_preview = if calculated_hash.len() >= 16 {
+            format!(
+                "{}..{}",
+                &calculated_hash[..8],
+                &calculated_hash[calculated_hash.len() - 8..]
+            )
+        } else {
+            calculated_hash.clone()
+        };
+        println!(
+            "    • AC `{}` ({}) -> Evidence `{}` ({} bytes, sha256: {})",
+            ac.ac_id,
+            ac.description,
+            ac.evidence_path,
+            metadata.len(),
+            hash_preview
+        );
+        ac_passed += 1;
+    }
+
+    Ok(errors.is_empty() && ac_passed == all_acs.len())
+}
+
+/// Scans production Rust files for silent async DB/WS/Command error swallowing and unbounded queries on large tables.
+pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<String>, Vec<String>) {
+    let mut unbounded = Vec::new();
+    let mut silent_errors = Vec::new();
+    let mut rs_files = Vec::new();
+    if let Err(err) = collect_files_with_ext(crates_dir, "rs", &mut rs_files) {
+        silent_errors.push(format!(
+            "Failed collecting Rust files under `{}`: {err}",
+            crates_dir.display()
+        ));
+        return (unbounded, silent_errors);
+    }
+
+    let let_underscore_tok = concat!("let ", "_ = ");
+    let cmd_prefix_tok = concat!("Command", "::");
+
+    for entry in rs_files {
+        let path_str = entry.to_string_lossy().replace('\\', "/");
+        if path_str.contains("/tests/") || path_str.contains("mock") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&entry) else {
+            continue;
+        };
+        let lines: Vec<&str> = content.lines().collect();
+        let mut in_multiline_str = false;
+        for (idx, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if !in_multiline_str && trimmed == "#[cfg(test)]" {
+                break;
+            }
+            let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
+            if (code_only.contains(let_underscore_tok) && code_only.contains("batch_execute_async"))
+                || (code_only.contains("if let Ok(") && code_only.contains("connect_async"))
+                || (code_only.contains(let_underscore_tok) && code_only.contains(cmd_prefix_tok))
+            {
+                silent_errors.push(format!("{path_str}:{}: {trimmed}", idx + 1));
+            }
+            if trimmed.contains("FROM public.rejected_signals") && !trimmed.contains("COUNT(*)") {
+                let start = idx.saturating_sub(4);
+                let end = (idx + 8).min(lines.len());
+                let stmt_window = lines[start..end].join(" ");
+                let is_delete_or_count =
+                    stmt_window.contains("DELETE FROM") || stmt_window.contains("COUNT(*)");
+                let has_limit = stmt_window.contains("LIMIT");
+                let has_where = stmt_window.contains("WHERE");
+                if !is_delete_or_count && (!has_limit || !has_where) {
+                    unbounded.push(format!("{path_str}:{}: {trimmed}", idx + 1));
+                }
+            }
+        }
+    }
+    (unbounded, silent_errors)
+}
+
+/// Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).
+pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
+    execute_quality_audit_with_options(repo_root, wt_id, &[])
+}
+
+/// Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.
+pub fn execute_quality_audit_with_options(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+) -> Result<bool> {
+    execute_quality_audit_with_scope(repo_root, wt_id, required_test_names, None)
+}
+
+/// Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller.
+pub fn execute_quality_audit_with_scope(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+    runtime_probe_finding: Option<universal_gates::AuditFinding>,
+) -> Result<bool> {
+    println!("================================================================================");
+    println!("🛡️ [5-LAYER FAIL-CLOSED RUST QUALITY AUDIT] (Universal Quality Audit)");
+    println!("• Worktree ID : {wt_id}");
+    println!("• Repo Root   : {}", repo_root.display());
+    println!("================================================================================");
+
+    let mut findings: Vec<universal_gates::AuditFinding> = Vec::new();
+    let is_git_workspace = repo_root.join(".git").exists();
+    let crates_dir = repo_root.join("crates");
+    let main_root = resolve_main_root(repo_root);
+    let _project_id = detect_project_id(&main_root);
+
+    // Layer 1: Defect & Latent Bug Audit (L5 Fail-Closed Boundaries)
+    println!("\n[Layer 1/5] Defect & Latent Bug Audit (Fail-Closed Production Boundaries)...");
+    let forbidden_patterns = [concat!(".", "unwrap", "()"), concat!(".", "expect", "(")];
+    if crates_dir.exists() {
+        let mut rs_files = Vec::new();
+        collect_files_with_ext(&crates_dir, "rs", &mut rs_files)?;
+        for entry in rs_files {
+            let rel = entry
+                .strip_prefix(repo_root)
+                .unwrap_or(&entry)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if rel.contains("/tests/") || rel.contains("mock") {
+                continue;
+            }
+            if let Ok(content) = fs::read_to_string(&entry) {
+                let mut in_multiline_str = false;
+                for (line_idx, line) in content.lines().enumerate() {
+                    let trimmed = line.trim();
+                    if !in_multiline_str && trimmed.starts_with("#[cfg(test)]") {
+                        break;
+                    }
+                    let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
+                    if code_only.trim().is_empty() {
+                        continue;
+                    }
+                    for pat in &forbidden_patterns {
+                        if code_only.contains(pat) {
+                            findings.push(make_finding(
+                                universal_gates::FindingSeverity::Blocked,
+                                "UNSLOP_NAKED_UNWRAP_OR_EXPECT",
+                                format!("{rel}:{}", line_idx + 1),
+                                format!("Forbidden `{pat}` in production code: {trimmed}"),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let (unbounded_queries, silent_error_risks) =
+        audit_silent_error_and_unbounded_queries(&crates_dir);
+    for uq in &unbounded_queries {
+        findings.push(make_finding(
+            universal_gates::FindingSeverity::Blocked,
+            "UNBOUNDED_QUERY_RISK",
+            "crates/",
+            uq,
+        ));
+    }
+    for se in &silent_error_risks {
+        findings.push(make_finding(
+            universal_gates::FindingSeverity::Blocked,
+            "SILENT_ERROR_OR_COMMAND_SWALLOW",
+            "crates/",
+            se,
+        ));
+    }
+    if findings
+        .iter()
+        .all(|f| f.severity != universal_gates::FindingSeverity::Blocked)
+    {
+        findings.push(make_finding(
+            universal_gates::FindingSeverity::Verified,
+            "LAYER1_PRODUCTION_SAFETY_CLEAN",
+            "crates/",
+            "0 forbidden panic-paths, 0 unbounded queries, 0 swallowed Command/DB errors.",
+        ));
+    }
+
+    if let Some(probe_finding) = runtime_probe_finding {
+        findings.push(probe_finding);
+    }
+
+    // Layer 2: Execution Contract & Physical AC Evidence Hash Audit (No WT Fallback)
+    println!("\n[Layer 2/5] Execution Contract & Physical AC Evidence Hash Audit (No Fallback)...");
+    let mut contract_errors = Vec::new();
+    match audit_execution_contract_and_evidence_with_opts(
+        repo_root,
+        wt_id,
+        &mut contract_errors,
+        true,
+    ) {
+        Ok(true) => {
+            println!("  ✅ PASS: 100% Acceptance Criteria physical evidence & SHA-256 verified.");
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Verified,
+                "EXECUTION_CONTRACT_EVIDENCE_VERIFIED",
+                format!("reports/{wt_id}/"),
+                "Execution contract & physical AC evidence hashes verified.",
+            ));
+        }
+        Ok(false) => {
+            for err in &contract_errors {
+                println!("  ❌ {err}");
+                findings.push(make_finding(
+                    universal_gates::FindingSeverity::Blocked,
+                    "CONTRACT_EVIDENCE_FAILED",
+                    format!("reports/{wt_id}/execution_contract.json"),
+                    err,
+                ));
+            }
+        }
+        Err(e) => {
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Unverified,
+                "CONTRACT_EVIDENCE_ERROR",
+                format!("reports/{wt_id}/execution_contract.json"),
+                format!("Contract audit error: {e}"),
+            ));
+        }
+    }
+
+    // Layer 3: Pure-Rust Dead Code Clippy JSON AST, Unwired Artifacts & Universal Repo Invariant Manifest
+    println!(
+        "\n[Layer 3/5] Pure-Rust Clippy JSON AST, Unwired Symbols & Universal Invariant Manifest..."
+    );
+    let added_lines = if is_git_workspace {
+        universal_gates::parse_git_diff_added_lines(repo_root)
+    } else {
+        BTreeMap::new()
+    };
+    let dirty_paths = if is_git_workspace {
+        universal_gates::collect_git_changed_paths_since_base(repo_root).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let untracked_rs: BTreeSet<String> = dirty_paths
+        .iter()
+        .filter(|(p, unt)| *unt && p.ends_with(".rs"))
+        .map(|(p, _)| p.clone())
+        .collect();
+
+    if crates_dir.exists() {
+        if is_git_workspace && repo_root.join("Cargo.toml").exists() {
+            universal_gates::run_pure_rust_clippy_dead_code_audit(
+                repo_root,
+                &added_lines,
+                &untracked_rs,
+                &mut findings,
+            )?;
+            universal_gates::audit_unwired_new_pub_symbols(repo_root, &added_lines, &mut findings);
+            let local_suite_ok = universal_gates::execute_local_rust_verification_suite(
+                repo_root,
+                required_test_names,
+                &mut findings,
+            );
+            if !local_suite_ok {
+                println!("  ❌ Local Rust verification suite reported blocking findings.");
+            }
+        } else {
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Unverified,
+                "CLIPPY_AST_UNVERIFIED",
+                "Cargo.toml",
+                "`crates/` exists without `.git` or `Cargo.toml`; Clippy JSON AST unverified.",
+            ));
+        }
+    }
+
+    if let Some((manifest_path, manifest)) =
+        universal_gates::load_repo_invariant_manifest(repo_root)?
+    {
+        let rel_manifest = manifest_path
+            .strip_prefix(repo_root)
+            .unwrap_or(&manifest_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        universal_gates::evaluate_invariant_manifest(
+            repo_root,
+            &rel_manifest,
+            &manifest,
+            &mut findings,
+        )?;
+    }
+
+    let (graph_fresh, graph_msg) = universal_gates::inspect_graph_index_freshness(repo_root);
+    if graph_fresh {
+        println!("  ✅ [GRAPH_INDEX_FRESH] {graph_msg}");
+    } else {
+        println!("  ⚠️  {graph_msg}");
+    }
+
+    // Layer 4: Pure-Rust Scope Containment, 7-File Blast Radius & Multi-Binary Impact Matrix
+    println!("\n[Layer 4/5] Pure-Rust Scope, 7-File Blast Radius & Multi-Binary Impact Matrix...");
+    if is_git_workspace {
+        let tc_path = repo_root.join("task_contract.json");
+        let tc_val_opt = if tc_path.exists() {
+            fs::read_to_string(&tc_path)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        } else {
+            None
+        };
+        let contract_plan_opt = tc_val_opt
+            .as_ref()
+            .and_then(|tc| tc.get("plan_path"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|rel| {
+                let in_wt = repo_root.join(rel);
+                if in_wt.is_file() {
+                    Some(in_wt)
+                } else {
+                    let in_main = main_root.join(rel);
+                    in_main.is_file().then_some(in_main)
+                }
+            });
+        let plan_opt = contract_plan_opt.or_else(|| find_spec_and_plan_paths(repo_root, wt_id).1);
+        let plan_text_opt = plan_opt.as_ref().and_then(|p| fs::read_to_string(p).ok());
+        universal_gates::run_pure_rust_scope_and_blast_guard(
+            repo_root,
+            wt_id,
+            plan_text_opt.as_deref(),
+            &mut findings,
+        )?;
+        if let Some(ref tc_val) = tc_val_opt {
+            universal_gates::audit_multi_binary_impact_matrix(
+                repo_root,
+                &dirty_paths,
+                tc_val,
+                &mut findings,
+            );
+        }
+    }
+
+    // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
+    println!("\n[Layer 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
+    let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
+    let _synced_defects = sync_audit_defects_to_registry(
+        repo_root,
+        wt_id,
+        DefectAuditScope::QualityAudit,
+        &report.findings,
+        &[],
+    )?;
+    println!(
+        "  • Findings Ledger : reports/{wt_id}/audit_findings.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
+        report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
+    );
+    for item in &report.findings {
+        if item.severity != universal_gates::FindingSeverity::Verified {
+            println!(
+                "    - [{:?}] {} ({}): {}",
+                item.severity, item.rule_id, item.location, item.message
+            );
+        }
+    }
+
+    let audit_pass = report.terminal_verdict != "BLOCKED";
+    println!("\n================================================================================");
+    if audit_pass {
+        println!(
+            "🎉 [QUALITY AUDIT VERDICT: {}] Worktree `{wt_id}` eligible to proceed.",
+            report.terminal_verdict
+        );
+    } else {
+        println!(
+            "🚨 [QUALITY AUDIT VERDICT: BLOCKED] {} BLOCKED / {} UNVERIFIED — PASS forbidden!",
+            report.blocked_count, report.unverified_count
+        );
+    }
+    println!("================================================================================");
+
+    Ok(audit_pass)
+}
+
+fn make_finding(
+    severity: universal_gates::FindingSeverity,
+    rule_id: &str,
+    location: impl Into<String>,
+    message: impl Into<String>,
+) -> universal_gates::AuditFinding {
+    universal_gates::AuditFinding {
+        severity,
+        rule_id: rule_id.to_string(),
+        location: location.into(),
+        message: message.into(),
+        waiver_ticket: None,
+    }
+}
+
+fn collect_files_with_ext(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) -> Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            collect_files_with_ext(&path, ext, out)?;
+        } else if path.extension().and_then(|s| s.to_str()) == Some(ext) {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn strip_rust_string_literals_line(line: &str, in_multiline_str: &mut bool) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+
+    if *in_multiline_str {
+        while i < chars.len() {
+            if chars[i] == '\\' {
+                if i + 1 < chars.len() {
+                    i += 2;
+                    continue;
+                }
+                return out;
+            }
+            if chars[i] == '"' {
+                *in_multiline_str = false;
+                out.push('"');
+                i += 1;
+                break;
+            }
+            i += 1;
+        }
+        if *in_multiline_str {
+            return out;
+        }
+    }
+
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            break;
+        }
+        if c == '\'' {
+            out.push('\'');
+            i += 1;
+            if i < chars.len() && chars[i] == '\\' && i + 1 < chars.len() {
+                i += 2;
+                if i < chars.len() && chars[i] == '\'' {
+                    out.push('\'');
+                    i += 1;
+                }
+                continue;
+            }
+            if i + 1 < chars.len() && chars[i + 1] == '\'' {
+                i += 2;
+                out.push('\'');
+                continue;
+            }
+            continue;
+        }
+        if c == '"' {
+            out.push('"');
+            i += 1;
+            let mut closed = false;
+            while i < chars.len() {
+                if chars[i] == '\\' {
+                    if i + 1 < chars.len() {
+                        i += 2;
+                        continue;
+                    }
+                    *in_multiline_str = true;
+                    return out;
+                }
+                if chars[i] == '"' {
+                    out.push('"');
+                    i += 1;
+                    closed = true;
+                    break;
+                }
+                i += 1;
+            }
+            if !closed {
+                *in_multiline_str = true;
+                return out;
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_temp_dir(prefix: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("{prefix}_{}_{}", std::process::id(), nanos))
+    }
+
+    fn cleanup_temp_dir(dir: &Path) {
+        if let Err(err) = fs::remove_dir_all(dir) {
+            eprintln!("cleanup warning ({}): {err}", dir.display());
+        }
+    }
+
+    fn run_git_checked(dir: &Path, args: &[&str]) -> Result<String> {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .with_context(|| format!("failed spawning git {args:?}"))?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    #[test]
+    fn test_settled_state_card_byte_limit() -> Result<()> {
+        let card = SettledStateCard {
+            wt_id: "WT-1".to_string(),
+            lifecycle_state: "PREPARED_LESSONS_INJECTED".to_string(),
+            verified_tier3_files: 4,
+            dbtest_verified: true,
+            cicd_verified: false,
+            c_h_score: 0.1234,
+            active_lessons_digest: "Sample digest within limits".to_string(),
+            next_exact_command: "harness-rust.cmd --pipeline WT-1".to_string(),
+        };
+        let json_str = serde_json::to_string_pretty(&card)?;
+        assert!(
+            json_str.len() <= 2048,
+            "Settled state card exceeds 2048 bytes limit!"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_opentelemetry_genai_span_attributes() -> Result<()> {
+        let span = OtelGenAiSpan {
+            trace_id: "trace-wt28-001".to_string(),
+            span_id: "span-001".to_string(),
+            operation_name: "chat".to_string(),
+            model_name: "gemini-3.8-flash".to_string(),
+            input_tokens: 1200,
+            output_tokens: 350,
+            cost_usd: 0.00045,
+            latency_ms: 180,
+        };
+        assert_eq!(span.operation_name, "chat");
+        assert_eq!(span.input_tokens, 1200);
+        let serialized = serde_json::to_string(&span)?;
+        let decoded: OtelGenAiSpan = serde_json::from_str(&serialized)?;
+        assert_eq!(decoded.trace_id, "trace-wt28-001");
+        assert_eq!(decoded.output_tokens, 350);
+        Ok(())
+    }
+
+    #[test]
+    fn test_execution_contract_terminal_states() {
+        for state in VALID_EXECUTION_CONTRACT_TERMINAL_STATES {
+            assert!(validate_execution_contract_terminal_state(state).is_ok());
+        }
+        assert!(validate_execution_contract_terminal_state("Almost complete").is_err());
+        assert!(validate_execution_contract_terminal_state("DONE_EXCEPT_TESTS").is_err());
+        assert!(validate_execution_contract_terminal_state("FAKE_PASS").is_err());
+    }
+
+    #[test]
+    fn test_audit_execution_contract_ac_verification() -> Result<()> {
+        let tmp_dir = unique_temp_dir("qa_test_contract");
+        fs::create_dir_all(tmp_dir.join("reports/WT-99"))?;
+        let evidence_file = tmp_dir.join("reports/WT-99/evidence_test.json");
+        let content = b"{\"status\": \"OK\", \"test\": true}";
+        fs::write(&evidence_file, content)?;
+
+        let mut hasher = Sha256::new();
+        hasher.update(content);
+        let valid_hash = format!("{:x}", hasher.finalize());
+
+        let contract = ExecutionContract {
+            work_package_id: "WT-99".to_string(),
+            status: "LOCKED".to_string(),
+            allowed_source_files: vec!["crates/test.rs".to_string()],
+            permitted_dependencies: vec![],
+            acceptance_criteria: vec![AcceptanceCriterion {
+                ac_id: "AC-01".to_string(),
+                description: "Test criterion".to_string(),
+                target_file: "crates/test.rs".to_string(),
+                verification_command: "cargo test".to_string(),
+                evidence_path: "reports/WT-99/evidence_test.json".to_string(),
+                evidence_sha256: Some(valid_hash),
+            }],
+        };
+
+        let contract_path = tmp_dir.join("reports/WT-99/execution_contract.json");
+        fs::write(&contract_path, serde_json::to_string_pretty(&contract)?)?;
+
+        let mut errors = Vec::new();
+        let pass = audit_execution_contract_and_evidence(&tmp_dir, "WT-99", &mut errors)?;
+        assert!(pass);
+        assert!(errors.is_empty());
+
+        let mut bad_contract = contract;
+        bad_contract.acceptance_criteria[0].evidence_sha256 =
+            Some("0000000000000000000000000000000000000000000000000000000000000000".to_string());
+        fs::write(&contract_path, serde_json::to_string_pretty(&bad_contract)?)?;
+        let mut mismatch_errors = Vec::new();
+        let fail = audit_execution_contract_and_evidence(&tmp_dir, "WT-99", &mut mismatch_errors)?;
+        assert!(!fail);
+        assert!(
+            mismatch_errors
+                .iter()
+                .any(|e| e.contains("EVIDENCE_HASH_MISMATCH"))
+        );
+
+        cleanup_temp_dir(&tmp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_quality_audit_five_layers_execution() -> Result<()> {
+        let temp_dir = unique_temp_dir("qa_five_layers");
+        fs::create_dir_all(temp_dir.join("reports/WT-TEST"))?;
+        let evidence_file = temp_dir.join("reports/WT-TEST/evidence.json");
+        let evidence_content = b"{\"status\": \"PASSED\"}";
+        fs::write(&evidence_file, evidence_content)?;
+
+        let mut hasher = Sha256::new();
+        hasher.update(evidence_content);
+        let hash = format!("{:x}", hasher.finalize());
+
+        let contract = ExecutionContract {
+            work_package_id: "WT-TEST".to_string(),
+            status: "LOCKED".to_string(),
+            allowed_source_files: vec![],
+            permitted_dependencies: vec![],
+            acceptance_criteria: vec![AcceptanceCriterion {
+                ac_id: "AC-01".to_string(),
+                description: "Test AC".to_string(),
+                target_file: "test.rs".to_string(),
+                verification_command: "cargo test".to_string(),
+                evidence_path: "reports/WT-TEST/evidence.json".to_string(),
+                evidence_sha256: Some(hash),
+            }],
+        };
+        fs::write(
+            temp_dir.join("reports/WT-TEST/execution_contract.json"),
+            serde_json::to_string_pretty(&contract)?,
+        )?;
+
+        let pass = execute_quality_audit(&temp_dir, "WT-TEST")?;
+        assert!(pass);
+        cleanup_temp_dir(&temp_dir);
+        Ok(())
+    }
+
+    #[test]
+    fn test_no_contract_fallback_and_boilerplate_or_bugfix_blocks() -> Result<()> {
+        let tmp = unique_temp_dir("qa_no_fallback");
+        fs::create_dir_all(tmp.join("reports/WP-19"))?;
+        fs::create_dir_all(tmp.join("reports/WT-29"))?;
+        fs::write(
+            tmp.join("reports/WP-19/execution_contract.json"),
+            r#"{"work_package_id":"WT-19","status":"LOCKED","acceptance_criteria":[]}"#,
+        )?;
+        fs::write(
+            tmp.join("reports/WT-29/execution_contract.json"),
+            r#"{"work_package_id":"WT-29","status":"LOCKED","acceptance_criteria":[]}"#,
+        )?;
+
+        let mut errs = Vec::new();
+        let ok = audit_execution_contract_and_evidence(&tmp, "WT-88", &mut errs)?;
+        assert!(!ok);
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("MISSING_EXECUTION_CONTRACT"))
+        );
+
+        fs::create_dir_all(tmp.join(".git"))?;
+        fs::create_dir_all(tmp.join("reports/WT-88"))?;
+        fs::write(tmp.join("Cargo.toml"), "[workspace]\nmembers = []\n")?;
+        fs::write(tmp.join("reports/WT-88/trace.md"), "non-empty")?;
+        let boilerplate_contract = serde_json::json!({
+            "work_package_id": "WT-88",
+            "status": "LOCKED",
+            "wt_kind": "bugfix",
+            "allowed_source_files": ["crates/mod/src/lib.rs"],
+            "acceptance_criteria": [{
+                "ac_id": "AC-TRACE-WT88",
+                "description": "Trace only",
+                "target_file": "docs/",
+                "verification_command": "harness-rust.cmd --audit-quality WT-88",
+                "evidence_path": "reports/WT-88/trace.md",
+                "evidence_sha256": serde_json::Value::Null
+            }]
+        });
+        fs::write(
+            tmp.join("reports/WT-88/execution_contract.json"),
+            serde_json::to_string_pretty(&boilerplate_contract)?,
+        )?;
+        let mut strict_errs = Vec::new();
+        let strict_ok = audit_execution_contract_and_evidence(&tmp, "WT-88", &mut strict_errs)?;
+        assert!(!strict_ok);
+        assert!(
+            strict_errs
+                .iter()
+                .any(|e| e.contains("BOILERPLATE_CONTRACT_ONLY"))
+        );
+        assert!(
+            strict_errs
+                .iter()
+                .any(|e| e.contains("BUGFIX_MISSING_REGRESSION_TEST"))
+        );
+
+        fs::create_dir_all(tmp.join("crates/x/src"))?;
+        let sample_cmd = concat!(
+            "fn f() { let ",
+            "_ = std::process::",
+            "Command",
+            "::new(\"ls\").output(); }\n"
+        );
+        fs::write(tmp.join("crates/x/src/main.rs"), sample_cmd)?;
+        let (_unbounded, silent) = audit_silent_error_and_unbounded_queries(&tmp.join("crates"));
+        assert!(silent.iter().any(|s| s.contains(concat!("Command", "::"))));
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_strip_rust_string_literals_line_ignores_string_contents_preserves_calls() {
+        let mut in_str = false;
+        let sample_arr = concat!(
+            "let forbidden = [\".",
+            "unwrap",
+            "()\", \".",
+            "expect",
+            "(\"];"
+        );
+        assert_eq!(
+            strip_rust_string_literals_line(sample_arr, &mut in_str),
+            r#"let forbidden = ["", ""];"#
+        );
+        assert!(!in_str);
+
+        let mut ml = false;
+        let line1_src = concat!("\"calls .", "unwrap", "() here \\");
+        let line1 = strip_rust_string_literals_line(line1_src, &mut ml);
+        assert!(ml);
+        assert!(!line1.contains(concat!(".", "unwrap", "()")));
+        let line2_src = concat!("still in string .", "expect", "(\\\"x\\\")\"");
+        let line2 = strip_rust_string_literals_line(line2_src, &mut ml);
+        assert!(!ml);
+        assert!(!line2.contains(concat!(".", "expect", "(")));
+
+        let mut real = false;
+        let real_src = concat!(
+            "let x = foo().",
+            "unwrap",
+            "(); let ",
+            "_ = ",
+            "Command",
+            "::new(\"ls\");"
+        );
+        let real_code = strip_rust_string_literals_line(real_src, &mut real);
+        assert!(real_code.contains(concat!(".", "unwrap", "()")));
+        assert!(real_code.contains(concat!("Command", "::")));
+    }
+
+    #[test]
+    fn test_quality_audit_blocks_committed_failing_test_and_stale_self_evidence() -> Result<()> {
+        let tmp = unique_temp_dir("qa_blocks_fail");
+        fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        run_git_checked(&tmp, &["init", "-b", "main"])?;
+        run_git_checked(&tmp, &["config", "user.email", "test@example.com"])?;
+        run_git_checked(&tmp, &["config", "user.name", "Test"])?;
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[workspace]\nresolver = \"2\"\nmembers = [\"crates/demo\"]\n",
+        )?;
+        fs::write(
+            tmp.join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "#[test]\nfn fails_real() { assert_eq!(1, 2); }\n",
+        )?;
+        fs::write(
+            tmp.join("docs/reports/audit_findings_wt91.json"),
+            r#"{"wt_id":"WT-91","terminal_verdict":"ACCEPTED"}"#,
+        )?;
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&serde_json::json!({
+                "work_package_id": "WT-91",
+                "task_id": "WT-91",
+                "status": "PREPARED_AUTO_CONTRACT",
+                "allowed_paths": ["crates/demo/**", "docs/**", "task_contract.json"],
+                "allowed_source_files": ["crates/demo/**"],
+                "acceptance_criteria": [],
+                "behavioral_acs": [{
+                    "ac_id": "AC-BEHAVIOR-WT91",
+                    "description": "Run tests",
+                    "target_file": "crates/demo/**",
+                    "verification_command": "cargo test --workspace",
+                    "evidence_path": "docs/reports/audit_findings_wt91.json",
+                    "evidence_sha256": null
+                }]
+            }))?,
+        )?;
+        run_git_checked(&tmp, &["add", "."])?;
+        run_git_checked(&tmp, &["commit", "-m", "init with failing test"])?;
+
+        let passed = execute_quality_audit(&tmp, "WT-91")?;
+        assert!(
+            !passed,
+            "failing workspace test must block --audit-quality even with stale report"
+        );
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_auto_defect_registry_records_pending_and_resolves_on_reverify() -> Result<()> {
+        let tmp = unique_temp_dir("qa_auto_defect");
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+
+        let blocked = vec![universal_gates::AuditFinding {
+            severity: universal_gates::FindingSeverity::Blocked,
+            rule_id: "LOCAL_CLIPPY_STRICT_FAILED".to_string(),
+            location: "Cargo.toml".to_string(),
+            message: "unused variable `x`".to_string(),
+            waiver_ticket: None,
+        }];
+        let logged = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-88",
+            DefectAuditScope::QualityAudit,
+            &blocked,
+            &[],
+        )?;
+        assert_eq!(logged.len(), 1);
+        assert_eq!(logged[0].fix_applied, "PENDING_FIX");
+        assert!(logged[0].symptom.contains("LOCAL_CLIPPY_STRICT_FAILED"));
+
+        let still_pending =
+            sync_audit_defects_to_registry(&tmp, "WT-88", DefectAuditScope::GateAudit, &[], &[])?;
+        assert_eq!(still_pending[0].fix_applied, "PENDING_FIX");
+
+        let resolved = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-88",
+            DefectAuditScope::QualityAudit,
+            &[],
+            &[],
+        )?;
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved[0].fix_applied.starts_with("RESOLVED_ON_REVERIFY"));
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_reviewer_attestation_gate_maker_checker_and_head_binding() -> Result<()> {
+        let tmp = unique_temp_dir("qa_reviewer_gate");
+        fs::create_dir_all(tmp.join("src"))?;
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        run_git_checked(&tmp, &["init", "-b", "main"])?;
+        run_git_checked(&tmp, &["config", "user.email", "test@example.com"])?;
+        run_git_checked(&tmp, &["config", "user.name", "Test"])?;
+        fs::write(tmp.join("src/lib.rs"), "pub fn v() -> u32 { 1 }\n")?;
+        let contract = serde_json::json!({
+            "task_id": "WT-35",
+            "work_package_id": "WT-35",
+            "risk_lane": "high_risk",
+            "allowed_paths": ["src/**", "docs/**"]
+        });
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&contract)?,
+        )?;
+        run_git_checked(&tmp, &["add", "."])?;
+        run_git_checked(&tmp, &["commit", "-m", "initial impl"])?;
+        let reviewed_sha = run_git_checked(&tmp, &["rev-parse", "HEAD"])?;
+
+        // Missing receipt on high_risk -> fail closed
+        let mut errs = Vec::new();
+        let st = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs)?;
+        assert_eq!(st, "MISSING_HIGH_RISK");
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION]"))
+        );
+
+        // Self-review receipt (reviewer_role == maker_role) -> fail closed
+        let receipt_path = tmp.join("docs/reports/reviewer_attestation_wt35.json");
+        let bad_receipt = ReviewerAttestationReceipt {
+            receipt_type: "REVIEWER_ATTESTATION_RECEIPT".to_string(),
+            wt_id: "WT-35".to_string(),
+            reviewer_role: "MAKER".to_string(),
+            maker_role: "MAKER".to_string(),
+            reviewer_model: "pro".to_string(),
+            reviewed_head_sha: reviewed_sha.clone(),
+            verdict: "APPROVED".to_string(),
+            findings_summary: "self review".to_string(),
+            attested_at: "2026-12-09T10:00:00Z".to_string(),
+        };
+        fs::write(&receipt_path, serde_json::to_string_pretty(&bad_receipt)?)?;
+        let mut errs_self = Vec::new();
+        let st_self = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_self)?;
+        assert_eq!(st_self, "INVALID");
+        assert!(
+            errs_self
+                .iter()
+                .any(|e| e.contains("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID]"))
+        );
+
+        // Valid independent C3 Arbiter receipt committed as single attestation commit -> PASS
+        let good_receipt = ReviewerAttestationReceipt {
+            receipt_type: "REVIEWER_ATTESTATION_RECEIPT".to_string(),
+            wt_id: "WT-35".to_string(),
+            reviewer_role: "C3_ARBITER".to_string(),
+            maker_role: "MAKER".to_string(),
+            reviewer_model: "pro".to_string(),
+            reviewed_head_sha: reviewed_sha,
+            verdict: "APPROVED".to_string(),
+            findings_summary: "Independent C3 verification passed.".to_string(),
+            attested_at: "2026-12-09T10:05:00Z".to_string(),
+        };
+        fs::write(&receipt_path, serde_json::to_string_pretty(&good_receipt)?)?;
+        run_git_checked(
+            &tmp,
+            &["add", "docs/reports/reviewer_attestation_wt35.json"],
+        )?;
+        run_git_checked(&tmp, &["commit", "-m", "chore: c3 attestation"])?;
+
+        let mut errs_ok = Vec::new();
+        let st_ok = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_ok)?;
+        assert!(st_ok.starts_with("VERIFIED (C3_ARBITER"));
+        assert!(errs_ok.is_empty());
+
+        // Post-review code mutation -> hard-block with [REVIEWER_ATTESTATION_STALE_HEAD]
+        fs::write(tmp.join("src/lib.rs"), "pub fn v() -> u32 { 2 }\n")?;
+        run_git_checked(&tmp, &["add", "src/lib.rs"])?;
+        run_git_checked(&tmp, &["commit", "-m", "feat: post-review mutation"])?;
+
+        let mut errs_stale = Vec::new();
+        let st_stale = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_stale)?;
+        assert_eq!(st_stale, "STALE_HEAD");
+        assert!(
+            errs_stale
+                .iter()
+                .any(|e| e.contains("[REVIEWER_ATTESTATION_STALE_HEAD]"))
+        );
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_watchdog_token_metrics_and_tail_reader() -> Result<()> {
+        let jsonl = concat!(
+            "{\"step_index\":1,\"model_usage\":{\"input_tokens\":50000,\"cache_read_tokens\":25000,\"output_tokens\":400,\"model\":\"gemini-4\"}}\n",
+            "{\"type\":\"USER_INPUT\",\"content\":\"/compact\"}\n",
+            "{\"step_index\":2,\"model_usage\":{\"input_tokens\":12000,\"cache_read_tokens\":6000,\"output_tokens\":150,\"model\":\"gemini-4\"}}\n"
+        );
+        let (peak, latest, cache, out, model) = parse_watchdog_token_metrics(jsonl);
+        assert_eq!(peak, 12_000);
+        assert_eq!(latest, 12_000);
+        assert_eq!(cache, 6_000);
+        assert_eq!(out, 150);
+        assert_eq!(model, "gemini-4");
+
+        let tmp = unique_temp_dir("qa_tail_reader");
+        fs::create_dir_all(&tmp)?;
+        let sample_log = tmp.join("transcript.jsonl");
+        fs::write(
+            &sample_log,
+            "first_very_long_line_that_gets_truncated\nsecond_line\nthird_line\n",
+        )?;
+        let tail = read_transcript_tail(&sample_log, 28)?;
+        assert!(!tail.contains("first_very_long_line"));
+        assert!(tail.contains("second_line"));
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_trace_audit_and_candidate_diff_halt_gates() -> Result<()> {
+        let tmp = unique_temp_dir("qa_trace_halt");
+        fs::create_dir_all(tmp.join("docs/traces"))?;
+        run_git_checked(&tmp, &["init", "-b", "main"])?;
+        run_git_checked(&tmp, &["config", "user.email", "test@example.com"])?;
+        run_git_checked(&tmp, &["config", "user.name", "Test"])?;
+
+        let mut missing_errs = Vec::new();
+        audit_trace_file(&tmp, "WT-77", &mut missing_errs)?;
+        assert!(
+            missing_errs
+                .iter()
+                .any(|e| e.contains("MISSING_TRACE_FILE"))
+        );
+
+        let valid_trace = concat!(
+            "# TRACE_WT77\n\n",
+            "## [DECISIONS]\n- D-01\n\n",
+            "## [DEFECTS_AND_BUGS_FIXED]\n- None\n\n",
+            "## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]\n- Clean\n\n",
+            "## [FRICTION_TAGS]\n- None\n\n",
+            "## [LESSON_CANDIDATES]\n- None\n\n",
+            "## [ACCOUNTABILITY_FOOTER]\n- SKIPPED: None\n- UNCHECKED: None\n- RISKS: None\n"
+        );
+        fs::write(tmp.join("docs/traces/TRACE_WT77.md"), valid_trace)?;
+        let mut ok_errs = Vec::new();
+        audit_trace_file(&tmp, "WT-77", &mut ok_errs)?;
+        assert!(ok_errs.is_empty());
+
+        run_git_checked(&tmp, &["add", "."])?;
+        run_git_checked(&tmp, &["commit", "-m", "init trace"])?;
+        verify_candidate_diff_and_halt_gates(&tmp)?;
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+}

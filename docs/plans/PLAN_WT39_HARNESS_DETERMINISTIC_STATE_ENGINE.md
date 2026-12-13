@@ -111,7 +111,7 @@ Every checkpoint MUST leave `cargo clippy --workspace --all-targets -- -D warnin
 
 ---
 
-## 3. Impact Analysis (`> 7` `.rs` Files — Mandatory Section)
+## Impact Analysis (`> 7` `.rs` Files — Mandatory Section)
 - **Files Touched**: `Cargo.toml`, `crates/nautilus-rust-harness/Cargo.toml`, `1` refactored `main.rs` (`12,631 -> <= 400` lines), `11` new cohesive source modules (`lib.rs` + 10 domain/adapter modules), `1` new E2E integration test suite (`tests/lifecycle_e2e_test.rs`), and 1:1 governance docs (`SPEC_WT39`, `PLAN_WT39`, `TRACE_WT39`, `HARNESS_INBOX_ESCALATIONS.md`, `task_contract.json`).
 - **Untouched Stable Modules**: `universal_gates.rs` and `archify_html_compiler.rs` stay intact (called cleanly by the extracted modules).
 - **External Compatibility**: 100% backward-compatible with `harness-rust.cmd`, `D:\nautilus-rust-v2` `arch_doc_sync.rs`, and existing PostgreSQL `:5442` `harness.worktree_cards` / `harness.trace_registry` tables (zero breaking SQL DDL migration — uses existing JSONB columns).

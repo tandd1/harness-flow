@@ -313,5 +313,95 @@
     "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-37`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "34cb5da65ae05132",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: MISSING_EVIDENCE] AC `AC-SQL-CANARY-WT39` thiếu file bằng chứng tại `docs/reports/dbtest_canary_receipt_wt39.json`!",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-39/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-39/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "2a4f7e3056017884",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `evaluate_bounded` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:2871`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/doct_scanner.rs:2871`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "e4d44187b633a6b0",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `can_transition_to` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/domain.rs:122`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/domain.rs:122`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "6ef677c39cb23d36",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `parse_live_tree_digest` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/lifecycle.rs:1222`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/lifecycle.rs:1222`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "277e5c1264830728",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `save_cards` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/pg_store.rs:349`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/pg_store.rs:349`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "9c674f53003de542",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `validate_execution_contract_terminal_state` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:415`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/quality_audit.rs:415`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "b540423127a83113",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `audit_execution_contract_and_evidence` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:1499`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/quality_audit.rs:1499`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "caa34893e2c7b32f",
+    "attempt_count": 1,
+    "symptom": "[BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS] Diff touches 13 Rust source files (> 7 threshold) without `## Impact Analysis` in active PLAN.",
+    "root_cause": "Quality gate `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` failed at `crates/ (13 .rs files)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+    "lesson_candidate": "Resolve `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` (`crates/ (13 .rs files)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "934eb958cfc3fd5c",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `crates/nautilus-rust-harness/src/config.rs` is `TIER_1_SKELETON_BASELINE` (exec_lines=262, guards=0, asserts=9).",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-39",
+    "failure_signature_hash": "b86361686d3b4de2",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT39.md` footer must declare `RISKS`.",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]
