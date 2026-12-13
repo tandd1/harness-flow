@@ -7,6 +7,7 @@ status: IN_PROGRESS
 target_repo: D:\harness-flow
 target_files:
   - task_contract.json
+  - configs/gates/harness_invariants.json
   - crates/nautilus-rust-harness/src/config.rs
   - crates/nautilus-rust-harness/src/domain.rs
   - crates/nautilus-rust-harness/src/git_worktree.rs
@@ -62,7 +63,7 @@ Post-release forensic audit of `WT-39` / `NRH-1.4.13` (plus the 3 deferred non-b
 ### R6 — Fail-Closed Config Validation, `HARNESS_VAULT_ROOT` & Clean `--cicd-verify` Dispatch (`config.rs`, `vault_crypto.rs`, `main.rs`)
 1. Capture invalid `HARNESS_STATE_BACKEND` and invalid/zero `HARNESS_PG_PORT`/`HARNESS_DBTEST_*_PORT` environment overrides in `HarnessRuntimeConfig` so `config.validate()` returns `Err(...)` fail-closed.
 2. In `vault_crypto.rs::resolve_owner_public_key_and_pin` and private key resolution, honor `HARNESS_VAULT_ROOT` before falling back to `D:\vault`.
-3. Remove the dead fallback branch in `main.rs::dispatch_cicd_verify_command` and route `--cicd-verify` exclusively through `lifecycle::run_post_sign_ci`.
+3. Remove the dead fallback branch in `main.rs::dispatch_cicd_verify_command` and route `--cicd-verify` exclusively through `lifecycle::run_post_sign_ci`; update `configs/gates/harness_invariants.json` (`HARNESS-PASS2-CICD-PARITY` + `HARNESS-LIFECYCLE-CICD-EDGE`, Owner-approved Option A) to enforce the modular `main.rs -> lifecycle::run_post_sign_ci -> runtime_gates::execute_cicd_verification` call chain.
 
 ---
 

@@ -27,6 +27,7 @@
   ],
   "allowed_paths": [
     "task_contract.json",
+    "configs/**",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
@@ -44,7 +45,7 @@
     }
   ],
   "branch_name": "feat/wt40-harness-invariant-hardening",
-  "created_epoch_secs": 1797153317,
+  "created_epoch_secs": 1797154447,
   "forbidden_paths": [
     "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
   ],
@@ -66,7 +67,7 @@
   "risk_lane": "high",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797153317,
+    "epoch_secs": 1797154447,
     "selected_lane": "high"
   },
   "schema_version": "1.0.0",

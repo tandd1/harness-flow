@@ -7,6 +7,7 @@ status: IN_PROGRESS
 target_repo: D:\harness-flow
 target_files:
   - task_contract.json
+  - configs/gates/harness_invariants.json
   - crates/nautilus-rust-harness/src/config.rs
   - crates/nautilus-rust-harness/src/domain.rs
   - crates/nautilus-rust-harness/src/git_worktree.rs
@@ -43,7 +44,7 @@ updated_at: 2026-12-13
    - Enforce `workflow_jobs_ok` symmetrically across `harness-flow` and `nautilus-rust-v2` against real workflow files.
    - Fail-closed `HarnessRuntimeConfig::validate()` on invalid `HARNESS_STATE_BACKEND` and invalid/zero PG ports.
    - Honor `HARNESS_VAULT_ROOT` in `vault_crypto.rs`.
-   - Delete dead fallback in `main.rs::dispatch_cicd_verify_command`.
+   - Delete dead fallback in `main.rs::dispatch_cicd_verify_command` and align `configs/gates/harness_invariants.json` (`HARNESS-PASS2-CICD-PARITY` + `HARNESS-LIFECYCLE-CICD-EDGE`, Owner-approved Option A) with the modular `main.rs -> lifecycle.rs -> runtime_gates.rs` call chain.
 4. **Tests & Structural Guard (`tests/lifecycle_e2e_test.rs` + unit tests)**:
    - Fix `count_production_lines` in `T7` so mid-file `#[cfg(test)]` helpers do not truncate the count.
    - Add regression tests for R1–R6 (stale wire boolean projection, unsigned seal fail-closed before CI, non-ancestor amended reviewer commit, invalid config env fail-closed, `T7` accurate `quality_audit.rs` line count).
