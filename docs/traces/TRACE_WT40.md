@@ -29,8 +29,8 @@
 
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-40
-- Branch: feat/wt40-harness-invariant-hardening
-- Lifecycle: PREPARED_LESSONS_INJECTED
-- SKIPPED: `--dbtest-verify WT-40`, `--audit-quality WT-40`, `--close-prepare WT-40`, C3 Arbiter attestation (`reviewer_attestation_wt40.json`), `--owner-sign`, `--build-release-binary`, and `main` merge were not executed by this implementation subagent (handled by coordinator/Owner pipeline).
-- UNCHECKED: Live PostgreSQL `:5442` `StateStore::upsert_card` path was verified by compilation and `FileOnly` integration tests; live DB `:5442` runtime execution awaits `--dbtest-verify WT-40`.
-- RISKS: `learning_release.rs` test struct literals required adding `config_errors: Vec::new()` (covered by `crates/nautilus-rust-harness/**` in `task_contract.json`); active release binary `NRH-1.4.13` remains unchanged until explicit Owner release promotion.
+- Branch: feat/wt40-harness-invariant-hardening (merged to `main` at `7ddd007`, branch & worktree cleaned)
+- Lifecycle: CLOSED_WITH_EVIDENCE (Sealed HEAD `24e3986`, Tree `5232b9cb`, GitHub Actions Run `49094216644` 3/3 GREEN)
+- SKIPPED: `--build-release-binary` (`NRH-1.4.14` release promotion) awaits explicit separate Owner authorization per Red Line 1; active runtime remains `NRH-1.4.13`.
+- UNCHECKED: None (`--dbtest-verify WT-40` passed live PostgreSQL `:5442` check; `--close-prepare WT-40` passed 5-layer audit `VERIFIED=9/BLOCKED=0`; C3 Arbiter `pro` attested `APPROVED_WITH_DEFERRED_FINDINGS`; `--complete-seal WT-40` verified Ed25519 + remote CI + sealed to `:5442`).
+- RISKS: 2 non-blocking deferred findings recorded by C3 Arbiter in `docs/reports/reviewer_attestation_wt40.json` (`vault_crypto.rs` fallback strings when `HARNESS_VAULT_ROOT` is set without `HARNESS_VAULT_PATH`, and `runtime_gates.rs:679-687,718` workflow candidate display fallback); active release binary `NRH-1.4.13` remains unchanged until explicit Owner release promotion.

@@ -775,5 +775,39 @@
     "trace_path": "docs/traces/TRACE_WT39.md",
     "rubric_score": 100,
     "decisions_count": 6
+  },
+  {
+    "wt_id": "WT-40",
+    "worktree_dir_name": "wt40-harness-invariant-hardening",
+    "branch_name": "feat/wt40-harness-invariant-hardening",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 4,
+    "owner_signature_hash": "744f5d6950f9a8e0c97603e137e2a33d95934b63de5e12ad416f60831d23ab228aaab2efc4253a01e732a832017e62290e6fef4e641acbd61d2f5d5a3c5c2f0e",
+    "merged_main_sha": "7ddd00717361cb69500786ef76e7a3f31d612c5e",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "HARNESS_INVARIANT_HARDENING",
+    "spec_path": "docs/specs/SPEC_WT40_HARNESS_INVARIANT_HARDENING.md",
+    "plan_path": "docs/plans/PLAN_WT40_HARNESS_INVARIANT_HARDENING.md",
+    "trace_path": "docs/traces/TRACE_WT40.md",
+    "rubric_score": 100,
+    "decisions_count": 6,
+    "dbtest_proof": {
+      "tree_digest": "5232b9cb07059a47924be18e21500b66c49cad59",
+      "head_sha": "24e3986b7c01c4a7001247f05fc47cf4b3319924",
+      "verified_at": "timestamp-1797154559"
+    },
+    "ci_proof": {
+      "tree_digest": "5232b9cb07059a47924be18e21500b66c49cad59",
+      "head_sha": "24e3986b7c01c4a7001247f05fc47cf4b3319924",
+      "verified_at": "timestamp-1797155085"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "owner_signed_tree_hash": "5232b9cb07059a47924be18e21500b66c49cad59",
+    "sealed_head_sha": "24e3986b7c01c4a7001247f05fc47cf4b3319924"
   }
 ]
