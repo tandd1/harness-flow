@@ -7,6 +7,10 @@ license.workspace = true
 authors.workspace = true
 description = "Centralized Rust Harness OS Engine (NRH) managing multi-project governance, Living Doct verification, and 8-Stage Worktree Pipelines from D:\\harness-flow"
 
+[lib]
+name = "nautilus_rust_harness"
+path = "src/lib.rs"
+
 [[bin]]
 name = "nautilus-rust-harness"
 path = "src/main.rs"

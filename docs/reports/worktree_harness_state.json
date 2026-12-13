@@ -754,5 +754,26 @@
     "trace_path": "docs/traces/TRACE_WT38.md",
     "rubric_score": 100,
     "decisions_count": 5
+  },
+  {
+    "wt_id": "WT-39",
+    "worktree_dir_name": "wt39-harness-deterministic-state-engine",
+    "branch_name": "feat/wt39-harness-deterministic-state-engine",
+    "allowed_crate_prefix": "task_contract.json,Cargo.toml,crates/nautilus-rust-harness/**,docs/**,Cargo.lock",
+    "requires_db_test": true,
+    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "dbtest_verified": true,
+    "cicd_verified": false,
+    "defects_logged": 8,
+    "owner_signature_hash": "",
+    "merged_main_sha": "",
+    "project_id": "harness-flow",
+    "epoch": "epoch_02_wt21_wt40",
+    "topic": "HARNESS_DETERMINISTIC_STATE_ENGINE",
+    "spec_path": "docs/specs/SPEC_WT39_HARNESS_DETERMINISTIC_STATE_ENGINE.md",
+    "plan_path": "docs/plans/PLAN_WT39_HARNESS_DETERMINISTIC_STATE_ENGINE.md",
+    "trace_path": "",
+    "rubric_score": 100,
+    "decisions_count": 0
   }
 ]

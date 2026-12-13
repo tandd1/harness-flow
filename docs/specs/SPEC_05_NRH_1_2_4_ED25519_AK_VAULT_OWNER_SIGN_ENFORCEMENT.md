@@ -12,7 +12,7 @@
 ## 1. Bối Cảnh Kỹ Thuật & Lỗ Hổng Cần Khắc Phục (Root Cause)
 
 ### 1.1. Hiện Trạng Của Lệnh `--owner-sign` Tại `NRH-1.2.3`
-Trong [`crates/nautilus-rust-harness/src/main.rs`](file:///D:/harness-flow/crates/nautilus-rust-harness/src/main.rs#L4250-L4263):
+Trong [`crates/nautilus-rust-harness/src/main.rs`](file:///D:/harness-flow/crates/nautilus-rust-harness/src/main.rs#L1-L227):
 ```rust
 if let Some(wt_id) = get_arg_value(args, "--owner-sign") {
     let mut states = load_or_init_worktree_states(repo_root)?;

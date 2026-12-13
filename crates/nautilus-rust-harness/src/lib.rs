@@ -1,0 +1,36 @@
+//! @module: NAUTILUS_RUST_NODE
+//! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
+//! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
+//! @python_origin: (Pure-Rust)
+//! @q1_owner: Library crate spine exposing decomposed Functional Core / Imperative Shell Harness OS modules
+//! @q2_coupling: Upstream(crates/nautilus-rust-harness/src/main.rs, tests/lifecycle_e2e_test.rs) -> Downstream(config, domain, git_worktree, universal_gates, and extracted subsystem modules)
+//! @q3_bounds: Zero new external dependencies; compiler-enforced lint denies across all workspace modules
+//! @q4_test: crates/nautilus-rust-harness/src/domain.rs::test_domain_lifecycle_state_and_proof_invariants
+
+/// Archify interactive HTML architecture atlas compiler.
+pub mod archify_html_compiler;
+/// Centralized startup configuration, repository context, and storage backend resolution.
+pub mod config;
+/// Living Architecture Doct scanner, link verifier, and Markdown/HTML atlas synchronization.
+pub mod doct_scanner;
+/// Pure zero-I/O domain state machine, cryptographic proofs, and fail-closed gate evaluators.
+pub mod domain;
+/// Single Git and Worktree adapter for `--git-common-dir`, readiness guards, and merge ancestry.
+pub mod git_worktree;
+/// Runtime registry, learning loop scorecards, cross-project governance sync, and release packaging.
+pub mod learning_release;
+/// Canonical single-path Harness lifecycle state engine (`prepare`, `close-prepare`, `owner-sign`, `cicd`, `seal`, `pipeline`, `reconcile`).
+pub mod lifecycle;
+/// Single-authority PostgreSQL/FileOnly StateStore, unified PgExecutor, and card provisioning.
+pub mod pg_store;
+/// Quality audit, execution contract binding, cognitive watchdog, and C3 reviewer attestation gates.
+pub mod quality_audit;
+/// Runtime DBTest canary, CI/CD verification, and bounded SQL/runtime hygiene probes.
+pub mod runtime_gates;
+/// Domain-agnostic universal engineering quality gates and local Rust verification suite.
+pub mod universal_gates;
+/// Pure-Rust ChaCha20 AK Vault encryption and Ed25519 Owner trust-anchor verification.
+pub mod vault_crypto;
+
+pub use crate::doct_scanner::RustFileDoctRecord;
+pub use crate::git_worktree::resolve_main_root as resolve_project_main_root;

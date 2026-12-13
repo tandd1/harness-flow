@@ -26,6 +26,7 @@ unsafe_op_in_unsafe_fn = "deny"
 [workspace.lints.clippy]
 await_holding_lock = "deny"
 dbg_macro = "deny"
+let_underscore_must_use = "deny"
 todo = "deny"
 unimplemented = "deny"
 unwrap_used = "deny"
