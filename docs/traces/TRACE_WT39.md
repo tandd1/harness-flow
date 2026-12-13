@@ -59,7 +59,7 @@
 - **Plan**: `docs/plans/PLAN_WT39_HARNESS_DETERMINISTIC_STATE_ENGINE.md`
 - **Maker**: Antigravity Maker
 - **Checker**: Machine Verifiers (`fmt`, `clippy`, `cargo test`, `--sync --verify`, `--dbtest-verify`, `--audit-quality`), Independent C3 Arbiter (`pro`, `APPROVED_WITH_DEFERRED_FINDINGS`), and Owner (`\vault\sign WT-39`)
-- **SKIPPED**: `cargo build --release` and `--build-release-binary` (`NRH-1.4.13` release promotion) intentionally skipped per Red Line 1 pending separate explicit Owner authorization after `WT-39` seal and merge to `main`.
-- **UNCHECKED**: Live post-release `NRH-1.4.13` cross-repo `--reconcile-main` against `D:\nautilus-rust-v2` (`WT-61` merge SHA `226d474f8fcbf73327441bb92372ecdc16c9d768`) awaits Owner-authorized `NRH-1.4.13` release binary build; 3 non-blocking C3 Arbiter deferred cleanup items (`domain.rs:318-326`, `main.rs:72-86`/`runtime_gates.rs:776-780`, `lifecycle.rs:630-664`) deferred cleanly with zero security impact.
-- **RISKS**: Low operational risk during `WT-39` closure because active `NRH-1.4.12` binary remains untouched until explicit release promotion; `graphify-out/GRAPH_REPORT.md` index refresh should be run on `main` post-merge (`allowed_paths` excludes `graphify-out/`).
-- **Lifecycle**: `READY_FOR_OWNER_SIGN`
+- **SKIPPED**: None post-release (`NRH-1.4.13` was packaged and promoted in commit `5439086`, resolving `ESC-012`).
+- **UNCHECKED**: Live post-release `NRH-1.4.13` cross-repo `--reconcile-main` against `D:\nautilus-rust-v2` completed (`WT-61` reconciled to `226d474`); 3 non-blocking C3 Arbiter deferred cleanup items (`domain.rs:318-326`, `main.rs:72-86`/`runtime_gates.rs:776-780`, `lifecycle.rs:630-664`) carried forward into `WT-40`.
+- **RISKS**: Low operational risk; `graphify-out/` index refreshed post-release.
+- **Lifecycle**: `CLOSED_WITH_EVIDENCE` (merged `40acf76`, released `NRH-1.4.13` at `5439086`)
