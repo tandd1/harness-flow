@@ -16,7 +16,7 @@
 ### B. Integration / Harness Commands
 - Run commands using password-less DSN URIs or environment defaults already configured on the system:
   ```powershell
-  harness.cmd status --task <TASK_ID>
+  harness-rust.cmd status --task <TASK_ID>
   ```
 - The underlying libpq / psql client will automatically resolve credentials from the system's `pgpass.conf` or `PGPASSFILE` under the service account.
 
