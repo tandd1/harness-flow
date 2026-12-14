@@ -1912,6 +1912,7 @@ pub fn execute_quality_audit_with_scope(
     for mut uf in unwrap_findings {
         if ratchet_to_wt_diff && !is_loc_in_wt_diff(&uf.location) {
             uf.severity = universal_gates::FindingSeverity::Degraded;
+            uf.waiver_ticket = Some("LEGACY_PREEXISTING_OUTSIDE_WT_DIFF".to_string());
         }
         findings.push(uf);
     }
@@ -1928,12 +1929,17 @@ pub fn execute_quality_audit_with_scope(
             .strip_prefix(&repo_root_norm)
             .map(|s| s.trim_start_matches('/').to_string())
             .unwrap_or(uq_loc);
-        let sev = if ratchet_to_wt_diff && !is_loc_in_wt_diff(&rel_loc) {
-            universal_gates::FindingSeverity::Degraded
+        let (sev, waiver) = if ratchet_to_wt_diff && !is_loc_in_wt_diff(&rel_loc) {
+            (
+                universal_gates::FindingSeverity::Degraded,
+                Some("LEGACY_PREEXISTING_OUTSIDE_WT_DIFF".to_string()),
+            )
         } else {
-            universal_gates::FindingSeverity::Blocked
+            (universal_gates::FindingSeverity::Blocked, None)
         };
-        findings.push(make_finding(sev, "UNBOUNDED_QUERY_RISK", rel_loc, uq));
+        let mut finding = make_finding(sev, "UNBOUNDED_QUERY_RISK", rel_loc, uq);
+        finding.waiver_ticket = waiver;
+        findings.push(finding);
     }
     for se in &silent_error_risks {
         findings.push(make_finding(
@@ -2865,6 +2871,56 @@ mod tests {
         run_git_checked(&tmp, &["add", "."])?;
         run_git_checked(&tmp, &["commit", "-m", "init trace"])?;
         verify_candidate_diff_and_halt_gates(&tmp)?;
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_ratcheted_legacy_degraded_waiver_prevents_unverified_escalation() -> Result<()> {
+        let tmp = unique_temp_dir("qa_ratchet_waiver");
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+
+        let waived_findings = vec![
+            make_finding(
+                universal_gates::FindingSeverity::Verified,
+                "LAYER1_PRODUCTION_SAFETY_CLEAN",
+                "crates/",
+                "Clean on WT diff",
+            ),
+            universal_gates::AuditFinding {
+                severity: universal_gates::FindingSeverity::Degraded,
+                rule_id: "FAIL_OPEN_UNWRAP_OR".to_string(),
+                location: "crates/legacy/src/lib.rs:42".to_string(),
+                message: "Pre-existing legacy unwrap_or outside WT diff".to_string(),
+                waiver_ticket: Some("LEGACY_PREEXISTING_OUTSIDE_WT_DIFF".to_string()),
+            },
+        ];
+        let rep =
+            universal_gates::finalize_and_write_findings_report(&tmp, "WT-94", waived_findings)?;
+        assert_eq!(rep.terminal_verdict, "ACCEPTED_WITH_DEFERRED_FINDINGS");
+        assert_eq!(rep.blocked_count, 0);
+        assert_eq!(rep.unverified_count, 0);
+        assert_eq!(rep.degraded_count, 1);
+
+        let unwaived_findings = vec![
+            make_finding(
+                universal_gates::FindingSeverity::Verified,
+                "LAYER1_PRODUCTION_SAFETY_CLEAN",
+                "crates/",
+                "Clean",
+            ),
+            make_finding(
+                universal_gates::FindingSeverity::Degraded,
+                "FAIL_OPEN_UNWRAP_OR",
+                "crates/legacy/src/lib.rs:42",
+                "Missing waiver must still escalate to UNVERIFIED",
+            ),
+        ];
+        let rep_fail =
+            universal_gates::finalize_and_write_findings_report(&tmp, "WT-95", unwaived_findings)?;
+        assert_eq!(rep_fail.terminal_verdict, "BLOCKED");
+        assert_eq!(rep_fail.unverified_count, 1);
 
         cleanup_temp_dir(&tmp);
         Ok(())
