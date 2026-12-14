@@ -96,7 +96,7 @@ impl RepoContext {
     /// Builds a `RepoContext` for the given `repo_root` and current environment.
     pub fn from_repo_root(repo_root: PathBuf) -> Self {
         let main_root = git_worktree::resolve_main_root(&repo_root);
-        let project_id = detect_project_id(&main_root).to_string();
+        let project_id = detect_project_slug(&main_root);
         let is_harness_flow = project_id == "harness-flow";
         let is_worktree = normalize_path_key(&repo_root) != normalize_path_key(&main_root);
 
@@ -124,9 +124,7 @@ impl RepoContext {
                 }
             });
 
-        let vault_root = env_non_empty("HARNESS_VAULT_ROOT")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(default_vault_root()));
+        let vault_root = resolve_vault_root_dir();
 
         Self {
             repo_root,
@@ -283,6 +281,66 @@ pub fn detect_project_id(repo_root: &Path) -> &'static str {
     } else {
         "nautilus-rust-v2"
     }
+}
+
+/// Resolves the canonical project slug for any repository root (`HARNESS_PROJECT_ID` ->
+/// `harness-flow` -> `nautilus-rust-v2` -> sanitized directory name) without misclassifying unknown repos.
+pub fn detect_project_slug(repo_root: &Path) -> String {
+    if let Some(explicit) = env_non_empty("HARNESS_PROJECT_ID") {
+        return explicit;
+    }
+    if repo_root
+        .join("crates")
+        .join("nautilus-rust-harness")
+        .join("Cargo.toml")
+        .exists()
+    {
+        return "harness-flow".to_string();
+    }
+    let lowered = repo_root.to_string_lossy().to_ascii_lowercase();
+    if lowered.contains("harness-flow") {
+        return "harness-flow".to_string();
+    }
+    if repo_root
+        .join("crates")
+        .join("module-b-strategy-core")
+        .join("Cargo.toml")
+        .exists()
+        || lowered.contains("nautilus-rust-v2")
+    {
+        return "nautilus-rust-v2".to_string();
+    }
+    if let Some(name) = repo_root.file_name().and_then(|n| n.to_str()) {
+        let slug: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let trimmed = slug.trim_matches('-');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    "unknown-repo".to_string()
+}
+
+/// Resolves the single authoritative AK Vault root directory (`HARNESS_VAULT_ROOT` or default `D:\vault`).
+pub fn resolve_vault_root_dir() -> PathBuf {
+    env_non_empty("HARNESS_VAULT_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(default_vault_root()))
+}
+
+/// Resolves the local observability HTTP probe port (`HARNESS_OBSERVABILITY_PORT`, default `8089`, `1..=65535`).
+pub fn resolve_observability_port() -> u16 {
+    env_non_empty("HARNESS_OBSERVABILITY_PORT")
+        .and_then(|raw| parse_port_str("HARNESS_OBSERVABILITY_PORT", &raw).ok())
+        .unwrap_or(8089)
 }
 
 /// Strictly parses a `HARNESS_STATE_BACKEND` raw string (`L5_FAIL_CLOSED`).
@@ -460,5 +518,23 @@ mod tests {
         let plain = Path::new(r"D:\harness-flow");
         assert_eq!(normalize_path_key(verbatim), "d:/harness-flow");
         assert_eq!(normalize_path_key(verbatim), normalize_path_key(plain));
+    }
+
+    #[test]
+    fn test_wt49_config_project_slug_vault_root_and_observability_port() {
+        assert_eq!(
+            detect_project_slug(Path::new(r"D:\harness-flow")),
+            "harness-flow"
+        );
+        assert_eq!(
+            detect_project_slug(Path::new(r"D:\nautilus-rust-v2")),
+            "nautilus-rust-v2"
+        );
+        assert_eq!(
+            detect_project_slug(Path::new(r"C:\repos\My Custom Repo")),
+            "my-custom-repo"
+        );
+        assert!(!resolve_vault_root_dir().as_os_str().is_empty());
+        assert!(resolve_observability_port() > 0);
     }
 }

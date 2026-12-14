@@ -1,3 +1,15 @@
+---
+wt_id: WT-49
+risk_lane: high_risk
+target_files:
+  - crates/nautilus-rust-harness/src/vault_crypto.rs
+  - crates/nautilus-rust-harness/src/config.rs
+  - crates/nautilus-rust-harness/src/pg_store.rs
+  - crates/nautilus-rust-harness/src/universal_gates.rs
+  - crates/nautilus-rust-harness/src/learning_release.rs
+  - crates/nautilus-rust-harness/src/runtime_gates.rs
+---
+
 # SPEC_WT49 — Vault Crypto Hardening & Config SSOT Unification (`P5` + `L2/L4`)
 
 ## 1. Objective & Governance Scope

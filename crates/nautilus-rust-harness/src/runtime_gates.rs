@@ -1448,32 +1448,39 @@ pub fn probe_bounded_runtime_status(
     if let Err(err) = validate_bounded_sql_query(rej_sql) {
         anyhow::bail!("{err}");
     }
-    if let Ok(res) = pg.exec_docker_probe(
+    match pg.exec_docker_probe(
         &config.pg.docker_container,
         config.pg.port,
         &config.pg.database,
         rej_sql,
     ) {
-        println!(
+        Ok(res) => println!(
             "  ℹ️  [:{} rejected_signals] Recent 2h backfill evaluated_exists={res}",
             config.pg.port
-        );
+        ),
+        Err(e) => {
+            ok = false;
+            println!(
+                "  ❌ [:{} rejected_signals] Probe error: {e}",
+                config.pg.port
+            );
+        }
     }
 
-    // 5. Full-body bounded HTTP :8089 truth & fail-closed security probes (`R7.2`)
-    let probe_port = 8089u16;
+    // 5. Full-body bounded HTTP observability truth & fail-closed security probes (`R7.2`)
+    let probe_port = crate::config::resolve_observability_port();
     match send_bounded_http_request(
         probe_port,
         b"GET /api/klines?symbol=BTCUSDT&interval=1m&limit=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
     ) {
-        Ok((200, _)) => println!("  ✅ [:8089 /api/klines] HTTP 200 OK."),
+        Ok((200, _)) => println!("  ✅ [:{probe_port} /api/klines] HTTP 200 OK."),
         Ok((code, _)) => {
             ok = false;
-            println!("  ❌ [:8089 /api/klines] Unexpected HTTP status {code}.");
+            println!("  ❌ [:{probe_port} /api/klines] Unexpected HTTP status {code}.");
         }
         Err(e) => {
             ok = false;
-            println!("  ❌ [:8089 /api/klines] Probe error: {e}");
+            println!("  ❌ [:{probe_port} /api/klines] Probe error: {e}");
         }
     }
 

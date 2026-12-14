@@ -886,12 +886,26 @@ fn is_permitted_system_artifact(repo_root: &Path, rel: &str, allowed: &[String])
         let Some(vault) = lock_val.get("central_vault_path").and_then(|v| v.as_str()) else {
             return false;
         };
-        if !pin.starts_with("NRH-") || !vault.starts_with("D:/harness-flow/bin/releases/") {
+        let repo_ctx = crate::config::RepoContext::from_repo_root(repo_root.to_path_buf());
+        let expected_releases_prefix = format!(
+            "{}/",
+            repo_ctx
+                .releases_dir()
+                .to_string_lossy()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+        );
+        let vault_norm = vault.replace('\\', "/");
+        if !pin.starts_with("NRH-")
+            || !vault_norm
+                .to_ascii_lowercase()
+                .starts_with(&expected_releases_prefix.to_ascii_lowercase())
+        {
             return false;
         }
-        let reg_path = Path::new(r"D:\harness-flow\harness\config\rust_runtime_registry.json");
+        let reg_path = repo_ctx.runtime_registry_path();
         if reg_path.exists()
-            && let Ok(reg_raw) = fs::read_to_string(reg_path)
+            && let Ok(reg_raw) = fs::read_to_string(&reg_path)
             && let Ok(reg_val) = serde_json::from_str::<serde_json::Value>(&reg_raw)
         {
             let active = reg_val

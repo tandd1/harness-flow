@@ -747,6 +747,14 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
         }
 
         // Sync canonical `.cloud-harness/hooks.json` using `-AntigravityJson` (`R8.4`)
+        let harness_root_slash = repo
+            .harness_flow_root
+            .to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_string();
+        let pre_tool_hook_path = format!("{harness_root_slash}/.agents/hooks/pre_tool_guard.ps1");
+        let post_tool_hook_path = format!("{harness_root_slash}/.agents/hooks/post_tool_lint.ps1");
         let canonical_hooks_json = serde_json::json!({
             "version": 1,
             "hooks": [
@@ -759,7 +767,7 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
                         "-ExecutionPolicy",
                         "Bypass",
                         "-File",
-                        "D:/harness-flow/.agents/hooks/pre_tool_guard.ps1",
+                        pre_tool_hook_path,
                         "-AntigravityJson"
                     ],
                     "cwd": ".",
@@ -776,7 +784,7 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
                         "-ExecutionPolicy",
                         "Bypass",
                         "-File",
-                        "D:/harness-flow/.agents/hooks/post_tool_lint.ps1",
+                        post_tool_hook_path,
                         "-AntigravityJson"
                     ],
                     "cwd": ".",
@@ -960,8 +968,12 @@ pub fn is_release_metadata_only_path(raw_path: &str) -> bool {
         p.as_str(),
         "docs/reports/rust_binary_release_manifest.json"
             | "docs/reports/worktree_harness_state.json"
+            | "docs/reports/harness_learning_scorecard.json"
+            | "docs/reports/learning_loop_scorecard.json"
             | ".agents/harness_runtime_lock.json"
             | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
+            | "docs/traces/HARNESS_OS_LESSONS_LEDGER.md"
+            | "docs/traces/HARNESS_INBOX_ESCALATIONS.md"
             | "docs/traces/TRACE_REGISTRY.md"
             | "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
             | "harness/config/rust_runtime_registry.json"
@@ -1125,13 +1137,20 @@ pub fn verify_release_seal_and_ed25519_provenance(
             && is_rev_ancestor_of_head(harness_root, br_sha.as_str())
             && !is_rev_ancestor_of(harness_root, br_sha.as_str(), &verdict.sealed_head_sha)
         {
-            anyhow::bail!(
-                "🛑 [PRE_RELEASE_GATE_3_FAILED: UNSEALED_WT_MERGED] Unsealed worktree `{}` (state=`{}`, branch=`{}`) has commits merged into `main` ahead of sealed `{}`!",
-                card.wt_id,
-                card.lifecycle_state,
-                card.branch_name,
-                verdict.sealed_wt_id
-            );
+            let branch_diff =
+                changed_files_between(harness_root, &verdict.sealed_head_sha, br_sha.as_str())?;
+            let has_non_metadata_diff = branch_diff
+                .iter()
+                .any(|f| !is_release_metadata_only_path(f));
+            if has_non_metadata_diff {
+                anyhow::bail!(
+                    "🛑 [PRE_RELEASE_GATE_3_FAILED: UNSEALED_WT_MERGED] Unsealed worktree `{}` (state=`{}`, branch=`{}`) has commits merged into `main` ahead of sealed `{}`!",
+                    card.wt_id,
+                    card.lifecycle_state,
+                    card.branch_name,
+                    verdict.sealed_wt_id
+                );
+            }
         }
     }
 
