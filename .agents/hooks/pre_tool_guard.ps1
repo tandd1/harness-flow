@@ -510,7 +510,7 @@ if ((Test-WorktreeDirName -DirPath $effectiveRoot) -and ($env:HARNESS_SKIP_PREFL
             if (Test-Path -LiteralPath $pfReceipt) {
                 try {
                     $pfObj = Get-Content -LiteralPath $pfReceipt -Raw | ConvertFrom-Json
-                    if ($pfObj -and ([string]$pfObj.status -eq "PASS")) {
+                    if ($pfObj -and ([string]$pfObj.status -eq "PASS") -and ([string]$pfObj.wt_id).Equals($wtTaskId, [System.StringComparison]::OrdinalIgnoreCase)) {
                         $pfPassed = $true
                     }
                 } catch {

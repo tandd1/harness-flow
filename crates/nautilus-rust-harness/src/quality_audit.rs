@@ -607,6 +607,24 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
             continue;
         }
         let is_test_path = file.starts_with("tests/") || file.contains("/tests/");
+        let base_prod_lines: std::collections::BTreeSet<usize> = if is_test_path {
+            std::collections::BTreeSet::new()
+        } else {
+            Command::new("git")
+                .current_dir(repo_root)
+                .args(["show", &format!("{base_ref}:{file}")])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| String::from_utf8(o.stdout).ok())
+                .map(|src| {
+                    crate::semantic_gates::extract_production_code_lines(&src)
+                        .into_iter()
+                        .map(|(ln, _, _)| ln)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         for diff_args in [
             vec!["diff", "-U0", &base_range, "--", file.as_str()],
             vec!["diff", "-U0", "HEAD", "--", file.as_str()],
@@ -617,30 +635,48 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                 .output()
             {
                 let mut current_line_is_inline_test = is_test_path;
+                let mut old_line_cursor: usize = 0;
                 for line in String::from_utf8_lossy(&diff.stdout).lines() {
-                    if line.starts_with("@@ ") && !is_test_path {
-                        current_line_is_inline_test =
-                            line.contains("mod tests") || line.contains("fn test_");
+                    if let Some(after_at) = line.strip_prefix("@@ -") {
+                        let old_start = after_at
+                            .split(|c: char| !c.is_ascii_digit())
+                            .next()
+                            .and_then(|s| s.parse::<usize>().ok())
+                            .unwrap_or(0);
+                        old_line_cursor = old_start;
+                        if !is_test_path {
+                            current_line_is_inline_test = line.contains("mod tests")
+                                || line.contains("fn test_")
+                                || (!base_prod_lines.is_empty()
+                                    && old_start > 0
+                                    && !base_prod_lines.contains(&old_start));
+                        }
+                        continue;
                     }
-                    if current_line_is_inline_test
-                        && line.starts_with('-')
-                        && !line.starts_with("---")
-                    {
-                        let content = line[1..].trim();
-                        if content.contains("assert!(")
-                            || content.contains("assert_eq!(")
-                            || content.contains("assert_ne!(")
-                        {
-                            check_halt_and_exit(
-                                "RED LINE 2 - TEST MUTATION DETECTED",
-                                &[
-                                    format!(
-                                        "File `{file}` mutated existing test assertion: `{content}`"
-                                    ),
-                                    "Pre-existing tests are ground truth invariants. Never weaken assertions."
-                                        .to_string(),
-                                ],
-                            );
+                    if line.starts_with('-') && !line.starts_with("---") {
+                        let in_cfg_test = current_line_is_inline_test
+                            || (!is_test_path
+                                && !base_prod_lines.is_empty()
+                                && old_line_cursor > 0
+                                && !base_prod_lines.contains(&old_line_cursor));
+                        old_line_cursor = old_line_cursor.saturating_add(1);
+                        if in_cfg_test {
+                            let content = line[1..].trim();
+                            if content.contains("assert!(")
+                                || content.contains("assert_eq!(")
+                                || content.contains("assert_ne!(")
+                            {
+                                check_halt_and_exit(
+                                    "RED LINE 2 - TEST MUTATION DETECTED",
+                                    &[
+                                        format!(
+                                            "File `{file}` mutated existing test assertion: `{content}`"
+                                        ),
+                                        "Pre-existing tests are ground truth invariants. Never weaken assertions."
+                                            .to_string(),
+                                    ],
+                                );
+                            }
                         }
                     }
                 }

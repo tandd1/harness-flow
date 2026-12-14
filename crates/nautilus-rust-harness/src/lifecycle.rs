@@ -584,11 +584,22 @@ pub fn run_pre_sign_audit(
         .join("docs")
         .join("reports")
         .join(format!("preflight_receipt_{wt_slug_pf}.json"));
+    let pf_receipt_exists = pf_receipt_path.is_file();
     let pf_receipt_pass = fs::read_to_string(&pf_receipt_path)
         .ok()
         .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
-        .is_some_and(|v| v.get("status").and_then(|s| s.as_str()) == Some("PASS"));
-    if target_git_dir.join("task_contract.json").is_file()
+        .is_some_and(|v| {
+            v.get("status").and_then(|s| s.as_str()) == Some("PASS")
+                && v.get("wt_id")
+                    .and_then(|w| w.as_str())
+                    .is_some_and(|w| w.eq_ignore_ascii_case(wt_id))
+        });
+    if pf_receipt_exists && !pf_receipt_pass {
+        audit_errors.push(format!(
+            "[PREFLIGHT_FAILED_OR_INCOMPLETE] `{}` exists but status != PASS for `{wt_id}`; resolve Pre-Flight failures before `--close-prepare`.",
+            pf_receipt_path.display()
+        ));
+    } else if target_git_dir.join("task_contract.json").is_file()
         && !pf_receipt_pass
         && cards[card_idx].preflight_spec_hash.is_none()
     {
@@ -1298,15 +1309,21 @@ pub fn try_handle_fast_cli_command(
     if let Some(wt_id) = get_arg_value(args, "--audit-quality") {
         let cards = store.load_cards().unwrap_or_default();
         let card_opt = cards.iter().find(|c| c.wt_id == wt_id);
-        let (audit_root, wt_dir_name) = if let Some(card) = card_opt {
+        let (audit_root, wt_dir_name, allowed_prefix) = if let Some(card) = card_opt {
             (
                 resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name),
                 card.worktree_dir_name.clone(),
+                card.allowed_crate_prefix.clone(),
             )
         } else {
-            (config.repo.repo_root.clone(), String::new())
+            (
+                config.repo.repo_root.clone(),
+                String::new(),
+                "crates/**".to_string(),
+            )
         };
-        let mut ok = execute_quality_audit_with_scope(&audit_root, &wt_id, &[], None)?;
+        let req_tests = collect_required_tests_for_prefix(&audit_root, &allowed_prefix);
+        let mut ok = execute_quality_audit_with_scope(&audit_root, &wt_id, &req_tests, None)?;
         let mut rev_errs = Vec::new();
         let rev_status =
             audit_reviewer_attestation_gate(&audit_root, &wt_id, &wt_dir_name, &mut rev_errs)?;
@@ -1333,6 +1350,62 @@ pub fn try_handle_fast_cli_command(
     }
 
     Ok(false)
+}
+
+/// Collects protecting `@q4_test` function targets across Rust files matching `allowed_crate_prefix` (`R2.5`).
+fn collect_required_tests_for_prefix(repo_root: &Path, allowed_crate_prefix: &str) -> Vec<String> {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.is_dir() {
+        return Vec::new();
+    }
+    let mut rs_files = Vec::new();
+    collect_rs_files_under(&crates_dir, &mut rs_files);
+    let prefixes: Vec<&str> = allowed_crate_prefix.split(',').collect();
+    let mut req_tests = Vec::new();
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("/tests/")
+            || rel.ends_with("/lib.rs")
+            || rel.ends_with("/build.rs")
+            || rel.ends_with("arch_doc_sync.rs")
+            || !prefixes.iter().any(|p| matches_allowed_prefix(&rel, p))
+        {
+            continue;
+        }
+        if let Ok(content) = fs::read_to_string(&path) {
+            for line in content.lines().take(25) {
+                if let Some(rest) = line.strip_prefix("//! @q4_test:")
+                    && let Some(test_fn) = rest.trim().split("::").nth(1)
+                {
+                    let name = test_fn.split_whitespace().next().unwrap_or(test_fn).trim();
+                    if !name.is_empty() {
+                        req_tests.push(name.to_string());
+                    }
+                }
+            }
+        }
+    }
+    req_tests.sort();
+    req_tests.dedup();
+    req_tests
+}
+
+fn collect_rs_files_under(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_rs_files_under(&p, out);
+        } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(p);
+        }
+    }
 }
 
 /// Prints the deterministic Worktree status matrix loaded directly from `StateStore`.

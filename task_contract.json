@@ -14,7 +14,7 @@
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
-      "verification_command": "cargo run --bin arch_doc_sync -- --sync --verify"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
       "ac_id": "AC-SQL-CANARY-WT41",
@@ -49,15 +49,15 @@
     }
   ],
   "branch_name": "feat/wt41-zero-defect-preflight-and-semantic-gates",
-  "created_epoch_secs": 1797239609,
+  "created_epoch_secs": 1797240025,
   "forbidden_paths": [
-    "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
+    "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": ""
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-41 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
+  "plan_path": ".worktrees/wt41-zero-defect-preflight-and-semantic-gates/docs/plans/PLAN_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -68,14 +68,15 @@
     "session_handovers"
   ],
   "requires_db_test": true,
+  "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797239609,
+    "epoch_secs": 1797240025,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
+  "spec_path": ".worktrees/wt41-zero-defect-preflight-and-semantic-gates/docs/specs/SPEC_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
   "status": "PREPARED_AUTO_CONTRACT",
   "task_id": "WT-41",
   "work_package_id": "WT-41",
