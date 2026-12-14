@@ -60,7 +60,7 @@ Immediately **HALT** and consult Owner with a structured Friction Log on any of:
 Use only:
 
 ```powershell
-harness-cli <command> ...
+D:\harness-flow\harness-rust.cmd <command> ...
 ```
 
 Do not invoke `nautilus-harness-runtime.exe` directly, nor source modules, migration scripts, retired wrappers, or scratch scripts directly during normal task execution.
