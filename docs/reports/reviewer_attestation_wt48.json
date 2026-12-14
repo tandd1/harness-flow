@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-48",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "e5ea0aa71f9ba51ec6fb1dce4bd2df9573e4a190",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "findings_summary": "Delta review 6380e81..e5ea0aa confirms clean merge of main (WT-47 / NRH-1.5.6) into WT-48 plus --sync --verify docs refresh, preserving WT-48 task_contract.json and both test_wt47_gate3_release_metadata_allowlist_and_merge_seal_verifier and test_wt48_additive_ledger_sync_uses_harness_ledger_and_never_clobbers_main. All 29 paths stay strictly within allowed_paths with 92/92 workspace tests, clippy, fmt, --sync --verify, and --dbtest-verify passing.",
+  "attested_at": "2026-12-14T22:06:14+07:00"
+}

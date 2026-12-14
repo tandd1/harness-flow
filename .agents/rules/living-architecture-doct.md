@@ -35,7 +35,7 @@ Run `D:\harness-flow\harness-rust.cmd --sync --verify` post-edit to resolve `[MI
 | 4. Database / SQL | `psql` metadata + read-back check (`:5442`/`:5443`) | Clean schema & read-back |
 | 5. Dashboard / UI | Zero-slop HTML render test + `:8089` verification | 0 stub/mock slop, valid DOM |
 | 6. Architecture / Config | `harness-rust.cmd --sync --verify` | 0 broken links, 0 taxonomy violations |
-| 7. Governance / Rules | Always-On `<= 8,000` tokens, Skills `<= 150` lines | Self-audit PASS |
+| 7. Governance / Rules | Always-On `<= 6,500` tokens, Skills `<= 150` lines | Self-audit PASS |
 
 ## 4. Progressive Disclosure (`G-1..G-6`)
 - `G-1`: `task_contract.json`, CodeGraph/Graphify | `G-2/G-3`: `SPEC`/`PLAN`, atlas status, outlines | `G-4`: `allowed_paths` files only | `G-5`: tests + `clippy` + `--sync --verify` | `G-6`: `TRACE_WT*.md`, `--audit-quality`, `--close-prepare`.

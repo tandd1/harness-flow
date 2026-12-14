@@ -3,8 +3,8 @@
 //! @icd_layers: L1_AST, L2_CONTAINER_ENV, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: scripts/architecture_guard.py
 //! @q1_owner: Bộ biên dịch Đồ họa Vector Tương tác chuẩn Archify v3.2.0 Evidence Console (?theme=dark&present=1, Live Comet Signal-Flow, Orthogonal SVG Routing, Semantic Passport, Route Probe, Semantic Radar) & Đối chiếu Kiến trúc Tự động sau mỗi Phase/Task
-//! @q2_coupling: Upstream(main.rs::run_sync_and_verify) -> Downstream(docs/reports/living_architecture_interactive.html, docs/reports/living_architecture_6pillars.html, docs/reports/living_architecture_dataflow.html, docs/reports/living_architecture_snapshot_prev.json)
-//! @q3_bounds: 100% Pure-Rust, 0 Node.js runtime dependency, 0 AI-Slop card grids, समय biên dịch < 30ms; lỗi ghi file -> trả về Result::Err tường minh (Fail-Closed)
+//! @q2_coupling: Upstream(doct_scanner.rs::run_doct_sync_and_verify) -> Downstream(docs/reports/living_architecture_interactive.html, docs/reports/living_architecture_6pillars.html, docs/reports/living_architecture_dataflow.html, docs/reports/living_architecture_snapshot_prev.json)
+//! @q3_bounds: 100% Pure-Rust, 0 Node.js runtime dependency, 0 AI-Slop card grids, thời gian biên dịch < 30ms; lỗi ghi file -> trả về Result::Err tường minh (Fail-Closed)
 //! @q4_test: crates/nautilus-rust-harness/src/archify_html_compiler.rs::test_archify_delta_and_html_compiler
 
 use crate::RustFileDoctRecord;

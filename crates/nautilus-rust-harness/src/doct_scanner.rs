@@ -1995,7 +1995,7 @@ fn audit_context_and_skill_taxonomy(
     repo_ctx: &RepoContext,
     directives: &mut Vec<String>,
 ) -> Result<(usize, usize, usize, String)> {
-    const MAX_ALWAYS_ON_TOKENS: usize = 8000;
+    const MAX_ALWAYS_ON_TOKENS: usize = 6500;
     const MAX_CRATE_RULE_BYTES: usize = 4000;
     const MAX_SKILL_LINES: usize = 150;
 

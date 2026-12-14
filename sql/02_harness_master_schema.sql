@@ -27,6 +27,18 @@ CREATE TABLE IF NOT EXISTS harness.lessons_learned (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Idempotent SSOT column alignment for databases bootstrapped from legacy 01_harness_os_services_live_schema.sql
+ALTER TABLE harness.lessons_learned
+    ADD COLUMN IF NOT EXISTS domain VARCHAR(20) NOT NULL DEFAULT 'ENGINEERING',
+    ADD COLUMN IF NOT EXISTS project_id VARCHAR(32) NOT NULL DEFAULT 'shared',
+    ADD COLUMN IF NOT EXISTS summary TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS rule_text TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS lesson_tier VARCHAR(24) NOT NULL DEFAULT 'TIER_A_HARDENED',
+    ADD COLUMN IF NOT EXISTS superseded_by VARCHAR(32),
+    ADD COLUMN IF NOT EXISTS deprecation_reason TEXT,
+    ADD COLUMN IF NOT EXISTS effectiveness_score DOUBLE PRECISION NOT NULL DEFAULT 1.0,
+    ADD COLUMN IF NOT EXISTS hit_count INTEGER NOT NULL DEFAULT 1;
+
 CREATE INDEX IF NOT EXISTS idx_harness_lessons_jit 
 ON harness.lessons_learned (project_id, domain, validity_state, effectiveness_score DESC);
 
@@ -246,7 +258,7 @@ CREATE TABLE IF NOT EXISTS harness.task_execution_ledger (
     project_id              VARCHAR(32) NOT NULL CHECK (project_id IN ('harness-flow', 'nautilus-rust-v2', 'shared')),
     wt_id                   VARCHAR(32),
     task_title              VARCHAR(255) NOT NULL,
-    risk_lane               VARCHAR(24) NOT NULL DEFAULT 'normal',
+    risk_lane               VARCHAR(24) NOT NULL DEFAULT 'standard',
     objective               TEXT NOT NULL,
     lifecycle_state         VARCHAR(64) NOT NULL,
     commit_sha              VARCHAR(40),

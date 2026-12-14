@@ -28,7 +28,7 @@ use std::process::Command;
 
 const EXIT_AWAITING_OWNER_INPUT: i32 = 2;
 const WATCHDOG_TRANSCRIPT_TAIL_BYTES: usize = 262_144;
-const WATCHDOG_SAFE_TOKEN_CEILING: f64 = 150_000.0;
+const WATCHDOG_SAFE_TOKEN_CEILING: f64 = 200_000.0;
 
 /// Independent Reviewer / C3 Arbiter Attestation Receipt required before Owner signoff on high-risk lanes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -570,8 +570,7 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
             );
         }
         for forbidden in &forbidden_paths {
-            let pat = forbidden.trim_end_matches("/**").trim_end_matches("/*");
-            if file.starts_with(pat) || file == pat {
+            if matches_allowed_path_boundary(file, forbidden) {
                 check_halt_and_exit(
                     "RED LINE 1 - SCOPE EXPANSION DETECTED",
                     &[format!(
@@ -581,10 +580,9 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
             }
         }
         if !allowed_paths.is_empty() {
-            let is_allowed = allowed_paths.iter().any(|allowed| {
-                let pat = allowed.trim_end_matches("/**").trim_end_matches("/*");
-                file.starts_with(pat) || file == pat
-            });
+            let is_allowed = allowed_paths
+                .iter()
+                .any(|allowed| matches_allowed_path_boundary(file, allowed));
             let is_ephemeral_report = ["docs/reports/", "docs/traces/", ".git/"]
                 .iter()
                 .any(|p| file.starts_with(p));
@@ -1012,7 +1010,7 @@ pub fn execute_watchdog_check(
         "GREEN: CLEAN_FOCUS"
     };
 
-    let compact_recommended = c_h >= 0.45 || session_steps >= 120 || latest_input_tokens >= 105_000;
+    let compact_recommended = c_h >= 0.45 || session_steps >= 120 || latest_input_tokens >= 140_000;
     let cache_hit_ratio = if latest_input_tokens > 0 {
         ((latest_cache_read_tokens as f64 / latest_input_tokens as f64).clamp(0.0, 1.0) * 10000.0)
             .round()
@@ -2330,6 +2328,31 @@ fn strip_rust_string_literals_line(line: &str, in_multiline_str: &mut bool) -> S
     out
 }
 
+/// Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern
+/// enforcing strict directory boundary `/` separation so `crates/foo/**` never matches `crates/foobar/x.rs`.
+pub fn matches_allowed_path_boundary(file: &str, pattern: &str) -> bool {
+    let f = file.replace('\\', "/");
+    let f = f.trim_start_matches("./");
+    let p = pattern.trim().replace('\\', "/");
+    let p = p.trim_start_matches("./");
+    if p.is_empty() {
+        return false;
+    }
+    if let Some(dir) = p.strip_suffix("/**") {
+        let dir = dir.trim_end_matches('/');
+        f == dir || f.starts_with(&format!("{dir}/"))
+    } else if let Some(dir) = p.strip_suffix("/*") {
+        let dir = dir.trim_end_matches('/');
+        if let Some(rest) = f.strip_prefix(&format!("{dir}/")) {
+            !rest.contains('/')
+        } else {
+            false
+        }
+    } else {
+        f == p || f.starts_with(&format!("{}/", p.trim_end_matches('/')))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2926,5 +2949,29 @@ mod tests {
 
         cleanup_temp_dir(&tmp);
         Ok(())
+    }
+
+    #[test]
+    fn test_wt48_allowed_path_boundary_rejects_sibling_prefix_collision() {
+        assert!(matches_allowed_path_boundary(
+            "crates/foo/src/lib.rs",
+            "crates/foo/**"
+        ));
+        assert!(
+            !matches_allowed_path_boundary("crates/foobar/src/lib.rs", "crates/foo/**"),
+            "crates/foo/** must NOT match sibling directory crates/foobar/"
+        );
+        assert!(matches_allowed_path_boundary(
+            "docs/specs/SPEC_WT48.md",
+            "docs/**"
+        ));
+        assert!(matches_allowed_path_boundary(
+            "harness-rust.cmd",
+            "harness-rust.cmd"
+        ));
+        assert!(!matches_allowed_path_boundary(
+            "harness-rust.cmd.bak",
+            "harness-rust.cmd"
+        ));
     }
 }

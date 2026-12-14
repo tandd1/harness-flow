@@ -27,8 +27,8 @@ use crate::learning_release::{
 use crate::pg_store::{
     StateStore, build_sync_defect_registry_sql, discover_and_create_worktree_card,
     ensure_or_create_trace_template, extract_yaml_target_files_from_spec, find_spec_and_plan_paths,
-    load_defect_registry, normalize_wt_id_parts, provision_worktree_contract_and_git_dir,
-    save_defect_registry,
+    normalize_wt_id_parts, provision_worktree_contract_and_git_dir, save_defect_registry,
+    try_load_defect_registry,
 };
 use crate::quality_audit::{
     DefectAuditScope, FileMaturityProjection, SettledStateCard, audit_reviewer_attestation_gate,
@@ -198,11 +198,10 @@ pub fn run_prepare_wt(
         eprintln!("⚠️ [PREPARE_WT] Unable to create trace template for `{wt_id}`: {err}");
     }
 
-    if cards[idx]
-        .parsed_lifecycle_state()
-        .unwrap_or(LifecycleState::Uninitialized)
-        == LifecycleState::Uninitialized
-    {
+    let parsed_state = cards[idx].parsed_lifecycle_state().map_err(|e| {
+        anyhow::anyhow!("[CORRUPT_LIFECYCLE_STATE] `{wt_id}` has invalid lifecycle_state: {e}")
+    })?;
+    if parsed_state == LifecycleState::Uninitialized {
         cards[idx].lifecycle_state = LifecycleState::PreparedLessonsInjected.as_str().to_string();
     }
     cards[idx].refresh_derived_booleans(None);
@@ -976,21 +975,6 @@ pub fn run_complete_seal(
     if cards[card_idx].merged_main_sha.trim().is_empty() {
         cards[card_idx].merged_main_sha = "SEALED_AND_READY_FOR_FF_MERGE".to_string();
     }
-    store.upsert_card(&cards[card_idx])?;
-
-    let new_lessons = match sync_lessons_and_handover_from_trace(
-        config,
-        wt_id,
-        verified_tier3_files,
-        cards[card_idx].defects_logged,
-        c_h_score,
-    ) {
-        Ok(cnt) => cnt,
-        Err(err) => {
-            eprintln!("⚠️ [SEAL_HANDOVER_WARN] Unable to sync lessons for `{wt_id}`: {err}");
-            0
-        }
-    };
 
     let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
     let card_settled = SettledStateCard {
@@ -1012,19 +996,44 @@ pub fn run_complete_seal(
         serde_json::to_string_pretty(&card_settled)?,
     )?;
 
-    let all_defects = load_defect_registry(&target_git_dir);
+    let mut all_defects = try_load_defect_registry(&target_git_dir)?;
+    if target_git_dir != config.repo.main_root {
+        let main_defects = try_load_defect_registry(&config.repo.main_root)?;
+        for d in main_defects {
+            if !all_defects.iter().any(|existing| {
+                existing.wt_id == d.wt_id
+                    && existing.failure_signature_hash == d.failure_signature_hash
+            }) {
+                all_defects.push(d);
+            }
+        }
+    }
     let wt_defects: Vec<DefectRegistryEntry> = all_defects
         .into_iter()
         .filter(|d| d.wt_id == wt_id)
         .collect();
-    if let Err(err) = store.sync_closed_worktree_ledgers(
+
+    store.upsert_card(&cards[card_idx])?;
+    store.sync_closed_worktree_ledgers(
         &cards[card_idx],
         verified_tier3_files,
         c_h_score,
         &wt_defects,
+    )?;
+
+    let new_lessons = match sync_lessons_and_handover_from_trace(
+        config,
+        wt_id,
+        verified_tier3_files,
+        cards[card_idx].defects_logged,
+        c_h_score,
     ) {
-        eprintln!("⚠️ [SEAL_LEDGER_WARN] Non-fatal closed ledger sync warning: {err}");
-    }
+        Ok(cnt) => cnt,
+        Err(err) => {
+            eprintln!("⚠️ [SEAL_HANDOVER_WARN] Unable to sync lessons for `{wt_id}`: {err}");
+            0
+        }
+    };
 
     println!("================================================================================");
     println!("✅ [COMPLETE & SEALED] {wt_id} is now CLOSED_WITH_EVIDENCE!");
@@ -1078,11 +1087,12 @@ pub fn run_pipeline(
     args: &[String],
 ) -> Result<()> {
     let cards = store.load_cards()?;
-    let current_state = cards
-        .iter()
-        .find(|c| c.wt_id == wt_id)
-        .and_then(|c| c.parsed_lifecycle_state().ok())
-        .unwrap_or(LifecycleState::Uninitialized);
+    let current_state = match cards.iter().find(|c| c.wt_id == wt_id) {
+        Some(card) => card.parsed_lifecycle_state().map_err(|e| {
+            anyhow::anyhow!("[CORRUPT_LIFECYCLE_STATE] `{wt_id}` has invalid lifecycle_state: {e}")
+        })?,
+        None => LifecycleState::Uninitialized,
+    };
 
     println!("================================================================================");
     println!(
@@ -1315,7 +1325,7 @@ pub fn try_handle_fast_cli_command(
     }
 
     if let Some(wt_id) = get_arg_value(args, "--audit-quality") {
-        let cards = store.load_cards().unwrap_or_default();
+        let cards = store.load_cards()?;
         let card_opt = cards.iter().find(|c| c.wt_id == wt_id);
         let (audit_root, wt_dir_name, allowed_prefix) = if let Some(card) = card_opt {
             (
@@ -1463,7 +1473,17 @@ fn handle_log_defect(
 
     let sig_input = format!("{wt_id}|{symptom}|{root_cause}");
     let sig_hash = compute_fnv1a64_hex(sig_input.as_bytes());
-    let mut entries = load_defect_registry(&config.repo.repo_root);
+    let defect_root = store
+        .load_cards()
+        .ok()
+        .and_then(|cards| {
+            cards
+                .into_iter()
+                .find(|c| c.wt_id == wt_id)
+                .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
+        })
+        .unwrap_or_else(|| config.repo.repo_root.clone());
+    let mut entries = try_load_defect_registry(&defect_root)?;
     let updated_entry = if let Some(existing) = entries
         .iter_mut()
         .find(|e| e.wt_id == wt_id && e.failure_signature_hash == sig_hash)
@@ -1485,7 +1505,7 @@ fn handle_log_defect(
         entries.push(entry.clone());
         entry
     };
-    save_defect_registry(&config.repo.repo_root, &entries)?;
+    save_defect_registry(&defect_root, &entries)?;
 
     if config.state_backend == crate::config::StateBackend::Postgres {
         let sql = build_sync_defect_registry_sql(&config.repo.project_id, &updated_entry);
@@ -1628,7 +1648,13 @@ fn audit_trace_honesty_for_worktree(
     wt_id: &str,
     audit_errors: &mut Vec<String>,
 ) {
-    let defects_pre = load_defect_registry(target_git_dir);
+    let defects_pre = match try_load_defect_registry(target_git_dir) {
+        Ok(d) => d,
+        Err(err) => {
+            audit_errors.push(format!("[DEFECT_REGISTRY_CORRUPT] {err}"));
+            return;
+        }
+    };
     let wt_defects_count_pre = defects_pre.iter().filter(|d| d.wt_id == wt_id).count();
     let (_, _, wt_slug_lower) = normalize_wt_id_parts(wt_id);
     let findings_path = target_git_dir
@@ -1644,24 +1670,49 @@ fn audit_trace_honesty_for_worktree(
     } else {
         fallback_path
     };
-    if chosen.exists()
-        && let Ok(f_raw) = fs::read_to_string(&chosen)
-        && let Ok(f_rep) = serde_json::from_str::<universal_gates::AuditFindingsReport>(&f_raw)
-    {
+    if chosen.exists() {
+        let f_raw = match fs::read_to_string(&chosen) {
+            Ok(raw) => raw,
+            Err(err) => {
+                audit_errors.push(format!(
+                    "[AUDIT_FINDINGS_UNREADABLE] Failed reading `{}`: {err}",
+                    chosen.display()
+                ));
+                return;
+            }
+        };
+        let f_rep = match serde_json::from_str::<universal_gates::AuditFindingsReport>(&f_raw) {
+            Ok(rep) => rep,
+            Err(err) => {
+                audit_errors.push(format!(
+                    "[AUDIT_FINDINGS_CORRUPT] Invalid JSON in `{}`: {err}",
+                    chosen.display()
+                ));
+                return;
+            }
+        };
         let wt_slug_trace = wt_id.replace('-', "");
         let trace_file_name = format!("TRACE_{wt_slug_trace}.md");
         let trace_path = target_git_dir
             .join("docs")
             .join("traces")
             .join(&trace_file_name);
-        if let Ok(trace_text) = fs::read_to_string(&trace_path) {
-            universal_gates::audit_trace_honesty(
-                &trace_file_name,
-                &trace_text,
-                wt_defects_count_pre,
-                &f_rep,
-                audit_errors,
-            );
+        match fs::read_to_string(&trace_path) {
+            Ok(trace_text) => {
+                universal_gates::audit_trace_honesty(
+                    &trace_file_name,
+                    &trace_text,
+                    wt_defects_count_pre,
+                    &f_rep,
+                    audit_errors,
+                );
+            }
+            Err(err) => {
+                audit_errors.push(format!(
+                    "[TRACE_FILE_UNREADABLE] Failed reading `{}` for trace honesty check: {err}",
+                    trace_path.display()
+                ));
+            }
         }
     }
 }

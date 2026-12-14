@@ -355,11 +355,17 @@ fn env_port_checked(key: &str, default_port: u16, errors: &mut Vec<String>) -> u
 
 fn normalize_path_key(path: &Path) -> String {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-    canonical
-        .to_string_lossy()
-        .replace('\\', "/")
-        .trim_end_matches('/')
-        .to_ascii_lowercase()
+    let normalized = canonical.to_string_lossy().replace('\\', "/");
+    let stripped = normalized
+        .strip_prefix("//?/UNC/")
+        .map(|rest| format!("//{rest}"))
+        .unwrap_or_else(|| {
+            normalized
+                .strip_prefix("//?/")
+                .unwrap_or(&normalized)
+                .to_string()
+        });
+    stripped.trim_end_matches('/').to_ascii_lowercase()
 }
 
 fn default_harness_flow_root() -> &'static str {
@@ -446,5 +452,13 @@ mod tests {
         }
         let err_backend = cfg.validate().err().unwrap_or_default();
         assert!(err_backend.contains("HARNESS_STATE_BACKEND"));
+    }
+
+    #[test]
+    fn test_wt48_normalize_path_key_strips_windows_verbatim_prefix() {
+        let verbatim = Path::new(r"\\?\D:\harness-flow\");
+        let plain = Path::new(r"D:\harness-flow");
+        assert_eq!(normalize_path_key(verbatim), "d:/harness-flow");
+        assert_eq!(normalize_path_key(verbatim), normalize_path_key(plain));
     }
 }

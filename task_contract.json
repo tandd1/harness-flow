@@ -1,33 +1,40 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT47",
-      "description": "Maintain DO-178C 6-section execution trace for WT-47",
-      "evidence_path": "docs/traces/TRACE_WT47.md",
+      "ac_id": "AC-TRACE-WT48",
+      "description": "Maintain DO-178C 6-section execution trace for WT-48",
+      "evidence_path": "docs/traces/TRACE_WT48.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT47.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-47"
+      "target_file": "docs/traces/TRACE_WT48.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-48"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT47",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-47",
+      "ac_id": "AC-DOCT-SSOT-WT48",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-48",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT47",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-47",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt47.json",
+      "ac_id": "AC-SQL-CANARY-WT48",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-48",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt48.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-47"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-48"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    ".githooks/pre-merge-commit",
+    ".agents/hooks/pre_tool_guard.ps1",
+    ".agents/rules/living-architecture-doct.md",
+    ".agents/rules/token-efficiency.md",
+    "harness-rust.cmd",
+    "configs/**",
+    "harness/config/repository_harness_core.yaml",
+    "scripts/sync_harness_to_target.py",
+    "sql/**",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
@@ -36,24 +43,24 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT47",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-47",
-      "evidence_path": "docs/reports/audit_findings_wt47.json",
+      "ac_id": "AC-BEHAVIOR-WT48",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-48",
+      "evidence_path": "docs/reports/audit_findings_wt48.json",
       "evidence_sha256": null,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt47-release-seal-provenance-gate",
-  "created_epoch_secs": 1797256621,
+  "branch_name": "feat/wt48-ssot-hardening-and-l3-l5-parity",
+  "created_epoch_secs": 1797258424,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-47 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-48 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT47_RELEASE_SEAL_PROVENANCE_GATE.md",
+  "plan_path": "docs/plans/PLAN_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -67,15 +74,15 @@
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
-    "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1797256621,
+    "approved_by": "owner_via_prepare_wt",
+    "epoch_secs": 1797258424,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT47_RELEASE_SEAL_PROVENANCE_GATE.md",
+  "spec_path": "docs/specs/SPEC_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-47",
-  "work_package_id": "WT-47",
-  "worktree": "wt47-release-seal-provenance-gate",
+  "task_id": "WT-48",
+  "work_package_id": "WT-48",
+  "worktree": "wt48-ssot-hardening-and-l3-l5-parity",
   "wt_kind": "feature"
 }

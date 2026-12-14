@@ -259,8 +259,14 @@ impl PgExecutor {
         batch_sql: &str,
     ) -> bool {
         let port_str = port.to_string();
-        if port == 5442 || port == 5443 {
-            let docker_res = Command::new("docker")
+        let mut last_err = String::new();
+        if !docker_container.trim().is_empty()
+            && (port == self.cfg.port
+                || port == self.cfg.dbtest_trading_port
+                || port == 5442
+                || port == 5443)
+        {
+            match Command::new("docker")
                 .args([
                     "exec",
                     "-i",
@@ -277,12 +283,23 @@ impl PgExecutor {
                     "-c",
                     batch_sql,
                 ])
-                .output();
-            if let Ok(out) = docker_res
-                && out.status.success()
-                && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK")
+                .output()
             {
-                return true;
+                Ok(out) => {
+                    if out.status.success()
+                        && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK")
+                    {
+                        return true;
+                    }
+                    last_err = format!(
+                        "docker exec psql failed (exit={:?}): {}",
+                        out.status.code(),
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    );
+                }
+                Err(err) => {
+                    last_err = format!("docker exec spawn failed: {err}");
+                }
             }
         }
 
@@ -301,14 +318,34 @@ impl PgExecutor {
             "-c",
             batch_sql,
         ]);
-        if let Ok(pwd) = Self::resolve_pgpassword() {
-            cmd.env("PGPASSWORD", pwd);
+        match Self::resolve_pgpassword() {
+            Ok(pwd) => {
+                cmd.env("PGPASSWORD", pwd);
+            }
+            Err(err) => {
+                if !last_err.is_empty() {
+                    last_err.push_str("; ");
+                }
+                last_err.push_str(&format!("PGPASSWORD unavailable: {err}"));
+            }
         }
-        if let Ok(out) = cmd.output()
-            && out.status.success()
-            && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK")
-        {
-            return true;
+        match cmd.output() {
+            Ok(out) => {
+                if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("ROLLBACK")
+                {
+                    return true;
+                }
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                eprintln!(
+                    "⚠️ [PG_ROLLBACK_BATCH_FAIL] port={port} db={db_name}: {} (prior: {last_err})",
+                    stderr.trim()
+                );
+            }
+            Err(err) => {
+                eprintln!(
+                    "⚠️ [PG_ROLLBACK_BATCH_FAIL] port={port} db={db_name} psql spawn failed: {err} (prior: {last_err})"
+                );
+            }
         }
         false
     }
@@ -457,12 +494,9 @@ impl StateStore {
         Ok(())
     }
 
-    /// Exports all lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger.
+    /// Exports all active (`VALID`) lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger.
     pub fn export_ledger_to_markdown(&self, project_id: &str) -> Result<PathBuf> {
-        let esc_proj = project_id.replace('\'', "''");
-        let sql = format!(
-            "SELECT lesson_id || ' | ' || category || ' | ' || severity || ' | ' || title || ' | ' || summary || ' | ' || rule_text FROM harness.lessons_learned WHERE (project_id = '{esc_proj}' OR project_id = 'shared') ORDER BY lesson_id;"
-        );
+        let sql = build_export_ledger_query_sql(project_id);
         let out = self.pg.exec_sql(&sql)?;
         let mut md = String::new();
         let filename = if project_id == "harness-flow" {
@@ -833,7 +867,7 @@ pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
     let ci_json = serde_json::Value::Object(ci_patch).to_string();
 
     format!(
-        "INSERT INTO harness.worktree_cards (wt_id, project_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, settled_state_card, dbtest_canary_card, ci_attestation_card, epoch, topic, spec_path, plan_path, trace_path, rubric_score, decisions_count, updated_at) VALUES ('{}', '{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}', '{}', '{}', '{}', '{}', {}, {}, NOW()) ON CONFLICT (project_id, wt_id) DO UPDATE SET worktree_dir_name = EXCLUDED.worktree_dir_name, branch_name = EXCLUDED.branch_name, allowed_crate_prefix = EXCLUDED.allowed_crate_prefix, requires_db_test = EXCLUDED.requires_db_test, lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = CASE WHEN EXCLUDED.merged_main_sha <> '' THEN EXCLUDED.merged_main_sha ELSE harness.worktree_cards.merged_main_sha END, settled_state_card = COALESCE(harness.worktree_cards.settled_state_card, '{{}}'::jsonb) || EXCLUDED.settled_state_card, dbtest_canary_card = COALESCE(harness.worktree_cards.dbtest_canary_card, '{{}}'::jsonb) || EXCLUDED.dbtest_canary_card, ci_attestation_card = COALESCE(harness.worktree_cards.ci_attestation_card, '{{}}'::jsonb) || EXCLUDED.ci_attestation_card, epoch = EXCLUDED.epoch, topic = CASE WHEN EXCLUDED.topic <> '' THEN EXCLUDED.topic ELSE harness.worktree_cards.topic END, spec_path = CASE WHEN EXCLUDED.spec_path <> '' THEN EXCLUDED.spec_path ELSE harness.worktree_cards.spec_path END, plan_path = CASE WHEN EXCLUDED.plan_path <> '' THEN EXCLUDED.plan_path ELSE harness.worktree_cards.plan_path END, trace_path = CASE WHEN EXCLUDED.trace_path <> '' THEN EXCLUDED.trace_path ELSE harness.worktree_cards.trace_path END, rubric_score = EXCLUDED.rubric_score, decisions_count = GREATEST(harness.worktree_cards.decisions_count, EXCLUDED.decisions_count), updated_at = NOW();",
+        "INSERT INTO harness.worktree_cards (wt_id, project_id, worktree_dir_name, branch_name, allowed_crate_prefix, requires_db_test, lifecycle_state, dbtest_verified, cicd_verified, defects_logged, owner_signature_hash, merged_main_sha, settled_state_card, dbtest_canary_card, ci_attestation_card, epoch, topic, spec_path, plan_path, trace_path, rubric_score, decisions_count, updated_at) VALUES ('{}', '{}', '{}', '{}', '{}', {}, '{}', {}, {}, {}, '{}', '{}', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}', '{}', '{}', '{}', '{}', {}, {}, NOW()) ON CONFLICT (project_id, wt_id) DO UPDATE SET worktree_dir_name = EXCLUDED.worktree_dir_name, branch_name = EXCLUDED.branch_name, allowed_crate_prefix = EXCLUDED.allowed_crate_prefix, requires_db_test = EXCLUDED.requires_db_test, lifecycle_state = EXCLUDED.lifecycle_state, dbtest_verified = EXCLUDED.dbtest_verified, cicd_verified = EXCLUDED.cicd_verified, defects_logged = EXCLUDED.defects_logged, owner_signature_hash = EXCLUDED.owner_signature_hash, merged_main_sha = CASE WHEN EXCLUDED.merged_main_sha <> '' THEN EXCLUDED.merged_main_sha ELSE harness.worktree_cards.merged_main_sha END, settled_state_card = (COALESCE(harness.worktree_cards.settled_state_card, '{{}}'::jsonb) - 'pre_sign_tree_hash' - 'preflight_spec_hash' - 'owner_signed_tree_hash' - 'sealed_head_sha') || EXCLUDED.settled_state_card, dbtest_canary_card = (COALESCE(harness.worktree_cards.dbtest_canary_card, '{{}}'::jsonb) - 'dbtest_proof') || EXCLUDED.dbtest_canary_card, ci_attestation_card = (COALESCE(harness.worktree_cards.ci_attestation_card, '{{}}'::jsonb) - 'ci_proof' - 'ci_verdict') || EXCLUDED.ci_attestation_card, epoch = EXCLUDED.epoch, topic = CASE WHEN EXCLUDED.topic <> '' THEN EXCLUDED.topic ELSE harness.worktree_cards.topic END, spec_path = CASE WHEN EXCLUDED.spec_path <> '' THEN EXCLUDED.spec_path ELSE harness.worktree_cards.spec_path END, plan_path = CASE WHEN EXCLUDED.plan_path <> '' THEN EXCLUDED.plan_path ELSE harness.worktree_cards.plan_path END, trace_path = CASE WHEN EXCLUDED.trace_path <> '' THEN EXCLUDED.trace_path ELSE harness.worktree_cards.trace_path END, rubric_score = EXCLUDED.rubric_score, decisions_count = GREATEST(harness.worktree_cards.decisions_count, EXCLUDED.decisions_count), updated_at = NOW();",
         esc(&card.wt_id),
         esc(project_id),
         esc(&card.worktree_dir_name),
@@ -902,7 +936,7 @@ pub fn build_sync_task_execution_ledger_sql(card: &WorktreeHarnessCardState) -> 
     let risk_lane = if card.requires_db_test {
         "high_risk"
     } else {
-        "normal"
+        "standard"
     };
     let ledger_state = if card.lifecycle_state == "CLOSED_WITH_EVIDENCE" {
         "COMPLETED"
@@ -2053,18 +2087,39 @@ pub fn ensure_or_create_trace_template(
     Ok(())
 }
 
-/// Loads `docs/reports/defect_and_bug_registry.json` from `repo_root` (returns empty vec if absent).
-pub fn load_defect_registry(repo_root: &Path) -> Vec<DefectRegistryEntry> {
+/// Builds the canonical SQL query for exporting active (`VALID`) lessons to a Markdown ledger.
+pub fn build_export_ledger_query_sql(project_id: &str) -> String {
+    let esc_proj = project_id.replace('\'', "''");
+    format!(
+        "SELECT lesson_id || ' | ' || category || ' | ' || severity || ' | ' || title || ' | ' || summary || ' | ' || rule_text FROM harness.lessons_learned WHERE (project_id = '{esc_proj}' OR project_id = 'shared') AND validity_state = 'VALID' ORDER BY lesson_id;"
+    )
+}
+
+/// Fail-closed loader for `docs/reports/defect_and_bug_registry.json`.
+/// Returns `Ok(Vec::new())` only when the file does not exist; returns `Err` on I/O or corrupt JSON.
+pub fn try_load_defect_registry(repo_root: &Path) -> Result<Vec<DefectRegistryEntry>> {
     let p = repo_root
         .join("docs")
         .join("reports")
         .join("defect_and_bug_registry.json");
-    if let Ok(raw) = fs::read_to_string(p)
-        && let Ok(parsed) = serde_json::from_str::<Vec<DefectRegistryEntry>>(&raw)
-    {
-        return parsed;
+    if !p.exists() {
+        return Ok(Vec::new());
     }
-    Vec::new()
+    let raw = fs::read_to_string(&p)
+        .with_context(|| format!("Failed reading defect registry at `{}`", p.display()))?;
+    serde_json::from_str::<Vec<DefectRegistryEntry>>(&raw)
+        .with_context(|| format!("Corrupt JSON in defect registry at `{}`", p.display()))
+}
+
+/// Loads `docs/reports/defect_and_bug_registry.json` from `repo_root` (returns empty vec if absent; warns on corrupt JSON).
+pub fn load_defect_registry(repo_root: &Path) -> Vec<DefectRegistryEntry> {
+    match try_load_defect_registry(repo_root) {
+        Ok(entries) => entries,
+        Err(err) => {
+            eprintln!("⚠️ [DEFECT_REGISTRY_LOAD_WARN] {err}");
+            Vec::new()
+        }
+    }
 }
 
 /// Persists `docs/reports/defect_and_bug_registry.json` under `repo_root`.
@@ -2276,6 +2331,53 @@ mod tests {
         assert!(!found.cicd_verified);
 
         if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt48_jsonb_key_removal_valid_ledger_export_and_corrupt_defect_fail_closed() -> Result<()>
+    {
+        // R1.2: Cleared (None) proof keys must be stripped via JSONB `-` before `||`
+        let card = WorktreeHarnessCardState {
+            wt_id: "WT-48".to_string(),
+            project_id: "harness-flow".to_string(),
+            worktree_dir_name: "wt48-ssot".to_string(),
+            branch_name: "feat/wt48-ssot".to_string(),
+            requires_db_test: false,
+            lifecycle_state: "PREPARED_LESSONS_INJECTED".to_string(),
+            ..Default::default()
+        };
+        let sync_sql = build_sync_worktree_card_sql(&card);
+        assert!(sync_sql.contains("- 'pre_sign_tree_hash'"));
+        assert!(sync_sql.contains("- 'owner_signed_tree_hash'"));
+        assert!(sync_sql.contains("- 'dbtest_proof'"));
+        assert!(sync_sql.contains("- 'ci_proof' - 'ci_verdict'"));
+
+        // R1.3: Markdown ledger export query must exclude SUPERSEDED/DEPRECATED lessons
+        let export_sql = build_export_ledger_query_sql("harness-flow");
+        assert!(export_sql.contains("AND validity_state = 'VALID'"));
+
+        // R1.5: Task execution ledger risk_lane uses canonical `standard`, never `normal`
+        let ledger_sql = build_sync_task_execution_ledger_sql(&card);
+        assert!(ledger_sql.contains("'standard'"));
+        assert!(!ledger_sql.contains("'normal'"));
+
+        // R2.3: try_load_defect_registry fails closed on corrupt JSON instead of wiping defects
+        let tmp = std::env::temp_dir().join("wt48_corrupt_defect_test");
+        if tmp.exists() {
+            fs::remove_dir_all(&tmp)?;
+        }
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        assert!(try_load_defect_registry(&tmp)?.is_empty());
+        fs::write(
+            tmp.join("docs/reports/defect_and_bug_registry.json"),
+            "{not-valid-json",
+        )?;
+        assert!(try_load_defect_registry(&tmp).is_err());
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warning: {err}");
         }
         Ok(())

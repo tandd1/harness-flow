@@ -13,15 +13,25 @@ REM Master Vault SSOT
 if "%HARNESS_VAULT_PATH%"=="" set "HARNESS_VAULT_PATH=D:\vault\vault.enc"
 
 set "REGISTRY_PATH=%HARNESS_FLOW_ROOT%\harness\config\rust_runtime_registry.json"
-set "ACTIVE_VERSION=NRH-1.2.1"
+set "ACTIVE_VERSION="
 
-REM If active runtime registry exists, read latest active runtime
-if exist "%REGISTRY_PATH%" (
-    for /f "tokens=2 delims=:, " %%a in ('findstr /i "latest_active_runtime" "%REGISTRY_PATH%"') do (
-        set "VAL=%%~a"
-        set "VAL=!VAL:"=!"
-        if not "!VAL!"=="" set "ACTIVE_VERSION=!VAL!"
-    )
+REM Fail-closed: active runtime MUST be resolved from canonical rust_runtime_registry.json
+if not exist "%REGISTRY_PATH%" (
+    echo [ERROR] Canonical runtime registry not found at:
+    echo         %REGISTRY_PATH%
+    exit /b 1
+)
+
+for /f "tokens=2 delims=:, " %%a in ('findstr /i "latest_active_runtime" "%REGISTRY_PATH%"') do (
+    set "VAL=%%~a"
+    set "VAL=!VAL:"=!"
+    if not "!VAL!"=="" set "ACTIVE_VERSION=!VAL!"
+)
+
+if "%ACTIVE_VERSION%"=="" (
+    echo [ERROR] Failed to resolve latest_active_runtime from:
+    echo         %REGISTRY_PATH%
+    exit /b 1
 )
 
 set "ACTIVE_BIN=%HARNESS_FLOW_ROOT%\bin\releases\%ACTIVE_VERSION%\nautilus-rust-harness.exe"
