@@ -1,37 +1,33 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT41",
-      "description": "Maintain DO-178C 6-section execution trace for WT-41",
-      "evidence_path": "docs/traces/TRACE_WT41.md",
+      "ac_id": "AC-TRACE-WT47",
+      "description": "Maintain DO-178C 6-section execution trace for WT-47",
+      "evidence_path": "docs/traces/TRACE_WT47.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT41.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-41"
+      "target_file": "docs/traces/TRACE_WT47.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-47"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT41",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-41",
+      "ac_id": "AC-DOCT-SSOT-WT47",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-47",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT41",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-41",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt41.json",
+      "ac_id": "AC-SQL-CANARY-WT47",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-47",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt47.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-41"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-47"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    ".gitignore",
-    ".githooks/pre-commit",
-    ".agents/hooks/pre_tool_guard.ps1",
-    ".agents/hooks/post_tool_lint.ps1",
-    "configs/**",
+    ".githooks/pre-merge-commit",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
@@ -40,24 +36,24 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT41",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-41",
-      "evidence_path": "docs/reports/audit_findings_wt41.json",
+      "ac_id": "AC-BEHAVIOR-WT47",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-47",
+      "evidence_path": "docs/reports/audit_findings_wt47.json",
       "evidence_sha256": null,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt41-zero-defect-preflight-and-semantic-gates",
-  "created_epoch_secs": 1797240025,
+  "branch_name": "feat/wt47-release-seal-provenance-gate",
+  "created_epoch_secs": 1797256621,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-41 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-47 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt41-zero-defect-preflight-and-semantic-gates/docs/plans/PLAN_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
+  "plan_path": "docs/plans/PLAN_WT47_RELEASE_SEAL_PROVENANCE_GATE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -71,15 +67,15 @@
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
-    "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797240025,
+    "approved_by": "auto_escalated_by_prepare_wt",
+    "epoch_secs": 1797256621,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt41-zero-defect-preflight-and-semantic-gates/docs/specs/SPEC_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
+  "spec_path": "docs/specs/SPEC_WT47_RELEASE_SEAL_PROVENANCE_GATE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-41",
-  "work_package_id": "WT-41",
-  "worktree": "wt41-zero-defect-preflight-and-semantic-gates",
+  "task_id": "WT-47",
+  "work_package_id": "WT-47",
+  "worktree": "wt47-release-seal-provenance-gate",
   "wt_kind": "feature"
 }

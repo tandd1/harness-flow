@@ -2079,7 +2079,7 @@ pub fn execute_quality_audit_with_scope(
         } else if !entropy_rep.legacy_python_refs.is_empty()
             || !entropy_rep.duplicate_blocks.is_empty()
         {
-            findings.push(make_finding(
+            let mut entropy_finding = make_finding(
                 universal_gates::FindingSeverity::Degraded,
                 "RULES_ENTROPY_DRIFT",
                 ".agents/rules/",
@@ -2089,7 +2089,9 @@ pub fn execute_quality_audit_with_scope(
                     entropy_rep.legacy_python_refs.len(),
                     entropy_rep.duplicate_blocks.len()
                 ),
-            ));
+            );
+            entropy_finding.waiver_ticket = Some("LEGACY_RULES_ENTROPY_OUTSIDE_WT".to_string());
+            findings.push(entropy_finding);
         }
     }
 

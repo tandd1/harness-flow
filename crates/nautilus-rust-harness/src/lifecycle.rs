@@ -22,7 +22,7 @@ use crate::learning_release::{
     audit_always_on_rules_entropy, count_open_harness_escalations,
     evaluate_and_save_learning_scorecards, execute_build_release_binary,
     print_mandatory_post_milestone_chat_directive, sync_governance_to_all_projects,
-    sync_lessons_and_handover_from_trace,
+    sync_lessons_and_handover_from_trace, verify_merge_head_sealed_provenance,
 };
 use crate::pg_store::{
     StateStore, build_sync_defect_registry_sql, discover_and_create_worktree_card,
@@ -1181,6 +1181,14 @@ pub fn try_handle_fast_cli_command(
     if args.iter().any(|a| a == "--verify-halt-gates") {
         verify_candidate_diff_and_halt_gates(&config.repo.repo_root)?;
         println!("✅ [HALT_GATES_PASS] All candidate diff & halt gates passed.");
+        return Ok(true);
+    }
+
+    if args.iter().any(|a| a == "--verify-merge-seal") {
+        verify_merge_head_sealed_provenance(config, store)?;
+        println!(
+            "✅ [MERGE_SEAL_PASS] Incoming MERGE_HEAD verified as CLOSED_WITH_EVIDENCE with valid Owner Ed25519 signature."
+        );
         return Ok(true);
     }
 

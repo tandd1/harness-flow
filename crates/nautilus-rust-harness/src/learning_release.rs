@@ -8,13 +8,19 @@
 //! @q4_test: crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation
 
 use crate::config::{HarnessRuntimeConfig, RepoContext, StateBackend};
-use crate::domain::WorktreeHarnessCardState;
-use crate::git_worktree::resolve_main_root;
+use crate::domain::{CommitSha, LifecycleState, TreeDigest, WorktreeHarnessCardState};
+use crate::git_worktree::{
+    changed_files_between, commit_tree_digest, current_branch_name, is_rev_ancestor_of,
+    is_rev_ancestor_of_head, list_dirty_non_receipt_files, resolve_main_root, resolve_ref_sha,
+};
 use crate::pg_store::{
     StateStore, build_sync_session_handover_sql, load_defect_registry, normalize_wt_id_parts,
 };
-use crate::vault_crypto::compute_fnv1a64_hex;
+use crate::vault_crypto::{
+    compute_fnv1a64_hex, resolve_owner_public_key_and_pin, verify_owner_signature_for_tree,
+};
 use anyhow::{Context, Result};
+use ed25519_dalek::VerifyingKey;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -930,6 +936,286 @@ fn resolve_next_release_id(current_runtime: &str, requested_id: Option<&str>) ->
     }
 }
 
+/// Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseProvenanceVerdict {
+    /// Sealed `harness-flow` Worktree ID covering `HEAD` (e.g. `WT-47`).
+    pub sealed_wt_id: String,
+    /// Exact Git commit SHA (`sealed_head_sha`) verified as ancestor of `HEAD`.
+    pub sealed_head_sha: String,
+    /// Exact Git tree digest (`HEAD^{tree}`) cryptographically verified under Ed25519.
+    pub signed_tree_digest: String,
+    /// Release-metadata-only files modified between `sealed_head_sha` and `HEAD` (0 non-metadata files allowed).
+    pub metadata_only_diff_files: Vec<String>,
+}
+
+/// Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.
+/// Any source code, Cargo manifest, hook, rule, SQL, or config path returns `false` (`L5_FAIL_CLOSED`).
+pub fn is_release_metadata_only_path(raw_path: &str) -> bool {
+    let p = raw_path.trim().trim_start_matches("./").replace('\\', "/");
+    if p.starts_with("bin/releases/") {
+        return true;
+    }
+    matches!(
+        p.as_str(),
+        "docs/reports/rust_binary_release_manifest.json"
+            | "docs/reports/worktree_harness_state.json"
+            | ".agents/harness_runtime_lock.json"
+            | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
+            | "docs/traces/TRACE_REGISTRY.md"
+            | "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
+            | "harness/config/rust_runtime_registry.json"
+            | "runtime_registry.json"
+    )
+}
+
+/// Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,
+/// has zero unsealed merged worktrees, and has zero unapproved non-metadata changes above a
+/// `CLOSED_WITH_EVIDENCE` worktree whose Ed25519 Owner signature cryptographically verifies against `verifying_key`.
+pub fn verify_release_seal_and_ed25519_provenance(
+    harness_root: &Path,
+    cards: &[WorktreeHarnessCardState],
+    verifying_key: &VerifyingKey,
+) -> Result<ReleaseProvenanceVerdict> {
+    // Check 3a: Clean main/master branch required before packaging release binaries
+    let branch = current_branch_name(harness_root).context(
+        "[PRE_RELEASE_GATE_3_FAILED: GIT_BRANCH_UNAVAILABLE] Unable to inspect active Git branch",
+    )?;
+    if branch != "main" && branch != "master" {
+        anyhow::bail!(
+            "🛑 [PRE_RELEASE_GATE_3_FAILED: NOT_ON_MAIN] `--build-release-binary` must run on `main`/`master`, found branch `{branch}`."
+        );
+    }
+    let dirty = list_dirty_non_receipt_files(harness_root).context(
+        "[PRE_RELEASE_GATE_3_FAILED: GIT_STATUS_UNAVAILABLE] Unable to inspect working tree status",
+    )?;
+    if !dirty.is_empty() {
+        let preview = dirty.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
+        anyhow::bail!(
+            "🛑 [PRE_RELEASE_GATE_3_FAILED: DIRTY_MAIN_WORKTREE] Refusing to package release from dirty working tree ({} file(s): `{preview}`).",
+            dirty.len()
+        );
+    }
+
+    // Check 3c & 3d: Identify all CLOSED_WITH_EVIDENCE harness-flow cards whose Ed25519 signature
+    // and tree digest cryptographically verify and cover HEAD with zero non-metadata diffs.
+    let mut best_covering: Option<ReleaseProvenanceVerdict> = None;
+    let mut nearest_verified: Option<(String, String, Vec<String>)> = None;
+
+    for card in cards {
+        if !card.project_id.is_empty() && card.project_id != "harness-flow" {
+            continue;
+        }
+        if card.lifecycle_state != LifecycleState::ClosedWithEvidence.as_str() {
+            continue;
+        }
+        let (Some(signed_tree), Some(sealed_sha)) =
+            (&card.owner_signed_tree_hash, &card.sealed_head_sha)
+        else {
+            continue;
+        };
+        if !is_rev_ancestor_of_head(harness_root, sealed_sha.as_str()) {
+            continue;
+        }
+        let Ok(actual_tree) = commit_tree_digest(harness_root, sealed_sha.as_str()) else {
+            continue;
+        };
+        if &actual_tree != signed_tree {
+            continue;
+        }
+        if verify_owner_signature_for_tree(
+            verifying_key,
+            &card.wt_id,
+            &card.branch_name,
+            signed_tree,
+            &card.owner_signature_hash,
+        )
+        .is_err()
+        {
+            continue;
+        }
+
+        let diff_files = changed_files_between(harness_root, sealed_sha.as_str(), "HEAD")?;
+        let unapproved: Vec<String> = diff_files
+            .iter()
+            .filter(|f| !is_release_metadata_only_path(f))
+            .cloned()
+            .collect();
+        if unapproved.is_empty() {
+            let candidate = ReleaseProvenanceVerdict {
+                sealed_wt_id: card.wt_id.clone(),
+                sealed_head_sha: sealed_sha.as_str().to_string(),
+                signed_tree_digest: signed_tree.as_str().to_string(),
+                metadata_only_diff_files: diff_files,
+            };
+            let replace = match &best_covering {
+                None => true,
+                Some(prev) => {
+                    candidate.metadata_only_diff_files.len() <= prev.metadata_only_diff_files.len()
+                }
+            };
+            if replace {
+                best_covering = Some(candidate);
+            }
+        } else {
+            let replace = match &nearest_verified {
+                None => true,
+                Some((_, _, prev_unapproved)) => unapproved.len() < prev_unapproved.len(),
+            };
+            if replace {
+                nearest_verified = Some((
+                    card.wt_id.clone(),
+                    sealed_sha.as_str().to_string(),
+                    unapproved,
+                ));
+            }
+        }
+    }
+
+    let Some(verdict) = best_covering else {
+        // Surface explicit unsealed merged WT diagnosis if one exists
+        let mut unsealed_merged: Vec<String> = Vec::new();
+        for card in cards {
+            if !card.project_id.is_empty() && card.project_id != "harness-flow" {
+                continue;
+            }
+            if card.lifecycle_state == LifecycleState::ClosedWithEvidence.as_str() {
+                continue;
+            }
+            if !card.branch_name.trim().is_empty()
+                && let Some(br_sha) = resolve_ref_sha(harness_root, &card.branch_name)
+                && is_rev_ancestor_of_head(harness_root, br_sha.as_str())
+            {
+                unsealed_merged.push(format!("{} ({})", card.wt_id, card.lifecycle_state));
+            }
+        }
+        if let Some((last_wt, last_sha, unapproved)) = nearest_verified {
+            let preview = unapproved
+                .iter()
+                .take(8)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ");
+            let extra = if unsealed_merged.is_empty() {
+                String::new()
+            } else {
+                format!(" | Unsealed merged WT(s): {}", unsealed_merged.join(", "))
+            };
+            anyhow::bail!(
+                "🛑 [PRE_RELEASE_GATE_3_FAILED: UNSEALED_OR_UNSIGNED_RELEASE_CODE] HEAD contains {} unapproved non-metadata file(s) above last Owner-signed sealed `{last_wt}` (`{last_sha}`): `{preview}`{extra}. Complete `--close-prepare`, `\\vault\\sign <WT-X>`, and `--complete-seal` before releasing!",
+                unapproved.len()
+            );
+        }
+        anyhow::bail!(
+            "🛑 [PRE_RELEASE_GATE_3_FAILED: UNSEALED_OR_UNSIGNED_RELEASE_CODE] No Ed25519-verified `CLOSED_WITH_EVIDENCE` worktree card covers `main` HEAD. Complete `--close-prepare`, `\\vault\\sign <WT-X>`, and `--complete-seal` before releasing!"
+        );
+    };
+
+    // Check 3b: Even when a sealed base covers HEAD, reject any unsealed harness-flow card whose
+    // branch tip was merged into HEAD strictly ahead of the verified sealed commit.
+    for card in cards {
+        if !card.project_id.is_empty() && card.project_id != "harness-flow" {
+            continue;
+        }
+        if card.lifecycle_state == LifecycleState::ClosedWithEvidence.as_str() {
+            continue;
+        }
+        if !card.branch_name.trim().is_empty()
+            && let Some(br_sha) = resolve_ref_sha(harness_root, &card.branch_name)
+            && is_rev_ancestor_of_head(harness_root, br_sha.as_str())
+            && !is_rev_ancestor_of(harness_root, br_sha.as_str(), &verdict.sealed_head_sha)
+        {
+            anyhow::bail!(
+                "🛑 [PRE_RELEASE_GATE_3_FAILED: UNSEALED_WT_MERGED] Unsealed worktree `{}` (state=`{}`, branch=`{}`) has commits merged into `main` ahead of sealed `{}`!",
+                card.wt_id,
+                card.lifecycle_state,
+                card.branch_name,
+                verdict.sealed_wt_id
+            );
+        }
+    }
+
+    Ok(verdict)
+}
+
+/// Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match
+/// a `CLOSED_WITH_EVIDENCE` worktree card with a valid Owner Ed25519 signature (`L5_FAIL_CLOSED`).
+pub fn verify_merge_commit_against_sealed_cards(
+    merge_head: &CommitSha,
+    merge_tree: &TreeDigest,
+    cards: &[WorktreeHarnessCardState],
+    project_id: &str,
+    verifying_key: &VerifyingKey,
+) -> Result<String> {
+    for card in cards {
+        if !card.project_id.is_empty() && !project_id.is_empty() && card.project_id != project_id {
+            continue;
+        }
+        if card.lifecycle_state != LifecycleState::ClosedWithEvidence.as_str() {
+            continue;
+        }
+        let Some(signed_tree) = card.owner_signed_tree_hash.as_ref() else {
+            continue;
+        };
+        let commit_matches = card.sealed_head_sha.as_ref() == Some(merge_head);
+        let tree_matches = signed_tree == merge_tree;
+        if !(commit_matches && tree_matches) {
+            continue;
+        }
+        if verify_owner_signature_for_tree(
+            verifying_key,
+            &card.wt_id,
+            &card.branch_name,
+            signed_tree,
+            &card.owner_signature_hash,
+        )
+        .is_ok()
+        {
+            return Ok(card.wt_id.clone());
+        }
+    }
+    anyhow::bail!(
+        "🛑 [MERGE_BLOCKED: UNSEALED_OR_UNSIGNED_BRANCH] Incoming MERGE_HEAD `{}` (tree `{}`) is NOT backed by a `CLOSED_WITH_EVIDENCE` worktree card with a valid Owner Ed25519 signature. Complete `--close-prepare`, `\\vault\\sign <WT-X>`, and `--complete-seal` before merging to `main`!",
+        merge_head.as_str(),
+        merge_tree.as_str()
+    );
+}
+
+/// Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):
+/// blocks merging unsealed/unsigned feature branches into `main`/`master` (`L5_FAIL_CLOSED`).
+pub fn verify_merge_head_sealed_provenance(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+) -> Result<()> {
+    let repo_root = &config.repo.repo_root;
+    let branch = current_branch_name(repo_root)?;
+    if branch != "main" && branch != "master" {
+        return Ok(());
+    }
+    let Some(merge_head) = resolve_ref_sha(repo_root, "MERGE_HEAD") else {
+        return Ok(());
+    };
+    let merge_tree = commit_tree_digest(repo_root, merge_head.as_str())?;
+    let cards = store.load_cards().context(
+        "[MERGE_BLOCKED: STATE_STORE_UNAVAILABLE] Failed loading worktree cards for merge seal check",
+    )?;
+    let (verifying_key, _, _) = resolve_owner_public_key_and_pin(repo_root, &[]).context(
+        "[MERGE_BLOCKED: OWNER_TRUST_ANCHOR_UNAVAILABLE] Failed resolving pinned Owner Ed25519 public key",
+    )?;
+    let wt_id = verify_merge_commit_against_sealed_cards(
+        &merge_head,
+        &merge_tree,
+        &cards,
+        &config.repo.project_id,
+        &verifying_key,
+    )?;
+    println!(
+        "🛡️ [MERGE_SEAL_VERIFIED] MERGE_HEAD `{}` verified against sealed `{wt_id}` (Ed25519=PASS).",
+        merge_head.as_str()
+    );
+    Ok(())
+}
+
 /// Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.
 pub fn execute_build_release_binary(
     config: &HarnessRuntimeConfig,
@@ -953,8 +1239,29 @@ pub fn execute_build_release_binary(
 
     let harness_root = &config.repo.harness_flow_root;
 
-    // 1. Run Pre-Release Quality Gates on harness_root
+    // 1. Run Pre-Release Quality Gates on harness_root (Clippy + Full Test Suite)
     run_pre_release_quality_gates(harness_root)?;
+
+    // 2. Run Pre-Release Gate 3 (Fail-Closed Sealed WT + Ed25519 Cryptographic Provenance)
+    println!("• Gate 3/3: Sealed WT & Ed25519 Provenance Gate (Fail-Closed)...");
+    let store = StateStore::new(config);
+    let cards = store.load_cards().context(
+        "[PRE_RELEASE_GATE_3_FAILED: STATE_STORE_UNAVAILABLE] Failed loading worktree cards for release provenance check",
+    )?;
+    let (verifying_key, owner_pin, _) = resolve_owner_public_key_and_pin(harness_root, &[])
+        .context(
+            "[PRE_RELEASE_GATE_3_FAILED: OWNER_TRUST_ANCHOR_UNAVAILABLE] Failed resolving pinned Owner Ed25519 public key",
+        )?;
+    let provenance =
+        verify_release_seal_and_ed25519_provenance(harness_root, &cards, &verifying_key)?;
+    println!(
+        "✅ [PRE-RELEASE GATE 3 PASSED] Sealed WT={} | sealed_head={} | tree={} | owner_pin={}.. | metadata_diff={}",
+        provenance.sealed_wt_id,
+        &provenance.sealed_head_sha[..10.min(provenance.sealed_head_sha.len())],
+        &provenance.signed_tree_digest[..10.min(provenance.signed_tree_digest.len())],
+        &owner_pin[..12.min(owner_pin.len())],
+        provenance.metadata_only_diff_files.len()
+    );
 
     // 2. Resolve target release version from registry or bump
     let global_reg_path = config.repo.runtime_registry_path();
@@ -1850,6 +2157,84 @@ mod tests {
             .map(|e| e.to_string())
             .ok_or_else(|| anyhow::anyhow!("Expected boundary violation error"))?;
         assert!(err_msg.contains("BOUNDARY_VIOLATION"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt47_gate3_release_metadata_allowlist_and_merge_seal_verifier() -> Result<()> {
+        use crate::domain::canonical_owner_sign_payload;
+        use crate::vault_crypto::encode_hex;
+        use ed25519_dalek::{Signer, SigningKey};
+
+        // 1. Metadata allowlist MUST reject all source/hook/config/manifest paths
+        assert!(is_release_metadata_only_path(
+            "docs/reports/rust_binary_release_manifest.json"
+        ));
+        assert!(is_release_metadata_only_path(
+            "bin/releases/NRH-1.5.6/nautilus-rust-harness.exe"
+        ));
+        assert!(!is_release_metadata_only_path(
+            "crates/nautilus-rust-harness/src/learning_release.rs"
+        ));
+        assert!(!is_release_metadata_only_path("Cargo.toml"));
+        assert!(!is_release_metadata_only_path(".githooks/pre-merge-commit"));
+        assert!(!is_release_metadata_only_path("AGENTS.md"));
+
+        // 2. Cryptographic Ed25519 merge-commit verifier
+        let sk = SigningKey::from_bytes(&[47u8; 32]);
+        let vk = sk.verifying_key();
+        let merge_head = CommitSha::parse("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            .map_err(anyhow::Error::msg)?;
+        let merge_tree = TreeDigest::parse("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+            .map_err(anyhow::Error::msg)?;
+        let payload = canonical_owner_sign_payload("WT-47", "feat/wt47-release-gate", &merge_tree);
+        let valid_sig = encode_hex(&sk.sign(payload.as_bytes()).to_bytes());
+
+        let unsealed_card = WorktreeHarnessCardState {
+            wt_id: "WT-47".to_string(),
+            branch_name: "feat/wt47-release-gate".to_string(),
+            project_id: "harness-flow".to_string(),
+            lifecycle_state: LifecycleState::PreparedLessonsInjected.as_str().to_string(),
+            owner_signature_hash: valid_sig.clone(),
+            owner_signed_tree_hash: Some(merge_tree.clone()),
+            sealed_head_sha: Some(merge_head.clone()),
+            ..Default::default()
+        };
+        let err_unsealed = verify_merge_commit_against_sealed_cards(
+            &merge_head,
+            &merge_tree,
+            &[unsealed_card.clone()],
+            "harness-flow",
+            &vk,
+        );
+        assert!(err_unsealed.is_err());
+
+        let forged_card = WorktreeHarnessCardState {
+            lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().to_string(),
+            owner_signature_hash: "0".repeat(128),
+            ..unsealed_card.clone()
+        };
+        let err_forged = verify_merge_commit_against_sealed_cards(
+            &merge_head,
+            &merge_tree,
+            &[forged_card],
+            "harness-flow",
+            &vk,
+        );
+        assert!(err_forged.is_err());
+
+        let valid_sealed_card = WorktreeHarnessCardState {
+            lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().to_string(),
+            ..unsealed_card
+        };
+        let matched = verify_merge_commit_against_sealed_cards(
+            &merge_head,
+            &merge_tree,
+            &[valid_sealed_card],
+            "harness-flow",
+            &vk,
+        )?;
+        assert_eq!(matched, "WT-47");
         Ok(())
     }
 }
