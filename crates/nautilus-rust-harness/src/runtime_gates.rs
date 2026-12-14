@@ -1183,17 +1183,55 @@ pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usiz
                         .chars()
                         .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.')
                         .collect();
+                    let kw_is_uppercase_sql = raw_line.get(kw_abs..after_idx) == Some(kw);
                     if let Some((schema, obj)) = token.split_once('.')
                         && !schema.is_empty()
                         && !obj.is_empty()
                         && !obj.contains('.')
                         && !rest[token.len()..].starts_with('{')
+                        && (schema.as_bytes()[0].is_ascii_lowercase()
+                            || schema.as_bytes()[0] == b'_')
+                        && (obj.as_bytes()[0].is_ascii_lowercase() || obj.as_bytes()[0] == b'_')
                         && schema
                             .bytes()
                             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
                         && obj
                             .bytes()
                             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                        && !matches!(
+                            schema,
+                            "self" | "super" | "crate" | "std" | "core" | "alloc"
+                        )
+                        && !matches!(
+                            obj,
+                            "json"
+                                | "yaml"
+                                | "yml"
+                                | "toml"
+                                | "rs"
+                                | "md"
+                                | "sql"
+                                | "txt"
+                                | "log"
+                                | "csv"
+                                | "exe"
+                                | "cmd"
+                                | "sh"
+                                | "py"
+                                | "html"
+                                | "css"
+                                | "js"
+                                | "svg"
+                                | "png"
+                                | "lock"
+                                | "enc"
+                                | "wal"
+                        )
+                        && (kw_is_uppercase_sql
+                            || matches!(
+                                schema,
+                                "public" | "dashboard" | "harness" | "test_fixtures" | "timescale"
+                            ))
                     {
                         let qualified = format!("{schema}.{obj}");
                         if system_schemas.iter().any(|sys| qualified.starts_with(sys)) {
@@ -2204,6 +2242,58 @@ mod tests {
                 && d.contains("governance-and-signature-attestation")
         }));
 
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_extract_rust_sql_table_references_ignores_floats_filenames_and_prose() -> Result<()> {
+        let root = unique_tmp_dir("nrh151_sql_ref_parser");
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let src_dir = root.join("sample_crate").join("src");
+        fs::create_dir_all(&src_dir)?;
+        fs::write(
+            src_dir.join("lib.rs"),
+            r#"
+pub fn sample() {
+    let _err = "HrpAllocationMatrix total weight sum deviates from 1.0 by more than 1e-4";
+    let _file = "loaded from trading_universe.yaml and config.json";
+    let _prose = "copied from self.slots into state.map";
+    let _sql_upper = "SELECT * FROM public.utif_trade_snapshot JOIN dashboard.v_trade_and_rejection_audit ON true";
+    let _sql_lower = "select * from public.canonical_position_state";
+}
+"#,
+        )?;
+        let refs = extract_rust_sql_table_references(&root);
+        let names: Vec<&str> = refs.iter().map(|(_, _, n)| n.as_str()).collect();
+        assert!(
+            !names.contains(&"1.0"),
+            "Numeric float literal `from 1.0` must not be parsed as SQL table: {names:?}"
+        );
+        assert!(
+            !names.contains(&"trading_universe.yaml") && !names.contains(&"config.json"),
+            "Filename extensions must not be parsed as SQL tables: {names:?}"
+        );
+        assert!(
+            !names.contains(&"self.slots"),
+            "Rust self.field prose must not be parsed as SQL table: {names:?}"
+        );
+        assert!(
+            names.contains(&"utif_trade_snapshot"),
+            "Uppercase FROM public.utif_trade_snapshot must be extracted: {names:?}"
+        );
+        assert!(
+            names.contains(&"dashboard.v_trade_and_rejection_audit"),
+            "Uppercase JOIN dashboard.view must be extracted: {names:?}"
+        );
+        assert!(
+            names.contains(&"canonical_position_state"),
+            "Lowercase from public.table must be extracted: {names:?}"
+        );
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
         }
