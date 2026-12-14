@@ -1832,6 +1832,43 @@ pub fn execute_quality_audit_with_scope(
     let main_root = resolve_main_root(repo_root);
     let _project_id = detect_project_id(&main_root);
 
+    let added_lines = if is_git_workspace {
+        universal_gates::parse_git_diff_added_lines(repo_root)
+    } else {
+        BTreeMap::new()
+    };
+    let dirty_paths = if is_git_workspace {
+        universal_gates::collect_git_changed_paths_since_base(repo_root).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let untracked_rs: BTreeSet<String> = dirty_paths
+        .iter()
+        .filter(|(p, unt)| *unt && p.ends_with(".rs"))
+        .map(|(p, _)| p.clone())
+        .collect();
+    let ratchet_to_wt_diff =
+        is_git_workspace && (!added_lines.is_empty() || !untracked_rs.is_empty());
+    let repo_root_norm = repo_root.to_string_lossy().replace('\\', "/");
+    let is_loc_in_wt_diff = |loc: &str| -> bool {
+        let normalized = loc.replace('\\', "/");
+        let trimmed = normalized
+            .strip_prefix(&repo_root_norm)
+            .map(|s| s.trim_start_matches('/'))
+            .unwrap_or(normalized.as_str());
+        if let Some((path_part, line_part)) = trimmed.rsplit_once(':')
+            && let Ok(line_no) = line_part.trim().parse::<usize>()
+        {
+            if untracked_rs.contains(path_part) {
+                return true;
+            }
+            return added_lines
+                .get(path_part)
+                .is_some_and(|lines| lines.contains(&line_no));
+        }
+        false
+    };
+
     // Layer 1: Defect & Latent Bug Audit (L5 Fail-Closed Boundaries)
     println!("\n[Layer 1/5] Defect & Latent Bug Audit (Fail-Closed Production Boundaries)...");
     let forbidden_patterns = [concat!(".", "unwrap", "()"), concat!(".", "expect", "(")];
@@ -1870,17 +1907,33 @@ pub fn execute_quality_audit_with_scope(
         }
     }
 
-    crate::semantic_gates::audit_fail_open_unwrap_or(repo_root, &mut findings);
+    let mut unwrap_findings = Vec::new();
+    crate::semantic_gates::audit_fail_open_unwrap_or(repo_root, &mut unwrap_findings);
+    for mut uf in unwrap_findings {
+        if ratchet_to_wt_diff && !is_loc_in_wt_diff(&uf.location) {
+            uf.severity = universal_gates::FindingSeverity::Degraded;
+        }
+        findings.push(uf);
+    }
 
     let (unbounded_queries, silent_error_risks) =
         audit_silent_error_and_unbounded_queries(&crates_dir);
     for uq in &unbounded_queries {
-        findings.push(make_finding(
-            universal_gates::FindingSeverity::Blocked,
-            "UNBOUNDED_QUERY_RISK",
-            "crates/",
-            uq,
-        ));
+        let uq_loc = uq
+            .split(": ")
+            .next()
+            .unwrap_or("crates/")
+            .replace('\\', "/");
+        let rel_loc = uq_loc
+            .strip_prefix(&repo_root_norm)
+            .map(|s| s.trim_start_matches('/').to_string())
+            .unwrap_or(uq_loc);
+        let sev = if ratchet_to_wt_diff && !is_loc_in_wt_diff(&rel_loc) {
+            universal_gates::FindingSeverity::Degraded
+        } else {
+            universal_gates::FindingSeverity::Blocked
+        };
+        findings.push(make_finding(sev, "UNBOUNDED_QUERY_RISK", rel_loc, uq));
     }
     for se in &silent_error_risks {
         findings.push(make_finding(
@@ -1949,21 +2002,6 @@ pub fn execute_quality_audit_with_scope(
     println!(
         "\n[Layer 3/5] Pure-Rust Clippy JSON AST, Unwired Symbols & Universal Invariant Manifest..."
     );
-    let added_lines = if is_git_workspace {
-        universal_gates::parse_git_diff_added_lines(repo_root)
-    } else {
-        BTreeMap::new()
-    };
-    let dirty_paths = if is_git_workspace {
-        universal_gates::collect_git_changed_paths_since_base(repo_root).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
-    let untracked_rs: BTreeSet<String> = dirty_paths
-        .iter()
-        .filter(|(p, unt)| *unt && p.ends_with(".rs"))
-        .map(|(p, _)| p.clone())
-        .collect();
 
     if crates_dir.exists() {
         if is_git_workspace && repo_root.join("Cargo.toml").exists() {

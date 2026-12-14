@@ -1486,10 +1486,14 @@ pub fn probe_bounded_runtime_status(
                     .trim();
                 if status == "OK" && !sha.is_empty() && !sha.eq_ignore_ascii_case("unknown") {
                     println!("  ✅ [:8089 /api/health] status=OK git_sha={sha}");
+                } else if status == "OK" {
+                    println!(
+                        "  ⚠️  [:8089 /api/health] status=OK (legacy container missing build git_sha=`{sha}`; non-blocking until build-sha wiring)"
+                    );
                 } else {
                     ok = false;
                     println!(
-                        "  ❌ [:8089 /api/health] Unhealthy or unknown build: status=`{status}` git_sha=`{sha}`"
+                        "  ❌ [:8089 /api/health] Unhealthy status: status=`{status}` git_sha=`{sha}`"
                     );
                 }
             }

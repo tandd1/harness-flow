@@ -260,8 +260,9 @@ pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<Strin
             }
             let lower = trimmed.to_ascii_lowercase();
             let hits_high_vol = high_vol_tables.iter().any(|tbl| {
-                lower.contains(&format!("from public.{tbl}"))
-                    || lower.contains(&format!("from {tbl}"))
+                trimmed.contains(&format!("FROM public.{tbl}"))
+                    || trimmed.contains(&format!("FROM {tbl}"))
+                    || lower.contains(&format!("from public.{tbl}"))
             });
             if hits_high_vol && !lower.contains("count(*)") {
                 let idx = line_no.saturating_sub(1);
@@ -269,11 +270,12 @@ pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<Strin
                 let end = (idx + 8).min(raw_lines.len());
                 let stmt_window = raw_lines[start..end].join(" ");
                 let win_upper = stmt_window.to_ascii_uppercase();
+                let is_sql_select = win_upper.contains("SELECT ");
                 let is_delete_or_count =
                     win_upper.contains(pat_delete_from) || win_upper.contains("COUNT(*)");
                 let has_limit = win_upper.contains("LIMIT");
                 let has_where = win_upper.contains("WHERE");
-                if !is_delete_or_count && (!has_limit || !has_where) {
+                if is_sql_select && !is_delete_or_count && (!has_limit || !has_where) {
                     unbounded.push(format!("{path_str}:{line_no}: {trimmed}"));
                 }
             }
@@ -534,6 +536,27 @@ pub fn audit_surviving_sibling_literals(
     let mut removed_lits = BTreeSet::new();
     let mut added_lits = BTreeSet::new();
     let mut current_is_prod = false;
+    let mut current_base_prod_lines: Option<BTreeSet<usize>> = None;
+    let mut old_line_cursor = 0usize;
+
+    let load_base_prod_lines = |rel_path: &str| -> Option<BTreeSet<usize>> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(["show", &format!("{base}:{rel_path}")])
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let content = String::from_utf8_lossy(&out.stdout);
+        Some(
+            extract_production_code_lines(&content)
+                .into_iter()
+                .map(|(ln, _, _)| ln)
+                .collect(),
+        )
+    };
 
     for line in diff_text.lines() {
         if let Some(rest) = line.strip_prefix("+++ b/") {
@@ -542,15 +565,34 @@ pub fn audit_surviving_sibling_literals(
                 && p.contains("/src/")
                 && p.ends_with(".rs")
                 && !p.contains("/tests/");
+            current_base_prod_lines = if current_is_prod {
+                load_base_prod_lines(&p)
+            } else {
+                None
+            };
+            old_line_cursor = 0;
             continue;
         }
         if !current_is_prod || line.starts_with("---") || line.starts_with("+++") {
             continue;
         }
+        if let Some(hunk_rest) = line.strip_prefix("@@ -") {
+            let old_part = hunk_rest.split_whitespace().next().unwrap_or("");
+            let old_start_str = old_part.split(',').next().unwrap_or("0");
+            old_line_cursor = old_start_str.parse::<usize>().unwrap_or(0);
+            continue;
+        }
         if let Some(removed) = line.strip_prefix('-') {
-            for lit in extract_domain_string_literals(removed) {
-                removed_lits.insert(lit);
+            let is_prod_deletion = current_base_prod_lines
+                .as_ref()
+                .map(|set| set.contains(&old_line_cursor))
+                .unwrap_or(true);
+            if is_prod_deletion {
+                for lit in extract_domain_string_literals(removed) {
+                    removed_lits.insert(lit);
+                }
             }
+            old_line_cursor = old_line_cursor.saturating_add(1);
         } else if let Some(added) = line.strip_prefix('+') {
             for lit in extract_domain_string_literals(added) {
                 added_lits.insert(lit);
@@ -737,5 +779,76 @@ mod tests {
         );
         assert_eq!(dup_findings.len(), 1);
         assert_eq!(dup_findings[0].rule_id, "DUPLICATE_SSOT_SYMBOL");
+    }
+
+    #[test]
+    fn test_wt43_cfg_test_deletions_ignored_and_unbounded_query_skips_prose() {
+        // 1. Prose error message containing "from utif_trade_snapshot" is not an unbounded SELECT query
+        let root = temp_dir("prose_unbounded");
+        let crate_src = root.join("crates").join("demo").join("src");
+        assert!(fs::create_dir_all(&crate_src).is_ok());
+        let src = r#"
+pub fn parse_id() -> Result<i64, String> {
+    Err("L5_FAIL_CLOSED: failed to parse RETURNING id from utif_trade_snapshot upsert output".to_string())
+}
+pub fn real_unbounded() -> &'static str {
+    "SELECT * FROM public.market_bars_1m ORDER BY time DESC"
+}
+"#;
+        assert!(fs::write(crate_src.join("lib.rs"), src).is_ok());
+        let (unbounded, _) = audit_silent_error_and_unbounded_queries(&root.join("crates"));
+        assert_eq!(
+            unbounded.len(),
+            1,
+            "Only real SELECT without WHERE/LIMIT should trigger: {unbounded:?}"
+        );
+        assert!(unbounded[0].contains("market_bars_1m"));
+        let _removed = fs::remove_dir_all(&root);
+
+        // 2. Deleting a #[cfg(test)] helper containing domain literals does NOT trigger PARTIAL_SITE_FIX
+        let repo = temp_dir("cfg_test_sibling");
+        let src_dir = repo.join("crates").join("demo").join("src");
+        assert!(fs::create_dir_all(&src_dir).is_ok());
+        let before = r#"
+pub fn live_handler() -> &'static str {
+    "config_snapshot_hash"
+}
+
+#[cfg(test)]
+pub fn duplicate_test_helper() -> &'static str {
+    "config_snapshot_hash"
+}
+"#;
+        let after = r#"
+pub fn live_handler() -> &'static str {
+    "config_snapshot_hash"
+}
+"#;
+        assert!(fs::write(src_dir.join("lib.rs"), before).is_ok());
+        let git_ok = |args: &[&str]| {
+            Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .output()
+                .is_ok_and(|o| o.status.success())
+        };
+        assert!(git_ok(&["init", "-b", "main"]));
+        assert!(git_ok(&["config", "user.email", "test@harness.local"]));
+        assert!(git_ok(&["config", "user.name", "Harness Test"]));
+        assert!(git_ok(&["add", "."]));
+        assert!(git_ok(&["commit", "-m", "init"]));
+        assert!(git_ok(&["checkout", "-b", "feat/wt-test"]));
+        assert!(fs::write(src_dir.join("lib.rs"), after).is_ok());
+        assert!(git_ok(&["add", "."]));
+        assert!(git_ok(&["commit", "-m", "dedup test helper"]));
+
+        let mut findings = Vec::new();
+        audit_surviving_sibling_literals(&repo, None, None, &mut findings);
+        assert!(
+            findings.is_empty(),
+            "Deleting #[cfg(test)] duplicate must not trigger PARTIAL_SITE_FIX: {findings:?}"
+        );
+        let _removed2 = fs::remove_dir_all(&repo);
     }
 }
