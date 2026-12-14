@@ -11,6 +11,7 @@ target_files:
   - crates/nautilus-rust-harness/src/git_worktree.rs
   - crates/nautilus-rust-harness/src/learning_release.rs
   - crates/nautilus-rust-harness/src/lifecycle.rs
+  - crates/nautilus-rust-harness/src/quality_audit.rs
   - crates/nautilus-rust-harness/src/semantic_gates.rs
   - crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs
   - docs/specs/SPEC_WT47_RELEASE_SEAL_PROVENANCE_GATE.md
