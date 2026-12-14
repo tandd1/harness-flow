@@ -144,12 +144,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/config.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 464,
-    "executable_code_lines": 367,
+    "total_lines": 546,
+    "executable_code_lines": 441,
     "safety_guard_count": 9,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/config.rs::test_runtime_config_backend_and_repo_context",
-    "test_assertion_count": 20,
+    "test_assertion_count": 25,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -208,112 +208,133 @@
       {
         "kind": "fn",
         "name": "main_state_json_path",
-        "line": 145,
+        "line": 143,
         "doc_summary": "Returns the single authoritative derived JSON state path on `main_root` (never inside `.worktrees/*`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "main_trace_registry_path",
-        "line": 153,
+        "line": 151,
         "doc_summary": "Returns the canonical `TRACE_REGISTRY.md` path on `main_root`.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "runtime_registry_path",
-        "line": 161,
+        "line": 159,
         "doc_summary": "Returns the centralized runtime registry path inside `harness_flow_root`.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "releases_dir",
-        "line": 169,
+        "line": 167,
         "doc_summary": "Returns the centralized releases directory inside `harness_flow_root`.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "escalations_inbox_path",
-        "line": 174,
+        "line": 172,
         "doc_summary": "Returns the centralized Harness inbox escalations ledger path.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "display_root_uri",
-        "line": 182,
+        "line": 180,
         "doc_summary": "Returns the canonical display root formatted with forward slashes for Markdown/URI generation.",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "HarnessRuntimeConfig",
-        "line": 189,
+        "line": 187,
         "doc_summary": "Single runtime configuration object constructed once at CLI startup and passed downward.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "from_args",
-        "line": 202,
+        "line": 200,
         "doc_summary": "Constructs runtime configuration from CLI arguments and environment variables.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "for_repo_root",
-        "line": 210,
+        "line": 208,
         "doc_summary": "Constructs runtime configuration for an explicit repository root path.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "validate",
-        "line": 227,
+        "line": 225,
         "doc_summary": "Validates fail-closed runtime configuration bounds (env overrides, project ID, host, and ports > 0).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "get_arg_value",
-        "line": 253,
+        "line": 251,
         "doc_summary": "Extracts the value immediately following a CLI `--flag` token.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_default_repo_root",
-        "line": 261,
+        "line": 259,
         "doc_summary": "Resolves the repository root from the current working directory (or fallback workspace root).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "detect_project_id",
-        "line": 271,
+        "line": 269,
         "doc_summary": "Auto-detects the canonical project identifier (`harness-flow` or `nautilus-rust-v2`) from a repository root.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "detect_project_slug",
+        "line": 288,
+        "doc_summary": "Resolves the canonical project slug for any repository root (`HARNESS_PROJECT_ID` ->",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "resolve_vault_root_dir",
+        "line": 339,
+        "doc_summary": "Resolves the single authoritative AK Vault root directory (`HARNESS_VAULT_ROOT` or default `D:\\vault`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "resolve_observability_port",
+        "line": 346,
+        "doc_summary": "Resolves the local observability HTTP probe port (`HARNESS_OBSERVABILITY_PORT`, default `8089`, `1..=65535`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "parse_state_backend_str",
-        "line": 289,
+        "line": 353,
         "doc_summary": "Strictly parses a `HARNESS_STATE_BACKEND` raw string (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_port_str",
-        "line": 301,
+        "line": 365,
         "doc_summary": "Strictly parses a TCP port string in `1..=65535` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_state_backend",
-        "line": 312,
+        "line": 376,
         "doc_summary": "Resolves the authoritative `StateBackend` from `HARNESS_STATE_BACKEND` or temp-dir isolation rules.",
         "is_associated_item": false
       }
@@ -322,7 +343,8 @@
       "test_runtime_config_backend_and_repo_context",
       "test_detect_project_id_distinguishes_harness_and_nautilus",
       "test_config_validate_fails_closed_on_invalid_backend_and_zero_port",
-      "test_wt48_normalize_path_key_strips_windows_verbatim_prefix"
+      "test_wt48_normalize_path_key_strips_windows_verbatim_prefix",
+      "test_wt49_config_project_slug_vault_root_and_observability_port"
     ]
   },
   {
@@ -834,8 +856,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2321,
-    "executable_code_lines": 2040,
+    "total_lines": 2340,
+    "executable_code_lines": 2059,
     "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation",
@@ -961,84 +983,84 @@
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 941,
+        "line": 949,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_release_metadata_only_path",
-        "line": 954,
+        "line": 962,
         "doc_summary": "Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 975,
+        "line": 987,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1143,
+        "line": 1162,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1186,
+        "line": 1205,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1220,
+        "line": 1239,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 1444,
+        "line": 1463,
         "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md`,",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RuleGraduationCandidate",
-        "line": 1719,
+        "line": 1738,
         "doc_summary": "Candidate recurring defect class eligible for graduation from prose lessons to a deterministic invariant (`R9.2`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1738,
+        "line": 1757,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "analyze_rule_graduation_candidates",
-        "line": 1755,
+        "line": 1774,
         "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` distinct worktrees)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1888,
+        "line": 1907,
         "doc_summary": "Audits Always-On governance rules (`AGENTS.md` + `.agents/rules/*.md`) for token ceiling, cross-file duplication,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1969,
+        "line": 1988,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -1785,9 +1807,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/runtime_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2311,
-    "executable_code_lines": 2109,
-    "safety_guard_count": 39,
+    "total_lines": 2318,
+    "executable_code_lines": 2116,
+    "safety_guard_count": 40,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_gates.rs::test_cicd_verification_bugs_fixed_and_tree_bound_proof",
     "test_assertion_count": 59,
@@ -1912,14 +1934,14 @@
       {
         "kind": "fn",
         "name": "send_bounded_http_request",
-        "line": 1575,
+        "line": 1582,
         "doc_summary": "Sends a bounded HTTP/1.1 request to `127.0.0.1:<port>` reading up to 64 KB and returning `(status_code, decoded_body)`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "strip_rust_string_literals_line",
-        "line": 1644,
+        "line": 1651,
         "doc_summary": "Strips string/char literals and line comments from a single Rust source line so static scanners",
         "is_associated_item": false
       }
@@ -2032,8 +2054,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3178,
-    "executable_code_lines": 2863,
+    "total_lines": 3192,
+    "executable_code_lines": 2877,
     "safety_guard_count": 20,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
@@ -2262,84 +2284,84 @@
       {
         "kind": "fn",
         "name": "run_pure_rust_scope_and_blast_guard",
-        "line": 914,
+        "line": 928,
         "doc_summary": "Pure-Rust Scope Containment & 7-File Surgical Blast Radius Guard (`WP-02`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_repo_invariant_manifest",
-        "line": 1046,
+        "line": 1060,
         "doc_summary": "Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_invariant_manifest",
-        "line": 1278,
+        "line": 1292,
         "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "discover_workspace_binaries",
-        "line": 1564,
+        "line": 1578,
         "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_multi_binary_impact_matrix",
-        "line": 1630,
+        "line": 1644,
         "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "count_identifier_occurrences",
-        "line": 1702,
+        "line": 1716,
         "doc_summary": "Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "inspect_graph_index_freshness",
-        "line": 1725,
+        "line": 1739,
         "doc_summary": "Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_unwired_new_pub_symbols",
-        "line": 1878,
+        "line": 1892,
         "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_execution_binding",
-        "line": 1960,
+        "line": 1974,
         "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_workspace_test_threads",
-        "line": 2099,
+        "line": 2113,
         "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_test_args",
-        "line": 2120,
+        "line": 2134,
         "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_local_rust_verification_suite",
-        "line": 2136,
+        "line": 2150,
         "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`).",
         "is_associated_item": false
       }
@@ -2363,12 +2385,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/vault_crypto.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 948,
-    "executable_code_lines": 813,
-    "safety_guard_count": 15,
+    "total_lines": 1649,
+    "executable_code_lines": 1427,
+    "safety_guard_count": 39,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/vault_crypto.rs::test_vault_encrypt_decrypt_roundtrip",
-    "test_assertion_count": 16,
+    "test_assertion_count": 37,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2376,163 +2398,261 @@
       "@module": "NAUTILUS_RUST_NODE",
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Pure-Rust ChaCha20 AK Vault encryption/decryption, cryptographic hash utilities, and Ed25519 Owner trust-anchor verification",
-      "@q2_coupling": "Upstream(main.rs, lifecycle.rs, quality_audit.rs, pg_store.rs) -> Downstream(domain.rs, config.rs, D:\\vault\\vault.enc, Ed25519 PEM keys)",
-      "@q3_bounds": "Strict 12-byte nonce, FNV1a-64 MAC verification, 64-byte (128-hex) Ed25519 signature validation over canonical tree-bound payload; fail-closed on PIN or tag mismatch",
+      "@q1_owner": "Pure-Rust ChaCha20 + HKDF-SHA256 / HMAC-SHA256 AK Vault encryption/decryption, atomic v1->v2 migration, and Ed25519 Owner trust-anchor verification",
+      "@q2_coupling": "Upstream(main.rs, lifecycle.rs, quality_audit.rs, learning_release.rs) -> Downstream(domain.rs, config.rs, vault_root/vault.enc, Ed25519 PEM keys)",
+      "@q3_bounds": "Strict 12-byte nonce, v2 HKDF-SHA256 (>=16B secret material, zero username fallback) + constant-time HMAC-SHA256 Encrypt-then-MAC, strict v1 read-only compat (no unkeyed tag), 128-hex Ed25519 signature validation; fail-closed on key/PIN/tag mismatch",
       "@q4_test": "crates/nautilus-rust-harness/src/vault_crypto.rs::test_vault_encrypt_decrypt_roundtrip"
     },
     "symbols": [
       {
         "kind": "fn",
         "name": "compute_fnv1a64_hex",
-        "line": 24,
+        "line": 28,
         "doc_summary": "Computes a deterministic 64-bit FNV-1a hash formatted as a 16-char lowercase hex string.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "encode_hex",
-        "line": 34,
+        "line": 38,
         "doc_summary": "Encodes arbitrary bytes into a lowercase hexadecimal string.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "decode_hex",
-        "line": 43,
+        "line": 47,
         "doc_summary": "Decodes an even-length hexadecimal string into raw bytes (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "decode_hex_fixed_8_checked",
+        "line": 62,
+        "doc_summary": "Decodes an exact 8-byte (16-hex) string into a fixed array (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "decode_hex_fixed_8",
-        "line": 58,
+        "line": 76,
         "doc_summary": "Decodes an 8-byte hexadecimal string into a fixed 8-element byte array.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_sha256_hex",
-        "line": 68,
+        "line": 81,
         "doc_summary": "Computes a standard SHA-256 digest formatted as a 64-character lowercase hexadecimal string.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "compute_hmac_sha256",
+        "line": 89,
+        "doc_summary": "Computes an RFC 2104 HMAC-SHA256 32-byte authentication tag (`P5`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "hkdf_sha256_derive_32",
+        "line": 122,
+        "doc_summary": "Derives a 32-byte subkey using RFC 5869 HKDF-SHA256 (Extract + single-block Expand).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "constant_time_eq",
+        "line": 137,
+        "doc_summary": "Constant-time byte slice equality check preventing MAC timing side-channels (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "VAULT_SCHEMA_V1",
+        "line": 239,
+        "doc_summary": "Legacy AK Vault store schema version identifier (`v1.0.0`, read-only compatibility).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "VAULT_SCHEMA_V2",
+        "line": 241,
+        "doc_summary": "Hardened AK Vault store schema version identifier (`v2.0.0`, HKDF-SHA256 + HMAC-SHA256).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "VAULT_CRYPTO_V2_LABEL",
+        "line": 243,
+        "doc_summary": "Cryptographic envelope identifier for v2 ChaCha20 + HMAC-SHA256 Encrypt-then-MAC entries.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "VaultV2Keys",
+        "line": 250,
+        "doc_summary": "Independent encryption and MAC keys derived via HKDF-SHA256 for v2 vault operations.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "VaultMigrationReport",
+        "line": 259,
+        "doc_summary": "Summary report emitted by atomic `--vault-migrate-v2` migration.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "VaultSecretEntry",
-        "line": 167,
+        "line": 270,
         "doc_summary": "An individual encrypted secret entry persisted inside the AK Vault file.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "VaultStoreFile",
-        "line": 184,
-        "doc_summary": "Representation of the Master Vault file (`D:\\vault\\vault.enc`).",
+        "line": 290,
+        "doc_summary": "Representation of the Master Vault file (`<vault_root>/vault.enc`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "derive_vault_master_key",
-        "line": 194,
-        "doc_summary": "Derives the 256-bit Master Key for ChaCha20 from host key file and user identity.",
+        "name": "derive_vault_v2_keys_from_material",
+        "line": 362,
+        "doc_summary": "Derives independent ChaCha20 encryption and HMAC-SHA256 MAC keys via HKDF-SHA256 from high-entropy IKM (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "derive_vault_v2_keys",
+        "line": 376,
+        "doc_summary": "Resolves high-entropy key material from `vault_root/.vault.key` or `HARNESS_VAULT_KEY` and derives v2 keys (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "derive_nonce",
-        "line": 224,
+        "line": 412,
         "doc_summary": "Derives a deterministic 96-bit nonce for a specific secret key name and salt.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mask_secret_hint",
-        "line": 235,
+        "line": 445,
         "doc_summary": "Masks an arbitrary secret value into a safe human-readable hint (e.g. `po***es`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "get_vault_timestamp",
-        "line": 247,
+        "line": 457,
         "doc_summary": "Computes a monotonic timestamp string formatted as `timestamp-<epoch_secs>`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "encrypt_vault_secret_v2",
+        "line": 545,
+        "doc_summary": "Encrypts a plaintext secret using hardened v2 ChaCha20 + HKDF-SHA256 + HMAC-SHA256 (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "encrypt_vault_secret",
-        "line": 285,
-        "doc_summary": "Encrypts a plaintext secret string using ChaCha20 and generates an FNV1a-64 authentication tag.",
+        "line": 570,
+        "doc_summary": "Encrypts a plaintext secret string using hardened v2 (ChaCha20 + HKDF-SHA256 + HMAC-SHA256)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_vault_store",
-        "line": 317,
-        "doc_summary": "Loads the vault store from disk or initializes an empty vault representation.",
+        "line": 616,
+        "doc_summary": "Loads the vault store from disk or initializes an empty v2 vault representation.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "save_vault_store",
-        "line": 333,
-        "doc_summary": "Atomically persists the vault store file to disk via a temp file rename.",
+        "line": 632,
+        "doc_summary": "Atomically persists the vault store file to disk via a PID/timestamp-unique temp file rename.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "set_vault_secret",
-        "line": 345,
+        "line": 680,
         "doc_summary": "Encrypts and saves a named secret into the specified vault store file.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "read_all_vault_secrets_with_root",
+        "line": 702,
+        "doc_summary": "Decrypts all secrets in `vault_path` using an explicit `vault_root` directory.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "read_all_vault_secrets",
-        "line": 360,
+        "line": 718,
         "doc_summary": "Decrypts all secrets in the vault store file into a plaintext map.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "read_vault_secret_with_root",
+        "line": 724,
+        "doc_summary": "Reads and decrypts a specific secret entry using an explicit `vault_root` directory.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "read_vault_secret",
-        "line": 372,
+        "line": 743,
         "doc_summary": "Reads and decrypts a specific secret entry from the central AK Vault file.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "migrate_vault_to_v2",
+        "line": 750,
+        "doc_summary": "Atomically migrates a legacy `harness-vault-v1.0.0` store to `harness-vault-v2.0.0`",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "resolve_vault_path",
-        "line": 386,
-        "doc_summary": "Resolves the canonical vault store path (`D:\\vault\\vault.enc` by default or via `--vault-path` / `HARNESS_VAULT_PATH`).",
+        "line": 877,
+        "doc_summary": "Resolves the canonical vault store path (`<vault_root>/vault.enc` by default or via `--vault-path` / `HARNESS_VAULT_PATH`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_vault_cli_commands",
-        "line": 402,
-        "doc_summary": "Handles the 5 AK Vault CLI commands (`--vault-list`, `--vault-get`, `--vault-set`, `--vault-import`, `--vault-run`).",
+        "line": 893,
+        "doc_summary": "Handles the 6 AK Vault CLI commands (`--vault-list`, `--vault-get`, `--vault-set`, `--vault-import`, `--vault-run`, `--vault-migrate-v2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_owner_public_key_and_pin",
-        "line": 603,
+        "line": 1117,
         "doc_summary": "Resolves the trusted Owner Public Key, validating its SHA-256 fingerprint against Master Vault PIN (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_owner_signature_for_tree",
-        "line": 687,
+        "line": 1204,
         "doc_summary": "Cryptographically verifies a persisted 128-hex Ed25519 Owner signature against the exact live `HEAD^{tree}` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_or_create_owner_signature",
-        "line": 716,
+        "line": 1233,
         "doc_summary": "Resolves or signs the canonical approval payload with Ed25519 (or validates `--signature-hex`).",
         "is_associated_item": false
       }
@@ -2545,7 +2665,9 @@
       "test_owner_vault_chacha20_pin_extraction",
       "test_vault_mask_secret_hint",
       "test_vault_nonce_derivation_determinism",
-      "test_vault_encrypt_decrypt_roundtrip"
+      "test_vault_encrypt_decrypt_roundtrip",
+      "test_wt49_hmac_hkdf_and_v2_encrypt_then_mac_fail_closed",
+      "test_wt49_atomic_vault_migrate_v1_to_v2_and_idempotency"
     ]
   }
 ]

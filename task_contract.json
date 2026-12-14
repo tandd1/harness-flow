@@ -1,66 +1,58 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT48",
-      "description": "Maintain DO-178C 6-section execution trace for WT-48",
-      "evidence_path": "docs/traces/TRACE_WT48.md",
+      "ac_id": "AC-TRACE-WT49",
+      "description": "Maintain DO-178C 6-section execution trace for WT-49",
+      "evidence_path": "docs/traces/TRACE_WT49.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT48.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-48"
+      "target_file": "docs/traces/TRACE_WT49.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-49"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT48",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-48",
+      "ac_id": "AC-DOCT-SSOT-WT49",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-49",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT48",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-48",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt48.json",
+      "ac_id": "AC-SQL-CANARY-WT49",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-49",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt49.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-48"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-49"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    ".agents/hooks/pre_tool_guard.ps1",
-    ".agents/rules/living-architecture-doct.md",
-    ".agents/rules/token-efficiency.md",
-    "harness-rust.cmd",
-    "configs/**",
-    "harness/config/repository_harness_core.yaml",
-    "scripts/sync_harness_to_target.py",
-    "sql/**",
-    "crates/nautilus-rust-harness/**",
+    "crates/**",
     "docs/**"
   ],
   "allowed_source_files": [
-    "crates/nautilus-rust-harness/**"
+    "crates/**"
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT48",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-48",
-      "evidence_path": "docs/reports/audit_findings_wt48.json",
+      "ac_id": "AC-BEHAVIOR-WT49",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-49",
+      "evidence_path": "docs/reports/audit_findings_wt49.json",
       "evidence_sha256": null,
-      "target_file": "crates/nautilus-rust-harness/**",
+      "target_file": "crates/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt48-ssot-hardening-and-l3-l5-parity",
-  "created_epoch_secs": 1797258424,
+  "branch_name": "feat/wt49-vault-crypto-hardening-and-config-ssot",
+  "created_epoch_secs": 1797261361,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-48 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-49 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
+  "plan_path": "docs/plans/PLAN_WT49_VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -75,14 +67,14 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797258424,
+    "epoch_secs": 1797261361,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
+  "spec_path": "docs/specs/SPEC_WT49_VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-48",
-  "work_package_id": "WT-48",
-  "worktree": "wt48-ssot-hardening-and-l3-l5-parity",
+  "task_id": "WT-49",
+  "work_package_id": "WT-49",
+  "worktree": "wt49-vault-crypto-hardening-and-config-ssot",
   "wt_kind": "feature"
 }

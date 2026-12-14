@@ -708,7 +708,7 @@ impl StateStore {
                 )
             })?
         };
-        if cards.is_empty() && !self.repo.is_harness_flow {
+        if cards.is_empty() && self.repo.project_id == "nautilus-rust-v2" {
             return Ok(default_worktree_cards());
         }
         Ok(cards)
@@ -732,10 +732,10 @@ impl StateStore {
                 })?;
             return Ok(parsed);
         }
-        let defaults = if self.repo.is_harness_flow {
-            Vec::new()
-        } else {
+        let defaults = if self.repo.project_id == "nautilus-rust-v2" {
             default_worktree_cards()
+        } else {
+            Vec::new()
         };
         self.write_derived_main_json(&defaults)?;
         Ok(defaults)
