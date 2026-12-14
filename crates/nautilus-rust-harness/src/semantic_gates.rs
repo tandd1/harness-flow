@@ -54,6 +54,8 @@ pub fn is_high_risk_path(rel_path: &str) -> bool {
         "crates/nautilus-rust-harness/src/universal_gates.rs",
         "crates/nautilus-rust-harness/src/semantic_gates.rs",
         "crates/nautilus-rust-harness/src/runtime_gates.rs",
+        "crates/nautilus-rust-harness/src/learning_release.rs",
+        "crates/nautilus-rust-harness/src/git_worktree.rs",
     ];
     core_harness_files.iter().any(|c| p == *c)
 }
@@ -850,5 +852,15 @@ pub fn live_handler() -> &'static str {
             "Deleting #[cfg(test)] duplicate must not trigger PARTIAL_SITE_FIX: {findings:?}"
         );
         let _removed2 = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn test_wt47_release_and_git_modules_classified_high_risk() {
+        assert!(is_high_risk_path(
+            "crates/nautilus-rust-harness/src/learning_release.rs"
+        ));
+        assert!(is_high_risk_path(
+            "crates/nautilus-rust-harness/src/git_worktree.rs"
+        ));
     }
 }

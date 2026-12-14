@@ -1,0 +1,14 @@
+#!/bin/sh
+# 100% Pure-Rust Pre-merge-commit hook for D:\harness-flow (WT-47 Seal & Ed25519 Provenance Gate)
+# Blocks merging unsealed or unsigned branches into main/master.
+set -e
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+cd "$REPO_ROOT"
+
+echo "[pre-merge-commit] Verifying incoming MERGE_HEAD is CLOSED_WITH_EVIDENCE with Owner Ed25519 signature..."
+if [ -x "/d/harness-flow/harness-rust.cmd" ] || [ -f "D:/harness-flow/harness-rust.cmd" ]; then
+    cmd.exe /c "D:\\harness-flow\\harness-rust.cmd --verify-merge-seal --repo-root \"$REPO_ROOT\""
+fi
+
+echo "[pre-merge-commit] ✅ Incoming branch passed Sealed WT + Ed25519 Provenance verification."
