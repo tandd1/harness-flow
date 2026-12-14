@@ -7,9 +7,9 @@
 ## 2. Standard Agent Execution Protocol
 
 ### A. Unit Tests (Primary Verification Path)
-- Run unit tests directly using standard pytest:
+- Run unit tests directly using Cargo:
   ```powershell
-  pytest tests/unit -v
+  cargo test --workspace
   ```
 - Unit tests use mocks and fake objects. They require **ZERO database credentials**.
 
@@ -18,7 +18,7 @@
   ```powershell
   harness.cmd status --task <TASK_ID>
   ```
-- The underlying libpq / psycopg2 library will automatically resolve credentials from the system's `pgpass.conf` or `PGPASSFILE` under the service account.
+- The underlying libpq / psql client will automatically resolve credentials from the system's `pgpass.conf` or `PGPASSFILE` under the service account.
 
 ### C. Authentication Failure Protocol (FAIL-CLOSED)
 - If a database command fails with `FATAL: password authentication failed for user ...`:
