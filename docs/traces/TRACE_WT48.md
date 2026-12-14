@@ -14,6 +14,7 @@
 - Fixed silent fail-open fallbacks in `lifecycle.rs` (`load_cards().unwrap_or_default()`, corrupt `lifecycle_state` -> `Uninitialized`, skipped `audit_trace_honesty`, non-atomic `run_complete_seal`, asymmetric defect registry path) and corrupt-JSON defect wipe in `load_defect_registry`.
 - Fixed worktree-overwrites-main ledger clobber in `learning_release.rs` and Windows `\\?\` path key mismatch in `config.rs`.
 - Fixed `pre_tool_guard.ps1` allowing `nautilus-v2` into `$ManagedRoots`, `quality_audit.rs` prefix collision in `allowed_paths`, `harness-rust.cmd` stale `NRH-1.2.1` fallback, and typo/stale `@q2_coupling` in `archify_html_compiler.rs`.
+- Resolved `GRAPH_INDEX_STALE`, `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` (added `## Impact Analysis` to `PLAN_WT48`), and `ACCOUNTABILITY_FOOTER_INCOMPLETE` (`SKIPPED` / `UNCHECKED` / `RISKS`) raised during quality & pre-sign audits.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Refreshed CodeGraph (`0494b61`) and Graphify (`0494b616`) before `G-4 IMPLEMENT` (`--preflight-wt WT-48` PASS).
@@ -30,4 +31,7 @@
 
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-48
-- Lifecycle: READY_FOR_VERIFICATION
+- Lifecycle: READY_FOR_OWNER_SIGN
+- SKIPPED: `vault_crypto.rs` cryptographic key/MAC migration (deferred to Wave 2 `WT-49`); legacy Python directory deletion & CI Jobs 2/3 removal (deferred to Wave 3 `WT-50`) per Owner authorization.
+- UNCHECKED: Remote GitHub Actions push/PR CI run (awaiting Owner signoff and merge/push to trigger remote CI parity in Pass 2).
+- RISKS: `NRH-1.5.5` binary on disk remains unchanged until Owner explicitly authorizes release binary packaging (`--build-release-binary`) in a separate step; `handle_log_defect` falls back to `repo_root` if `load_cards()` fails while `run_complete_seal` merges defects from both worktree and `main_root`.
