@@ -1,39 +1,43 @@
 {
-  "version": 1,
   "hooks": [
     {
-      "name": "pre-tool-mutation-guard",
-      "events": ["pre_tool"],
       "argv": [
         "powershell",
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        ".agents/hooks/pre_tool_guard.ps1",
+        "D:/harness-flow/.agents/hooks/pre_tool_guard.ps1",
         "-AntigravityJson"
       ],
       "cwd": ".",
+      "events": [
+        "pre_tool"
+      ],
+      "failurePolicy": "block",
+      "name": "pre-tool-mutation-guard",
       "order": 10,
-      "timeoutMs": 15000,
-      "failurePolicy": "block"
+      "timeoutMs": 15000
     },
     {
-      "name": "post-tool-lint-guard",
-      "events": ["post_tool"],
       "argv": [
         "powershell",
         "-NoProfile",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
-        ".agents/hooks/post_tool_lint.ps1",
+        "D:/harness-flow/.agents/hooks/post_tool_lint.ps1",
         "-AntigravityJson"
       ],
       "cwd": ".",
+      "events": [
+        "post_tool"
+      ],
+      "failurePolicy": "warn",
+      "name": "post-tool-lint-guard",
       "order": 20,
-      "timeoutMs": 10000,
-      "failurePolicy": "warn"
+      "timeoutMs": 10000
     }
-  ]
+  ],
+  "version": 1
 }

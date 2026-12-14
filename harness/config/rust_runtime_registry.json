@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "latest_active_runtime": "NRH-1.5.0",
   "active_version": "NRH-1.5.0",
-  "binary_fnv1a64": "933b427060c4d5c2",
+  "binary_fnv1a64": "582f22bc1ff89f5a",
   "source_code_fnv1a64": "53bce6f1b44e20e8",
   "vault_path": "D:/harness-flow/bin/releases/NRH-1.5.0/nautilus-rust-harness.exe",
   "registered_projects": [
