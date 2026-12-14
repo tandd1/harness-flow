@@ -708,9 +708,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 586,
-    "executable_code_lines": 504,
-    "safety_guard_count": 15,
+    "total_lines": 634,
+    "executable_code_lines": 542,
+    "safety_guard_count": 18,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
     "test_assertion_count": 15,
@@ -757,36 +757,71 @@
       },
       {
         "kind": "fn",
+        "name": "commit_tree_digest",
+        "line": 78,
+        "doc_summary": "Returns the tree digest (`<rev>^{tree}`) for an arbitrary Git revision validated as a 40-char lowercase hex `TreeDigest`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "is_rev_ancestor_of_head",
+        "line": 85,
+        "doc_summary": "Returns `true` when `rev` is an ancestor of `HEAD` inside `git_dir`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "is_rev_ancestor_of",
+        "line": 90,
+        "doc_summary": "Returns `true` when `ancestor_rev` is an ancestor of `descendant_rev` inside `git_dir`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "changed_files_between",
+        "line": 106,
+        "doc_summary": "Lists normalized repository-relative file paths changed in `base_rev..head_rev`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "list_dirty_non_receipt_files",
+        "line": 121,
+        "doc_summary": "Lists uncommitted or untracked paths in `git_dir` excluding ephemeral Harness receipt files.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "current_branch_name",
-        "line": 79,
+        "line": 136,
         "doc_summary": "Returns the active branch name (`git rev-parse --abbrev-ref HEAD`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_ref_sha",
-        "line": 84,
+        "line": 141,
         "doc_summary": "Resolves an arbitrary git ref (`main`, `origin/main`, branch name) to a `CommitSha` if it exists.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "assert_worktree_ready_for_gate",
-        "line": 92,
+        "line": 149,
         "doc_summary": "Fail-closed pre-gate readiness guard required before `--close-prepare`, `--pipeline` Pass 1/2,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_reviewer_head_binding",
-        "line": 149,
+        "line": 197,
         "doc_summary": "Verifies that a C3 Reviewer `reviewed_head_sha` matches `HEAD`, OR allows ONLY a single top",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_merge_commit_on_main",
-        "line": 211,
+        "line": 259,
         "doc_summary": "Resolves the exact merge commit SHA on `main` for a sealed worktree card.",
         "is_associated_item": false
       }
@@ -799,12 +834,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1936,
-    "executable_code_lines": 1696,
-    "safety_guard_count": 29,
+    "total_lines": 2321,
+    "executable_code_lines": 2040,
+    "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation",
-    "test_assertion_count": 26,
+    "test_assertion_count": 35,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -821,154 +856,189 @@
       {
         "kind": "struct",
         "name": "RustRuntimeRegistry",
-        "line": 25,
+        "line": 31,
         "doc_summary": "Global Rust Runtime Registry stored in `<harness_flow_root>/harness/config/rust_runtime_registry.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ProjectRuntimePin",
-        "line": 44,
+        "line": 50,
         "doc_summary": "Per-project version pin stored in `.agents/harness_runtime_lock.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RustBinaryReleaseManifest",
-        "line": 61,
+        "line": 67,
         "doc_summary": "Detailed release manifest for SLSA Level 3 provenance.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LessonScoreItem",
-        "line": 82,
+        "line": 88,
         "doc_summary": "Quantitative evaluation of a single engineering or Harness OS lesson (`0..100` points).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LearningLoopScorecard",
-        "line": 104,
+        "line": 110,
         "doc_summary": "Machine-generated Learning Loop Scorecard emitted to `docs/reports/learning_loop_scorecard.json` (Project)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "score_single_lesson_row",
-        "line": 126,
+        "line": 132,
         "doc_summary": "Evaluates a single Markdown table row from a Lessons Ledger on the `4 x 25 = 100` point rubric.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "count_open_harness_escalations",
-        "line": 222,
+        "line": 228,
         "doc_summary": "Counts open `OPEN_NEEDS_HARNESS_BUILD` tickets in `repo.escalations_inbox_path()`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_harness_escalation_ticket",
-        "line": 247,
+        "line": 253,
         "doc_summary": "Appends a new Harness escalation ticket into `repo.escalations_inbox_path()`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_all_open_harness_escalations",
-        "line": 283,
+        "line": 289,
         "doc_summary": "Marks all `OPEN_NEEDS_HARNESS_BUILD` or `PENDING_EXECUTION_` tickets in `repo.escalations_inbox_path()` as `RESOLVED_BY_<release_id>`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_and_save_learning_scorecards",
-        "line": 327,
+        "line": 333,
         "doc_summary": "Evaluates and writes independent Learning Loop Scorecards (`0..100` rubric) for both `repo.harness_flow_root` and the active target project.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_latest_transcript",
-        "line": 460,
+        "line": 466,
         "doc_summary": "Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_intra_project_targets",
-        "line": 501,
+        "line": 507,
         "doc_summary": "Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "ensure_runtime_binary_auto_synced",
-        "line": 533,
+        "line": 539,
         "doc_summary": "Ensures the local repository and all worktrees have synchronized version pins (`< 5ms`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "push_runtime_to_project",
-        "line": 585,
+        "line": 591,
         "doc_summary": "Pushes runtime version pin (`.agents/harness_runtime_lock.json`) and release manifest into a project and all its worktrees.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_governance_to_all_projects",
-        "line": 652,
+        "line": 658,
         "doc_summary": "Synchronizes AGENTS.md 4 Red Lines and `maker_checker_policy.md`",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "ReleaseProvenanceVerdict",
+        "line": 941,
+        "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "is_release_metadata_only_path",
+        "line": 954,
+        "doc_summary": "Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "verify_release_seal_and_ed25519_provenance",
+        "line": 975,
+        "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "verify_merge_commit_against_sealed_cards",
+        "line": 1143,
+        "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "verify_merge_head_sealed_provenance",
+        "line": 1186,
+        "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 934,
+        "line": 1220,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 1137,
+        "line": 1444,
         "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md`,",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RuleGraduationCandidate",
-        "line": 1412,
+        "line": 1719,
         "doc_summary": "Candidate recurring defect class eligible for graduation from prose lessons to a deterministic invariant (`R9.2`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1431,
+        "line": 1738,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "analyze_rule_graduation_candidates",
-        "line": 1448,
+        "line": 1755,
         "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` distinct worktrees)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1581,
+        "line": 1888,
         "doc_summary": "Audits Always-On governance rules (`AGENTS.md` + `.agents/rules/*.md`) for token ceiling, cross-file duplication,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1662,
+        "line": 1969,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -980,7 +1050,8 @@
       "test_lf_sync_idempotence",
       "test_sync_lessons_and_handover_file_only_offline",
       "test_build_release_binary_rejects_non_harness_flow_origin",
-      "test_wt48_additive_ledger_sync_uses_harness_ledger_and_never_clobbers_main"
+      "test_wt48_additive_ledger_sync_uses_harness_ledger_and_never_clobbers_main",
+      "test_wt47_gate3_release_metadata_allowlist_and_merge_seal_verifier"
     ]
   },
   {
@@ -1010,8 +1081,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1822,
-    "executable_code_lines": 1655,
+    "total_lines": 1830,
+    "executable_code_lines": 1662,
     "safety_guard_count": 29,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -1492,8 +1563,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2975,
-    "executable_code_lines": 2662,
+    "total_lines": 2977,
+    "executable_code_lines": 2664,
     "safety_guard_count": 50,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
@@ -1689,7 +1760,7 @@
       {
         "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2331,
+        "line": 2333,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -1868,12 +1939,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 854,
-    "executable_code_lines": 772,
+    "total_lines": 866,
+    "executable_code_lines": 783,
     "safety_guard_count": 4,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
-    "test_assertion_count": 35,
+    "test_assertion_count": 37,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1904,49 +1975,49 @@
       {
         "kind": "fn",
         "name": "any_high_risk_path",
-        "line": 62,
+        "line": 64,
         "doc_summary": "Returns `true` if any path in `paths` falls in a high-risk zone (`is_high_risk_path`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_live_diff_paths",
-        "line": 70,
+        "line": 72,
         "doc_summary": "Collects live modified/committed file paths between branch base and `HEAD` plus working tree changes.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_production_code_lines",
-        "line": 117,
+        "line": 119,
         "doc_summary": "Extracts `(1-based line_no, raw_line, stripped_code_only)` strictly for non-`#[cfg(test)]` production lines.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_silent_error_and_unbounded_queries",
-        "line": 208,
+        "line": 210,
         "doc_summary": "Single SSOT scanner for silent async/DB/FS error swallowing and unbounded queries on high-volume tables (`R3.1` & `R3.5`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_fail_open_unwrap_or",
-        "line": 288,
+        "line": 290,
         "doc_summary": "Scans production Rust files for fail-open `.unwrap_or(...)` usage on safety/auth/kill-switch/SQL row parsers (`R3.4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_global_ssot_symbol_uniqueness",
-        "line": 363,
+        "line": 365,
         "doc_summary": "Audits global SSOT symbol uniqueness across all production files in `crates/*/src/` (`R5.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_surviving_sibling_literals",
-        "line": 509,
+        "line": 511,
         "doc_summary": "Detects retired domain/mode/config string literals removed in diff that still survive in sibling production files (`R6.1`).",
         "is_associated_item": false
       }
@@ -1954,7 +2025,8 @@
     "unit_tests": [
       "test_semantic_gates_core_invariants",
       "inside_tests",
-      "test_wt43_cfg_test_deletions_ignored_and_unbounded_query_skips_prose"
+      "test_wt43_cfg_test_deletions_ignored_and_unbounded_query_skips_prose",
+      "test_wt47_release_and_git_modules_classified_high_risk"
     ]
   },
   {
