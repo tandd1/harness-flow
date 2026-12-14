@@ -691,14 +691,23 @@ ALTER SEQUENCE harness.lessons_id_seq OWNED BY harness.lessons.id;
 -- Name: lessons_learned; Type: TABLE; Schema: harness; Owner: -
 --
 
-CREATE TABLE harness.lessons_learned (
+CREATE TABLE IF NOT EXISTS harness.lessons_learned (
     lesson_id character varying(191) NOT NULL,
+    domain character varying(20) NOT NULL DEFAULT 'ENGINEERING'::character varying,
+    project_id character varying(32) NOT NULL DEFAULT 'shared'::character varying,
     title character varying(255),
     category character varying(100),
     subcategory character varying(100),
     severity character varying(32) DEFAULT 'MEDIUM'::character varying,
     status character varying(32) DEFAULT 'ACTIVE'::character varying,
+    summary text NOT NULL DEFAULT ''::text,
+    rule_text text NOT NULL DEFAULT ''::text,
     validity_state character varying(32) DEFAULT 'VALID'::character varying,
+    lesson_tier character varying(24) NOT NULL DEFAULT 'TIER_A_HARDENED'::character varying,
+    superseded_by character varying(32),
+    deprecation_reason text,
+    effectiveness_score double precision NOT NULL DEFAULT 1.0,
+    hit_count integer NOT NULL DEFAULT 1,
     confidence_score numeric(5,2) DEFAULT 0.75,
     elo_rating numeric(6,4) DEFAULT 0.7500,
     usage_count integer DEFAULT 0,

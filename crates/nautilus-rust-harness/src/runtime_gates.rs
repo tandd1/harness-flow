@@ -438,9 +438,14 @@ pub fn execute_dbtest_verification(
             .collect::<Vec<_>>()
             .join(", ");
         let canary_schema = if is_harness_flow { "harness" } else { "public" };
-        let canary_sql = format!(
-            "BEGIN; SELECT table_name FROM information_schema.tables WHERE table_schema = '{canary_schema}' AND table_name IN ({in_clause}); ROLLBACK;"
-        );
+        let expected_table_cnt = table_checks.len();
+        let canary_sql = if expected_table_cnt > 0 {
+            format!(
+                "BEGIN; DO $$ DECLARE found_cnt INT; BEGIN SELECT COUNT(*) INTO found_cnt FROM information_schema.tables WHERE table_schema = '{canary_schema}' AND table_name IN ({in_clause}); IF found_cnt < {expected_table_cnt} THEN RAISE EXCEPTION 'DBTEST_MISSING_LIVE_TABLES: expected {expected_table_cnt}, found %', found_cnt; END IF; END $$; ROLLBACK;"
+            )
+        } else {
+            "BEGIN; SELECT 1; ROLLBACK;".to_string()
+        };
 
         let (probe_user, probe_db) = if port == config.pg.port {
             (config.pg.user.as_str(), config.pg.database.as_str())

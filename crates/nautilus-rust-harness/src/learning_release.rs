@@ -1197,11 +1197,13 @@ pub fn sync_lessons_and_handover_from_trace(
                 harness_escalations.push(clean_item.clone());
             }
             directives_summary.push(clean_item.clone());
-            if let Some(code_start) = trimmed.find("`L-") {
+            if let Some(code_start) = trimmed.find("`HL-").or_else(|| trimmed.find("`L-")) {
                 let after_code = &trimmed[code_start + 1..];
                 if let Some(code_end) = after_code.find('`') {
                     let lesson_code = after_code[..code_end].trim().to_string();
-                    let scope = if trimmed.contains("[ALL]") {
+                    let scope = if trimmed.contains("[HARNESS_OS]") {
+                        "[HARNESS_OS]".to_string()
+                    } else if trimmed.contains("[ALL]") {
                         "[ALL]".to_string()
                     } else {
                         format!("[{wt_upper}]")
@@ -1228,21 +1230,53 @@ pub fn sync_lessons_and_handover_from_trace(
         )?;
     }
 
+    let ledger_filename = if config.repo.is_harness_flow {
+        "HARNESS_OS_LESSONS_LEDGER.md"
+    } else {
+        "ENGINEERING_LESSONS_LEDGER.md"
+    };
     let intra_targets = collect_intra_project_targets(repo_root);
 
-    let mut appended_count = 0usize;
-    let mut canonical_ledger_content: Option<String> = None;
+    // Additive-Only Union across all intra-project targets + newly extracted rows
+    // so an older worktree can never overwrite newer lessons already present on main_root.
+    let mut union_rows: Vec<(String, String)> = extracted_rows.clone();
+    let mut seen_codes: std::collections::BTreeSet<String> =
+        extracted_rows.iter().map(|(c, _)| c.clone()).collect();
     for target_root in &intra_targets {
         let target = target_root
             .join("docs")
             .join("traces")
-            .join("ENGINEERING_LESSONS_LEDGER.md");
+            .join(ledger_filename);
+        if !target.exists() {
+            continue;
+        }
+        let content = fs::read_to_string(&target)?;
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("| **`")
+                && let Some(rest) = trimmed.strip_prefix("| **`")
+                && let Some(end_idx) = rest.find("`**")
+            {
+                let code = rest[..end_idx].trim().to_string();
+                if !code.is_empty() && seen_codes.insert(code.clone()) {
+                    union_rows.push((code, trimmed.to_string()));
+                }
+            }
+        }
+    }
+
+    let mut appended_count = 0usize;
+    for target_root in &intra_targets {
+        let target = target_root
+            .join("docs")
+            .join("traces")
+            .join(ledger_filename);
         if !target.exists() {
             continue;
         }
         let mut content = fs::read_to_string(&target)?;
         let mut modified = false;
-        for (code, row) in &extracted_rows {
+        for (code, row) in &union_rows {
             if !content.contains(&format!("`{code}`")) {
                 if !content.ends_with('\n') {
                     content.push('\n');
@@ -1256,25 +1290,10 @@ pub fn sync_lessons_and_handover_from_trace(
         if modified {
             fs::write(&target, &content)?;
         }
-        if canonical_ledger_content.is_none() || target_root == repo_root {
-            canonical_ledger_content = Some(content);
-        }
     }
 
-    if let Some(ref master_ledger) = canonical_ledger_content {
-        for target_root in &intra_targets {
-            let target = target_root
-                .join("docs")
-                .join("traces")
-                .join("ENGINEERING_LESSONS_LEDGER.md");
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&target, master_ledger)?;
-        }
-    }
-
-    // Ensure NEXT_AGENT_HANDOVER_BRIEF.md has a handover row for `wt_upper` and is synced across all intra-project worktrees.
+    // Ensure NEXT_AGENT_HANDOVER_BRIEF.md has a handover row for `wt_upper` via additive-only append
+    // across all intra-project targets (never clobbering newer main_root rows from an older worktree).
     let joined_directives = if directives_summary.is_empty() {
         "Tuân thủ 4 Red Lines, Full-Window Batch Reads, và chạy `--pipeline`.".to_string()
     } else {
@@ -1284,22 +1303,31 @@ pub fn sync_lessons_and_handover_from_trace(
         "| **`{wt_upper}`** | `{defects_count}` defects ghi nhận (xem `TRACE_{wt_slug}.md`). | `0` file lạ ngoài SSOT (`{verified_tier3_files}` files đạt `TIER_3_PRODUCTION_VERIFIED`). | `C_h = {c_h_score:.4}`, `File Churn = 1x`, Parallel Batch Reads. | {joined_directives} |"
     );
 
-    let primary_handover = repo_root
-        .join("docs")
-        .join("traces")
-        .join("NEXT_AGENT_HANDOVER_BRIEF.md");
-    let mut canonical_handover_content: Option<String> = None;
-    if primary_handover.exists() {
-        let mut h_text = fs::read_to_string(&primary_handover)?;
-        if !h_text.contains(&format!("| **`{wt_upper}`**")) {
-            if !h_text.ends_with('\n') {
-                h_text.push('\n');
-            }
-            h_text.push_str(&handover_row);
-            h_text.push('\n');
-            fs::write(&primary_handover, &h_text)?;
+    let mut union_handover_rows: Vec<(String, String)> =
+        vec![(wt_upper.clone(), handover_row.clone())];
+    let mut seen_handover_wts: std::collections::BTreeSet<String> =
+        std::collections::BTreeSet::from([wt_upper.clone()]);
+    for target_root in &intra_targets {
+        let h_target = target_root
+            .join("docs")
+            .join("traces")
+            .join("NEXT_AGENT_HANDOVER_BRIEF.md");
+        if !h_target.exists() {
+            continue;
         }
-        canonical_handover_content = Some(h_text);
+        let h_text = fs::read_to_string(&h_target)?;
+        for line in h_text.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("| **`WT-")
+                && let Some(rest) = trimmed.strip_prefix("| **`")
+                && let Some(end_idx) = rest.find("`**")
+            {
+                let key = rest[..end_idx].trim().to_string();
+                if !key.is_empty() && seen_handover_wts.insert(key.clone()) {
+                    union_handover_rows.push((key, trimmed.to_string()));
+                }
+            }
+        }
     }
 
     for target_root in &intra_targets {
@@ -1307,21 +1335,23 @@ pub fn sync_lessons_and_handover_from_trace(
             .join("docs")
             .join("traces")
             .join("NEXT_AGENT_HANDOVER_BRIEF.md");
-        if let Some(parent) = h_target.parent() {
-            fs::create_dir_all(parent)?;
+        if !h_target.exists() {
+            continue;
         }
-        if let Some(ref master_h) = canonical_handover_content {
-            fs::write(&h_target, master_h)?;
-        } else if h_target.exists() {
-            let mut h_text = fs::read_to_string(&h_target)?;
-            if !h_text.contains(&format!("| **`{wt_upper}`**")) {
+        let mut h_text = fs::read_to_string(&h_target)?;
+        let mut modified = false;
+        for (key, row) in &union_handover_rows {
+            if !h_text.contains(&format!("| **`{key}`**")) {
                 if !h_text.ends_with('\n') {
                     h_text.push('\n');
                 }
-                h_text.push_str(&handover_row);
+                h_text.push_str(row);
                 h_text.push('\n');
-                fs::write(&h_target, h_text)?;
+                modified = true;
             }
+        }
+        if modified {
+            fs::write(&h_target, &h_text)?;
         }
     }
 
@@ -1850,6 +1880,57 @@ mod tests {
             .map(|e| e.to_string())
             .ok_or_else(|| anyhow::anyhow!("Expected boundary violation error"))?;
         assert!(err_msg.contains("BOUNDARY_VIOLATION"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt48_additive_ledger_sync_uses_harness_ledger_and_never_clobbers_main() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!("wt48_additive_sync_{}", std::process::id()));
+        if tmp.exists() {
+            fs::remove_dir_all(&tmp)?;
+        }
+        let repo = make_test_repo_context(&tmp, true);
+        fs::create_dir_all(repo.repo_root.join("docs/traces"))?;
+        fs::write(
+            repo.repo_root.join("docs/traces/TRACE_WT48.md"),
+            "# TRACE_WT48\n\n## [LESSON_CANDIDATES]\n- **Rule (`HL-048`) [HARNESS_OS]**: Never clobber main ledger from stale worktree.\n\n## [HARNESS_ESCALATION]\n- NONE\n",
+        )?;
+        fs::write(
+            repo.repo_root
+                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            "# Ledger\n| ID | Scope | Cause | Guard |\n| :---: | :---: | :--- | :--- |\n| **`HL-001`** | `[HARNESS_OS]` | Existing main lesson | Keep |\n",
+        )?;
+        fs::write(
+            repo.repo_root
+                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+            "# Handover\n| WT | Defects | SSOT | Telemetry | Directives |\n| :---: | :--- | :--- | :--- | :--- |\n| **`WT-47`** | Existing | Clean | Clean | Keep |\n",
+        )?;
+
+        let cfg = HarnessRuntimeConfig {
+            repo: repo.clone(),
+            pg: PgConnectionConfig::from_env(),
+            state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
+        };
+        let appended = sync_lessons_and_handover_from_trace(&cfg, "WT-48", 14, 0, 0.02)?;
+        assert_eq!(appended, 1);
+        let ledger = fs::read_to_string(
+            repo.repo_root
+                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+        )?;
+        assert!(ledger.contains("`HL-001`"));
+        assert!(ledger.contains("`HL-048`"));
+
+        let handover = fs::read_to_string(
+            repo.repo_root
+                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+        )?;
+        assert!(handover.contains("| **`WT-47`** |"));
+        assert!(handover.contains("| **`WT-48`** |"));
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warning: {err}");
+        }
         Ok(())
     }
 }

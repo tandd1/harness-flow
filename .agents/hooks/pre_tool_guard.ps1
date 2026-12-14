@@ -52,6 +52,11 @@ if (-not $ManagedRoots -or $ManagedRoots.Count -eq 0) {
                 if ($regObj -and $regObj.registered_projects) {
                     foreach ($proj in $regObj.registered_projects) {
                         $pStr = [string]$proj
+                        $pNorm = $pStr.Replace('\', '/').ToLowerInvariant()
+                        # Never add Zero-Touch read-only legacy baseline nautilus-v2 to writable ManagedRoots
+                        if ($pNorm -match '(^|/)nautilus-v2($|/)' -and $pNorm -notmatch 'nautilus-rust-v2') {
+                            continue
+                        }
                         if (-not [string]::IsNullOrWhiteSpace($pStr) -and -not $resolvedRoots.Contains($pStr)) {
                             $resolvedRoots.Add($pStr)
                         }
@@ -500,7 +505,7 @@ if (-not $isAllowed) {
 
 # 8. Factory Pre-Flight Receipt Lock for production code/SQL mutations inside .worktrees/<wt>/ (`R8.1`)
 if ((Test-WorktreeDirName -DirPath $effectiveRoot) -and ($env:HARNESS_SKIP_PREFLIGHT_HOOK -ne "1")) {
-    $isProdCodeOrSql = ($relPath -match '^(crates|sql)/') -and ($relPath -notmatch '/tests/')
+    $isProdCodeOrSql = ($relPath -match '^(crates|sql|configs)/') -and ($relPath -notmatch '/tests/')
     if ($isProdCodeOrSql) {
         $wtTaskId = if ($contract.task_id) { [string]$contract.task_id } elseif ($contract.work_package_id) { [string]$contract.work_package_id } else { "" }
         $wtSlug = $wtTaskId.ToLowerInvariant().Replace("-", "")

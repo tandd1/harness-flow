@@ -15,7 +15,7 @@ Enforces token hygiene, model-tier pinning, and zero-friction execution across P
 ## 3. Command Batching, Zero-Poll & Compaction
 - Batch verification (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `harness-rust.cmd --sync --verify`) into 1–2 shell calls.
 - **Zero-Poll**: Never poll background tasks/subagents in a loop; rely on reactive wakeup.
-- **Compaction Checkpoint (`150k` ceiling)**: Remind user to run `/compact` at `>= 105k` tokens or after locking a `SPEC`/completing a Work Package.
+- **Compaction Checkpoint (`200k` ceiling)**: Auto-compaction runs at `200k` (`AGY_CLI_AUTO_COMPACT_OVERRIDE=200K`); consider `/compact` at `>= 140k` tokens or clean Work Package boundaries.
 
 ## 4. Operational Hygiene & Circuit Breaker
 - **Ports SSOT**: PostgreSQL `:5442` (`nautilus_user` / `nautilus_trading_v2_clean`, password via env only), TimescaleDB `:5443`, Redis `:6389`. Never probe `:5432` or hardcode passwords/hashes.
