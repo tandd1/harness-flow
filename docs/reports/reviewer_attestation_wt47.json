@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-47",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "7007aa0f5da6f7ff03307890c958cd4107174ec1",
+  "verdict": "APPROVED",
+  "findings_summary": "Verified Gate 3 (execute_build_release_binary and verify_release_seal_and_ed25519_provenance in learning_release.rs) fails closed on non-main/dirty trees, unsealed merged worktrees, missing/forged Ed25519 signatures, tree-digest mismatches, and any non-metadata diff (.rs, Cargo.toml, .githooks/, configs/, sql/, AGENTS.md) above the sealed commit. Confirmed --verify-merge-seal (lifecycle.rs, verify_merge_head_sealed_provenance, verify_merge_commit_against_sealed_cards) and .githooks/pre-merge-commit enforce CLOSED_WITH_EVIDENCE + exact MERGE_HEAD commit/tree Ed25519 verification, semantic_gates::is_high_risk_path classifies learning_release.rs and git_worktree.rs as high-risk, and the reviewed WT-47 diff introduces zero .unwrap(), .expect(), panic!, let _ =, or weakened existing tests.",
+  "attested_at": "2026-12-14T21:06:00+07:00"
+}
