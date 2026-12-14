@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 344,
+  "elapsed_ms": 388,
   "rust_files_scanned": 15,
-  "public_symbols_indexed": 274,
+  "public_symbols_indexed": 269,
   "config_files_count": 2,
   "sql_files_count": 5,
   "markdown_links_verified": 246,
@@ -907,8 +907,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1698,
-      "executable_code_lines": 1535,
+      "total_lines": 1771,
+      "executable_code_lines": 1605,
       "safety_guard_count": 26,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -965,37 +965,37 @@
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 764,
+          "line": 775,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest."
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 824,
+          "line": 835,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2."
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 869,
+          "line": 880,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`."
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1062,
+          "line": 1073,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines."
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1107,
+          "line": 1118,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,"
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1146,
+          "line": 1157,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files."
         }
       ],
@@ -1319,8 +1319,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2804,
-      "executable_code_lines": 2498,
+      "total_lines": 2834,
+      "executable_code_lines": 2530,
       "safety_guard_count": 49,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
@@ -1418,86 +1418,74 @@
         },
         {
           "kind": "fn",
-          "name": "find_latest_transcript",
-          "line": 664,
-          "doc_summary": "Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders (delegated to `learning_release` SSOT)."
-        },
-        {
-          "kind": "fn",
           "name": "read_transcript_tail",
-          "line": 669,
+          "line": 702,
           "doc_summary": "Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line."
         },
         {
           "kind": "fn",
           "name": "parse_watchdog_token_metrics",
-          "line": 692,
+          "line": 725,
           "doc_summary": "Extracts `(peak_input_tokens, latest_input_tokens, latest_cache_read_tokens, total_output_tokens, latest_model)` from transcript JSONL lines, resetting window counters after `/compact`."
         },
         {
           "kind": "fn",
           "name": "execute_watchdog_check",
-          "line": 791,
+          "line": 824,
           "doc_summary": "Executes `--watchdog-check <WT-X>`: scans bounded tail of `transcript.jsonl`, assesses cognitive contamination `C_h`, and emits `SettledStateCard` / `AerrCheckpoint`."
         },
         {
           "kind": "fn",
           "name": "audit_code_hygiene_and_safety_boundaries",
-          "line": 1136,
+          "line": 1169,
           "doc_summary": "Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), GAP-08, destructive commands, and secrets."
         },
         {
           "kind": "fn",
           "name": "audit_observability_telemetry",
-          "line": 1254,
+          "line": 1287,
           "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity."
         },
         {
           "kind": "fn",
           "name": "audit_trace_file",
-          "line": 1292,
+          "line": 1325,
           "doc_summary": "Audits `docs/traces/TRACE_WT<X>.md` for all 6 mandatory DO-178C sections and accountability footer keywords."
         },
         {
           "kind": "fn",
           "name": "audit_worktree_maturity_and_trace",
-          "line": 1341,
+          "line": 1374,
           "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections."
         },
         {
           "kind": "fn",
           "name": "sync_audit_defects_to_registry",
-          "line": 1373,
+          "line": 1406,
           "doc_summary": "Auto-records failing quality/lifecycle gates into `defect_and_bug_registry.json` (`PENDING_FIX`)"
         },
         {
           "kind": "fn",
           "name": "print_wt_defect_lines",
-          "line": 1484,
+          "line": 1517,
           "doc_summary": "Prints formatted per-Worktree defect summary lines to stdout."
         },
         {
           "kind": "fn",
-          "name": "audit_silent_error_and_unbounded_queries",
-          "line": 1768,
-          "doc_summary": "Scans production Rust files for silent async DB/WS/Command error swallowing and unbounded queries (delegated to `semantic_gates` SSOT)."
-        },
-        {
-          "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 1773,
+          "line": 1803,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit_with_options",
-          "line": 1778,
+          "line": 1808,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification."
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit_with_scope",
-          "line": 1787,
+          "line": 1817,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller."
         }
       ],
@@ -1519,8 +1507,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/runtime_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2215,
-      "executable_code_lines": 2013,
+      "total_lines": 2212,
+      "executable_code_lines": 2011,
       "safety_guard_count": 37,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_gates.rs::test_cicd_verification_bugs_fixed_and_tree_bound_proof",
@@ -1612,38 +1600,32 @@
         },
         {
           "kind": "fn",
-          "name": "audit_silent_error_and_unbounded_queries",
-          "line": 1217,
-          "doc_summary": "Scans production Rust files for silent async DB/WS error swallowing and unbounded queries (delegated to `semantic_gates` SSOT)."
-        },
-        {
-          "kind": "fn",
           "name": "bounded_runtime_probe_to_finding",
-          "line": 1222,
+          "line": 1219,
           "doc_summary": "Converts a `RuntimeProbeStatus` into a deterministic 4-state `AuditFinding`."
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_verification",
-          "line": 1253,
+          "line": 1250,
           "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`)."
         },
         {
           "kind": "fn",
           "name": "probe_bounded_runtime_status",
-          "line": 1262,
+          "line": 1259,
           "doc_summary": "Executes bounded live container, PostgreSQL `:5442`, TimescaleDB `:5443`, and HTTP `:8089` freshness probes (`[150ms..2000ms]` timeouts)."
         },
         {
           "kind": "fn",
           "name": "send_bounded_http_request",
-          "line": 1531,
+          "line": 1528,
           "doc_summary": "Sends a bounded HTTP/1.1 request to `127.0.0.1:<port>` reading up to 64 KB and returning `(status_code, decoded_body)`."
         },
         {
           "kind": "fn",
           "name": "strip_rust_string_literals_line",
-          "line": 1600,
+          "line": 1597,
           "doc_summary": "Strips string/char literals and line comments from a single Rust source line so static scanners"
         }
       ],
@@ -1733,18 +1715,6 @@
           "name": "audit_surviving_sibling_literals",
           "line": 507,
           "doc_summary": "Detects retired domain/mode/config string literals removed in diff that still survive in sibling production files (`R6.1`)."
-        },
-        {
-          "kind": "fn",
-          "name": "top_prod",
-          "line": 663,
-          "doc_summary": "Top production helper."
-        },
-        {
-          "kind": "fn",
-          "name": "bottom_prod",
-          "line": 672,
-          "doc_summary": "Bottom production helper."
         }
       ],
       "unit_tests": [

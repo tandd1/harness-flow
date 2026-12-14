@@ -809,5 +809,39 @@
     "ci_verdict": "RemoteCiPassed",
     "owner_signed_tree_hash": "5232b9cb07059a47924be18e21500b66c49cad59",
     "sealed_head_sha": "24e3986b7c01c4a7001247f05fc47cf4b3319924"
+  },
+  {
+    "wt_id": "WT-41",
+    "worktree_dir_name": "wt41-zero-defect-preflight-and-semantic-gates",
+    "branch_name": "feat/wt41-zero-defect-preflight-and-semantic-gates",
+    "allowed_crate_prefix": "task_contract.json,configs/**,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 2,
+    "owner_signature_hash": "8f8a2456967843703b725c9b43a842402fedf98566b16ace737d3ea4a324c87d2c3d8045becce0fb5859a4f088100c895b780f8b7f965c4829bf701cf6b81201",
+    "merged_main_sha": "253c2ed36a48de5178c8c47268c1237dab69bc74",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES",
+    "spec_path": "docs/specs/SPEC_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
+    "plan_path": "docs/plans/PLAN_WT41_ZERO_DEFECT_PREFLIGHT_AND_SEMANTIC_GATES.md",
+    "trace_path": "docs/traces/TRACE_WT41.md",
+    "rubric_score": 100,
+    "decisions_count": 7,
+    "dbtest_proof": {
+      "tree_digest": "57c65c3e88ebdfcf4760c821e914115c13fefbaa",
+      "head_sha": "253c2ed36a48de5178c8c47268c1237dab69bc74",
+      "verified_at": "timestamp-1797241770"
+    },
+    "ci_proof": {
+      "tree_digest": "57c65c3e88ebdfcf4760c821e914115c13fefbaa",
+      "head_sha": "253c2ed36a48de5178c8c47268c1237dab69bc74",
+      "verified_at": "timestamp-1797242033"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "owner_signed_tree_hash": "57c65c3e88ebdfcf4760c821e914115c13fefbaa",
+    "sealed_head_sha": "253c2ed36a48de5178c8c47268c1237dab69bc74"
   }
 ]
