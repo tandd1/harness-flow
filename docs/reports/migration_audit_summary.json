@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 324,
+  "elapsed_ms": 1708,
   "rust_files_scanned": 15,
   "public_symbols_indexed": 300,
   "config_files_count": 1,
@@ -158,8 +158,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/config.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 540,
-      "executable_code_lines": 435,
+      "total_lines": 546,
+      "executable_code_lines": 441,
       "safety_guard_count": 9,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/config.rs::test_runtime_config_backend_and_repo_context",
@@ -320,35 +320,35 @@
         {
           "kind": "fn",
           "name": "resolve_vault_root_dir",
-          "line": 333,
+          "line": 339,
           "doc_summary": "Resolves the single authoritative AK Vault root directory (`HARNESS_VAULT_ROOT` or default `D:\\vault`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_observability_port",
-          "line": 340,
+          "line": 346,
           "doc_summary": "Resolves the local observability HTTP probe port (`HARNESS_OBSERVABILITY_PORT`, default `8089`, `1..=65535`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_state_backend_str",
-          "line": 347,
+          "line": 353,
           "doc_summary": "Strictly parses a `HARNESS_STATE_BACKEND` raw string (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_port_str",
-          "line": 359,
+          "line": 365,
           "doc_summary": "Strictly parses a TCP port string in `1..=65535` (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_state_backend",
-          "line": 370,
+          "line": 376,
           "doc_summary": "Resolves the authoritative `StateBackend` from `HARNESS_STATE_BACKEND` or temp-dir isolation rules.",
           "is_associated_item": false
         }

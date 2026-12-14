@@ -310,7 +310,13 @@ pub fn detect_project_slug(repo_root: &Path) -> String {
     {
         return "nautilus-rust-v2".to_string();
     }
-    if let Some(name) = repo_root.file_name().and_then(|n| n.to_str()) {
+    let normalized = repo_root.to_string_lossy().replace('\\', "/");
+    if let Some(name) = normalized
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+    {
         let slug: String = name
             .chars()
             .map(|c| {
