@@ -335,6 +335,14 @@ fn run_git_stdout(git_dir: &Path, args: &[&str]) -> Result<String> {
 
 fn is_ephemeral_harness_receipt_path(raw_path: &str) -> bool {
     let p = raw_path.replace('\\', "/");
+    if matches!(
+        p.as_str(),
+        ".agents/harness_runtime_lock.json"
+            | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
+            | "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
+    ) {
+        return true;
+    }
     let Some(file_name) = p.strip_prefix("docs/reports/") else {
         return false;
     };
@@ -346,6 +354,7 @@ fn is_ephemeral_harness_receipt_path(raw_path: &str) -> bool {
         "defect_and_bug_registry.json"
             | "learning_loop_scorecard.json"
             | "harness_learning_scorecard.json"
+            | "rust_binary_release_manifest.json"
     ) || (file_name.ends_with(".json")
         && (file_name.starts_with("watchdog_cognitive_report_")
             || file_name.starts_with("audit_findings_")
@@ -454,7 +463,22 @@ mod tests {
         git(&wt_dir, &["commit", "-m", "feat: implement wt99"])?;
         let (head1, _tree1) = assert_worktree_ready_for_gate(&wt_dir, "WT-99")?;
 
-        // 4. Dirty file rejected
+        // 4. Dirty file rejected, while Harness auto-synced metadata files remain exempt
+        assert!(is_ephemeral_harness_receipt_path(
+            ".agents/harness_runtime_lock.json"
+        ));
+        assert!(is_ephemeral_harness_receipt_path(
+            "docs/reports/rust_binary_release_manifest.json"
+        ));
+        assert!(is_ephemeral_harness_receipt_path(
+            "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
+        ));
+        assert!(is_ephemeral_harness_receipt_path(
+            "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
+        ));
+        assert!(!is_ephemeral_harness_receipt_path(
+            "docs/traces/TRACE_WT99.md"
+        ));
         fs::write(wt_dir.join("dirty.tmp"), "untracked\n")?;
         assert!(assert_worktree_ready_for_gate(&wt_dir, "WT-99").is_err());
         fs::remove_file(wt_dir.join("dirty.tmp"))?;
