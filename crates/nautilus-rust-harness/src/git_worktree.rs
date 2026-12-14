@@ -71,8 +71,65 @@ pub fn current_head_sha(git_dir: &Path) -> Result<CommitSha> {
 
 /// Returns the current `HEAD^{tree}` digest validated as a 40-char lowercase hex `TreeDigest`.
 pub fn current_tree_digest(git_dir: &Path) -> Result<TreeDigest> {
-    let raw = run_git_stdout(git_dir, &["rev-parse", "HEAD^{tree}"])?;
+    commit_tree_digest(git_dir, "HEAD")
+}
+
+/// Returns the tree digest (`<rev>^{tree}`) for an arbitrary Git revision validated as a 40-char lowercase hex `TreeDigest`.
+pub fn commit_tree_digest(git_dir: &Path, rev: &str) -> Result<TreeDigest> {
+    let spec = format!("{rev}^{{tree}}");
+    let raw = run_git_stdout(git_dir, &["rev-parse", &spec])?;
     TreeDigest::parse(&raw).map_err(|e| anyhow::anyhow!("[GIT_TREE_INVALID] {e}"))
+}
+
+/// Returns `true` when `rev` is an ancestor of `HEAD` inside `git_dir`.
+pub fn is_rev_ancestor_of_head(git_dir: &Path, rev: &str) -> bool {
+    is_ancestor_of_head(git_dir, rev)
+}
+
+/// Returns `true` when `ancestor_rev` is an ancestor of `descendant_rev` inside `git_dir`.
+pub fn is_rev_ancestor_of(git_dir: &Path, ancestor_rev: &str, descendant_rev: &str) -> bool {
+    Command::new("git")
+        .args([
+            "-C",
+            &git_dir.to_string_lossy(),
+            "merge-base",
+            "--is-ancestor",
+            ancestor_rev,
+            descendant_rev,
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Lists normalized repository-relative file paths changed in `base_rev..head_rev`.
+pub fn changed_files_between(
+    git_dir: &Path,
+    base_rev: &str,
+    head_rev: &str,
+) -> Result<Vec<String>> {
+    let range = format!("{base_rev}..{head_rev}");
+    let out = run_git_stdout(git_dir, &["diff", "--name-only", &range])?;
+    Ok(out
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty())
+        .collect())
+}
+
+/// Lists uncommitted or untracked paths in `git_dir` excluding ephemeral Harness receipt files.
+pub fn list_dirty_non_receipt_files(git_dir: &Path) -> Result<Vec<String>> {
+    let status_out = run_git_stdout(git_dir, &["status", "--porcelain", "--untracked-files=all"])?;
+    Ok(status_out
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .filter(|l| {
+            let path_part = l.get(2..).map(str::trim).unwrap_or(l).trim_matches('"');
+            !is_ephemeral_harness_receipt_path(path_part)
+        })
+        .map(str::to_string)
+        .collect())
 }
 
 /// Returns the active branch name (`git rev-parse --abbrev-ref HEAD`).
@@ -106,21 +163,12 @@ pub fn assert_worktree_ready_for_gate(
         );
     }
 
-    let status_out = run_git_stdout(git_dir, &["status", "--porcelain", "--untracked-files=all"])?;
-    let dirty_lines: Vec<&str> = status_out
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .filter(|l| {
-            let path_part = l.get(2..).map(str::trim).unwrap_or(l).trim_matches('"');
-            !is_ephemeral_harness_receipt_path(path_part)
-        })
-        .collect();
+    let dirty_lines = list_dirty_non_receipt_files(git_dir)?;
     if !dirty_lines.is_empty() {
         let preview = dirty_lines
             .iter()
             .take(8)
-            .copied()
+            .map(String::as_str)
             .collect::<Vec<_>>()
             .join(", ");
         anyhow::bail!(

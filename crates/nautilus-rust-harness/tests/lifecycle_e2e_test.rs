@@ -1194,3 +1194,132 @@ fn test_wt41_r9_rule_graduation_and_rules_entropy() -> Result<()> {
     assert!(ent.legacy_python_refs.len() >= 3);
     Ok(())
 }
+
+/// WT-47 Regression: Gate 3 (`verify_release_seal_and_ed25519_provenance`) fails closed on unsealed/unsigned
+/// code, forged Ed25519 signatures, and unapproved `.rs` commits above a sealed WT, while passing
+/// cryptographically verified `CLOSED_WITH_EVIDENCE` commits (and metadata-only release commits).
+#[test]
+fn test_wt47_gate3_release_and_merge_seal_provenance_fail_closed() -> Result<()> {
+    use ed25519_dalek::{Signer, SigningKey};
+    use nautilus_rust_harness::domain::{
+        CommitSha, LifecycleState, TreeDigest, WorktreeHarnessCardState,
+        canonical_owner_sign_payload,
+    };
+    use nautilus_rust_harness::learning_release::verify_release_seal_and_ed25519_provenance;
+    use nautilus_rust_harness::vault_crypto::encode_hex;
+
+    let fx = TempGitWorktreeFixture::create("wt47_gate3", "wt47-e2e-seal", "feat/wt47-e2e-seal")?;
+    // Mirror real repo .gitignore for `.worktrees/`
+    fs::write(fx.main_dir.join(".gitignore"), ".worktrees/\n")?;
+    run_git_ok(&fx.main_dir, &["add", ".gitignore"])?;
+    run_git_ok(&fx.main_dir, &["commit", "-m", "chore: ignore worktrees"])?;
+    let sk = SigningKey::from_bytes(&[73u8; 32]);
+    let vk = sk.verifying_key();
+
+    // 1. Commit feature work in WT-47 and merge onto main
+    fx.commit_in_wt(
+        "crates/demo/src/lib.rs",
+        "pub fn sealed_v1() -> u32 { 1 }\n",
+        "feat(wt47): sealed feature",
+    )?;
+    run_git_ok(
+        &fx.wt_dir,
+        &["merge", "main", "-m", "chore: sync gitignore"],
+    )?;
+    let sealed_sha_str = run_git_ok(&fx.wt_dir, &["rev-parse", "HEAD"])?;
+    let sealed_tree_str = run_git_ok(&fx.wt_dir, &["rev-parse", "HEAD^{tree}"])?;
+    let sealed_sha = CommitSha::parse(&sealed_sha_str).map_err(anyhow::Error::msg)?;
+    let sealed_tree = TreeDigest::parse(&sealed_tree_str).map_err(anyhow::Error::msg)?;
+
+    run_git_ok(
+        &fx.main_dir,
+        &[
+            "merge",
+            "--no-ff",
+            "feat/wt47-e2e-seal",
+            "-m",
+            "merge(wt47): sealed",
+        ],
+    )?;
+
+    let payload = canonical_owner_sign_payload("WT-47", "feat/wt47-e2e-seal", &sealed_tree);
+    let valid_sig = encode_hex(&sk.sign(payload.as_bytes()).to_bytes());
+
+    // 2. Unsealed card (PREPARED_LESSONS_INJECTED) MUST fail closed
+    let unsealed = WorktreeHarnessCardState {
+        wt_id: "WT-47".to_string(),
+        branch_name: "feat/wt47-e2e-seal".to_string(),
+        project_id: "harness-flow".to_string(),
+        lifecycle_state: LifecycleState::PreparedLessonsInjected.as_str().to_string(),
+        owner_signature_hash: valid_sig.clone(),
+        owner_signed_tree_hash: Some(sealed_tree.clone()),
+        sealed_head_sha: Some(sealed_sha.clone()),
+        ..Default::default()
+    };
+    assert!(
+        verify_release_seal_and_ed25519_provenance(&fx.main_dir, &[unsealed.clone()], &vk).is_err(),
+        "PREPARED_LESSONS_INJECTED card MUST fail Gate 3"
+    );
+
+    // 3. Spoofed CLOSED_WITH_EVIDENCE card with forged signature MUST fail closed
+    let forged = WorktreeHarnessCardState {
+        lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().to_string(),
+        owner_signature_hash: "f".repeat(128),
+        ..unsealed.clone()
+    };
+    assert!(
+        verify_release_seal_and_ed25519_provenance(&fx.main_dir, &[forged], &vk).is_err(),
+        "Forged Ed25519 signature MUST fail Gate 3"
+    );
+
+    // 4. Legitimate CLOSED_WITH_EVIDENCE + valid Ed25519 signature MUST pass Gate 3
+    let valid_card = WorktreeHarnessCardState {
+        lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().to_string(),
+        ..unsealed
+    };
+    let verdict =
+        verify_release_seal_and_ed25519_provenance(&fx.main_dir, &[valid_card.clone()], &vk)?;
+    assert_eq!(verdict.sealed_wt_id, "WT-47");
+    assert!(verdict.metadata_only_diff_files.is_empty());
+
+    // 5. Release-metadata-only commit on main above sealed WT-47 MUST still pass Gate 3
+    fs::create_dir_all(fx.main_dir.join("docs/reports"))?;
+    fs::write(
+        fx.main_dir
+            .join("docs/reports/rust_binary_release_manifest.json"),
+        "{\"release_id\":\"NRH-1.5.6\"}\n",
+    )?;
+    run_git_ok(
+        &fx.main_dir,
+        &["add", "docs/reports/rust_binary_release_manifest.json"],
+    )?;
+    run_git_ok(&fx.main_dir, &["commit", "-m", "chore(release): manifest"])?;
+    let meta_verdict =
+        verify_release_seal_and_ed25519_provenance(&fx.main_dir, &[valid_card.clone()], &vk)?;
+    assert_eq!(meta_verdict.sealed_wt_id, "WT-47");
+    assert_eq!(
+        meta_verdict.metadata_only_diff_files,
+        vec!["docs/reports/rust_binary_release_manifest.json".to_string()]
+    );
+
+    // 6. Unapproved `.rs` code commit directly on main above sealed WT-47 MUST fail closed!
+    fs::write(
+        fx.main_dir.join("crates/demo/src/lib.rs"),
+        "pub fn sealed_v1() -> u32 { 2 }\n",
+    )?;
+    run_git_ok(&fx.main_dir, &["add", "crates/demo/src/lib.rs"])?;
+    run_git_ok(
+        &fx.main_dir,
+        &["commit", "-m", "chore: unapproved bypass edit"],
+    )?;
+    let err_bypass = verify_release_seal_and_ed25519_provenance(&fx.main_dir, &[valid_card], &vk)
+        .err()
+        .context("Expected unapproved .rs commit above sealed WT-47 to fail Gate 3")?;
+    let err_str = err_bypass.to_string();
+    assert!(
+        err_str.contains("UNSEALED_OR_UNSIGNED_RELEASE_CODE")
+            && err_str.contains("crates/demo/src/lib.rs"),
+        "Expected Gate 3 error naming unapproved .rs file, got: {err_str}"
+    );
+    Ok(())
+}

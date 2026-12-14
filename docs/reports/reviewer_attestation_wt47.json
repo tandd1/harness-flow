@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-47",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "95b8437fcc7676548a4005b74c05db71f7234802",
+  "verdict": "APPROVED",
+  "findings_summary": "Verified delta 7007aa0..95b8437: quality_audit.rs (lines 2079-2095) solely assigns waiver_ticket = LEGACY_RULES_ENTROPY_OUTSIDE_WT to Degraded RULES_ENTROPY_DRIFT while keeping Blocked RULES_ENTROPY_CEILING_EXCEEDED intact with zero .unwrap()/.expect()/panic!/let _ =. Gate 3 (learning_release.rs), --verify-merge-seal (lifecycle.rs), git_worktree.rs, semantic_gates.rs, .githooks/pre-merge-commit, and all test suites remain APPROVED.",
+  "attested_at": "2026-12-14T21:22:00+07:00"
+}

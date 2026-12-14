@@ -843,5 +843,63 @@
     "ci_verdict": "RemoteCiPassed",
     "owner_signed_tree_hash": "57c65c3e88ebdfcf4760c821e914115c13fefbaa",
     "sealed_head_sha": "253c2ed36a48de5178c8c47268c1237dab69bc74"
+  },
+  {
+    "wt_id": "WT-47",
+    "worktree_dir_name": "wt47-release-seal-provenance-gate",
+    "branch_name": "feat/wt47-release-seal-provenance-gate",
+    "allowed_crate_prefix": "task_contract.json,.githooks/pre-merge-commit,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 2,
+    "owner_signature_hash": "10298ee8f229acbab446b805d051e1ae44cafbecc9b7115203f2fab049d6abb69fa14bbc7246c23263da86b68f25e194bd64e6423eafad72f145b112e72c4c0f",
+    "merged_main_sha": "b589786851ed5dcac69884e05070aa15ff8cae28",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "RELEASE_SEAL_PROVENANCE_GATE",
+    "spec_path": "docs/specs/SPEC_WT47_RELEASE_SEAL_PROVENANCE_GATE.md",
+    "plan_path": "docs/plans/PLAN_WT47_RELEASE_SEAL_PROVENANCE_GATE.md",
+    "trace_path": "docs/traces/TRACE_WT47.md",
+    "rubric_score": 100,
+    "decisions_count": 4,
+    "dbtest_proof": {
+      "tree_digest": "d266121a28accca5d3c5d780d0195ffce53ead83",
+      "head_sha": "784a603490885ae679b81aad1c3d0e61e7a79051",
+      "verified_at": "timestamp-1797258155"
+    },
+    "ci_proof": {
+      "tree_digest": "d266121a28accca5d3c5d780d0195ffce53ead83",
+      "head_sha": "784a603490885ae679b81aad1c3d0e61e7a79051",
+      "verified_at": "timestamp-1797258487"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "d266121a28accca5d3c5d780d0195ffce53ead83",
+    "preflight_spec_hash": "86421c38ec9c7a0b",
+    "owner_signed_tree_hash": "d266121a28accca5d3c5d780d0195ffce53ead83",
+    "sealed_head_sha": "784a603490885ae679b81aad1c3d0e61e7a79051"
+  },
+  {
+    "wt_id": "WT-48",
+    "worktree_dir_name": "wt48-ssot-hardening-and-l3-l5-parity",
+    "branch_name": "feat/wt48-ssot-hardening-and-l3-l5-parity",
+    "allowed_crate_prefix": "task_contract.json,.agents/hooks/pre_tool_guard.ps1,.agents/rules/living-architecture-doct.md,.agents/rules/token-efficiency.md,harness-rust.cmd,configs/**,harness/config/repository_harness_core.yaml,scripts/sync_harness_to_target.py,sql/**,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": "",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "SSOT_HARDENING_AND_L3_L5_PARITY",
+    "spec_path": "docs/specs/SPEC_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
+    "plan_path": "docs/plans/PLAN_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
+    "trace_path": "docs/traces/TRACE_WT48.md",
+    "rubric_score": 100,
+    "decisions_count": 1,
+    "preflight_spec_hash": "c64aa49a3e82ec05"
   }
 ]
