@@ -660,7 +660,7 @@ mod tests {
         // 2. Brace-depth #[cfg(test)] tracking must NOT blind production code below mid-file helper
         let src = r#"
 /// Top production helper.
-pub fn top_prod() -> bool { true }
+fn top_prod() -> bool { true }
 
 #[cfg(test)]
 fn mid_file_helper() {
@@ -669,7 +669,7 @@ fn mid_file_helper() {
 }
 
 /// Bottom production helper.
-pub fn bottom_prod() -> bool {
+fn bottom_prod() -> bool {
     let kill_switch_active = Some(true).unwrap_or(false);
     kill_switch_active
 }
