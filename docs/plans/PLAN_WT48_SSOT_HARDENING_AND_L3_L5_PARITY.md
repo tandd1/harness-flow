@@ -38,3 +38,16 @@
 3. Run `harness-rust.cmd --sync --verify`, `--audit-rules-entropy`, `--dbtest-verify WT-48`.
 4. Update `docs/traces/TRACE_WT48.md`, commit cleanly inside `WT-48`, run independent C3 Arbiter (`Model: "pro"`, `<= 3` turns) to generate `reviewer_attestation_wt48.json`.
 5. Run `harness-rust.cmd --audit-quality WT-48` and `--close-prepare WT-48`, halt at `🛑 [AWAITING_OWNER_APPROVAL]`, and present `\vault\sign WT-48`.
+
+## Impact Analysis
+- **Blast Radius (`8` Rust source files under `crates/nautilus-rust-harness/src/`)**:
+  1. `pg_store.rs`: Strips cleared `None` JSONB proof keys (`- 'key'`) before `||` merge, adds `AND validity_state = 'VALID'` to `export_ledger_to_markdown`, aligns `risk_lane` to `'standard'`, surfaces `exec_rollback_batch` errors, and introduces fail-closed `try_load_defect_registry`. Zero breaking signature changes to existing callers.
+  2. `runtime_gates.rs`: Upgrades live `information_schema.tables` rollback canary to PL/pgSQL `COUNT(*) >= expected_table_cnt`. Downstream callers unaffected.
+  3. `lifecycle.rs`: Propagates `load_cards()?` in `--audit-quality`, fails closed on corrupt `lifecycle_state` / `audit_findings` / `TRACE_WT*.md`, writes `settled_state_card_<wt>.json` before DB seal upsert, and unifies defect registry path resolution between `handle_log_defect` and `run_complete_seal`.
+  4. `learning_release.rs`: Selects `HARNESS_OS_LESSONS_LEDGER.md` for `harness-flow`, extracts `HL-` and `L-` lesson codes, and switches intra-project ledger/handover sync to additive-only union (preserving newer rows on `main_root`).
+  5. `config.rs`: Strips Windows verbatim `\\?\` / `//?/UNC/` prefixes in `normalize_path_key`.
+  6. `quality_audit.rs`: Replaces prefix `starts_with` with boundary-safe `matches_allowed_path_boundary` and aligns watchdog compaction ceiling to `200_000` tokens (`140_000` recommendation threshold).
+  7. `doct_scanner.rs`: Aligns `MAX_ALWAYS_ON_TOKENS` to `6500` matching `learning_release.rs`.
+  8. `archify_html_compiler.rs`: Fixes `@q2_coupling` upstream (`doct_scanner.rs::run_doct_sync_and_verify`) and `@q3_bounds` typo (`thời gian biên dịch < 30ms`).
+- **Verification**: All `89` workspace unit + E2E tests (`77` lib + `1` bin + `11` E2E), `cargo clippy --all-targets -- -D warnings`, `--verify`, `--audit-rules-entropy`, and `--dbtest-verify WT-48` pass with zero regressions and zero pre-existing test mutations.
+
