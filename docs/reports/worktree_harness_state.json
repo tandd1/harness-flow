@@ -886,6 +886,42 @@
     "branch_name": "feat/wt48-ssot-hardening-and-l3-l5-parity",
     "allowed_crate_prefix": "task_contract.json,.agents/hooks/pre_tool_guard.ps1,.agents/rules/living-architecture-doct.md,.agents/rules/token-efficiency.md,harness-rust.cmd,configs/**,harness/config/repository_harness_core.yaml,scripts/sync_harness_to_target.py,sql/**,crates/nautilus-rust-harness/**,docs/**",
     "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 2,
+    "owner_signature_hash": "2e696eaa3b52596802bb5f9bf25ecdfceefdecd792438e2785ea999d4d26582063b0017f057b50a3581733558e68d00853256cfa7bb49f08061b4e70aeea220f",
+    "merged_main_sha": "d29461506a35aa5f99fcc837e4a96c0ab0854b8e",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "SSOT_HARDENING_AND_L3_L5_PARITY",
+    "spec_path": "docs/specs/SPEC_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
+    "plan_path": "docs/plans/PLAN_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
+    "trace_path": "docs/traces/TRACE_WT48.md",
+    "rubric_score": 100,
+    "decisions_count": 5,
+    "dbtest_proof": {
+      "tree_digest": "b3c4fefc4af0acf0677eb74ed06252ad24ae1377",
+      "head_sha": "7082a5f878f36f196daa069d59410fc5a5829b0c",
+      "verified_at": "timestamp-1797260847"
+    },
+    "ci_proof": {
+      "tree_digest": "b3c4fefc4af0acf0677eb74ed06252ad24ae1377",
+      "head_sha": "7082a5f878f36f196daa069d59410fc5a5829b0c",
+      "verified_at": "timestamp-1797261084"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "b3c4fefc4af0acf0677eb74ed06252ad24ae1377",
+    "preflight_spec_hash": "c64aa49a3e82ec05",
+    "owner_signed_tree_hash": "b3c4fefc4af0acf0677eb74ed06252ad24ae1377",
+    "sealed_head_sha": "7082a5f878f36f196daa069d59410fc5a5829b0c"
+  },
+  {
+    "wt_id": "WT-49",
+    "worktree_dir_name": "wt49-vault-crypto-hardening-and-config-ssot",
+    "branch_name": "feat/wt49-vault-crypto-hardening-and-config-ssot",
+    "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
+    "requires_db_test": true,
     "lifecycle_state": "PREPARED_LESSONS_INJECTED",
     "dbtest_verified": false,
     "cicd_verified": false,
@@ -894,12 +930,11 @@
     "merged_main_sha": "",
     "project_id": "harness-flow",
     "epoch": "epoch_03_wt41_wt60",
-    "topic": "SSOT_HARDENING_AND_L3_L5_PARITY",
-    "spec_path": "docs/specs/SPEC_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
-    "plan_path": "docs/plans/PLAN_WT48_SSOT_HARDENING_AND_L3_L5_PARITY.md",
-    "trace_path": "docs/traces/TRACE_WT48.md",
+    "topic": "VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT",
+    "spec_path": "docs/specs/SPEC_WT49_VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT.md",
+    "plan_path": "docs/plans/PLAN_WT49_VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT.md",
+    "trace_path": "docs/traces/TRACE_WT49.md",
     "rubric_score": 100,
-    "decisions_count": 1,
-    "preflight_spec_hash": "c64aa49a3e82ec05"
+    "decisions_count": 1
   }
 ]
