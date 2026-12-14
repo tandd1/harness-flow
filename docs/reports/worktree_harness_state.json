@@ -922,12 +922,12 @@
     "branch_name": "feat/wt49-vault-crypto-hardening-and-config-ssot",
     "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
     "requires_db_test": true,
-    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
-    "dbtest_verified": false,
-    "cicd_verified": false,
-    "defects_logged": 0,
-    "owner_signature_hash": "",
-    "merged_main_sha": "",
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 3,
+    "owner_signature_hash": "852883f031cc2592a66ee9dcf619c14ff83beb4b0667c3142337c03b5da9a71a70f154c995a6a379a434b2662b22821f2b7f21329731e8642b05ed35040c720a",
+    "merged_main_sha": "4b7f20fbe0d5dbe87b10fa2b16927ab847fa12aa",
     "project_id": "harness-flow",
     "epoch": "epoch_03_wt41_wt60",
     "topic": "VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT",
@@ -935,6 +935,21 @@
     "plan_path": "docs/plans/PLAN_WT49_VAULT_CRYPTO_HARDENING_AND_CONFIG_SSOT.md",
     "trace_path": "docs/traces/TRACE_WT49.md",
     "rubric_score": 100,
-    "decisions_count": 1
+    "decisions_count": 1,
+    "dbtest_proof": {
+      "tree_digest": "28b53b9f5e5a7d7b4ffa6d81640be2e6a45c44f5",
+      "head_sha": "8d8977e1bdfc1a0bb2f7f6fae498965ed615c0f2",
+      "verified_at": "timestamp-1797263364"
+    },
+    "ci_proof": {
+      "tree_digest": "28b53b9f5e5a7d7b4ffa6d81640be2e6a45c44f5",
+      "head_sha": "8d8977e1bdfc1a0bb2f7f6fae498965ed615c0f2",
+      "verified_at": "timestamp-1797263633"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "28b53b9f5e5a7d7b4ffa6d81640be2e6a45c44f5",
+    "preflight_spec_hash": "a8ee00de5c221d3d",
+    "owner_signed_tree_hash": "28b53b9f5e5a7d7b4ffa6d81640be2e6a45c44f5",
+    "sealed_head_sha": "8d8977e1bdfc1a0bb2f7f6fae498965ed615c0f2"
   }
 ]
