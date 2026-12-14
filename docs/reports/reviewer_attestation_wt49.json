@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-49",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "76ae31d4879f3ece64608f4f8377a55d5f8b42fa",
+  "verdict": "APPROVED_WITH_DEFERRED_FINDINGS",
+  "findings_summary": "Verified WT-49 at HEAD 76ae31d4879f3ece64608f4f8377a55d5f8b42fa (tree cd9e1ad764d80f07be0708fcc9ba56f20b7d9ade): all 17 committed files remain strictly within task_contract.json.allowed_paths. RFC 2104 HMAC-SHA256, RFC 5869 HKDF-SHA256 key separation (enc_key/mac_key), length-prefixed domain-separated Encrypt-then-MAC (v2-chacha20-hmac-sha256), constant-time tag verification before ChaCha20 decryption, >=16B secret enforcement with zero username fallback in production, removal of unkeyed tag_ct_only fallback, and atomic decrypt-first/backup/staging-verify/rename --vault-migrate-v2 are sound, alongside fail-closed decode_hex_fixed_8_checked, [VAULT_READ_ERROR] propagation, Config SSOT unification, rejected_signals probe error surfacing, and Gate 3 Check 3b metadata-diff fix. Pre-existing tests remain invariant with no weakened assertions. Two minor non-blocking deferred findings noted for future polish: direct OsRng CSPRNG for 256-bit keygen and fail-closed warning on malformed HARNESS_OBSERVABILITY_PORT.",
+  "attested_at": "2026-12-14T22:32:06+07:00"
+}
