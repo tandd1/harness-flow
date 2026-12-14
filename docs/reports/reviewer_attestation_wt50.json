@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-50",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "e1aab627f7bfa1d2fb0e4ca4b51d28faf6343bd8",
+  "verdict": "APPROVED",
+  "findings_summary": "Verified WT-50 (feat/wt50-task) at HEAD e1aab627f7bfa1d2fb0e4ca4b51d28faf6343bd8 (tree c974d40e4656b207093bbfdc825a16ffaf68f836): all 315 diff entries (297 D, 15 M, 3 A) stay strictly within task_contract.json.allowed_paths (0 violations) and all 9 retired Python/wrapper targets are removed from disk. .github/workflows/harness_flow_ci.yml cleanly drops Python Jobs 2/3 while preserving 100% Pure-Rust Job 1; .agents/hooks/post_tool_lint.ps1 exempts the 5 self-scanner modules and generalizes #[cfg(test)] mod splitting; harness/FLOW.md, 00_MASTER_LIVING_ARCHITECTURE_ATLAS.md, and historical specs/plans eliminate all dead file:/// links. Confirmed 0 mutations across crates/**, Cargo.*, sql/**, rust_runtime_registry.json, and harness-rust.cmd.",
+  "attested_at": "2026-12-14T23:07:39+07:00"
+}
