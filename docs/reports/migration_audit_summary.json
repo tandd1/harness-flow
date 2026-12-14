@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 715,
+  "elapsed_ms": 324,
   "rust_files_scanned": 15,
-  "public_symbols_indexed": 301,
+  "public_symbols_indexed": 300,
   "config_files_count": 1,
   "sql_files_count": 5,
   "markdown_links_verified": 245,
@@ -2399,8 +2399,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/vault_crypto.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1655,
-      "executable_code_lines": 1431,
+      "total_lines": 1649,
+      "executable_code_lines": 1427,
       "safety_guard_count": 39,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/vault_crypto.rs::test_vault_encrypt_decrypt_roundtrip",
@@ -2546,134 +2546,127 @@
         },
         {
           "kind": "fn",
-          "name": "derive_vault_master_key",
-          "line": 412,
-          "doc_summary": "Derives the legacy v1 256-bit Master Key for read-only backward compatibility (`harness-vault-v1.0.0`).",
-          "is_associated_item": false
-        },
-        {
-          "kind": "fn",
           "name": "derive_nonce",
-          "line": 418,
+          "line": 412,
           "doc_summary": "Derives a deterministic 96-bit nonce for a specific secret key name and salt.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "mask_secret_hint",
-          "line": 451,
+          "line": 445,
           "doc_summary": "Masks an arbitrary secret value into a safe human-readable hint (e.g. `po***es`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "get_vault_timestamp",
-          "line": 463,
+          "line": 457,
           "doc_summary": "Computes a monotonic timestamp string formatted as `timestamp-<epoch_secs>`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "encrypt_vault_secret_v2",
-          "line": 551,
+          "line": 545,
           "doc_summary": "Encrypts a plaintext secret using hardened v2 ChaCha20 + HKDF-SHA256 + HMAC-SHA256 (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "encrypt_vault_secret",
-          "line": 576,
+          "line": 570,
           "doc_summary": "Encrypts a plaintext secret string using hardened v2 (ChaCha20 + HKDF-SHA256 + HMAC-SHA256)",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_vault_store",
-          "line": 622,
+          "line": 616,
           "doc_summary": "Loads the vault store from disk or initializes an empty v2 vault representation.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "save_vault_store",
-          "line": 638,
+          "line": 632,
           "doc_summary": "Atomically persists the vault store file to disk via a PID/timestamp-unique temp file rename.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "set_vault_secret",
-          "line": 686,
+          "line": 680,
           "doc_summary": "Encrypts and saves a named secret into the specified vault store file.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_all_vault_secrets_with_root",
-          "line": 708,
+          "line": 702,
           "doc_summary": "Decrypts all secrets in `vault_path` using an explicit `vault_root` directory.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_all_vault_secrets",
-          "line": 724,
+          "line": 718,
           "doc_summary": "Decrypts all secrets in the vault store file into a plaintext map.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_vault_secret_with_root",
-          "line": 730,
+          "line": 724,
           "doc_summary": "Reads and decrypts a specific secret entry using an explicit `vault_root` directory.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_vault_secret",
-          "line": 749,
+          "line": 743,
           "doc_summary": "Reads and decrypts a specific secret entry from the central AK Vault file.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "migrate_vault_to_v2",
-          "line": 756,
+          "line": 750,
           "doc_summary": "Atomically migrates a legacy `harness-vault-v1.0.0` store to `harness-vault-v2.0.0`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_vault_path",
-          "line": 883,
+          "line": 877,
           "doc_summary": "Resolves the canonical vault store path (`<vault_root>/vault.enc` by default or via `--vault-path` / `HARNESS_VAULT_PATH`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "handle_vault_cli_commands",
-          "line": 899,
+          "line": 893,
           "doc_summary": "Handles the 6 AK Vault CLI commands (`--vault-list`, `--vault-get`, `--vault-set`, `--vault-import`, `--vault-run`, `--vault-migrate-v2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_owner_public_key_and_pin",
-          "line": 1123,
+          "line": 1117,
           "doc_summary": "Resolves the trusted Owner Public Key, validating its SHA-256 fingerprint against Master Vault PIN (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_owner_signature_for_tree",
-          "line": 1210,
+          "line": 1204,
           "doc_summary": "Cryptographically verifies a persisted 128-hex Ed25519 Owner signature against the exact live `HEAD^{tree}` (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_or_create_owner_signature",
-          "line": 1239,
+          "line": 1233,
           "doc_summary": "Resolves or signs the canonical approval payload with Ed25519 (or validates `--signature-hex`).",
           "is_associated_item": false
         }

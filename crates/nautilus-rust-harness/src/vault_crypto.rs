@@ -408,12 +408,6 @@ fn derive_vault_master_key_v1(vault_root: &Path) -> Result<[u8; 32]> {
     Ok(key)
 }
 
-/// Derives the legacy v1 256-bit Master Key for read-only backward compatibility (`harness-vault-v1.0.0`).
-pub fn derive_vault_master_key() -> [u8; 32] {
-    let vault_root = resolve_vault_root_dir();
-    derive_vault_master_key_v1(&vault_root).unwrap_or([0u8; 32])
-}
-
 /// Derives a deterministic 96-bit nonce for a specific secret key name and salt.
 pub fn derive_nonce(secret_key: &str, salt: u32) -> [u8; 12] {
     let mat = format!("{secret_key}:{salt}:harness-nonce");
