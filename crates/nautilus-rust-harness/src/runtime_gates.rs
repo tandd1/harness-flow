@@ -348,25 +348,28 @@ pub fn execute_dbtest_verification(
         verified_sql_objects.push(obj.clone());
     }
 
-    // Cross-check Rust INSERT/UPDATE public.<table> references against canonical DDL schemas.
+    // Bidirectional Rust <-> SQL DDL verification (supports TABLES, VIEWS, system catalogs, and SQL->Rust coverage).
     let crates_dir = target_git_dir.join("crates");
     if crates_dir.exists() && !is_harness_flow {
         let sql_refs = extract_rust_sql_table_references(&crates_dir);
-        let ct_pub = concat!("CREATE", " TABLE public.");
-        let ct_ne_pub = concat!("CREATE", " TABLE IF NOT EXISTS public.");
-        let ct_plain = concat!("CREATE", " TABLE ");
-        let ct_ne_plain = concat!("CREATE", " TABLE IF NOT EXISTS ");
-        for (file_rel, line_no, tbl_name) in &sql_refs {
-            let ddl_has_table = combined_sql.contains(&format!("{ct_pub}{tbl_name}"))
-                || combined_sql.contains(&format!("{ct_ne_pub}{tbl_name}"))
-                || combined_sql.contains(&format!("{ct_plain}{tbl_name}"))
-                || combined_sql.contains(&format!("{ct_ne_plain}{tbl_name}"));
-            if !ddl_has_table {
+        let (ddl_tables, ddl_all_objects) = extract_sql_ddl_objects(&combined_sql);
+        let mut referenced_tables = std::collections::BTreeSet::new();
+        for (file_rel, line_no, obj_name) in &sql_refs {
+            let lower_obj = obj_name.to_ascii_lowercase();
+            let unqualified = lower_obj
+                .split('.')
+                .next_back()
+                .unwrap_or(lower_obj.as_str())
+                .to_string();
+            referenced_tables.insert(lower_obj.clone());
+            referenced_tables.insert(unqualified.clone());
+            if !ddl_all_objects.contains(&lower_obj) && !ddl_all_objects.contains(&unqualified) {
                 anyhow::bail!(
-                    "[DBTEST_SQL_TABLE_MISMATCH] `{file_rel}:{line_no}` writes to `public.{tbl_name}` which does not exist in `sql/` DDL!"
+                    "[DBTEST_SQL_TABLE_MISMATCH] `{file_rel}:{line_no}` references `{obj_name}` which does not exist in `sql/` DDL (tables or views)!"
                 );
             }
         }
+        audit_sql_to_rust_bidirectional_coverage(&target_git_dir, &ddl_tables, &referenced_tables)?;
     }
 
     let schema_digest = compute_fnv1a64_hex(combined_sql.as_bytes());
@@ -963,7 +966,169 @@ pub fn validate_bounded_sql_query(sql: &str) -> std::result::Result<(), String> 
     Ok(())
 }
 
-/// Extracts literal `INSERT INTO public.<table>` and `UPDATE public.<table>` targets from Rust production files.
+/// Extracts defined SQL `TABLE` and `VIEW`/`MATERIALIZED VIEW` identifiers from combined DDL text (`R7.1`).
+/// Returns `(table_names_only, all_tables_and_views)` normalized to lowercase (both `schema.name` and unqualified `name`).
+pub fn extract_sql_ddl_objects(
+    combined_sql: &str,
+) -> (
+    std::collections::BTreeSet<String>,
+    std::collections::BTreeSet<String>,
+) {
+    let mut tables = std::collections::BTreeSet::new();
+    let mut all_objects = std::collections::BTreeSet::new();
+    let parse_ident = |raw: &str| -> Option<String> {
+        let trimmed = raw.trim_start().trim_start_matches('"');
+        let ident: String = trimmed
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.' || *c == '"')
+            .filter(|c| *c != '"')
+            .collect();
+        let cleaned = ident.trim_matches('.').to_ascii_lowercase();
+        (!cleaned.is_empty()).then_some(cleaned)
+    };
+    for line in combined_sql.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("--") || trimmed.is_empty() {
+            continue;
+        }
+        let upper = trimmed.to_ascii_uppercase();
+        let table_prefixes = [
+            "CREATE TABLE IF NOT EXISTS ",
+            "CREATE UNLOGGED TABLE IF NOT EXISTS ",
+            "CREATE TABLE ",
+            "CREATE UNLOGGED TABLE ",
+        ];
+        let mut matched = false;
+        for pfx in table_prefixes {
+            if let Some(pos) = upper.find(pfx)
+                && let Some(ident) = parse_ident(&trimmed[pos + pfx.len()..])
+            {
+                let unqual = ident.split('.').next_back().unwrap_or(&ident).to_string();
+                tables.insert(unqual.clone());
+                all_objects.insert(ident);
+                all_objects.insert(unqual);
+                matched = true;
+                break;
+            }
+        }
+        if matched {
+            continue;
+        }
+        let view_prefixes = [
+            "CREATE OR REPLACE MATERIALIZED VIEW IF NOT EXISTS ",
+            "CREATE OR REPLACE MATERIALIZED VIEW ",
+            "CREATE MATERIALIZED VIEW IF NOT EXISTS ",
+            "CREATE MATERIALIZED VIEW ",
+            "CREATE OR REPLACE VIEW IF NOT EXISTS ",
+            "CREATE OR REPLACE VIEW ",
+            "CREATE VIEW IF NOT EXISTS ",
+            "CREATE VIEW ",
+        ];
+        for pfx in view_prefixes {
+            if let Some(pos) = upper.find(pfx)
+                && let Some(ident) = parse_ident(&trimmed[pos + pfx.len()..])
+            {
+                let unqual = ident.split('.').next_back().unwrap_or(&ident).to_string();
+                all_objects.insert(ident);
+                all_objects.insert(unqual);
+                break;
+            }
+        }
+    }
+    (tables, all_objects)
+}
+
+/// Audits SQL -> Rust bidirectional coverage using optional `configs/gates/sql_table_classification.json`
+/// and newly added `CREATE TABLE` statements in the current worktree diff (`R7.1`).
+pub fn audit_sql_to_rust_bidirectional_coverage(
+    repo_root: &Path,
+    ddl_tables: &std::collections::BTreeSet<String>,
+    referenced_tables: &std::collections::BTreeSet<String>,
+) -> Result<()> {
+    let class_path = repo_root
+        .join("configs")
+        .join("gates")
+        .join("sql_table_classification.json");
+    let mut classifications: std::collections::BTreeMap<String, String> =
+        std::collections::BTreeMap::new();
+    if class_path.is_file() {
+        let raw = fs::read_to_string(&class_path)?;
+        let val: serde_json::Value = serde_json::from_str(&raw)?;
+        let obj_opt = val
+            .get("tables")
+            .and_then(|v| v.as_object())
+            .or_else(|| val.as_object());
+        if let Some(obj) = obj_opt {
+            for (k, v) in obj {
+                if let Some(s) = v.as_str() {
+                    let norm_k = k
+                        .trim()
+                        .to_ascii_lowercase()
+                        .split('.')
+                        .next_back()
+                        .unwrap_or("")
+                        .to_string();
+                    classifications.insert(norm_k, s.trim().to_ascii_uppercase());
+                }
+            }
+        }
+    }
+
+    for (tbl, class) in &classifications {
+        if class == "ACTIVE_RUST_TABLE"
+            && ddl_tables.contains(tbl)
+            && !referenced_tables.contains(tbl)
+        {
+            anyhow::bail!(
+                "[DBTEST_ACTIVE_SQL_TABLE_UNREFERENCED] SQL table `{tbl}` is classified `ACTIVE_RUST_TABLE` in `sql_table_classification.json` but has 0 Rust production references."
+            );
+        }
+    }
+
+    let base =
+        universal_gates::resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
+    let range = format!("{base}...HEAD");
+    let mut added_sql = String::new();
+    for args in [
+        vec!["diff", "-U0", &range, "--", "sql/"],
+        vec!["diff", "-U0", "HEAD", "--", "sql/"],
+    ] {
+        if let Ok(out) = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(&args)
+            .output()
+            && out.status.success()
+        {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                if let Some(added) = line.strip_prefix('+')
+                    && !added.starts_with("++")
+                {
+                    added_sql.push_str(added);
+                    added_sql.push('\n');
+                }
+            }
+        }
+    }
+    let (new_tables, _) = extract_sql_ddl_objects(&added_sql);
+    for tbl in new_tables {
+        let exempt_class = classifications.get(&tbl).is_some_and(|c| {
+            matches!(
+                c.as_str(),
+                "TEST_FIXTURE" | "EXTERNAL_WRITER" | "LEGACY_ARCHIVED"
+            )
+        });
+        if !exempt_class && !referenced_tables.contains(&tbl) {
+            anyhow::bail!(
+                "[DBTEST_NEW_SQL_TABLE_UNREFERENCED] Newly added SQL table `{tbl}` in `sql/` diff has 0 Rust production references and no non-active classification in `configs/gates/sql_table_classification.json`."
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Extracts literal SQL table/view references (`INSERT INTO`, `UPDATE`, `DELETE FROM`, `FROM`, `JOIN`)
+/// from Rust production files using brace-depth `#[cfg(test)]` exclusion and PG/Timescale catalog whitelisting (`R7.1`).
 pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usize, String)> {
     let mut out = Vec::new();
     let mut rs_files = Vec::new();
@@ -973,8 +1138,19 @@ pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usiz
             crates_dir.display()
         );
     }
-    let marker_insert = concat!("INSERT", " INTO public.");
-    let marker_update = concat!("UPDATE", " public.");
+    let system_schemas = [
+        "information_schema.",
+        "pg_catalog.",
+        "timescaledb_information.",
+        "pg_toast.",
+    ];
+    let sql_keywords = [
+        concat!("INSERT", " INTO "),
+        concat!("UPDATE", " "),
+        concat!("DELETE", " FROM "),
+        "FROM ",
+        "JOIN ",
+    ];
     for entry in rs_files {
         let path_str = entry.to_string_lossy().replace('\\', "/");
         if path_str.contains("/tests/") || path_str.contains("mock") {
@@ -983,23 +1159,52 @@ pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usiz
         let Ok(content) = fs::read_to_string(&entry) else {
             continue;
         };
-        for (idx, line) in content.lines().enumerate() {
-            let trimmed = line.trim();
-            if trimmed == "#[cfg(test)]" {
-                break;
-            }
+        for (line_no, raw_line, _) in crate::semantic_gates::extract_production_code_lines(&content)
+        {
+            let trimmed = raw_line.trim();
             if trimmed.starts_with("//") {
                 continue;
             }
-            for marker in [marker_insert, marker_update] {
-                if let Some(pos) = line.find(marker) {
-                    let rest = &line[pos + marker.len()..];
-                    let tbl: String = rest
+            let upper = raw_line.to_ascii_uppercase();
+            for kw in sql_keywords {
+                let mut search_from = 0usize;
+                while let Some(rel_pos) = upper[search_from..].find(kw) {
+                    let kw_abs = search_from + rel_pos;
+                    let left_ok = kw_abs == 0
+                        || (!upper.as_bytes()[kw_abs - 1].is_ascii_alphanumeric()
+                            && upper.as_bytes()[kw_abs - 1] != b'_');
+                    let after_idx = kw_abs + kw.len();
+                    search_from = after_idx;
+                    if !left_ok || after_idx >= raw_line.len() {
+                        continue;
+                    }
+                    let rest = raw_line[after_idx..].trim_start();
+                    let token: String = rest
                         .chars()
-                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '.')
                         .collect();
-                    if !tbl.is_empty() && !rest[tbl.len()..].starts_with('{') {
-                        out.push((path_str.clone(), idx + 1, tbl));
+                    if let Some((schema, obj)) = token.split_once('.')
+                        && !schema.is_empty()
+                        && !obj.is_empty()
+                        && !obj.contains('.')
+                        && !rest[token.len()..].starts_with('{')
+                        && schema
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                        && obj
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                    {
+                        let qualified = format!("{schema}.{obj}");
+                        if system_schemas.iter().any(|sys| qualified.starts_with(sys)) {
+                            continue;
+                        }
+                        let recorded = if schema == "public" {
+                            obj.to_string()
+                        } else {
+                            qualified
+                        };
+                        out.push((path_str.clone(), line_no, recorded));
                     }
                 }
             }
@@ -1008,59 +1213,9 @@ pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usiz
     out
 }
 
-/// Scans production Rust files for silent async DB/WS error swallowing and unbounded queries on large tables.
+/// Scans production Rust files for silent async DB/WS error swallowing and unbounded queries (delegated to `semantic_gates` SSOT).
 pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<String>, Vec<String>) {
-    let mut unbounded = Vec::new();
-    let mut silent_errors = Vec::new();
-    let mut rs_files = Vec::new();
-    if let Err(err) = collect_rs_files(crates_dir, &mut rs_files) {
-        eprintln!(
-            "[WARN] Failed collecting Rust files under {}: {err}",
-            crates_dir.display()
-        );
-    }
-    let pat_let_discard = concat!("let _", " = ");
-    let pat_if_let_ok = concat!("if let ", "Ok(");
-    let pat_command = concat!("Command", "::");
-    let pat_delete_from = concat!("DELETE", " FROM");
-
-    for entry in rs_files {
-        let path_str = entry.to_string_lossy().replace('\\', "/");
-        if path_str.contains("/tests/") || path_str.contains("mock") {
-            continue;
-        }
-        let Ok(content) = fs::read_to_string(&entry) else {
-            continue;
-        };
-        let lines: Vec<&str> = content.lines().collect();
-        let mut in_multiline_str = false;
-        for (idx, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            if !in_multiline_str && trimmed == "#[cfg(test)]" {
-                break;
-            }
-            let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
-            if (code_only.contains(pat_let_discard) && code_only.contains("batch_execute_async"))
-                || (code_only.contains(pat_if_let_ok) && code_only.contains("connect_async"))
-                || (code_only.contains(pat_let_discard) && code_only.contains(pat_command))
-            {
-                silent_errors.push(format!("{}:{}: {}", path_str, idx + 1, trimmed));
-            }
-            if trimmed.contains("FROM public.rejected_signals") && !trimmed.contains("COUNT(*)") {
-                let start = idx.saturating_sub(4);
-                let end = (idx + 8).min(lines.len());
-                let stmt_window = lines[start..end].join(" ");
-                let is_delete_or_count =
-                    stmt_window.contains(pat_delete_from) || stmt_window.contains("COUNT(*)");
-                let has_limit = stmt_window.contains("LIMIT");
-                let has_where = stmt_window.contains("WHERE");
-                if !is_delete_or_count && (!has_limit || !has_where) {
-                    unbounded.push(format!("{}:{}: {}", path_str, idx + 1, trimmed));
-                }
-            }
-        }
-    }
-    (unbounded, silent_errors)
+    crate::semantic_gates::audit_silent_error_and_unbounded_queries(crates_dir)
 }
 
 /// Converts a `RuntimeProbeStatus` into a deterministic 4-state `AuditFinding`.
@@ -1265,30 +1420,104 @@ pub fn probe_bounded_runtime_status(
         );
     }
 
-    // 5. HTTP :8089 API klines probe
-    if let Ok(mut stream) = TcpStream::connect_timeout(
-        &SocketAddr::from(([127, 0, 0, 1], 8089)),
-        Duration::from_millis(1500),
+    // 5. Full-body bounded HTTP :8089 truth & fail-closed security probes (`R7.2`)
+    let probe_port = 8089u16;
+    match send_bounded_http_request(
+        probe_port,
+        b"GET /api/klines?symbol=BTCUSDT&interval=1m&limit=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
     ) {
-        if let Err(err) = stream.set_read_timeout(Some(Duration::from_millis(1500))) {
-            eprintln!("[WARN] Failed setting HTTP probe read timeout: {err}");
+        Ok((200, _)) => println!("  ✅ [:8089 /api/klines] HTTP 200 OK."),
+        Ok((code, _)) => {
+            ok = false;
+            println!("  ❌ [:8089 /api/klines] Unexpected HTTP status {code}.");
         }
-        let req = b"GET /api/klines?symbol=BTCUSDT&interval=1m&limit=2 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
-        if stream.write_all(req).is_ok() {
-            let mut buf = [0_u8; 512];
-            if let Ok(n) = stream.read(&mut buf) {
-                let head = String::from_utf8_lossy(&buf[..n]);
-                if head.contains("200 OK") {
-                    println!("  ✅ [:8089 /api/klines] HTTP 200 OK.");
+        Err(e) => {
+            ok = false;
+            println!("  ❌ [:8089 /api/klines] Probe error: {e}");
+        }
+    }
+
+    match send_bounded_http_request(
+        probe_port,
+        b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    ) {
+        Ok((200, body)) => match serde_json::from_str::<serde_json::Value>(&body) {
+            Ok(v) => {
+                let status = v.get("status").and_then(|s| s.as_str()).unwrap_or("");
+                let sha = v
+                    .get("git_sha")
+                    .and_then(|s| s.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if status == "OK" && !sha.is_empty() && !sha.eq_ignore_ascii_case("unknown") {
+                    println!("  ✅ [:8089 /api/health] status=OK git_sha={sha}");
                 } else {
                     ok = false;
-                    println!("  ❌ [:8089 /api/klines] Unexpected HTTP status.");
+                    println!(
+                        "  ❌ [:8089 /api/health] Unhealthy or unknown build: status=`{status}` git_sha=`{sha}`"
+                    );
                 }
             }
+            Err(e) => {
+                ok = false;
+                println!("  ❌ [:8089 /api/health] Invalid JSON body: {e}");
+            }
+        },
+        Ok((code, _)) => {
+            ok = false;
+            println!("  ❌ [:8089 /api/health] Unexpected HTTP status {code}.");
         }
-    } else {
-        ok = false;
-        println!("  ❌ [:8089] Port 8089 unreachable.");
+        Err(e) => {
+            ok = false;
+            println!("  ❌ [:8089 /api/health] Probe error: {e}");
+        }
+    }
+
+    match send_bounded_http_request(
+        probe_port,
+        b"GET /api/digest HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    ) {
+        Ok((200, body)) => {
+            if serde_json::from_str::<serde_json::Value>(&body).is_ok_and(|v| v.is_object()) {
+                println!("  ✅ [:8089 /api/digest] HTTP 200 valid JSON object.");
+            } else {
+                ok = false;
+                println!("  ❌ [:8089 /api/digest] HTTP 200 body is not a valid JSON object.");
+            }
+        }
+        Ok((403, _)) => println!("  ✅ [:8089 /api/digest] HTTP 403 (DASHBOARD_UI_ENABLED=false)."),
+        Ok((code, _)) => {
+            ok = false;
+            println!("  ❌ [:8089 /api/digest] Unexpected HTTP status {code}.");
+        }
+        Err(e) => {
+            ok = false;
+            println!("  ❌ [:8089 /api/digest] Probe error: {e}");
+        }
+    }
+
+    let cf_body = r#"{"cash_flow_id":"PROBE","cash_flow_type":"DEPOSIT","amount_usd":0.0}"#;
+    let cf_req = format!(
+        "POST /api/cash_flow HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        cf_body.len(),
+        cf_body
+    );
+    match send_bounded_http_request(probe_port, cf_req.as_bytes()) {
+        Ok((401 | 403, _)) => {
+            println!(
+                "  ✅ [:8089 POST /api/cash_flow] Fail-closed unauthenticated rejection (401/403)."
+            );
+        }
+        Ok((code, _)) => {
+            ok = false;
+            println!(
+                "  ❌ [RUNTIME_SECURITY_FAIL_OPEN] [:8089 POST /api/cash_flow] Unauthenticated request returned HTTP {code} (expected 401/403)!"
+            );
+        }
+        Err(e) => {
+            ok = false;
+            println!("  ❌ [:8089 POST /api/cash_flow] Probe error: {e}");
+        }
     }
 
     Ok(if ok {
@@ -1296,6 +1525,74 @@ pub fn probe_bounded_runtime_status(
     } else {
         RuntimeProbeStatus::Failed
     })
+}
+
+/// Sends a bounded HTTP/1.1 request to `127.0.0.1:<port>` reading up to 64 KB and returning `(status_code, decoded_body)`.
+pub fn send_bounded_http_request(port: u16, req_bytes: &[u8]) -> Result<(u16, String)> {
+    const MAX_HTTP_BYTES: usize = 65_536;
+    let mut stream = TcpStream::connect_timeout(
+        &SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_millis(1500),
+    )?;
+    if let Err(err) = stream.set_read_timeout(Some(Duration::from_millis(1500))) {
+        eprintln!("[WARN] Failed setting HTTP probe read timeout: {err}");
+    }
+    stream.write_all(req_bytes)?;
+    let mut raw = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    while raw.len() < MAX_HTTP_BYTES {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                let take = n.min(MAX_HTTP_BYTES - raw.len());
+                raw.extend_from_slice(&chunk[..take]);
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let text = String::from_utf8_lossy(&raw).to_string();
+    let (headers, body_raw) = text.split_once("\r\n\r\n").unwrap_or((text.as_str(), ""));
+    let status_code = headers
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or(0);
+    let body = if headers
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        decode_http_chunked_body(body_raw)
+    } else {
+        body_raw.trim().to_string()
+    };
+    Ok((status_code, body))
+}
+
+fn decode_http_chunked_body(raw: &str) -> String {
+    let mut out = String::new();
+    let mut rest = raw;
+    while let Some((size_line, after_size)) = rest.split_once("\r\n") {
+        let Ok(len) = usize::from_str_radix(size_line.trim(), 16) else {
+            break;
+        };
+        if len == 0 || after_size.len() < len {
+            break;
+        }
+        out.push_str(&after_size[..len]);
+        rest = after_size[len..]
+            .strip_prefix("\r\n")
+            .unwrap_or(&after_size[len..]);
+    }
+    out.trim().to_string()
 }
 
 /// Strips string/char literals and line comments from a single Rust source line so static scanners

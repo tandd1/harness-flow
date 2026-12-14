@@ -90,6 +90,12 @@ pub struct HarnessInvariantManifest {
     /// Optional explicit `--test-threads=<N>` (`[1, 64]`) override for `execute_local_rust_verification_suite`.
     #[serde(default)]
     pub test_threads: Option<usize>,
+    /// Optional allowlist of top-level public symbol names exempted from `[DUPLICATE_SSOT_SYMBOL]`.
+    #[serde(default)]
+    pub duplicate_symbol_allowlist: Vec<String>,
+    /// Optional ignore list of retired string literals exempted from `[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE]`.
+    #[serde(default)]
+    pub sibling_literal_ignore: Vec<String>,
 }
 
 /// Generic forbidden token/pattern rule loaded from repo `harness_invariants.json`.
@@ -1380,7 +1386,7 @@ pub fn evaluate_invariant_manifest(
         let hits = edge
             .target_symbols
             .iter()
-            .filter(|sym| prod_only.contains(sym.as_str()))
+            .filter(|sym| count_identifier_occurrences(&prod_only, sym.as_str()) > 0)
             .count();
         let satisfied = if edge.mode.eq_ignore_ascii_case("any") {
             hits >= 1
@@ -1653,7 +1659,14 @@ pub fn audit_multi_binary_impact_matrix(
         let has_valid = impacted_map
             .and_then(|m| m.get(bin_name))
             .and_then(|v| v.as_str())
-            .is_some_and(|s| !s.trim().is_empty());
+            .is_some_and(|s| {
+                let norm = s.trim().to_ascii_uppercase();
+                !norm.is_empty()
+                    && !matches!(
+                        norm.as_str(),
+                        "TODO" | "SKIPPED" | "TBD" | "N/A" | "NA" | "NONE" | "PENDING"
+                    )
+            });
         if !has_valid {
             missing_bins.push(bin_name.clone());
         }
@@ -1708,7 +1721,7 @@ pub fn count_identifier_occurrences(haystack: &str, ident: &str) -> usize {
     count
 }
 
-/// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` short SHA and reports `.codegraph/` presence.
+/// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.
 pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
     let main_root = if repo_root
         .parent()
@@ -1723,26 +1736,36 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
     } else {
         repo_root
     };
+    let is_worktree = main_root != repo_root;
     let has_codegraph =
         repo_root.join(".codegraph").is_dir() || main_root.join(".codegraph").is_dir();
+    let has_graphify_dir =
+        repo_root.join("graphify-out").is_dir() || main_root.join("graphify-out").is_dir();
     let local_report = repo_root.join("graphify-out").join("GRAPH_REPORT.md");
-    let report_path = if local_report.exists() {
-        local_report
+    let main_report = main_root.join("graphify-out").join("GRAPH_REPORT.md");
+    let (report_path, used_main_fallback) = if local_report.exists() {
+        (local_report, false)
     } else {
-        main_root.join("graphify-out").join("GRAPH_REPORT.md")
+        (main_report, is_worktree)
     };
     if !report_path.exists() {
+        if has_codegraph || has_graphify_dir {
+            return (
+                false,
+                format!(
+                    "[GRAPH_INDEX_MISSING] Graph index tooling is present (codegraph={has_codegraph}) but `graphify-out/GRAPH_REPORT.md` is missing; run `graphify update .`."
+                ),
+            );
+        }
         return (
             true,
-            format!(
-                "Graphify report absent (codegraph_indexed={has_codegraph}); freshness check skipped."
-            ),
+            "Graphify/CodeGraph unindexed fixture; freshness check skipped.".to_string(),
         );
     }
     let Ok(report_raw) = fs::read_to_string(&report_path) else {
         return (
             false,
-            "Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
+            "[GRAPH_INDEX_STALE] Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
         );
     };
     let built_commit = report_raw
@@ -1757,25 +1780,29 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
     if built_commit.is_empty() {
         return (
             false,
-            "graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
+            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
                 .to_string(),
         );
     }
 
-    let head_short = Command::new("git")
-        .args([
-            "-C",
-            repo_root.to_str().unwrap_or("."),
-            "rev-parse",
-            "--short",
-            "HEAD",
-        ])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
+    let git_short_rev = |dir: &Path, rev: &str| -> String {
+        Command::new("git")
+            .args([
+                "-C",
+                dir.to_str().unwrap_or("."),
+                "rev-parse",
+                "--short",
+                rev,
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+
+    let head_short = git_short_rev(repo_root, "HEAD");
     if head_short.is_empty() {
         return (
             true,
@@ -1784,22 +1811,67 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
             ),
         );
     }
-    let is_fresh = built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit);
-    if is_fresh {
-        (
+    if built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit) {
+        return (
             true,
             format!(
                 "Graphify `{built_commit}` matches HEAD `{head_short}` (codegraph={has_codegraph})."
             ),
-        )
-    } else {
-        (
+        );
+    }
+
+    if used_main_fallback {
+        let base_ref = resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
+        let merge_base_short = Command::new("git")
+            .args([
+                "-C",
+                repo_root.to_str().unwrap_or("."),
+                "merge-base",
+                "HEAD",
+                &base_ref,
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| {
+                s.trim()
+                    .chars()
+                    .take(head_short.len().max(7))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        let diff_paths = crate::semantic_gates::collect_live_diff_paths(repo_root);
+        let has_code_or_sql_changes = diff_paths
+            .iter()
+            .any(|p| p.ends_with(".rs") || p.ends_with(".sql"));
+        if !has_code_or_sql_changes
+            && !merge_base_short.is_empty()
+            && (built_commit.starts_with(&merge_base_short)
+                || merge_base_short.starts_with(&built_commit))
+        {
+            return (
+                true,
+                format!(
+                    "Worktree pre-code: main Graphify `{built_commit}` matches merge-base `{merge_base_short}` (codegraph={has_codegraph})."
+                ),
+            );
+        }
+        return (
             false,
             format!(
-                "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
+                "[GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`{built_commit}` vs HEAD `{head_short}` / base `{merge_base_short}`); run `graphify update .` in `{}` and `codegraph sync .`.",
+                repo_root.display()
             ),
-        )
+        );
     }
+
+    (
+        false,
+        format!(
+            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
+        ),
+    )
 }
 
 /// Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).

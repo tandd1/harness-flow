@@ -492,7 +492,7 @@ fn test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper() -> Result
         "docs: add reviewer attestation for head_v2",
     )?;
     // Add an unauthorized post-review code commit -> invalidates reviewed_head_sha!
-    let (_head_v3, _tree_v3) = fx.commit_in_wt(
+    let (_head_v3, tree_v3) = fx.commit_in_wt(
         "payload.txt",
         "post-reviewer sneaky edit\n",
         "feat: sneaky v3",
@@ -524,6 +524,7 @@ fn test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper() -> Result
     // --- (c) Post-Sign Ed25519 Tamper TOCTOU ---
     card.lifecycle_state = LifecycleState::ReadyForOwnerSign.as_str().to_string();
     card.requires_db_test = false;
+    card.pre_sign_tree_hash = Some(tree_v3);
     fx.save_cards(&[card])?;
 
     let out_sign = fx.run_harness(
@@ -628,6 +629,9 @@ fn test_e2e_t5_cicd_fail_closed_and_complete_seal_doct_links() -> Result<()> {
     );
 
     // 2. Sign the broken tree and run standalone `--complete-seal WT-99` (NO `--verify` flag!)
+    let mut cards_pre = fx.load_cards()?;
+    cards_pre[0].pre_sign_tree_hash = Some(tree_broken.clone());
+    fx.save_cards(&cards_pre)?;
     let out_sign = fx.run_harness(
         &fx.wt_dir,
         &[
@@ -720,6 +724,7 @@ fn test_e2e_t6_single_authority_zero_shadow_and_reconcile_main() -> Result<()> {
     card.worktree_dir_name = "wt99-e2e".to_string();
     card.branch_name = "feat/wt99-e2e".to_string();
     card.lifecycle_state = LifecycleState::ReadyForOwnerSign.as_str().to_string();
+    card.pre_sign_tree_hash = Some(sealed_tree.clone());
     fx.save_cards(&cards)?;
 
     let out_sign = fx.run_harness(
@@ -862,9 +867,6 @@ fn test_t7_structural_anti_debt_line_ceilings_and_workspace_lints() -> Result<()
             );
         }
 
-        if file_name == "universal_gates.rs" {
-            continue;
-        }
         let prod_lines = count_production_lines(&content);
         if file_name == "quality_audit.rs" {
             quality_audit_prod_lines = Some(prod_lines);
@@ -909,7 +911,7 @@ fn count_production_lines(src: &str) -> usize {
             let next_sig = lines[idx + 1..]
                 .iter()
                 .map(|l| l.trim())
-                .find(|l| !l.is_empty() && !l.starts_with("//"));
+                .find(|l| !l.is_empty() && !l.starts_with("//") && !l.starts_with("#["));
             if let Some(next_line) = next_sig
                 && (next_line.starts_with("mod tests") || next_line.starts_with("pub mod tests"))
             {
@@ -960,5 +962,235 @@ fn test_e2e_complete_seal_unsigned_fails_closed_before_ci() -> Result<()> {
             .exists(),
         "run_post_sign_ci must NOT be invoked when Owner signature is missing!"
     );
+    Ok(())
+}
+
+/// WT-41 R2 Regression: Missing or drifted `pre_sign_tree_hash` MUST fail closed on `--owner-sign`
+/// AND PostgreSQL upsert SQL MUST persist `pre_sign_tree_hash` + `preflight_spec_hash` into `settled_state_card` JSONB.
+#[test]
+fn test_wt41_r2_pre_sign_tree_drift_and_pg_jsonb_roundtrip() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt41_r2", "wt99-e2e", "feat/wt99-e2e")?;
+    let (_head_v1, tree_v1) = fx.commit_in_wt("notes.txt", "v1\n", "feat: v1")?;
+    fx.write_card(
+        "WT-99",
+        "wt99-e2e",
+        "feat/wt99-e2e",
+        LifecycleState::ReadyForOwnerSign,
+        false,
+    )?;
+
+    // 1. Missing pre_sign_tree_hash -> MUST fail closed with PRE_SIGN_TREE_DRIFT
+    let out_missing = fx.run_harness(
+        &fx.wt_dir,
+        &[
+            "--repo-root",
+            &fx.wt_dir.to_string_lossy(),
+            "--owner-sign",
+            "WT-99",
+        ],
+    )?;
+    let log_missing = combined_output(&out_missing);
+    assert!(
+        !out_missing.status.success(),
+        "Expected --owner-sign to fail when pre_sign_tree_hash is None:\n{log_missing}"
+    );
+    assert!(
+        log_missing.contains("PRE_SIGN_TREE_DRIFT"),
+        "Expected PRE_SIGN_TREE_DRIFT marker, got:\n{log_missing}"
+    );
+
+    // 2. Bind pre_sign_tree_hash to tree_v1, then mutate worktree to tree_v2 -> MUST fail closed!
+    let mut cards = fx.load_cards()?;
+    cards[0].pre_sign_tree_hash = Some(tree_v1.clone());
+    cards[0].preflight_spec_hash = Some("deadbeef12345678".to_string());
+    let sql = nautilus_rust_harness::pg_store::build_sync_worktree_card_sql(&cards[0]);
+    assert!(
+        sql.contains("pre_sign_tree_hash") && sql.contains(tree_v1.as_str()),
+        "PG upsert SQL must persist pre_sign_tree_hash in settled_state_card JSONB"
+    );
+    assert!(
+        sql.contains("preflight_spec_hash") && sql.contains("deadbeef12345678"),
+        "PG upsert SQL must persist preflight_spec_hash in settled_state_card JSONB"
+    );
+    fx.save_cards(&cards)?;
+
+    let (_head_v2, _tree_v2) =
+        fx.commit_in_wt("notes.txt", "v2 post-audit tamper\n", "feat: v2")?;
+    let out_drifted = fx.run_harness(
+        &fx.wt_dir,
+        &[
+            "--repo-root",
+            &fx.wt_dir.to_string_lossy(),
+            "--owner-sign",
+            "WT-99",
+        ],
+    )?;
+    let log_drifted = combined_output(&out_drifted);
+    assert!(
+        !out_drifted.status.success() && log_drifted.contains("PRE_SIGN_TREE_DRIFT"),
+        "Expected post-audit tree drift to fail closed with PRE_SIGN_TREE_DRIFT:\n{log_drifted}"
+    );
+    Ok(())
+}
+
+/// WT-41 R4 Regression: Worktree-safe Graphify freshness handles FM-1 missing, pre-code merge-base match, and post-code drift.
+#[test]
+fn test_wt41_r4_worktree_graphify_freshness_modes() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt41_r4", "wt99-e2e", "feat/wt99-e2e")?;
+    // 1. `.codegraph` exists without GRAPH_REPORT.md -> FM-1 fail-closed!
+    fs::create_dir_all(fx.main_dir.join(".codegraph"))?;
+    let (fresh_missing, msg_missing) =
+        nautilus_rust_harness::universal_gates::inspect_graph_index_freshness(&fx.wt_dir);
+    assert!(
+        !fresh_missing && msg_missing.contains("GRAPH_INDEX_MISSING"),
+        "Expected FM-1 fail-closed GRAPH_INDEX_MISSING, got ({fresh_missing}, {msg_missing})"
+    );
+
+    // 2. Main GRAPH_REPORT matches main/merge-base and WT has only docs commit -> PASS (no deadlock)
+    let main_short = run_git_ok(&fx.main_dir, &["rev-parse", "--short", "HEAD"])?;
+    fs::create_dir_all(fx.main_dir.join("graphify-out"))?;
+    fs::write(
+        fx.main_dir.join("graphify-out").join("GRAPH_REPORT.md"),
+        format!("# Graph Report\n- Built from commit: `{main_short}`\n"),
+    )?;
+    fx.commit_in_wt("docs/notes.md", "doc only\n", "docs: note")?;
+    let (fresh_precode, msg_precode) =
+        nautilus_rust_harness::universal_gates::inspect_graph_index_freshness(&fx.wt_dir);
+    assert!(
+        fresh_precode,
+        "Expected pre-code worktree matching merge-base to pass without deadlock: {msg_precode}"
+    );
+
+    // 3. Worktree adds a `.rs` commit -> stale main report MUST fail closed with GRAPH_INDEX_STALE!
+    fx.commit_in_wt(
+        "crates/demo/src/lib.rs",
+        "pub fn x() {}\n",
+        "feat: rust code",
+    )?;
+    let (fresh_post_rs, msg_post_rs) =
+        nautilus_rust_harness::universal_gates::inspect_graph_index_freshness(&fx.wt_dir);
+    assert!(
+        !fresh_post_rs && msg_post_rs.contains("GRAPH_INDEX_STALE"),
+        "Expected .rs code drift in worktree to fail closed with GRAPH_INDEX_STALE, got ({fresh_post_rs}, {msg_post_rs})"
+    );
+    Ok(())
+}
+
+/// WT-41 R7 Regression: Bidirectional SQL coverage supports Views & PG system catalogs while failing closed on unreferenced active tables.
+#[test]
+fn test_wt41_r7_sql_views_catalogs_and_bidirectional_coverage() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt41_r7", "wt99-e2e", "feat/wt99-e2e")?;
+    let ddl = r#"
+CREATE TABLE IF NOT EXISTS public.orders (id BIGSERIAL PRIMARY KEY);
+CREATE TABLE public.dead_active_table (id BIGSERIAL PRIMARY KEY);
+CREATE OR REPLACE VIEW dashboard.v_order_summary AS SELECT id FROM public.orders;
+CREATE MATERIALIZED VIEW IF NOT EXISTS public.mv_kpis AS SELECT 1;
+"#;
+    let (tables, all_objs) = nautilus_rust_harness::runtime_gates::extract_sql_ddl_objects(ddl);
+    assert!(tables.contains("orders"));
+    assert!(tables.contains("dead_active_table"));
+    assert!(all_objs.contains("dashboard.v_order_summary"));
+    assert!(all_objs.contains("mv_kpis"));
+
+    let src_dir = fx.wt_dir.join("crates").join("demo").join("src");
+    fs::create_dir_all(&src_dir)?;
+    fs::write(
+        src_dir.join("lib.rs"),
+        r#"
+pub fn query_all() {
+    let _q1 = "SELECT * FROM dashboard.v_order_summary JOIN public.orders ON true";
+    let _q2 = "SELECT table_name FROM information_schema.tables";
+    let _q3 = "DELETE FROM public.orders WHERE id = 1";
+}
+"#,
+    )?;
+    let refs = nautilus_rust_harness::runtime_gates::extract_rust_sql_table_references(
+        &fx.wt_dir.join("crates"),
+    );
+    let ref_names: std::collections::BTreeSet<String> =
+        refs.into_iter().map(|(_, _, n)| n).collect();
+    assert!(ref_names.contains("orders"));
+    assert!(ref_names.contains("dashboard.v_order_summary"));
+    assert!(!ref_names.iter().any(|r| r.contains("information_schema")));
+
+    fs::create_dir_all(fx.wt_dir.join("configs").join("gates"))?;
+    fs::write(
+        fx.wt_dir
+            .join("configs")
+            .join("gates")
+            .join("sql_table_classification.json"),
+        r#"{"tables":{"orders":"ACTIVE_RUST_TABLE","dead_active_table":"ACTIVE_RUST_TABLE"}}"#,
+    )?;
+    let res = nautilus_rust_harness::runtime_gates::audit_sql_to_rust_bidirectional_coverage(
+        &fx.wt_dir, &tables, &ref_names,
+    );
+    assert!(
+        res.is_err(),
+        "Expected unreferenced ACTIVE_RUST_TABLE `dead_active_table` to fail closed"
+    );
+    Ok(())
+}
+
+/// WT-41 R9 Regression: Smart Learning Loop graduates recurring `>= 2` WT defects and flags Always-On rules entropy/legacy Python refs.
+#[test]
+fn test_wt41_r9_rule_graduation_and_rules_entropy() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt41_r9", "wt99-e2e", "feat/wt99-e2e")?;
+    let reports_dir = fx.wt_dir.join("docs").join("reports");
+    fs::create_dir_all(&reports_dir)?;
+    let defects = vec![
+        nautilus_rust_harness::domain::DefectRegistryEntry {
+            wt_id: "WT-10".to_string(),
+            failure_signature_hash: "sig_unwrap".to_string(),
+            attempt_count: 1,
+            symptom: "[FAIL_OPEN_UNWRAP_OR] kill_switch defaulted to false".to_string(),
+            root_cause: "Silent fallback on safety check".to_string(),
+            fix_applied: "Return Err".to_string(),
+            lesson_candidate: "Never unwrap_or(false) on safety checks".to_string(),
+        },
+        nautilus_rust_harness::domain::DefectRegistryEntry {
+            wt_id: "WT-22".to_string(),
+            failure_signature_hash: "sig_unwrap".to_string(),
+            attempt_count: 2,
+            symptom: "[FAIL_OPEN_UNWRAP_OR] recon defaulted to false".to_string(),
+            root_cause: "Silent fallback on safety check".to_string(),
+            fix_applied: "Return Err".to_string(),
+            lesson_candidate: "Never unwrap_or(false) on safety checks".to_string(),
+        },
+    ];
+    fs::write(
+        reports_dir.join("defect_and_bug_registry.json"),
+        serde_json::to_string_pretty(&defects)?,
+    )?;
+
+    let repo_ctx = nautilus_rust_harness::config::RepoContext::from_repo_root(fx.wt_dir.clone());
+    let candidates =
+        nautilus_rust_harness::learning_release::analyze_rule_graduation_candidates(&repo_ctx)?;
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].distinct_wt_ids.len(), 2);
+    assert!(
+        reports_dir
+            .join("rule_graduation_candidates.json")
+            .is_file()
+    );
+
+    // Rules entropy detects legacy pytest/psycopg2 and duplicate directives
+    fs::create_dir_all(fx.wt_dir.join(".agents").join("rules"))?;
+    let dup_line =
+        "Always verify every safety-critical invariant deterministically with machine receipts.";
+    fs::write(
+        fx.wt_dir.join("AGENTS.md"),
+        format!("# Root\n{dup_line}\nRun harness-cli status\n"),
+    )?;
+    fs::write(
+        fx.wt_dir
+            .join(".agents")
+            .join("rules")
+            .join("credential-safety.md"),
+        format!("# Cred\n{dup_line}\nRun pytest tests/unit -v with psycopg2\n"),
+    )?;
+    let ent = nautilus_rust_harness::learning_release::audit_always_on_rules_entropy(&fx.wt_dir)?;
+    assert_eq!(ent.scanned_files, 2);
+    assert!(!ent.duplicate_blocks.is_empty());
+    assert!(ent.legacy_python_refs.len() >= 3);
     Ok(())
 }

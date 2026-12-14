@@ -82,7 +82,10 @@ pub fn validate_reviewer_attestation_receipt(
         return Err("reviewer_role must be non-empty (e.g., `C3_ARBITER`).".to_string());
     }
     let maker = receipt.maker_role.trim();
-    if !maker.is_empty() && reviewer.eq_ignore_ascii_case(maker) {
+    if maker.is_empty() {
+        return Err("maker_role must be non-empty (e.g., `ANTIGRAVITY_MAKER`).".to_string());
+    }
+    if reviewer.eq_ignore_ascii_case(maker) {
         return Err(format!(
             "Maker-Checker violation: reviewer_role `{reviewer}` cannot equal maker_role `{maker}`."
         ));
@@ -92,6 +95,9 @@ pub fn validate_reviewer_attestation_receipt(
     }
     if receipt.reviewed_head_sha.trim().is_empty() {
         return Err("reviewed_head_sha must be non-empty.".to_string());
+    }
+    if receipt.findings_summary.trim().is_empty() {
+        return Err("findings_summary must be non-empty.".to_string());
     }
     let verdict = receipt.verdict.trim();
     if verdict != "APPROVED" && verdict != "APPROVED_WITH_DEFERRED_FINDINGS" {
@@ -131,18 +137,28 @@ pub fn audit_reviewer_attestation_gate(
             && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
             && contract_matches_wt_id(&val, wt_id)
         {
-            let lane = val
-                .get("risk_lane")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
+            let lane_norm = crate::semantic_gates::normalize_risk_lane(
+                val.get("risk_lane")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("standard"),
+            )
+            .unwrap_or("high_risk");
             let explicit_flag = val
                 .get("requires_independent_reviewer")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
-            requires_reviewer = lane == "high_risk" || explicit_flag;
+            let req_db = val
+                .get("requires_db_test")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            requires_reviewer = lane_norm == "high_risk" || explicit_flag || req_db;
             break;
+        }
+    }
+    if !requires_reviewer && target_git_dir.join(".git").exists() {
+        let live_diff_paths = crate::semantic_gates::collect_live_diff_paths(&target_git_dir);
+        if crate::semantic_gates::any_high_risk_path(live_diff_paths.iter().map(String::as_str)) {
+            requires_reviewer = true;
         }
     }
 
@@ -467,16 +483,21 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         );
     }
 
-    let modified_files: Vec<String> = String::from_utf8_lossy(&status_out.stdout)
-        .lines()
-        .filter(|line| line.len() > 3)
-        .filter_map(|line| {
-            let rest = &line[3..];
-            let file_path = rest.rsplit(" -> ").next().unwrap_or(rest).trim();
-            let cleaned = file_path.trim_matches('"').replace('\\', "/");
-            (!cleaned.is_empty()).then_some(cleaned)
-        })
-        .collect();
+    let mut modified_set: std::collections::BTreeSet<String> =
+        String::from_utf8_lossy(&status_out.stdout)
+            .lines()
+            .filter(|line| line.len() > 3)
+            .filter_map(|line| {
+                let rest = &line[3..];
+                let file_path = rest.rsplit(" -> ").next().unwrap_or(rest).trim();
+                let cleaned = file_path.trim_matches('"').replace('\\', "/");
+                (!cleaned.is_empty()).then_some(cleaned)
+            })
+            .collect();
+    for committed in crate::semantic_gates::collect_live_diff_paths(repo_root) {
+        modified_set.insert(committed);
+    }
+    let modified_files: Vec<String> = modified_set.into_iter().collect();
 
     if modified_files.is_empty() {
         return Ok(());
@@ -564,18 +585,10 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                 let pat = allowed.trim_end_matches("/**").trim_end_matches("/*");
                 file.starts_with(pat) || file == pat
             });
-            let is_governance_doc = [
-                "docs/reports/",
-                "docs/traces/",
-                "docs/architecture/",
-                "docs/specs/",
-                "docs/plans/",
-                ".agents/",
-                ".git/",
-            ]
-            .iter()
-            .any(|p| file.starts_with(p));
-            if !is_allowed && !is_governance_doc {
+            let is_ephemeral_report = ["docs/reports/", "docs/traces/", ".git/"]
+                .iter()
+                .any(|p| file.starts_with(p));
+            if !is_allowed && !is_ephemeral_report {
                 check_halt_and_exit(
                     "RED LINE 1 - SCOPE EXPANSION DETECTED",
                     &[format!(
@@ -586,28 +599,49 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         }
     }
 
+    let base_ref =
+        universal_gates::resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
+    let base_range = format!("{base_ref}...HEAD");
     for file in &modified_files {
-        if (file.starts_with("tests/") || file.contains("/tests/"))
-            && file.ends_with(".rs")
-            && let Ok(diff) = Command::new("git")
+        if !file.ends_with(".rs") {
+            continue;
+        }
+        let is_test_path = file.starts_with("tests/") || file.contains("/tests/");
+        for diff_args in [
+            vec!["diff", "-U0", &base_range, "--", file.as_str()],
+            vec!["diff", "-U0", "HEAD", "--", file.as_str()],
+        ] {
+            if let Ok(diff) = Command::new("git")
                 .current_dir(repo_root)
-                .args(["diff", "-U0", "HEAD", "--", file])
+                .args(&diff_args)
                 .output()
-        {
-            for line in String::from_utf8_lossy(&diff.stdout).lines() {
-                if line.starts_with('-') && !line.starts_with("---") {
-                    let content = line[1..].trim();
-                    if content.contains("assert")
-                        || content.contains("assert_eq")
-                        || content.contains("assert_ne")
+            {
+                let mut current_line_is_inline_test = is_test_path;
+                for line in String::from_utf8_lossy(&diff.stdout).lines() {
+                    if line.starts_with("@@ ") && !is_test_path {
+                        current_line_is_inline_test =
+                            line.contains("mod tests") || line.contains("fn test_");
+                    }
+                    if current_line_is_inline_test
+                        && line.starts_with('-')
+                        && !line.starts_with("---")
                     {
-                        check_halt_and_exit(
-                            "RED LINE 2 - TEST MUTATION DETECTED",
-                            &[
-                                format!("File `{file}` mutated existing test assertion: `{content}`"),
-                                "Pre-existing tests are ground truth invariants. Never weaken assertions.".to_string(),
-                            ],
-                        );
+                        let content = line[1..].trim();
+                        if content.contains("assert!(")
+                            || content.contains("assert_eq!(")
+                            || content.contains("assert_ne!(")
+                        {
+                            check_halt_and_exit(
+                                "RED LINE 2 - TEST MUTATION DETECTED",
+                                &[
+                                    format!(
+                                        "File `{file}` mutated existing test assertion: `{content}`"
+                                    ),
+                                    "Pre-existing tests are ground truth invariants. Never weaken assertions."
+                                        .to_string(),
+                                ],
+                            );
+                        }
                     }
                 }
             }
@@ -626,44 +660,9 @@ fn parse_iso_seconds(s: &str) -> Option<i64> {
     Some(h * 3600 + m * 60 + sec)
 }
 
-/// Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders.
+/// Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders (delegated to `learning_release` SSOT).
 pub fn find_latest_transcript() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        candidates.push(
-            PathBuf::from(userprofile)
-                .join(".gemini")
-                .join("antigravity-cli")
-                .join("brain"),
-        );
-    }
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        candidates.push(PathBuf::from(appdata).join("antigravity-cli").join("brain"));
-    }
-
-    let mut found = Vec::new();
-    for base in candidates {
-        if !base.exists() {
-            continue;
-        }
-        if let Ok(entries) = fs::read_dir(&base) {
-            for entry in entries.flatten() {
-                let p = entry
-                    .path()
-                    .join(".system_generated")
-                    .join("logs")
-                    .join("transcript.jsonl");
-                if p.exists()
-                    && let Ok(meta) = p.metadata()
-                    && let Ok(mtime) = meta.modified()
-                {
-                    found.push((p, mtime));
-                }
-            }
-        }
-    }
-    found.sort_by(|a, b| b.1.cmp(&a.1));
-    found.into_iter().next().map(|(p, _)| p)
+    crate::learning_release::find_latest_transcript()
 }
 
 /// Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line.
@@ -1163,28 +1162,28 @@ pub fn audit_code_hygiene_and_safety_boundaries(
             .to_string_lossy()
             .replace('\\', "/");
 
-        if rel.ends_with("arch_doc_sync.rs")
-            || rel.ends_with("crates/nautilus-rust-harness/src/main.rs")
-            || rel.ends_with("crates/nautilus-rust-harness/src/quality_audit.rs")
-        {
+        if rel.ends_with("arch_doc_sync.rs") {
             continue;
         }
         let is_test_file = rel.contains("/tests/");
         let content = fs::read_to_string(&f)?;
-        let mut in_test_mod = false;
+        let prod_lines = crate::semantic_gates::extract_production_code_lines(&content);
+        let prod_line_map: std::collections::BTreeMap<usize, String> = prod_lines
+            .into_iter()
+            .map(|(ln, _, code)| (ln, code))
+            .collect();
 
+        let mut in_ml_all = false;
         for (idx, line) in content.lines().enumerate() {
             let line_no = idx + 1;
             let trimmed = line.trim();
+            let code_all = strip_rust_string_literals_line(trimmed, &mut in_ml_all);
 
-            if trimmed.starts_with("#[cfg(test)]") {
-                in_test_mod = true;
-            }
             if trimmed.starts_with("//") {
                 continue;
             }
 
-            if vacuous_patterns.iter().any(|p| trimmed.contains(p)) {
+            if vacuous_patterns.iter().any(|p| code_all.contains(p)) {
                 directives.push(format!(
                     "[ANTI_CHEAT_VACUOUS_ASSERT] File `{rel}` Line {line_no} contains vacuous assertion (`{trimmed}`).\n  \
                      👉 AGENT ACTION: Replace with genuine state or boundary assertion."
@@ -1202,9 +1201,8 @@ pub fn audit_code_hygiene_and_safety_boundaries(
             }
 
             if !is_test_file
-                && !in_test_mod
-                && trimmed.contains(naked_unwrap_tok)
-                && !trimmed.contains("unwrap_or")
+                && let Some(prod_code) = prod_line_map.get(&line_no)
+                && prod_code.contains(naked_unwrap_tok)
             {
                 directives.push(format!(
                     "[UNSLOP_NAKED_UNWRAP] File `{rel}` Line {line_no} calls `{naked_unwrap_tok}` in production code.\n  \
@@ -1326,11 +1324,12 @@ pub fn audit_trace_file(
             ));
         }
     }
-    if trace_text.contains("## [ACCOUNTABILITY_FOOTER]") {
+    if let Some(footer_idx) = trace_text.find("## [ACCOUNTABILITY_FOOTER]") {
+        let footer_section = &trace_text[footer_idx..];
         for kw in ["SKIPPED", "UNCHECKED", "RISKS"] {
-            if !trace_text.contains(kw) {
+            if !footer_section.contains(kw) {
                 audit_errors.push(format!(
-                    "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `{trace_file_name}` footer must declare `{kw}`."
+                    "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `{trace_file_name}` `## [ACCOUNTABILITY_FOOTER]` section must declare `{kw}`."
                 ));
             }
         }
@@ -1650,10 +1649,37 @@ fn audit_execution_contract_and_evidence_with_opts(
     let expected_self_audit_path = format!("docs/reports/audit_findings_{wt_lower}.json");
     let mut ac_passed = 0usize;
     for ac in &all_acs {
+        let is_behavioral = ac.ac_id.starts_with("AC-BEHAVIOR-");
+        if is_behavioral {
+            let cmd = ac.verification_command.trim();
+            let valid_verifier = [
+                "cargo test",
+                "pytest",
+                "psql",
+                "curl",
+                "harness-rust",
+                "arch_doc_sync",
+            ]
+            .iter()
+            .any(|tok| cmd.contains(tok));
+            if !valid_verifier {
+                errors.push(format!(
+                    "[AUDIT_FAIL: WEAK_BEHAVIORAL_AC_COMMAND] Behavioral AC `{}` uses non-verifier command `{cmd}` (must invoke cargo test / pytest / psql / curl / harness-rust / arch_doc_sync).",
+                    ac.ac_id
+                ));
+                continue;
+            }
+        }
         let evidence_file = repo_root.join(&ac.evidence_path);
         if defer_self_audit_finding_ac
-            && ac.ac_id.starts_with("AC-BEHAVIOR-")
+            && is_behavioral
             && ac.evidence_path.replace('\\', "/") == expected_self_audit_path
+            && ac
+                .evidence_sha256
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("")
+                .is_empty()
         {
             println!(
                 "    • AC `{}` -> Deferred to live Layer 3+5 verification (`{}`)",
@@ -1738,59 +1764,9 @@ fn audit_execution_contract_and_evidence_with_opts(
     Ok(errors.is_empty() && ac_passed == all_acs.len())
 }
 
-/// Scans production Rust files for silent async DB/WS/Command error swallowing and unbounded queries on large tables.
+/// Scans production Rust files for silent async DB/WS/Command error swallowing and unbounded queries (delegated to `semantic_gates` SSOT).
 pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<String>, Vec<String>) {
-    let mut unbounded = Vec::new();
-    let mut silent_errors = Vec::new();
-    let mut rs_files = Vec::new();
-    if let Err(err) = collect_files_with_ext(crates_dir, "rs", &mut rs_files) {
-        silent_errors.push(format!(
-            "Failed collecting Rust files under `{}`: {err}",
-            crates_dir.display()
-        ));
-        return (unbounded, silent_errors);
-    }
-
-    let let_underscore_tok = concat!("let ", "_ = ");
-    let cmd_prefix_tok = concat!("Command", "::");
-
-    for entry in rs_files {
-        let path_str = entry.to_string_lossy().replace('\\', "/");
-        if path_str.contains("/tests/") || path_str.contains("mock") {
-            continue;
-        }
-        let Ok(content) = fs::read_to_string(&entry) else {
-            continue;
-        };
-        let lines: Vec<&str> = content.lines().collect();
-        let mut in_multiline_str = false;
-        for (idx, line) in lines.iter().enumerate() {
-            let trimmed = line.trim();
-            if !in_multiline_str && trimmed == "#[cfg(test)]" {
-                break;
-            }
-            let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
-            if (code_only.contains(let_underscore_tok) && code_only.contains("batch_execute_async"))
-                || (code_only.contains("if let Ok(") && code_only.contains("connect_async"))
-                || (code_only.contains(let_underscore_tok) && code_only.contains(cmd_prefix_tok))
-            {
-                silent_errors.push(format!("{path_str}:{}: {trimmed}", idx + 1));
-            }
-            if trimmed.contains("FROM public.rejected_signals") && !trimmed.contains("COUNT(*)") {
-                let start = idx.saturating_sub(4);
-                let end = (idx + 8).min(lines.len());
-                let stmt_window = lines[start..end].join(" ");
-                let is_delete_or_count =
-                    stmt_window.contains("DELETE FROM") || stmt_window.contains("COUNT(*)");
-                let has_limit = stmt_window.contains("LIMIT");
-                let has_where = stmt_window.contains("WHERE");
-                if !is_delete_or_count && (!has_limit || !has_where) {
-                    unbounded.push(format!("{path_str}:{}: {trimmed}", idx + 1));
-                }
-            }
-        }
-    }
-    (unbounded, silent_errors)
+    crate::semantic_gates::audit_silent_error_and_unbounded_queries(crates_dir)
 }
 
 /// Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).
@@ -1842,22 +1818,19 @@ pub fn execute_quality_audit_with_scope(
                 continue;
             }
             if let Ok(content) = fs::read_to_string(&entry) {
-                let mut in_multiline_str = false;
-                for (line_idx, line) in content.lines().enumerate() {
-                    let trimmed = line.trim();
-                    if !in_multiline_str && trimmed.starts_with("#[cfg(test)]") {
-                        break;
-                    }
-                    let code_only = strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
+                for (line_no, raw_line, code_only) in
+                    crate::semantic_gates::extract_production_code_lines(&content)
+                {
                     if code_only.trim().is_empty() {
                         continue;
                     }
+                    let trimmed = raw_line.trim();
                     for pat in &forbidden_patterns {
                         if code_only.contains(pat) {
                             findings.push(make_finding(
                                 universal_gates::FindingSeverity::Blocked,
                                 "UNSLOP_NAKED_UNWRAP_OR_EXPECT",
-                                format!("{rel}:{}", line_idx + 1),
+                                format!("{rel}:{line_no}"),
                                 format!("Forbidden `{pat}` in production code: {trimmed}"),
                             ));
                         }
@@ -1866,6 +1839,8 @@ pub fn execute_quality_audit_with_scope(
             }
         }
     }
+
+    crate::semantic_gates::audit_fail_open_unwrap_or(repo_root, &mut findings);
 
     let (unbounded_queries, silent_error_risks) =
         audit_silent_error_and_unbounded_queries(&crates_dir);
@@ -2007,7 +1982,41 @@ pub fn execute_quality_audit_with_scope(
     if graph_fresh {
         println!("  ✅ [GRAPH_INDEX_FRESH] {graph_msg}");
     } else {
-        println!("  ⚠️  {graph_msg}");
+        println!("  ❌ [GRAPH_INDEX_STALE] {graph_msg}");
+        findings.push(make_finding(
+            universal_gates::FindingSeverity::Blocked,
+            "GRAPH_INDEX_STALE",
+            "graphify-out/GRAPH_REPORT.md",
+            graph_msg,
+        ));
+    }
+
+    if let Ok(entropy_rep) = crate::learning_release::audit_always_on_rules_entropy(repo_root) {
+        if entropy_rep.blocked {
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "RULES_ENTROPY_CEILING_EXCEEDED",
+                ".agents/rules/",
+                format!(
+                    "Always-On rules estimated tokens ({}) exceeded hard ceiling (6500).",
+                    entropy_rep.estimated_tokens
+                ),
+            ));
+        } else if !entropy_rep.legacy_python_refs.is_empty()
+            || !entropy_rep.duplicate_blocks.is_empty()
+        {
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Degraded,
+                "RULES_ENTROPY_DRIFT",
+                ".agents/rules/",
+                format!(
+                    "Always-On rules ({} est. tokens): {} legacy Python ref(s), {} duplicate block(s).",
+                    entropy_rep.estimated_tokens,
+                    entropy_rep.legacy_python_refs.len(),
+                    entropy_rep.duplicate_blocks.len()
+                ),
+            ));
+        }
     }
 
     // Layer 4: Pure-Rust Scope Containment, 7-File Blast Radius & Multi-Binary Impact Matrix
@@ -2051,7 +2060,39 @@ pub fn execute_quality_audit_with_scope(
                 tc_val,
                 &mut findings,
             );
+            if let Some(eb_val) = tc_val.get("execution_binding") {
+                match serde_json::from_value::<universal_gates::ExecutionBinding>(eb_val.clone()) {
+                    Ok(binding) => {
+                        if let Err(err) = universal_gates::validate_execution_binding(&binding) {
+                            findings.push(make_finding(
+                                universal_gates::FindingSeverity::Blocked,
+                                "EXECUTION_BINDING_INVALID",
+                                "task_contract.json::execution_binding",
+                                err,
+                            ));
+                        }
+                    }
+                    Err(err) => {
+                        findings.push(make_finding(
+                            universal_gates::FindingSeverity::Blocked,
+                            "EXECUTION_BINDING_MALFORMED",
+                            "task_contract.json::execution_binding",
+                            format!("Malformed execution_binding payload: {err}"),
+                        ));
+                    }
+                }
+            }
         }
+        let inv_manifest = universal_gates::load_repo_invariant_manifest(repo_root)
+            .ok()
+            .flatten()
+            .map(|(_, m)| m);
+        crate::semantic_gates::audit_surviving_sibling_literals(
+            repo_root,
+            tc_val_opt.as_ref(),
+            inv_manifest.as_ref(),
+            &mut findings,
+        );
     }
 
     // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
@@ -2064,8 +2105,9 @@ pub fn execute_quality_audit_with_scope(
         &report.findings,
         &[],
     )?;
+    let wt_lower = wt_id.to_ascii_lowercase().replace('-', "");
     println!(
-        "  • Findings Ledger : reports/{wt_id}/audit_findings.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
+        "  • Findings Ledger : docs/reports/audit_findings_{wt_lower}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
         report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
     );
     for item in &report.findings {

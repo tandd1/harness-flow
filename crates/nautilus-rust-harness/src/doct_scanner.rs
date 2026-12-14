@@ -70,6 +70,9 @@ pub struct SymbolMetadata {
     pub line: usize,
     /// Summary extracted from the preceding `///` doc comments.
     pub doc_summary: String,
+    /// True when declared inside an `impl` or `trait` block (associated method/const/type), false for top-level items.
+    #[serde(default)]
+    pub is_associated_item: bool,
 }
 
 /// Physical evidence extracted directly from a legacy Python file in `legacy_python_root`.
@@ -256,6 +259,16 @@ pub fn run_doct_sync_and_verify(
         let rec = parse_rust_file(repo_ctx, f, &mut directives)?;
         total_symbols += rec.symbols.len();
         records.push(rec);
+    }
+
+    let inv_manifest = crate::universal_gates::load_repo_invariant_manifest(&repo_ctx.repo_root)
+        .ok()
+        .flatten()
+        .map(|(_, m)| m);
+    for dup in
+        crate::semantic_gates::audit_global_ssot_symbol_uniqueness(&records, inv_manifest.as_ref())
+    {
+        directives.push(dup.message);
     }
 
     let tier3_count = records
@@ -1062,6 +1075,12 @@ fn parse_rust_file(
     let mut unit_tests = Vec::new();
     let mut pending_doc_lines: Vec<String> = Vec::new();
     let mut saw_test_attr = false;
+    let mut brace_depth: i32 = 0;
+    let mut impl_or_trait_depth: Option<i32> = None;
+    let mut pending_impl_or_trait = false;
+    let mut pending_cfg_test = false;
+    let mut cfg_test_depth: Option<i32> = None;
+    let mut in_multiline_str = false;
 
     let mut executable_code_lines = 0usize;
     let mut safety_guard_count = 0usize;
@@ -1141,6 +1160,55 @@ fn parse_rust_file(
             continue;
         }
 
+        let code_stripped =
+            crate::runtime_gates::strip_rust_string_literals_line(trimmed, &mut in_multiline_str);
+        let code_t = code_stripped.trim();
+
+        if cfg_test_depth.is_none() && !in_multiline_str && trimmed.starts_with("#[cfg(test)]") {
+            pending_cfg_test = true;
+            pending_doc_lines.clear();
+            continue;
+        }
+
+        let opens = code_t.chars().filter(|&c| c == '{').count() as i32;
+        let closes = code_t.chars().filter(|&c| c == '}').count() as i32;
+
+        if pending_cfg_test {
+            if !code_t.is_empty() && !code_t.starts_with("#[") {
+                if opens > 0 {
+                    let prev_depth = brace_depth;
+                    brace_depth += opens - closes;
+                    if brace_depth > prev_depth {
+                        cfg_test_depth = Some(prev_depth);
+                    }
+                    pending_cfg_test = false;
+                } else if code_t.ends_with(';') {
+                    pending_cfg_test = false;
+                }
+            }
+            continue;
+        }
+
+        if let Some(target_depth) = cfg_test_depth {
+            if saw_test_attr && let Some(fn_pos) = trimmed.find("fn ") {
+                let after_fn = &trimmed[fn_pos + 3..];
+                let test_name: String = after_fn
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                if !test_name.is_empty() {
+                    unit_tests.push(test_name);
+                }
+                saw_test_attr = false;
+            }
+            brace_depth += opens - closes;
+            if brace_depth <= target_depth {
+                cfg_test_depth = None;
+            }
+            pending_doc_lines.clear();
+            continue;
+        }
+
         if trimmed.starts_with("#[") {
             continue;
         }
@@ -1156,8 +1224,17 @@ fn parse_rust_file(
             }
             saw_test_attr = false;
             pending_doc_lines.clear();
+            brace_depth += opens - closes;
             continue;
         }
+
+        let is_impl_or_trait_decl = code_t.starts_with("impl ")
+            || code_t.starts_with("impl<")
+            || code_t.starts_with("unsafe impl ")
+            || code_t.starts_with("pub trait ")
+            || code_t.starts_with("trait ");
+
+        let currently_in_impl_or_trait = impl_or_trait_depth.is_some();
 
         if let Some((kind, name)) = extract_pub_symbol(trimmed) {
             let doc_summary = pending_doc_lines.first().cloned().unwrap_or_default();
@@ -1172,9 +1249,58 @@ fn parse_rust_file(
                 name,
                 line: line_no,
                 doc_summary,
+                is_associated_item: currently_in_impl_or_trait,
             });
             pending_doc_lines.clear();
+            if is_impl_or_trait_decl && impl_or_trait_depth.is_none() {
+                if opens > 0 {
+                    let prev_depth = brace_depth;
+                    brace_depth += opens - closes;
+                    if brace_depth > prev_depth {
+                        impl_or_trait_depth = Some(prev_depth);
+                    }
+                } else if !code_t.ends_with(';') {
+                    pending_impl_or_trait = true;
+                }
+            } else {
+                brace_depth += opens - closes;
+                if let Some(d) = impl_or_trait_depth
+                    && brace_depth <= d
+                {
+                    impl_or_trait_depth = None;
+                }
+            }
             continue;
+        }
+
+        if is_impl_or_trait_decl && impl_or_trait_depth.is_none() {
+            if opens > 0 {
+                let prev_depth = brace_depth;
+                brace_depth += opens - closes;
+                if brace_depth > prev_depth {
+                    impl_or_trait_depth = Some(prev_depth);
+                }
+            } else if !code_t.ends_with(';') {
+                pending_impl_or_trait = true;
+            }
+        } else if pending_impl_or_trait {
+            if opens > 0 {
+                let prev_depth = brace_depth;
+                brace_depth += opens - closes;
+                if brace_depth > prev_depth {
+                    impl_or_trait_depth = Some(prev_depth);
+                }
+                pending_impl_or_trait = false;
+            } else if code_t.ends_with(';') {
+                pending_impl_or_trait = false;
+            }
+        } else {
+            brace_depth += opens - closes;
+            if let Some(d) = impl_or_trait_depth
+                && brace_depth <= d
+            {
+                impl_or_trait_depth = None;
+            }
         }
 
         if !trimmed.is_empty() {
@@ -1243,13 +1369,20 @@ fn parse_rust_file(
     })
 }
 
-/// Extracts `("struct" | "enum" | "fn" | "const", symbol_name)` from a `pub` declaration line.
+/// Extracts `("struct" | "enum" | "trait" | "type" | "fn" | "const" | "static", symbol_name)` from a `pub` declaration line.
 fn extract_pub_symbol(trimmed: &str) -> Option<(String, String)> {
     let prefixes = [
         ("pub struct ", "struct"),
         ("pub enum ", "enum"),
+        ("pub trait ", "trait"),
+        ("pub type ", "type"),
+        ("pub async unsafe fn ", "fn"),
+        ("pub const unsafe fn ", "fn"),
         ("pub async fn ", "fn"),
+        ("pub const fn ", "fn"),
+        ("pub unsafe fn ", "fn"),
         ("pub fn ", "fn"),
+        ("pub static ", "static"),
         ("pub const ", "const"),
     ];
     for (prefix, kind) in prefixes {
@@ -1287,32 +1420,46 @@ fn build_auto_mindmap_mermaid(repo_ctx: &RepoContext, records: &[RustFileDoctRec
     );
     let mut out = String::new();
     out.push_str("```mermaid\nflowchart LR\n");
-    out.push_str(&format!(
-        "    ROOT[\"{}<br/>(Bản Đồ Tổng Thể: 8 Containers x Bot V7/V11 x Shared Source x DB/Dashboard/Telegram)\"]\n",
-        repo_ctx.project_id
-    ));
-
-    out.push_str("    subgraph SG_CONTAINERS[\"A. KHUNG 5 CONTAINER ỨNG DỤNG (BOT V7, BOT V11 & 3 DAEMON WORKERS)\"]\n        direction TB\n");
-    out.push_str("        C_V7[\"Container 1: nautilus-v7-live<br/>🤖 KHUNG BOT V7 (25-Gate Mode)<br/>configs/gates/v7_gate_*.json\"]\n");
-    out.push_str("        C_V11[\"Container 2: nautilus-v11-shadow<br/>🚀 KHUNG BOT V11 (Multi-Coin Portfolio)<br/>configs/universe/v11_portfolio_allocation.json\"]\n");
-    out.push_str("        C_SIDE[\"Container 3: v7-sidecar-workers<br/>📡 TickFeeder + BarWriter + OBI/CVD + HMM 1h\"]\n");
-    out.push_str("        C_RECON[\"Container 4: reconciliation-daemon<br/>🛡️ 3-Way Position Reconciler + Tele Hub\"]\n");
-    out.push_str("        C_RES[\"Container 5: r7-research<br/>🧠 HSM8 Regret + 180-State Calibrator + Walk-Forward\"]\n");
-    out.push_str("    end\n");
-    out.push_str("    ROOT --> SG_CONTAINERS\n");
-
-    out.push_str("    subgraph SG_INFRA_EXT[\"B. KHUNG 3 CONTAINER DATABASE + DASHBOARD (36 VIEWS) + TELEGRAM + ADK/HSM8 (v40 UNIFIED SSOT)\"]\n        direction TB\n");
-    out.push_str("        DB_PG[\"Container 6: nautilus-postgres (Port 5432 -> 5442)<br/>🗄️ utif_trade_snapshot SSOT (82 public + 10 runtime_control tables | 0 Unindexed FKs | chk_utif_pnl_not_nan)\"]\n");
-    out.push_str("        DB_TS[\"Container 7: nautilus-timescale (Port 5433 -> 5443)<br/>⏱️ 26 Compressed Hypertables + 12 Views (v_market_features_1m 9.42ms, runtime_bars 3.99ms) + 1,440 Test Fixtures\"]\n");
-    out.push_str("        DB_RD[\"Container 8: nautilus-redis (Port 6379 -> 6389)<br/>⚡ volatile-lru | RPUSH tele:messages + canonical:active_positions (No-TTL)\"]\n");
-    out.push_str("        UI_DASH[\"📊 DASHBOARD & FASTAPI BACKEND<br/>14 Views dashboard.* + v_market_features_1m + sim2real_attestation_history\"]\n");
-    out.push_str("        UI_TELE[\"📲 TELEGRAM MULTI-CHANNEL ROUTER (F27)<br/>configs/telemetry/telegram_routing.json<br/>(Đọc utif_trade_snapshot + v_canonical_rejected_signals)\"]\n");
-    out.push_str("        UI_ADK[\"🧠 ADK / HSM8 COGNITIVE BRIDGE (F18 & F10)<br/>utif_trade_snapshot -> hsm8_recommendations -> os_services.harness.lesson_candidates\"]\n");
-    out.push_str("        DB_PG & DB_TS --> UI_DASH\n");
-    out.push_str("        DB_PG & DB_RD --> UI_TELE\n");
-    out.push_str("        DB_PG --> UI_ADK\n");
-    out.push_str("    end\n");
-    out.push_str("    ROOT --> SG_INFRA_EXT\n");
+    if repo_ctx.is_harness_flow {
+        out.push_str(&format!(
+            "    ROOT[\"{}<br/>(Pure-Rust Harness OS: Pre-Flight / In-Flight Hooks / Post-Flight / PG :5442 SSOT / AK Vault)\"]\n",
+            repo_ctx.project_id
+        ));
+        out.push_str(
+            "    subgraph SG_CONTAINERS[\"A. KHUNG HARNESS OS PURE-RUST\"]\n        direction TB\n",
+        );
+        out.push_str("        C_CLI[\"nautilus-rust-harness CLI (harness-rust.cmd)<br/>Pre-Flight + Quality Audit + Living Doct + Seal\"]\n");
+        out.push_str("        C_HOOKS[\"In-Flight Hooks (.agents/hooks + .githooks)<br/>PreToolUse Guard + PostTool Lint + Stop Guard\"]\n");
+        out.push_str("        C_VAULT[\"AK Vault (ChaCha20 + Ed25519 Trust Pin)<br/>D:/vault/vault.enc + Owner Signoff\"]\n");
+        out.push_str("    end\n");
+        out.push_str("    ROOT --> SG_CONTAINERS\n");
+        out.push_str("    subgraph SG_INFRA_EXT[\"B. CƠ SỞ DỮ LIỆU SSOT & LEARNING LOOP\"]\n        direction TB\n");
+        out.push_str("        DB_PG[\"PostgreSQL :5442 (harness.* SSOT)<br/>worktree_cards + lessons_learned + defect_registry\"]\n");
+        out.push_str("        UI_ATLAS[\"Living Architecture Atlas & Archify HTML<br/>8-Tag @doct + Global SSOT Symbol Uniqueness\"]\n");
+        out.push_str("        DB_PG --> UI_ATLAS\n");
+        out.push_str("    end\n");
+        out.push_str("    ROOT --> SG_INFRA_EXT\n");
+    } else {
+        out.push_str(&format!(
+            "    ROOT[\"{}<br/>(Bản Đồ Tổng Thể: 4+1 Pure-Rust Containers x 7 Crates x PG :5442 / TS :5443 / Redis :6389)\"]\n",
+            repo_ctx.project_id
+        ));
+        out.push_str("    subgraph SG_CONTAINERS[\"A. KHUNG 2 CONTAINER ỨNG DỤNG PURE-RUST (4+1 TOPOLOGY)\"]\n        direction TB\n");
+        out.push_str("        C_LIVE[\"Container 1: nautilus-rust-live-node (:8089)<br/>🤖 Unified Pure-Rust Live Engine (V7+V11, 25-Gate, Risk/Recon, Embedded Axum UI)\"]\n");
+        out.push_str("        C_RES[\"Container 2: nautilus-rust-research-worker<br/>🧠 Walk-Forward Calibrator + HMM 1h + HSM8 Regret + Counterfactual Backfill\"]\n");
+        out.push_str("    end\n");
+        out.push_str("    ROOT --> SG_CONTAINERS\n");
+        out.push_str("    subgraph SG_INFRA_EXT[\"B. KHUNG 3 CONTAINER HẠ TẦNG & TELEMETRY (4+1 PURE-RUST SSOT)\"]\n        direction TB\n");
+        out.push_str("        DB_PG[\"Container 3: nautilus-rust-v2-postgres (:5442)<br/>🗄️ utif_trade_snapshot + portfolio_state + harness.* SSOT\"]\n");
+        out.push_str("        DB_TS[\"Container 4: nautilus-rust-v2-timescale (:5443)<br/>⏱️ Compressed Hypertables (market_bars_1m, market_ticks, features)\"]\n");
+        out.push_str("        DB_RD[\"Container 5: nautilus-rust-v2-redis (:6389)<br/>⚡ Active Positions + Telemetry Priority Queues (No-TTL)\"]\n");
+        out.push_str("        UI_DASH[\"📊 PURE-RUST AXUM DASHBOARD (:8089)<br/>/api/health + /api/digest + /api/klines + Auth /api/cash_flow\"]\n");
+        out.push_str("        UI_TELE[\"📲 TELEGRAM MULTI-CHANNEL ROUTER<br/>configs/telemetry/telegram_routing.json\"]\n");
+        out.push_str("        DB_PG & DB_TS --> UI_DASH\n");
+        out.push_str("        DB_PG & DB_RD --> UI_TELE\n");
+        out.push_str("    end\n");
+        out.push_str("    ROOT --> SG_INFRA_EXT\n");
+    }
 
     let groups: [(&str, &str, &[&str], bool); 8] = [
         (
@@ -1378,24 +1525,31 @@ fn build_auto_mindmap_mermaid(repo_ctx: &RepoContext, records: &[RustFileDoctRec
         ),
     ];
 
-    let mut click_lines = vec![
-        format!("    click C_V7 \"{base_url}/configs/gates/v7_gate_config_registry.json\""),
-        format!("    click C_V11 \"{base_url}/configs/universe/v11_portfolio_allocation.json\""),
-        format!(
-            "    click DB_PG \"{base_url}/sql/postgres_trading/01_nautilus_trading_live_schema.sql\""
-        ),
-        format!(
-            "    click DB_TS \"{base_url}/sql/timescale_ticks/01_nautilus_ticks_live_schema.sql\""
-        ),
-        format!("    click DB_RD \"{base_url}/docker-compose.yml\""),
-        format!(
-            "    click UI_DASH \"{base_url}/sql/postgres_trading/01_nautilus_trading_live_schema.sql\""
-        ),
-        format!("    click UI_TELE \"{base_url}/configs/telemetry/telegram_routing.json\""),
-        format!(
-            "    click UI_ADK \"{base_url}/sql/postgres_trading/02_runtime_control_live_schema.sql\""
-        ),
-    ];
+    let mut click_lines = if repo_ctx.is_harness_flow {
+        vec![
+            format!("    click C_CLI \"{base_url}/crates/nautilus-rust-harness/src/main.rs\""),
+            format!("    click DB_PG \"{base_url}/sql/02_harness_master_schema.sql\""),
+            format!(
+                "    click UI_ATLAS \"{base_url}/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md\""
+            ),
+        ]
+    } else {
+        vec![
+            format!("    click C_LIVE \"{base_url}/configs/gates/v7_gate_config_registry.json\""),
+            format!("    click C_RES \"{base_url}/configs/universe/trading_universe.yaml\""),
+            format!(
+                "    click DB_PG \"{base_url}/sql/postgres_trading/01_nautilus_trading_live_schema.sql\""
+            ),
+            format!(
+                "    click DB_TS \"{base_url}/sql/timescale_ticks/01_nautilus_ticks_live_schema.sql\""
+            ),
+            format!("    click DB_RD \"{base_url}/docker-compose.yml\""),
+            format!(
+                "    click UI_DASH \"{base_url}/sql/postgres_trading/01_nautilus_trading_live_schema.sql\""
+            ),
+            format!("    click UI_TELE \"{base_url}/configs/telemetry/telegram_routing.json\""),
+        ]
+    };
 
     for (idx_g, (sg_id, sg_title, allowed_scopes, chain_edges)) in groups.iter().enumerate() {
         let matching: Vec<&RustFileDoctRecord> = records
@@ -1445,11 +1599,15 @@ fn build_auto_mindmap_mermaid(repo_ctx: &RepoContext, records: &[RustFileDoctRec
         out.push_str(&format!("    ROOT --> {sg_id}\n"));
     }
 
-    out.push_str("    C_V7 & C_V11 -.-> SG_MAIN\n");
-    out.push_str("    SG_MAIN -.-> SG_PIPE\n");
-    out.push_str("    SG_PIPE -.-> SG_RISK\n");
-    out.push_str("    SG_DATA -.-> DB_PG & DB_TS\n");
-    out.push_str("    SG_SENSOR -.-> DB_RD & UI_TELE\n");
+    if repo_ctx.is_harness_flow {
+        out.push_str("    C_CLI -.-> DB_PG\n");
+    } else {
+        out.push_str("    C_LIVE & C_RES -.-> SG_MAIN\n");
+        out.push_str("    SG_MAIN -.-> SG_PIPE\n");
+        out.push_str("    SG_PIPE -.-> SG_RISK\n");
+        out.push_str("    SG_DATA -.-> DB_PG & DB_TS\n");
+        out.push_str("    SG_SENSOR -.-> DB_RD & UI_TELE\n");
+    }
 
     for cl in click_lines {
         out.push_str(&cl);
@@ -1548,30 +1706,49 @@ fn build_auto_inventory_markdown_with_root(
 
 /// Generates the concise high-level architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (`<= 5 KB`).
 fn build_master_topology_mermaid(repo_ctx: &RepoContext) -> String {
+    if repo_ctx.is_harness_flow {
+        return format!(
+            "```mermaid\nflowchart LR\n\
+             \x20   ROOT[\"{}<br/>(Pure-Rust Harness OS Factory Engine)\"]\n\
+             \x20   subgraph SG_CONTAINERS[\"A. FACTORY ENGINE & HOOKS\"]\n        direction TB\n\
+             \x20       C_CLI[\"nautilus-rust-harness (Pre-Flight / Audit / Seal / Learn)\"]\n\
+             \x20       C_HOOKS[\"PreToolUse + PostToolLint + Stop + Pure-Rust pre-commit\"]\n\
+             \x20       C_VAULT[\"AK Vault (ChaCha20 + Ed25519 Owner Signoff)\"]\n\
+             \x20   end\n\
+             \x20   subgraph SG_MODULES[\"B. DECOMPOSED HARNESS MODULES (<= 2,500 PROD LINES)\"]\n        direction TB\n\
+             \x20       M_CORE[\"domain.rs + lifecycle.rs + pg_store.rs + git_worktree.rs\"]\n\
+             \x20       M_GATES[\"quality_audit.rs + universal_gates.rs + semantic_gates.rs + runtime_gates.rs\"]\n\
+             \x20       M_DOCT[\"doct_scanner.rs + archify_html_compiler.rs + learning_release.rs\"]\n\
+             \x20   end\n\
+             \x20   subgraph SG_INFRA[\"C. AUTHORITATIVE SSOT BACKEND\"]\n        direction TB\n\
+             \x20       DB_PG[\"PostgreSQL :5442 (harness.worktree_cards, lessons_learned, defect_registry)\"]\n\
+             \x20   end\n\
+             \x20   ROOT --> SG_CONTAINERS\n    ROOT --> SG_MODULES\n    ROOT --> SG_INFRA\n\
+             \x20   SG_CONTAINERS --> SG_MODULES\n    SG_MODULES --> SG_INFRA\n```\n",
+            repo_ctx.project_id
+        );
+    }
     format!(
         "```mermaid\nflowchart LR\n\
-         \x20   ROOT[\"{}<br/>(Hệ Thống Pure-Rust SSOT)\"]\n\
-         \x20   subgraph SG_CONTAINERS[\"A. 5 CONTAINER ỨNG DỤNG\"]\n        direction TB\n\
-         \x20       C_V7[\"Container 1: nautilus-v7-live (25-Gate Mode)\"]\n\
-         \x20       C_V11[\"Container 2: nautilus-v11-shadow (Multi-Coin Portfolio)\"]\n\
-         \x20       C_SIDE[\"Container 3: v7-sidecar-workers (TickFeeder + BarWriter + HMM)\"]\n\
-         \x20       C_RECON[\"Container 4: reconciliation-daemon (3-Way Position Recon)\"]\n\
-         \x20       C_RES[\"Container 5: r7-research (HSM8 Regret + Walk-Forward)\"]\n\
+         \x20   ROOT[\"{}<br/>(Hệ Thống 4+1 Pure-Rust SSOT)\"]\n\
+         \x20   subgraph SG_CONTAINERS[\"A. 2 CONTAINER ỨNG DỤNG PURE-RUST\"]\n        direction TB\n\
+         \x20       C_LIVE[\"Container 1: nautilus-rust-live-node (:8089 Axum UI + Live Engine)\"]\n\
+         \x20       C_RES[\"Container 2: nautilus-rust-research-worker (WFO + HMM + HSM8)\"]\n\
          \x20   end\n\
          \x20   subgraph SG_CRATES[\"B. 7 CRATES PHÂN HỆ NỘI BỘ\"]\n        direction TB\n\
          \x20       CR_ICD[\"common-icd (L1..L5 Shared ICD Types)\"]\n\
          \x20       CR_A[\"module-a-data-plane (Bar Aggregator, WAL, TimescaleDB)\"]\n\
          \x20       CR_B[\"module-b-strategy-core (25-Gate Engine, Indicators, Stops)\"]\n\
          \x20       CR_C[\"module-c-learning-loop (Regret Matching, Online Calibration)\"]\n\
-         \x20       CR_D[\"module-d-telemetry (Dashboard Views, Telegram Hub)\"]\n\
+         \x20       CR_D[\"module-d-telemetry (Axum Dashboard :8089, Telegram Hub)\"]\n\
          \x20       CR_E[\"module-e-risk-recon (Portfolio Risk, Circuit Breakers)\"]\n\
          \x20       CR_NODE[\"nautilus-rust-node (System Assembly & Main Runner)\"]\n\
          \x20   end\n\
          \x20   subgraph SG_INFRA[\"C. 3 CONTAINER HẠ TẦNG & CƠ SỞ DỮ LIỆU\"]\n        direction TB\n\
-         \x20       DB_PG[\"PostgreSQL :5442 (utif_trade_snapshot, 82 Tables, Audit Logs)\"]\n\
-         \x20       DB_TS[\"TimescaleDB :5443 (26 Hypertables, Market Ticks, Features)\"]\n\
-         \x20       DB_RD[\"Redis :6389 (Active Positions, Queue Streams)\"]\n\
-         \x20       UI_DASH[\"Dashboard & FastAPI\"]\n\
+         \x20       DB_PG[\"Container 3: nautilus-rust-v2-postgres (:5442)\"]\n\
+         \x20       DB_TS[\"Container 4: nautilus-rust-v2-timescale (:5443)\"]\n\
+         \x20       DB_RD[\"Container 5: nautilus-rust-v2-redis (:6389)\"]\n\
+         \x20       UI_DASH[\"Embedded Axum Dashboard (:8089)\"]\n\
          \x20       UI_TELE[\"Telegram Alerts Router\"]\n\
          \x20   end\n\
          \x20   ROOT --> SG_CONTAINERS\n    ROOT --> SG_CRATES\n    ROOT --> SG_INFRA\n\
@@ -2361,6 +2538,7 @@ mod tests {
                 kind: "fn".to_string(),
                 line: 39,
                 doc_summary: "Verifies ICD contracts".to_string(),
+                is_associated_item: false,
             }],
             unit_tests: vec!["test_icd".to_string()],
         }];
@@ -2452,6 +2630,7 @@ mod tests {
                     kind: kind.to_string(),
                     line: (s_idx + 1) * 10,
                     doc_summary: "Synthetic symbol".to_string(),
+                    is_associated_item: false,
                 });
             }
 
@@ -2728,6 +2907,7 @@ mod tests {
                 kind: "fn".to_string(),
                 line: 2,
                 doc_summary: String::new(),
+                is_associated_item: false,
             }],
             unit_tests: vec!["test_ok".to_string()],
         };

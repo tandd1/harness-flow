@@ -317,6 +317,12 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
             default         { "edit" }
         }
 
+        $targetFragments = New-Object System.Collections.Generic.List[string]
+        foreach ($tProp in @("Target", "TargetContent", "target")) {
+            if ($toolArgs.PSObject.Properties.Match($tProp).Count -gt 0 -and $null -ne $toolArgs.$tProp) {
+                $targetFragments.Add([string]$toolArgs.$tProp)
+            }
+        }
         $contentFragments = New-Object System.Collections.Generic.List[string]
         foreach ($cProp in @("Content", "Replacement", "CodeContent", "content", "replacement")) {
             if ($toolArgs.PSObject.Properties.Match($cProp).Count -gt 0 -and $null -ne $toolArgs.$cProp) {
@@ -325,6 +331,7 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
         }
         if ($toolArgs.PSObject.Properties.Match("ReplacementChunks").Count -gt 0 -and $null -ne $toolArgs.ReplacementChunks) {
             foreach ($chunk in $toolArgs.ReplacementChunks) {
+                if ($chunk.TargetContent) { $targetFragments.Add([string]$chunk.TargetContent) }
                 if ($chunk.ReplacementContent) {
                     $contentFragments.Add([string]$chunk.ReplacementContent)
                 }
@@ -332,6 +339,11 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
         }
         if ($toolArgs.PSObject.Properties.Match("Edits").Count -gt 0 -and $null -ne $toolArgs.Edits) {
             foreach ($ed in $toolArgs.Edits) {
+                if ($ed.PSObject.Properties.Match("Target").Count -gt 0 -and $null -ne $ed.Target) {
+                    $targetFragments.Add([string]$ed.Target)
+                } elseif ($ed.PSObject.Properties.Match("target").Count -gt 0 -and $null -ne $ed.target) {
+                    $targetFragments.Add([string]$ed.target)
+                }
                 if ($ed.PSObject.Properties.Match("Replacement").Count -gt 0 -and $null -ne $ed.Replacement) {
                     $contentFragments.Add([string]$ed.Replacement)
                 } elseif ($ed.PSObject.Properties.Match("replacement").Count -gt 0 -and $null -ne $ed.replacement) {
@@ -339,6 +351,7 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
                 }
             }
         }
+        $ProposedTargetText = [string]::Join("`n", $targetFragments)
         if ($contentFragments.Count -gt 0 -and [string]::IsNullOrWhiteSpace($ProposedContent)) {
             $ProposedContent = [string]::Join("`n", $contentFragments)
         }
@@ -483,6 +496,42 @@ foreach ($allowed in $contract.allowed_paths) {
 if (-not $isAllowed) {
     $allowedSummary = ($contract.allowed_paths | ForEach-Object { [string]$_ }) -join ", "
     Exit-GuardDeny -Code "VIOLATION: OUT_OF_CONTRACT_BOUNDARY" -Reason "Target '$relPath' is outside allowed_paths [$allowedSummary] of '$effectiveContractPath'." -CliExitCode 3 -JsonMode $jsonMode
+}
+
+# 8. Factory Pre-Flight Receipt Lock for production code/SQL mutations inside .worktrees/<wt>/ (`R8.1`)
+if ((Test-WorktreeDirName -DirPath $effectiveRoot) -and ($env:HARNESS_SKIP_PREFLIGHT_HOOK -ne "1")) {
+    $isProdCodeOrSql = ($relPath -match '^(crates|sql)/') -and ($relPath -notmatch '/tests/')
+    if ($isProdCodeOrSql) {
+        $wtTaskId = if ($contract.task_id) { [string]$contract.task_id } elseif ($contract.work_package_id) { [string]$contract.work_package_id } else { "" }
+        $wtSlug = $wtTaskId.ToLowerInvariant().Replace("-", "")
+        if (-not [string]::IsNullOrWhiteSpace($wtSlug)) {
+            $pfReceipt = Join-Path $effectiveRoot "docs\reports\preflight_receipt_$wtSlug.json"
+            $pfPassed = $false
+            if (Test-Path -LiteralPath $pfReceipt) {
+                try {
+                    $pfObj = Get-Content -LiteralPath $pfReceipt -Raw | ConvertFrom-Json
+                    if ($pfObj -and ([string]$pfObj.status -eq "PASS")) {
+                        $pfPassed = $true
+                    }
+                } catch {
+                    $pfPassed = $false
+                }
+            }
+            if (-not $pfPassed) {
+                Exit-GuardDeny -Code "PREFLIGHT_GATE_REQUIRED" -Reason "Worktree '$wtTaskId' must pass Pre-Flight before editing '$relPath'. Run: D:\harness-flow\harness-rust.cmd --preflight-wt $wtTaskId --repo-root `"$effectiveRoot`"" -CliExitCode 4 -JsonMode $jsonMode
+            }
+        }
+    }
+}
+
+# 9. Red Line #2 Fast Guard: block deleting existing test assertions under tests/ without explicit waiver (`R8.1`)
+if ($Action -eq "edit" -and ($relPath -match '(^|/)tests/.*\.rs$') -and -not [string]::IsNullOrWhiteSpace($ProposedTargetText)) {
+    $targetAsserts = ([regex]::Matches($ProposedTargetText, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+    $replAsserts = ([regex]::Matches($ProposedContent, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+    $hasWaiver = $ProposedContent -match 'RED_LINE_2_WAIVER:'
+    if ($targetAsserts -gt 0 -and $replAsserts -lt $targetAsserts -and -not $hasWaiver) {
+        Exit-GuardDeny -Code "RED_LINE_2_TEST_ASSERTION_REMOVAL" -Reason "Edit to '$relPath' reduces test assertion count ($targetAsserts -> $replAsserts). Pre-existing tests are ground-truth invariants; consult Owner." -CliExitCode 5 -JsonMode $jsonMode
+    }
 }
 
 if (-not $jsonMode) {

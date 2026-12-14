@@ -536,20 +536,56 @@ impl StateStore {
         Ok(target_path)
     }
 
-    /// Queries Top-K active lessons for JIT injection from `harness.v_active_lessons`.
+    /// Queries Top-K active lessons for JIT injection from `harness.lessons_learned`,
+    /// prioritizing crate-scoped matches via `lesson_engineering_details.affected_crates` (GIN index)
+    /// and excluding any `SUPERSEDED`/`DEPRECATED` (graduated) lessons (`R9.1`).
     pub fn fetch_jit_lessons(
         &self,
         project_id: &str,
+        allowed_crate_prefix: &str,
         limit: usize,
     ) -> Vec<(String, String, String)> {
         if self.backend == StateBackend::FileOnly {
             return default_jit_lessons();
         }
         let esc_proj = project_id.replace('\'', "''");
-        let sql = format!(
+        let crate_tokens: Vec<String> = allowed_crate_prefix
+            .split(',')
+            .filter_map(|p| {
+                let norm = p.trim().replace('\\', "/");
+                norm.strip_prefix("crates/")
+                    .and_then(|rest| rest.split('/').next())
+                    .filter(|c| !c.is_empty() && *c != "**" && *c != "*")
+                    .map(|c| c.replace('\'', "''"))
+            })
+            .collect();
+        let crate_boost = if crate_tokens.is_empty() {
+            "0".to_string()
+        } else {
+            let pg_arr = crate_tokens
+                .iter()
+                .map(|c| format!("'{c}'"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "CASE WHEN COALESCE(e.affected_crates, ARRAY[]::text[]) && ARRAY[{pg_arr}]::text[] THEN 1 ELSE 0 END"
+            )
+        };
+        let scoped_sql = format!(
+            "SELECT l.lesson_id || ' | ' || l.title || ' | ' || l.rule_text \
+             FROM harness.lessons_learned l \
+             LEFT JOIN harness.lesson_engineering_details e ON l.lesson_id = e.lesson_id \
+             WHERE l.validity_state = 'VALID' AND (l.project_id = '{esc_proj}' OR l.project_id = 'shared') \
+             ORDER BY {crate_boost} DESC, l.effectiveness_score DESC, l.hit_count DESC LIMIT {limit};"
+        );
+        let fallback_sql = format!(
             "SELECT lesson_id || ' | ' || title || ' | ' || rule_text FROM harness.v_active_lessons WHERE (project_id = '{esc_proj}' OR project_id = 'shared') ORDER BY effectiveness_score DESC, hit_count DESC LIMIT {limit};"
         );
-        if let Ok(out) = self.pg.exec_sql(&sql) {
+        let out_res = self
+            .pg
+            .exec_sql(&scoped_sql)
+            .or_else(|_| self.pg.exec_sql(&fallback_sql));
+        if let Ok(out) = out_res {
             let mut lessons = Vec::new();
             for line in out.lines() {
                 let parts: Vec<&str> = line.split(" | ").collect();
@@ -566,6 +602,26 @@ impl StateStore {
             }
         }
         default_jit_lessons()
+    }
+
+    /// Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`)
+    /// so its prose is automatically excluded from future JIT prompt injection (`R9.2`).
+    pub fn mark_lesson_graduated(&self, lesson_id: &str, rule_id: &str) -> Result<()> {
+        let lid = lesson_id.trim();
+        let rid = rule_id.trim();
+        if lid.is_empty() || rid.is_empty() {
+            anyhow::bail!("[GRADUATE_INVALID] Both lesson_id and rule_id must be non-empty.");
+        }
+        if self.backend == StateBackend::FileOnly {
+            return Ok(());
+        }
+        let esc_lid = lid.replace('\'', "''");
+        let esc_reason = format!("GRADUATED_TO_GATE:{rid}").replace('\'', "''");
+        let sql = format!(
+            "UPDATE harness.lessons_learned SET validity_state = 'SUPERSEDED', deprecation_reason = '{esc_reason}', updated_at = NOW() WHERE lesson_id = '{esc_lid}';"
+        );
+        self.pg.exec_sql(&sql)?;
+        Ok(())
     }
 
     fn load_cards_from_postgres(&self) -> Result<Vec<WorktreeHarnessCardState>> {
@@ -594,6 +650,8 @@ impl StateStore {
                 'dbtest_proof', CASE WHEN jsonb_typeof(dbtest_canary_card->'dbtest_proof') = 'object' THEN dbtest_canary_card->'dbtest_proof' ELSE NULL END, \
                 'ci_proof', CASE WHEN jsonb_typeof(ci_attestation_card->'ci_proof') = 'object' THEN ci_attestation_card->'ci_proof' ELSE NULL END, \
                 'ci_verdict', CASE WHEN jsonb_typeof(ci_attestation_card->'ci_verdict') = 'string' THEN ci_attestation_card->'ci_verdict' ELSE NULL END, \
+                'pre_sign_tree_hash', CASE WHEN jsonb_typeof(settled_state_card->'pre_sign_tree_hash') = 'string' THEN settled_state_card->'pre_sign_tree_hash' ELSE NULL END, \
+                'preflight_spec_hash', CASE WHEN jsonb_typeof(settled_state_card->'preflight_spec_hash') = 'string' THEN settled_state_card->'preflight_spec_hash' ELSE NULL END, \
                 'owner_signed_tree_hash', CASE WHEN jsonb_typeof(settled_state_card->'owner_signed_tree_hash') = 'string' THEN settled_state_card->'owner_signed_tree_hash' ELSE NULL END, \
                 'sealed_head_sha', CASE WHEN jsonb_typeof(settled_state_card->'sealed_head_sha') = 'string' THEN settled_state_card->'sealed_head_sha' ELSE NULL END\
             ) ORDER BY NULLIF(regexp_replace(wt_id, '[^0-9]', '', 'g'), '')::int NULLS LAST, wt_id), '[]'::json)::text \
@@ -727,6 +785,18 @@ pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
     let topic: String = card.topic.trim().chars().take(128).collect();
 
     let mut settled_patch = serde_json::Map::new();
+    if let Some(ref pre_tree) = card.pre_sign_tree_hash {
+        settled_patch.insert(
+            "pre_sign_tree_hash".to_string(),
+            serde_json::Value::String(pre_tree.as_str().to_string()),
+        );
+    }
+    if let Some(ref preflight_hash) = card.preflight_spec_hash {
+        settled_patch.insert(
+            "preflight_spec_hash".to_string(),
+            serde_json::Value::String(preflight_hash.clone()),
+        );
+    }
     if let Some(ref tree) = card.owner_signed_tree_hash {
         settled_patch.insert(
             "owner_signed_tree_hash".to_string(),
@@ -1620,6 +1690,30 @@ pub fn provision_worktree_contract_and_git_dir(
             .collect();
     }
 
+    let is_hf_project = detect_project_id(&main_root) == "harness-flow";
+    let normalized_lane = crate::semantic_gates::normalize_risk_lane(risk_lane)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let auto_high_risk = card.requires_db_test
+        || crate::semantic_gates::any_high_risk_path(targets.iter().map(String::as_str))
+        || crate::semantic_gates::any_high_risk_path(allowed_paths.iter().map(String::as_str));
+    let effective_risk_lane = if normalized_lane == "high_risk" || auto_high_risk {
+        "high_risk"
+    } else {
+        "standard"
+    };
+    let requires_independent_reviewer = effective_risk_lane == "high_risk";
+
+    let doct_verify_cmd = if is_hf_project {
+        "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    } else {
+        "cargo run --bin arch_doc_sync -- --sync --verify"
+    };
+    let forbidden_paths: Vec<&str> = if is_hf_project {
+        vec!["bin/releases/**"]
+    } else {
+        vec!["crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"]
+    };
+
     let mut acceptance_criteria = vec![
         serde_json::json!({
             "ac_id": format!("AC-TRACE-{wt_slug}"),
@@ -1633,13 +1727,12 @@ pub fn provision_worktree_contract_and_git_dir(
             "ac_id": format!("AC-DOCT-SSOT-{wt_slug}"),
             "description": format!("Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for {wt_upper}"),
             "target_file": "docs/",
-            "verification_command": "cargo run --bin arch_doc_sync -- --sync --verify",
+            "verification_command": doct_verify_cmd,
             "evidence_path": "docs/reports/migration_audit_summary.json",
             "evidence_sha256": serde_json::Value::Null
         }),
     ];
     let required_sql_objects: Vec<&str> = if card.requires_db_test {
-        let is_hf_project = detect_project_id(&main_root) == "harness-flow";
         acceptance_criteria.push(serde_json::json!({
             "ac_id": format!("AC-SQL-CANARY-{wt_slug}"),
             "description": if is_hf_project {
@@ -1697,9 +1790,15 @@ pub fn provision_worktree_contract_and_git_dir(
             "evidence_sha256": serde_json::Value::Null
         }));
     }
+    let discovered_bins = universal_gates::discover_workspace_binaries(&main_root);
     let mut impacted_binaries_map = serde_json::Map::new();
-    for (bin_name, _) in universal_gates::discover_workspace_binaries(&main_root) {
-        impacted_binaries_map.insert(bin_name, serde_json::Value::String(String::new()));
+    for (bin_name, _) in &discovered_bins {
+        let default_note = if discovered_bins.len() == 1 && touches_code_or_config {
+            format!("Primary workspace binary updated per {wt_upper} SPEC")
+        } else {
+            String::new()
+        };
+        impacted_binaries_map.insert(bin_name.clone(), serde_json::Value::String(default_note));
     }
 
     let contract_json = serde_json::json!({
@@ -1710,24 +1809,27 @@ pub fn provision_worktree_contract_and_git_dir(
         "regression_or_parity_test": serde_json::Value::Null,
         "impacted_binaries": impacted_binaries_map,
         "status": "PREPARED_AUTO_CONTRACT",
-        "risk_lane": risk_lane,
+        "risk_lane": effective_risk_lane,
+        "requires_independent_reviewer": requires_independent_reviewer,
         "worktree": card.worktree_dir_name,
         "branch_name": card.branch_name,
         "requires_db_test": card.requires_db_test,
         "allowed_paths": allowed_paths,
         "allowed_source_files": allowed_source_files,
         "permitted_dependencies": permitted_deps,
-        "forbidden_paths": [
-            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
-        ],
+        "forbidden_paths": forbidden_paths,
         "required_sql_objects": required_sql_objects,
         "spec_path": rel_or_empty(spec_path),
         "plan_path": rel_or_empty(plan_path),
         "acceptance_criteria": acceptance_criteria,
         "behavioral_acs": behavioral_acs,
         "risk_lane_approval": {
-            "selected_lane": risk_lane,
-            "approved_by": "owner_via_prepare_wt",
+            "selected_lane": effective_risk_lane,
+            "approved_by": if auto_high_risk && normalized_lane != "high_risk" {
+                "auto_escalated_by_prepare_wt"
+            } else {
+                "owner_via_prepare_wt"
+            },
             "epoch_secs": now_epoch
         },
         "created_epoch_secs": now_epoch

@@ -18,25 +18,29 @@ use crate::git_worktree::{
     assert_worktree_ready_for_gate, resolve_merge_commit_on_main, resolve_worktree_git_dir,
 };
 use crate::learning_release::{
-    append_harness_escalation_ticket, count_open_harness_escalations,
+    analyze_rule_graduation_candidates, append_harness_escalation_ticket,
+    audit_always_on_rules_entropy, count_open_harness_escalations,
     evaluate_and_save_learning_scorecards, execute_build_release_binary,
     print_mandatory_post_milestone_chat_directive, sync_governance_to_all_projects,
     sync_lessons_and_handover_from_trace,
 };
 use crate::pg_store::{
     StateStore, build_sync_defect_registry_sql, discover_and_create_worktree_card,
-    ensure_or_create_trace_template, load_defect_registry, normalize_wt_id_parts,
-    provision_worktree_contract_and_git_dir, save_defect_registry,
+    ensure_or_create_trace_template, extract_yaml_target_files_from_spec, find_spec_and_plan_paths,
+    load_defect_registry, normalize_wt_id_parts, provision_worktree_contract_and_git_dir,
+    save_defect_registry,
 };
 use crate::quality_audit::{
     DefectAuditScope, FileMaturityProjection, SettledStateCard, audit_reviewer_attestation_gate,
-    audit_worktree_maturity_and_trace, execute_quality_audit, execute_quality_audit_with_scope,
-    execute_watchdog_check, print_wt_defect_lines, sync_audit_defects_to_registry,
-    verify_candidate_diff_and_halt_gates,
+    audit_worktree_maturity_and_trace, execute_quality_audit_with_scope, execute_watchdog_check,
+    print_wt_defect_lines, sync_audit_defects_to_registry, verify_candidate_diff_and_halt_gates,
 };
 use crate::runtime_gates::{
     CiCdAttestationReceipt, bounded_runtime_probe_to_finding, execute_bounded_runtime_verification,
     execute_cicd_verification, execute_dbtest_verification, probe_bounded_runtime_status,
+};
+use crate::semantic_gates::{
+    any_high_risk_path, audit_global_ssot_symbol_uniqueness, normalize_risk_lane,
 };
 use crate::universal_gates;
 use crate::vault_crypto::{
@@ -152,19 +156,25 @@ pub fn run_prepare_wt(
         cards[idx].requires_db_test = false;
     }
 
-    let spec_path_opt = if !cards[idx].spec_path.trim().is_empty() {
-        let p = config.repo.main_root.join(&cards[idx].spec_path);
-        p.exists().then_some(p)
-    } else {
-        None
+    let wt_dir_candidate =
+        resolve_worktree_git_dir(&config.repo.repo_root, &cards[idx].worktree_dir_name);
+    let resolve_wt_first = |rel: &str| -> Option<std::path::PathBuf> {
+        let trimmed = rel.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let in_wt = wt_dir_candidate.join(trimmed);
+        if in_wt.is_file() {
+            return Some(in_wt);
+        }
+        let in_main = config.repo.main_root.join(trimmed);
+        in_main.is_file().then_some(in_main)
     };
-    let plan_path_opt = if !cards[idx].plan_path.trim().is_empty() {
-        let p = config.repo.main_root.join(&cards[idx].plan_path);
-        p.exists().then_some(p)
-    } else {
-        None
-    };
-    let risk_lane_str = risk_lane_arg.as_deref().unwrap_or("standard");
+    let (discovered_spec, discovered_plan) = find_spec_and_plan_paths(&wt_dir_candidate, wt_id);
+    let spec_path_opt = resolve_wt_first(&cards[idx].spec_path).or(discovered_spec);
+    let plan_path_opt = resolve_wt_first(&cards[idx].plan_path).or(discovered_plan);
+    let risk_lane_raw = risk_lane_arg.as_deref().unwrap_or("standard");
+    let risk_lane_str = normalize_risk_lane(risk_lane_raw).map_err(|e| anyhow::anyhow!("{e}"))?;
     let provisioned = provision_worktree_contract_and_git_dir(
         &config.repo.repo_root,
         &cards[idx],
@@ -228,7 +238,8 @@ pub fn run_prepare_wt(
         }
     );
 
-    let jit_lessons = store.fetch_jit_lessons(&config.repo.project_id, 5);
+    let jit_lessons =
+        store.fetch_jit_lessons(&config.repo.project_id, &cards[idx].allowed_crate_prefix, 5);
     if !jit_lessons.is_empty() {
         println!("📚 [JIT LESSONS FROM SSOT]:");
         for (lid, ctx, rule) in &jit_lessons {
@@ -301,6 +312,246 @@ pub fn run_prepare_wt(
     Ok(cards[idx].clone())
 }
 
+/// Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic 6-point Pre-Flight checklist before `G-4 IMPLEMENT` (`R1`).
+pub fn run_preflight_wt(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    wt_id: &str,
+    doct_outcome: &DoctScanOutcome,
+) -> Result<()> {
+    let mut cards = store.load_cards()?;
+    let card_idx = cards
+        .iter()
+        .position(|c| c.wt_id == wt_id)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "[PREFLIGHT_BLOCKED: WORKTREE_NOT_PREPARED] Unknown `{wt_id}`; run `--prepare-wt {wt_id}` first."
+            )
+        })?;
+    let wt_dir =
+        resolve_worktree_git_dir(&config.repo.repo_root, &cards[card_idx].worktree_dir_name);
+    let (_, wt_upper, wt_slug) = normalize_wt_id_parts(wt_id);
+    let wt_lower = wt_slug.to_ascii_lowercase();
+
+    let mut failures: Vec<String> = Vec::new();
+    let mut clarification_questions: Vec<String> = Vec::new();
+
+    // (1) Symmetric 1:1 SPEC <-> PLAN (worktree-first then main_root), YAML target_files, Impact Analysis (>7 .rs)
+    let (spec_opt, plan_opt) = find_spec_and_plan_paths(&wt_dir, wt_id);
+    let mut spec_digest_src = String::new();
+    let mut spec_targets: Vec<String> = Vec::new();
+    match (&spec_opt, &plan_opt) {
+        (Some(sp), Some(pp)) => {
+            spec_targets = extract_yaml_target_files_from_spec(sp);
+            if spec_targets.is_empty() {
+                failures.push(format!(
+                    "[PREFLIGHT_SPEC_TARGETS_EMPTY] `{}` lacks YAML `target_files`.",
+                    sp.display()
+                ));
+                clarification_questions.push(format!(
+                    "Please specify exact YAML `target_files` in `{}` before coding.",
+                    sp.display()
+                ));
+            }
+            let rs_target_count = spec_targets.iter().filter(|t| t.ends_with(".rs")).count();
+            let plan_text = fs::read_to_string(pp).unwrap_or_default();
+            if rs_target_count > 7 && !plan_text.contains("## Impact Analysis") {
+                failures.push(format!(
+                    "[PREFLIGHT_IMPACT_ANALYSIS_MISSING] `{}` touches {rs_target_count} `.rs` files (> 7) without `## Impact Analysis`.",
+                    pp.display()
+                ));
+                clarification_questions.push(format!(
+                    "Add `## Impact Analysis` (blast radius, rollback, line budget) to `{}`.",
+                    pp.display()
+                ));
+            }
+            if let Ok(sp_raw) = fs::read_to_string(sp) {
+                spec_digest_src.push_str(&sp_raw);
+            }
+            spec_digest_src.push_str(&plan_text);
+        }
+        _ => {
+            failures.push(format!(
+                "[PREFLIGHT_MISSING_SPEC_OR_PLAN] Symmetric 1:1 SPEC_WT<X>_<TOPIC>.md & PLAN_WT<X>_<TOPIC>.md missing for `{wt_upper}`."
+            ));
+            clarification_questions.push(format!(
+                "Confirm the canonical SPEC and PLAN files for `{wt_upper}` before starting implementation."
+            ));
+        }
+    }
+
+    // (2) Worktree-safe Graphify & CodeGraph readiness
+    let (graph_fresh, graph_msg) = universal_gates::inspect_graph_index_freshness(&wt_dir);
+    if !graph_fresh {
+        failures.push(format!("[PREFLIGHT_GRAPH_STALE] {graph_msg}"));
+        clarification_questions.push(format!(
+            "Should Graphify/CodeGraph be refreshed before `{wt_upper}` begins? ({graph_msg})"
+        ));
+    }
+
+    // (3) Global SSOT symbol uniqueness baseline
+    let manifest_opt = universal_gates::load_repo_invariant_manifest(&wt_dir)?.map(|(_, m)| m);
+    let dup_findings =
+        audit_global_ssot_symbol_uniqueness(&doct_outcome.records, manifest_opt.as_ref());
+    for df in &dup_findings {
+        failures.push(df.message.clone());
+    }
+
+    // (4) task_contract.json validation (risk_lane, auto-escalation, behavioral_acs, repo command parity)
+    let tc_path = wt_dir.join("task_contract.json");
+    if !tc_path.is_file() {
+        failures.push(format!(
+            "[PREFLIGHT_MISSING_CONTRACT] `{}` not found; run `--prepare-wt {wt_upper} --force-contract`.",
+            tc_path.display()
+        ));
+    } else if let Ok(raw_tc) = fs::read_to_string(&tc_path)
+        && let Ok(tc_val) = serde_json::from_str::<serde_json::Value>(&raw_tc)
+    {
+        spec_digest_src.push_str(&raw_tc);
+        let lane_raw = tc_val
+            .get("risk_lane")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        match normalize_risk_lane(lane_raw) {
+            Err(err) => failures.push(err),
+            Ok(norm_lane) => {
+                let allowed_arr: Vec<&str> = tc_val
+                    .get("allowed_paths")
+                    .and_then(|v| v.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+                    .unwrap_or_default();
+                let must_be_high = cards[card_idx].requires_db_test
+                    || any_high_risk_path(spec_targets.iter().map(String::as_str))
+                    || any_high_risk_path(allowed_arr.iter().copied());
+                if must_be_high && norm_lane != "high_risk" {
+                    failures.push(format!(
+                        "[PREFLIGHT_RISK_LANE_UNDERCLASSIFIED] `{wt_upper}` touches high-risk paths or DB but `task_contract.json.risk_lane` is `{norm_lane}` (expected `high_risk`)."
+                    ));
+                    clarification_questions.push(format!(
+                        "Approve escalating `{wt_upper}` to `high_risk` (with independent C3 Arbiter attestation)?"
+                    ));
+                }
+            }
+        }
+        if let Some(b_acs) = tc_val.get("behavioral_acs").and_then(|v| v.as_array()) {
+            for ac in b_acs {
+                let cmd = ac
+                    .get("verification_command")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                let valid_verifier = [
+                    "cargo test",
+                    "pytest",
+                    "psql",
+                    "curl",
+                    "harness-rust",
+                    "arch_doc_sync",
+                ]
+                .iter()
+                .any(|p| cmd.contains(p));
+                if !valid_verifier {
+                    failures.push(format!(
+                        "[PREFLIGHT_WEAK_BEHAVIORAL_AC] Behavioral AC `{}` uses non-verifier command `{cmd}`.",
+                        ac.get("ac_id").and_then(|v| v.as_str()).unwrap_or("UNKNOWN")
+                    ));
+                }
+            }
+        }
+        if config.repo.is_harness_flow
+            && let Some(acs) = tc_val.get("acceptance_criteria").and_then(|v| v.as_array())
+        {
+            for ac in acs {
+                let cmd = ac
+                    .get("verification_command")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if cmd.contains("arch_doc_sync") {
+                    failures.push(format!(
+                        "[PREFLIGHT_CROSS_REPO_AC_DRIFT] `harness-flow` contract AC `{}` references `nautilus-rust-v2` binary `arch_doc_sync`.",
+                        ac.get("ac_id").and_then(|v| v.as_str()).unwrap_or("UNKNOWN")
+                    ));
+                }
+            }
+        }
+    } else {
+        failures.push(format!(
+            "[PREFLIGHT_CORRUPT_CONTRACT] Unable to parse `{}`.",
+            tc_path.display()
+        ));
+    }
+
+    // (5) Open Harness escalations check
+    let (open_esc_cnt, open_esc_rows) = count_open_harness_escalations(&config.repo);
+    if open_esc_cnt > 0 {
+        failures.push(format!(
+            "[PREFLIGHT_OPEN_ESCALATIONS] {open_esc_cnt} unresolved escalation(s) in HARNESS_INBOX_ESCALATIONS.md: {}",
+            open_esc_rows.join(" | ")
+        ));
+        clarification_questions.push(
+            "Resolve or explicitly waive open HARNESS_INBOX_ESCALATIONS tickets before proceeding."
+                .to_string(),
+        );
+    }
+
+    // (6) Emit machine-readable preflight receipt (gitignored) & persist spec digest to card
+    let status_label = if failures.is_empty() {
+        "PASS"
+    } else {
+        "HALT_OWNER_CLARIFICATION_REQUIRED"
+    };
+    let spec_hash = compute_fnv1a64_hex(spec_digest_src.as_bytes());
+    let receipt_json = serde_json::json!({
+        "receipt_type": "PREFLIGHT_RECEIPT",
+        "wt_id": wt_upper,
+        "status": status_label,
+        "spec_hash": spec_hash,
+        "graph_status": graph_msg,
+        "duplicate_ssot_symbols": dup_findings.len(),
+        "open_escalations": open_esc_cnt,
+        "failures": failures,
+        "clarification_questions": clarification_questions,
+    });
+    let reports_dir = wt_dir.join("docs").join("reports");
+    fs::create_dir_all(&reports_dir)?;
+    let receipt_path = reports_dir.join(format!("preflight_receipt_{wt_lower}.json"));
+    fs::write(&receipt_path, serde_json::to_string_pretty(&receipt_json)?)?;
+
+    println!("================================================================================");
+    println!("🛫 [PRE-FLIGHT GATE] `{wt_upper}` -> {status_label}");
+    println!("• Receipt Path : {}", receipt_path.display());
+    println!("• Spec Hash    : {spec_hash}");
+    println!("• Graph Check  : {graph_msg}");
+    println!("• SSOT Symbols : {} duplicate(s)", dup_findings.len());
+    if !failures.is_empty() {
+        eprintln!(
+            "🛑 [HALT_OWNER_CLARIFICATION_REQUIRED] Pre-Flight failed with {} issue(s):",
+            failures.len()
+        );
+        for f in &failures {
+            eprintln!("  • {f}");
+        }
+        if !clarification_questions.is_empty() {
+            eprintln!("❓ [MANDATORY OWNER CLARIFICATION QUESTIONS]:");
+            for q in &clarification_questions {
+                eprintln!("  - {q}");
+            }
+        }
+        println!(
+            "================================================================================"
+        );
+        std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+    }
+
+    cards[card_idx].preflight_spec_hash = Some(spec_hash);
+    store.upsert_card(&cards[card_idx])?;
+    println!(
+        "✅ [PREFLIGHT_PASS] `{wt_upper}` cleared all 6 Pre-Flight checks; G-4 IMPLEMENT unlocked."
+    );
+    println!("================================================================================");
+    Ok(())
+}
+
 /// Stage 2 (Canonical Pass 1): Single Pre-Sign Audit path shared identically by `--close-prepare` AND `--pipeline` Pass 1.
 pub fn run_pre_sign_audit(
     config: &HarnessRuntimeConfig,
@@ -325,6 +576,25 @@ pub fn run_pre_sign_audit(
     let mut audit_errors = Vec::new();
     if let Err(pre_errs) = evaluate_pre_sign(&cards[card_idx], &tree_digest) {
         audit_errors.extend(pre_errs);
+    }
+
+    // Mechanical Pre-Flight verification (`R1.2`, FM-6 closed) when a full contract exists
+    let wt_slug_pf = wt_id.to_ascii_lowercase().replace('-', "");
+    let pf_receipt_path = target_git_dir
+        .join("docs")
+        .join("reports")
+        .join(format!("preflight_receipt_{wt_slug_pf}.json"));
+    let pf_receipt_pass = fs::read_to_string(&pf_receipt_path)
+        .ok()
+        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
+        .is_some_and(|v| v.get("status").and_then(|s| s.as_str()) == Some("PASS"));
+    if target_git_dir.join("task_contract.json").is_file()
+        && !pf_receipt_pass
+        && cards[card_idx].preflight_spec_hash.is_none()
+    {
+        audit_errors.push(format!(
+            "[PREFLIGHT_REQUIRED] `{wt_id}` has not passed `--preflight-wt {wt_id}`; run Pre-Flight before `--close-prepare`."
+        ));
     }
 
     let wt_records_raw: Vec<&RustFileDoctRecord> = doct_outcome
@@ -382,7 +652,7 @@ pub fn run_pre_sign_audit(
     req_tests.sort();
     req_tests.dedup();
 
-    let runtime_finding = if cards[card_idx].requires_db_test {
+    let runtime_finding = if cards[card_idx].requires_db_test && !config.repo.is_harness_flow {
         let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
         Some(bounded_runtime_probe_to_finding(probe_status))
     } else {
@@ -475,6 +745,7 @@ pub fn run_pre_sign_audit(
     }
 
     cards[card_idx].defects_logged = wt_defects.len();
+    cards[card_idx].pre_sign_tree_hash = Some(tree_digest.clone());
     cards[card_idx].lifecycle_state = LifecycleState::ReadyForOwnerSign.as_str().to_string();
     cards[card_idx].refresh_derived_booleans(Some(&tree_digest));
     store.upsert_card(&cards[card_idx])?;
@@ -639,6 +910,20 @@ pub fn run_complete_seal(
         anyhow::bail!(
             "[SEAL_BLOCKED: OWNER_SIGNATURE_TREE_MISMATCH / ED25519_REVERIFY_FAILED] `{wt_id}` is missing a valid Owner Ed25519 signature over current HEAD^{{tree}} `{}`; run `\\vault\\sign {wt_id}` first.",
             tree_digest.as_str()
+        );
+    }
+
+    let mut seal_reviewer_errors = Vec::new();
+    let _reviewer_seal_status = audit_reviewer_attestation_gate(
+        &target_git_dir,
+        wt_id,
+        &cards[card_idx].worktree_dir_name,
+        &mut seal_reviewer_errors,
+    )?;
+    if !seal_reviewer_errors.is_empty() {
+        anyhow::bail!(
+            "[SEAL_BLOCKED: REVIEWER_ATTESTATION_FAILED] {}",
+            seal_reviewer_errors.join(" | ")
         );
     }
 
@@ -973,8 +1258,65 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if args.iter().any(|a| a == "--graduate-lessons") {
+        let candidates = analyze_rule_graduation_candidates(&config.repo)?;
+        println!(
+            "🎓 [RULE_GRADUATION] Detected {} recurring defect class candidate(s) eligible for graduation to `configs/gates/harness_invariants.json`.",
+            candidates.len()
+        );
+        return Ok(true);
+    }
+
+    if let Some(lesson_id) = get_arg_value(args, "--mark-lesson-graduated") {
+        let rule_id = get_arg_value(args, "--rule-id").ok_or_else(|| {
+            anyhow::anyhow!(
+                "[GRADUATE_INVALID] `--mark-lesson-graduated <LESSON_ID>` requires `--rule-id <RULE_ID>`."
+            )
+        })?;
+        store.mark_lesson_graduated(&lesson_id, &rule_id)?;
+        println!(
+            "🎓 [LESSON_GRADUATED] Marked `{lesson_id}` as `SUPERSEDED` (GRADUATED_TO_GATE:{rule_id}); prose excluded from future JIT prompts."
+        );
+        return Ok(true);
+    }
+
+    if args.iter().any(|a| a == "--audit-rules-entropy") {
+        let report = audit_always_on_rules_entropy(&config.repo.repo_root)?;
+        println!(
+            "🧹 [RULES_ENTROPY] Always-On est_tokens={} | files={} | duplicates={} | legacy_python_hits={}",
+            report.estimated_tokens,
+            report.scanned_files,
+            report.duplicate_blocks.len(),
+            report.legacy_python_refs.len()
+        );
+        if report.blocked {
+            std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+        }
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--audit-quality") {
-        let ok = execute_quality_audit(&config.repo.repo_root, &wt_id)?;
+        let cards = store.load_cards().unwrap_or_default();
+        let card_opt = cards.iter().find(|c| c.wt_id == wt_id);
+        let (audit_root, wt_dir_name) = if let Some(card) = card_opt {
+            (
+                resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name),
+                card.worktree_dir_name.clone(),
+            )
+        } else {
+            (config.repo.repo_root.clone(), String::new())
+        };
+        let mut ok = execute_quality_audit_with_scope(&audit_root, &wt_id, &[], None)?;
+        let mut rev_errs = Vec::new();
+        let rev_status =
+            audit_reviewer_attestation_gate(&audit_root, &wt_id, &wt_dir_name, &mut rev_errs)?;
+        println!("  • Reviewer Attestation Gate: {rev_status}");
+        if !rev_errs.is_empty() {
+            for e in &rev_errs {
+                eprintln!("    - [Blocked] {e}");
+            }
+            ok = false;
+        }
         if !ok {
             std::process::exit(EXIT_AWAITING_OWNER_INPUT);
         }

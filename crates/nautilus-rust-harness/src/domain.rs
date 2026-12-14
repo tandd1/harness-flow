@@ -260,6 +260,12 @@ pub struct WorktreeHarnessCardState {
     /// Strongly-typed CI/CD verdict persisted in `ci_attestation_card` JSONB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci_verdict: Option<CiVerdict>,
+    /// Git tree digest (`HEAD^{tree}`) verified at `--close-prepare`, persisted in `settled_state_card` JSONB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_sign_tree_hash: Option<TreeDigest>,
+    /// Deterministic digest of the verified Pre-Flight spec/contract recorded by `--preflight-wt`, persisted in `settled_state_card` JSONB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preflight_spec_hash: Option<String>,
     /// Git tree digest (`HEAD^{tree}`) signed by Owner via Ed25519, persisted in `settled_state_card` JSONB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_signed_tree_hash: Option<TreeDigest>,
@@ -283,6 +289,11 @@ impl WorktreeHarnessCardState {
         self.dbtest_proof
             .as_ref()
             .is_some_and(|proof| proof.matches_tree(current_tree))
+    }
+
+    /// Returns `true` iff `pre_sign_tree_hash` matches `current_tree` byte-for-byte (`L5_FAIL_CLOSED`).
+    pub fn is_pre_sign_valid_for(&self, current_tree: &TreeDigest) -> bool {
+        self.pre_sign_tree_hash.as_ref() == Some(current_tree)
     }
 
     /// Returns `true` iff Owner signed `current_tree` with a well-formed 128-char hex Ed25519 signature.
@@ -365,6 +376,15 @@ pub fn evaluate_pre_sign(
         Err(err) => errors.push(format!("[PRE_SIGN_BLOCKED] {err}")),
         Ok(_) => {}
     }
+    if !card.is_pre_sign_valid_for(current_tree) {
+        errors.push(format!(
+            "[PRE_SIGN_TREE_DRIFT] `{}` HEAD^{{tree}} `{}` does not match verified pre-sign tree `{:?}`; re-run `--close-prepare {}` before signing.",
+            card.wt_id,
+            current_tree.as_str(),
+            card.pre_sign_tree_hash.as_ref().map(TreeDigest::as_str),
+            card.wt_id
+        ));
+    }
     if card.requires_db_test && !card.is_dbtest_valid_for(current_tree) {
         errors.push(format!(
             "[DBTEST_PROOF_STALE_OR_MISSING] `{}` requires a fresh `--dbtest-verify {}` matching current HEAD^{{tree}} `{}`.",
@@ -395,6 +415,15 @@ pub fn evaluate_owner_sign(
             card.wt_id
         )),
         Err(err) => errors.push(format!("[SIGN_BLOCKED] {err}")),
+    }
+    if !card.is_pre_sign_valid_for(current_tree) {
+        errors.push(format!(
+            "[PRE_SIGN_TREE_DRIFT] `{}` HEAD^{{tree}} `{}` does not match verified pre-sign tree `{:?}`; re-run `--close-prepare {}` before signing.",
+            card.wt_id,
+            current_tree.as_str(),
+            card.pre_sign_tree_hash.as_ref().map(TreeDigest::as_str),
+            card.wt_id
+        ));
     }
     if card.requires_db_test && !card.is_dbtest_valid_for(current_tree) {
         errors.push(format!(
@@ -440,6 +469,15 @@ pub fn evaluate_seal(
             "[SEAL_BLOCKED: ED25519_REVERIFY_FAILED] Cryptographic Ed25519 verification failed for `{}` over current tree `{}`.",
             card.wt_id,
             current_tree.as_str()
+        ));
+    }
+    if !card.is_pre_sign_valid_for(current_tree) {
+        errors.push(format!(
+            "[PRE_SIGN_TREE_DRIFT] `{}` HEAD^{{tree}} `{}` does not match verified pre-sign tree `{:?}`; re-run `--close-prepare {}` before signing.",
+            card.wt_id,
+            current_tree.as_str(),
+            card.pre_sign_tree_hash.as_ref().map(TreeDigest::as_str),
+            card.wt_id
         ));
     }
     if card.requires_db_test && !card.is_dbtest_valid_for(current_tree) {
@@ -557,6 +595,7 @@ mod tests {
             verified_at: "1700000001".to_string(),
         });
         card.ci_verdict = Some(CiVerdict::RemoteCiPassed);
+        card.pre_sign_tree_hash = Some(tree_a.clone());
         card.owner_signed_tree_hash = Some(tree_a.clone());
         card.refresh_derived_booleans(Some(&tree_a));
 
@@ -564,6 +603,7 @@ mod tests {
         assert!(card.cicd_verified);
         assert!(evaluate_pre_sign(&card, &tree_a).is_ok());
         assert!(evaluate_owner_sign(&card, &tree_a).is_ok());
+        assert!(evaluate_owner_sign(&card, &tree_b).is_err());
         assert!(evaluate_seal(&card, &tree_a, true).is_ok());
         assert!(evaluate_seal(&card, &tree_a, false).is_err());
 

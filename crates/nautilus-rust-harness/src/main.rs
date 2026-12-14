@@ -19,7 +19,7 @@ use nautilus_rust_harness::learning_release::{
 };
 use nautilus_rust_harness::lifecycle::{
     EXIT_AWAITING_OWNER_INPUT, reconcile_merged_cards_on_main, run_complete_seal, run_pipeline,
-    run_post_sign_ci, run_pre_sign_audit, try_handle_fast_cli_command,
+    run_post_sign_ci, run_pre_sign_audit, run_preflight_wt, try_handle_fast_cli_command,
 };
 use nautilus_rust_harness::pg_store::StateStore;
 use nautilus_rust_harness::quality_audit::execute_watchdog_check;
@@ -37,6 +37,7 @@ pub fn cli_requires_doct_scan(args: &[String]) -> bool {
                 a.as_str(),
                 "--sync"
                     | "--verify"
+                    | "--preflight-wt"
                     | "--close-prepare"
                     | "--cicd-verify"
                     | "--complete-seal"
@@ -114,6 +115,11 @@ fn main() -> Result<()> {
             "🧠 [WATCHDOG_CHECK] `{wt_id}` C_h={:.4} verdict={} compact_recommended={}",
             report.c_h_score, report.verdict, report.compact_recommended
         );
+        return Ok(());
+    }
+
+    if let Some(wt_id) = get_arg_value(&args, "--preflight-wt") {
+        run_preflight_wt(&config, &store, &wt_id, &doct_outcome)?;
         return Ok(());
     }
 

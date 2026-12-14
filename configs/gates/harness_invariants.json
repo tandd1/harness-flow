@@ -45,6 +45,41 @@
       ],
       "mode": "all",
       "message": "Lifecycle Stage 4 (run_post_sign_ci) must invoke execute_cicd_verification and enforce CiVerdict::RemoteCiPassed"
+    },
+    {
+      "rule_id": "HARNESS-PREFLIGHT-TOCTOU-EDGE",
+      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
+      "target_symbols": [
+        "run_preflight_wt",
+        "pre_sign_tree_hash",
+        "audit_reviewer_attestation_gate",
+        "audit_global_ssot_symbol_uniqueness"
+      ],
+      "mode": "all",
+      "message": "Lifecycle engine must wire --preflight-wt, bind pre_sign_tree_hash against TOCTOU, and enforce independent reviewer attestation"
+    },
+    {
+      "rule_id": "HARNESS-PG-TOCTOU-PERSISTENCE",
+      "source_path": "crates/nautilus-rust-harness/src/pg_store.rs",
+      "target_symbols": [
+        "pre_sign_tree_hash",
+        "preflight_spec_hash",
+        "mark_lesson_graduated"
+      ],
+      "mode": "all",
+      "message": "PostgreSQL StateStore must persist pre_sign_tree_hash and preflight_spec_hash in settled_state_card JSONB and support mark_lesson_graduated"
+    },
+    {
+      "rule_id": "HARNESS-SEMANTIC-GATES-EDGE",
+      "source_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
+      "target_symbols": [
+        "audit_fail_open_unwrap_or",
+        "audit_surviving_sibling_literals",
+        "validate_execution_binding",
+        "audit_always_on_rules_entropy"
+      ],
+      "mode": "all",
+      "message": "Quality audit must enforce fail-open unwrap_or scanning, surviving sibling literals, execution binding, and rules entropy"
     }
   ],
   "config_bounds": [],

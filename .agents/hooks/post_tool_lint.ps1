@@ -75,6 +75,15 @@ if ($FilePath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
                     if (-not $jsonMode) { exit 3 }
                 }
             }
+            # Fast (<150ms) fail-open unwrap / unwrap_or check on production lines before #[cfg(test)] mod tests (`R8.2`)
+            $prodChunk = ($rsContent -split '(?m)^\s*#\[cfg\(test\)\]\s*(\r?\n\s*#\[[^\]]+\])*\s*\r?\n\s*(pub\s+)?mod\s+tests')[0]
+            if ($prodChunk -match '(?m)^[^/\r\n]*\.(unwrap\(\)|expect\()') {
+                Write-Warning "[POST_LINT_WARNING: NAKED_UNWRAP_OR_EXPECT] Production code in '$FilePath' appears to call .unwrap()/.expect(). Propagate Result with `?` or ok_or_else()."
+            }
+            if ($prodChunk -match '(?i)(kill_switch|validate_operator_unlock_token|reconcil|live_stage|emergency_halt)[^\r\n]*\.unwrap_or(_default)?\s*\(\s*(false|true)?\s*\)' -or
+                $prodChunk -match '(?i)(try_get|row\.get|\.parse::<f64>\(\))[^\r\n]*\.unwrap_or\s*\(\s*0\.0\s*\)') {
+                Write-Warning "[POST_LINT_WARNING: FAIL_OPEN_UNWRAP_OR] Safety/SQL path in '$FilePath' uses fail-open .unwrap_or(...). Return Result::Err explicitly (L5_FAIL_CLOSED)."
+            }
             if (-not $jsonMode) {
                 Write-Host "[POST_LINT_PASS] Rust DO-178C anti-stub & 8 @doct header check passed for '$FilePath'."
             }

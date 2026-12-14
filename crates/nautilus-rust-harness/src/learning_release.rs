@@ -740,6 +740,79 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
             }
         }
 
+        // Sync canonical `.cloud-harness/hooks.json` using `-AntigravityJson` (`R8.4`)
+        let canonical_hooks_json = serde_json::json!({
+            "version": 1,
+            "hooks": [
+                {
+                    "name": "pre-tool-mutation-guard",
+                    "events": ["pre_tool"],
+                    "argv": [
+                        "powershell",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        "D:/harness-flow/.agents/hooks/pre_tool_guard.ps1",
+                        "-AntigravityJson"
+                    ],
+                    "cwd": ".",
+                    "order": 10,
+                    "timeoutMs": 15000,
+                    "failurePolicy": "block"
+                },
+                {
+                    "name": "post-tool-lint-guard",
+                    "events": ["post_tool"],
+                    "argv": [
+                        "powershell",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        "D:/harness-flow/.agents/hooks/post_tool_lint.ps1",
+                        "-AntigravityJson"
+                    ],
+                    "cwd": ".",
+                    "order": 20,
+                    "timeoutMs": 10000,
+                    "failurePolicy": "warn"
+                }
+            ]
+        });
+        let hooks_target = proj_path.join(".cloud-harness").join("hooks.json");
+        if let Ok(hooks_str) = serde_json::to_string_pretty(&canonical_hooks_json) {
+            match write_lf_if_changed(&hooks_target, &format!("{hooks_str}\n")) {
+                Ok(true) => println!("     ✓ Synchronized {}", hooks_target.display()),
+                Ok(false) => println!("     ✓ {} already up-to-date", hooks_target.display()),
+                Err(e) => println!("     ⚠️ Skipped {}: {e}", hooks_target.display()),
+            }
+        }
+
+        // Ensure ephemeral Factory receipts are present in project `.gitignore` (`R8.4`)
+        let gitignore_path = proj_path.join(".gitignore");
+        if gitignore_path.is_file()
+            && let Ok(mut gi_text) = fs::read_to_string(&gitignore_path)
+        {
+            let mut gi_changed = false;
+            for entry in [
+                "docs/reports/preflight_receipt_*.json",
+                "docs/reports/rule_graduation_candidates.json",
+            ] {
+                if !gi_text.contains(entry) {
+                    if !gi_text.ends_with('\n') {
+                        gi_text.push('\n');
+                    }
+                    gi_text.push_str(entry);
+                    gi_text.push('\n');
+                    gi_changed = true;
+                }
+            }
+            if gi_changed && let Err(e) = fs::write(&gitignore_path, gi_text) {
+                println!("     ⚠️ Failed updating {}: {e}", gitignore_path.display());
+            }
+        }
+
         let wt_dir = proj_path.join(".worktrees");
         if wt_dir.exists() {
             for entry in fs::read_dir(&wt_dir)?.flatten() {
@@ -1302,6 +1375,257 @@ pub fn sync_lessons_and_handover_from_trace(
     evaluate_and_save_learning_scorecards(&config.repo)?;
 
     Ok(appended_count)
+}
+
+/// Candidate recurring defect class eligible for graduation from prose lessons to a deterministic invariant (`R9.2`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RuleGraduationCandidate {
+    /// Proposed deterministic rule identifier for `configs/gates/harness_invariants.json`.
+    pub proposed_rule_id: String,
+    /// Deterministic defect signature or normalized class key.
+    pub defect_class: String,
+    /// Distinct worktree IDs where this defect class recurred (`>= 2`).
+    pub distinct_wt_ids: Vec<String>,
+    /// Total logged occurrences across those worktrees.
+    pub occurrence_count: usize,
+    /// Representative symptom text.
+    pub sample_symptom: String,
+    /// Representative root cause / remedy lesson candidate.
+    pub sample_remedy: String,
+    /// Recommended mechanical enforcement target (`harness_invariants.json`, `semantic_gates`, or `unit_test`).
+    pub recommended_gate_type: String,
+}
+
+/// Machine-readable entropy report for Always-On governance rules (`R9.3`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RulesEntropyReport {
+    /// Number of Always-On rule files scanned (`AGENTS.md` + `.agents/rules/*.md`).
+    pub scanned_files: usize,
+    /// Total byte size across scanned Always-On governance files.
+    pub total_bytes: usize,
+    /// Estimated token count (`total_bytes / 4`).
+    pub estimated_tokens: usize,
+    /// True when `estimated_tokens > 6500` (hard bloat ceiling).
+    pub blocked: bool,
+    /// Repeated multi-word directive lines appearing across multiple Always-On files.
+    pub duplicate_blocks: Vec<String>,
+    /// Legacy Python tool invocations found in Pure-Rust governance files.
+    pub legacy_python_refs: Vec<String>,
+}
+
+/// Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` distinct worktrees)
+/// and emits `docs/reports/rule_graduation_candidates.json` for Owner graduation to `harness_invariants.json` (`R9.2`).
+pub fn analyze_rule_graduation_candidates(
+    repo: &RepoContext,
+) -> Result<Vec<RuleGraduationCandidate>> {
+    let defects = crate::pg_store::load_defect_registry(&repo.repo_root);
+    let existing_manifest = crate::universal_gates::load_repo_invariant_manifest(&repo.repo_root)
+        .ok()
+        .flatten()
+        .map(|(_, m)| m);
+    let existing_rule_ids: std::collections::BTreeSet<String> = existing_manifest
+        .as_ref()
+        .map(|m| {
+            m.forbidden_patterns
+                .iter()
+                .map(|r| r.rule_id.to_ascii_uppercase())
+                .chain(
+                    m.required_call_edges
+                        .iter()
+                        .map(|r| r.rule_id.to_ascii_uppercase()),
+                )
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut grouped: std::collections::BTreeMap<
+        String,
+        (std::collections::BTreeSet<String>, usize, String, String),
+    > = std::collections::BTreeMap::new();
+
+    for d in &defects {
+        let key = extract_defect_class_key(&d.symptom, &d.root_cause, &d.failure_signature_hash);
+        let entry = grouped.entry(key).or_insert_with(|| {
+            (
+                std::collections::BTreeSet::new(),
+                0,
+                d.symptom.clone(),
+                d.lesson_candidate.clone(),
+            )
+        });
+        entry.0.insert(d.wt_id.clone());
+        entry.1 += d.attempt_count.max(1);
+    }
+
+    let mut candidates = Vec::new();
+    for (class_key, (wt_set, count, sample_symptom, sample_remedy)) in grouped {
+        if wt_set.len() < 2 {
+            continue;
+        }
+        let clean_slug: String = class_key
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('-')
+            .chars()
+            .take(36)
+            .collect();
+        let proposed_rule_id = format!("GRAD-{clean_slug}");
+        if existing_rule_ids.contains(&proposed_rule_id) {
+            continue;
+        }
+        let lower_sym = sample_symptom.to_ascii_lowercase();
+        let gate_type = if lower_sym.contains("unwrap")
+            || lower_sym.contains("fallback")
+            || lower_sym.contains("hardcod")
+            || lower_sym.contains("python")
+        {
+            "harness_invariants.json::forbidden_patterns".to_string()
+        } else if lower_sym.contains("unwired") || lower_sym.contains("call") {
+            "harness_invariants.json::required_call_edges".to_string()
+        } else {
+            "semantic_gates_or_structural_test".to_string()
+        };
+        candidates.push(RuleGraduationCandidate {
+            proposed_rule_id,
+            defect_class: class_key,
+            distinct_wt_ids: wt_set.into_iter().collect(),
+            occurrence_count: count,
+            sample_symptom,
+            sample_remedy,
+            recommended_gate_type: gate_type,
+        });
+    }
+
+    let reports_dir = repo.repo_root.join("docs").join("reports");
+    fs::create_dir_all(&reports_dir)?;
+    let out_path = reports_dir.join("rule_graduation_candidates.json");
+    let payload = serde_json::json!({
+        "schema_version": "1.0.0",
+        "project_id": repo.project_id,
+        "candidate_count": candidates.len(),
+        "candidates": candidates,
+    });
+    fs::write(&out_path, serde_json::to_string_pretty(&payload)?)?;
+    Ok(candidates)
+}
+
+fn extract_defect_class_key(symptom: &str, root_cause: &str, sig_hash: &str) -> String {
+    if let Some(start) = symptom.find('[')
+        && let Some(end) = symptom[start + 1..].find(']')
+    {
+        let tag = symptom[start + 1..start + 1 + end].trim();
+        if tag.len() >= 4
+            && tag
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-' | ' '))
+        {
+            return tag.replace([' ', ':'], "_");
+        }
+    }
+    let normalized_rc: String = root_cause
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
+        .collect::<String>()
+        .split_whitespace()
+        .take(5)
+        .collect::<Vec<_>>()
+        .join("_");
+    if normalized_rc.len() >= 8 {
+        normalized_rc
+    } else {
+        sig_hash.to_string()
+    }
+}
+
+/// Audits Always-On governance rules (`AGENTS.md` + `.agents/rules/*.md`) for token ceiling, cross-file duplication,
+/// and obsolete Python tool references (`R9.3`).
+pub fn audit_always_on_rules_entropy(repo_root: &Path) -> Result<RulesEntropyReport> {
+    let mut files_to_scan = Vec::new();
+    let root_agents = repo_root.join("AGENTS.md");
+    if root_agents.is_file() {
+        files_to_scan.push(root_agents);
+    }
+    let rules_dir = repo_root.join(".agents").join("rules");
+    if rules_dir.is_dir()
+        && let Ok(entries) = fs::read_dir(&rules_dir)
+    {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("md") {
+                files_to_scan.push(p);
+            }
+        }
+    }
+    files_to_scan.sort();
+
+    let mut total_bytes = 0usize;
+    let mut line_owners: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    let mut legacy_python_refs = Vec::new();
+    let legacy_tokens = [
+        concat!("py", "test "),
+        concat!("psyco", "pg2"),
+        concat!("harness.", "cmd "),
+        concat!("harness-", "cli "),
+    ];
+
+    for path in &files_to_scan {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let Ok(content) = fs::read_to_string(path) else {
+            continue;
+        };
+        total_bytes += content.len();
+        for (idx, line) in content.lines().enumerate() {
+            let norm = line.trim();
+            if norm.len() >= 55 && !norm.starts_with('#') && !norm.starts_with('|') {
+                line_owners
+                    .entry(norm.to_string())
+                    .or_default()
+                    .insert(rel.clone());
+            }
+            for tok in legacy_tokens {
+                if norm.contains(tok) {
+                    legacy_python_refs.push(format!("{rel}:{}: `{}`", idx + 1, tok.trim()));
+                }
+            }
+        }
+    }
+
+    let duplicate_blocks: Vec<String> = line_owners
+        .into_iter()
+        .filter(|(_, owners)| owners.len() > 1)
+        .map(|(line, owners)| {
+            let owner_list: Vec<String> = owners.into_iter().collect();
+            format!(
+                "[{}] {}",
+                owner_list.join(", "),
+                line.chars().take(72).collect::<String>()
+            )
+        })
+        .collect();
+
+    let estimated_tokens = total_bytes / 4;
+    Ok(RulesEntropyReport {
+        scanned_files: files_to_scan.len(),
+        total_bytes,
+        estimated_tokens,
+        blocked: estimated_tokens > 6500,
+        duplicate_blocks,
+        legacy_python_refs,
+    })
 }
 
 /// Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.

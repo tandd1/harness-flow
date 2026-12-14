@@ -27,6 +27,8 @@ pub mod pg_store;
 pub mod quality_audit;
 /// Runtime DBTest canary, CI/CD verification, and bounded SQL/runtime hygiene probes.
 pub mod runtime_gates;
+/// Semantic anti-regression scanners, brace-depth cfg(test) tracking, SSOT uniqueness, and surviving sibling literal detection.
+pub mod semantic_gates;
 /// Domain-agnostic universal engineering quality gates and local Rust verification suite.
 pub mod universal_gates;
 /// Pure-Rust ChaCha20 AK Vault encryption and Ed25519 Owner trust-anchor verification.
