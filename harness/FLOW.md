@@ -1,128 +1,63 @@
-# Default Harness Release & Architecture Flow
+# Default Pure-Rust Harness Release & Architecture Flow (`D:\harness-flow`)
 
-## Agent Rules
+## 1. Canonical Entrypoint & Agent Rules
 
-Agent MUST use only:
+Agent MUST use only the single authorized Pure-Rust router:
 
-```text
-harness-cli <command> ...
+```powershell
+D:\harness-flow\harness-rust.cmd <command> ...
 ```
 
-`harness-cli` is the sole canonical public entrypoint for all control, preflight, phase validation, and execution plane commands.
-`tools/harness/harness_flow.py` has been formally retired and fail-closed tombstoned in WP12 (`exit 1`).
+`harness-rust.cmd` resolves the active `NRH-*` Pure-Rust binary exclusively from `harness/config/rust_runtime_registry.json` (fail-closed if missing or corrupt). The retired legacy Python runtime (`harness/src`, `tools/harness`, `scripts/guards`, `harness.cmd`, `harness.ps1`) has been physically removed in `WT-50`.
 
 Agent MUST NOT directly:
 
 ```text
-- invoke retired harness_flow.py wrapper
-- run PyInstaller manually
-- run Authenticode signing manually
-- invoke release_build.py, release_certify.py or release_promote.py directly
-- edit candidate_registry.yaml manually
-- edit runtime_registry.yaml manually
-- copy or delete files in build/candidates/ or bin/releases/
-- modify source or tests after SOURCE_FROZEN
-- start certification before build completion
-- use archived legacy files under archive/harness_legacy/ or archive/incidents/
+- invoke versioned runtime binaries under bin/releases/ directly during normal tasks
+- edit task_contract.json directly (provision exclusively via --prepare-wt)
+- run --build-release-binary or cargo build --release without explicit Owner approval
+- bypass .githooks/pre-commit or .githooks/pre-merge-commit (Ed25519 provenance)
+- mutate pre-existing test assertions to force a pass
+- display raw --owner-sign flags or request passphrases (present only \vault\sign <WT-X>)
 ```
 
-## Authoritative WP8–WP12 Sealed State Recording
-
-- **WP8–WP12 Status**: **CLOSED and SEALED**.
-- **Sealed Commit Tags**:
-  - `wp10-sealed` (`490d990375f3a21d7a2d1c96120ac1d63013b1d8`)
-  - `wp11-sealed` (`d8a8d90ab77606732ed72dbb858a8422e6043fb6`)
-  - `wp12-sealed` (`be6a5efa834cc5db8c6618cd04fac3417a30c64d`)
-- **`WP8_OWNER_APPROVAL.json`**: Approves code implementation checkpoint `c3e12fd7` only.
-- **Commit `8725a1d0` Incident Evidence**: `WP8_PHASE_CLOSEOUT.md` and `WP8_SEAL.json` from commit `8725a1d0e527ed23b01a182aeebc4613ff1ef80a` are classified as `INVALID_SUPERSEDED` incident evidence archived in `archive/incidents/wp8-invalid-closeout-8725a1d0/`. Operational use of archived incident evidence is strictly prohibited.
-- **`TASK-WP8-INCIDENT-001`**: Unit test fixture identifier for `test_vnext_invariants.py`. Classified as `TEST_ONLY`. It must never be used as an operational task ID.
-
-## WP8–WP12 Transition Gates
+## 2. Standard Pure-Rust 2PC Worktree Lifecycle
 
 ```text
-WP8 - WP10  : Implementation Checkpoints (CLOSED/SEALED)
-WP11 Gate   : Controlled Cutover to Canonical vNext Runtime Flow (harness-cli) (CLOSED/SEALED)
-WP12 Gate   : Legacy Compatibility Retirement & Zero-Reference Cleanup (CLOSED/SEALED)
+1. --prepare-wt <WT-X> [--risk-lane standard|high_risk] [--force-contract]
+   -> Creates isolated worktree, registers PostgreSQL :5442 card, generates TRACE_WT<X>.md & task_contract.json
+2. --preflight-wt <WT-X>
+   -> Verifies SPEC/PLAN 1:1 parity, YAML target_files, fresh CodeGraph/Graphify, 0 open escalations
+3. Implement strictly within allowed_paths + cargo fmt + cargo clippy --all-targets -- -D warnings + cargo test --workspace
+4. --sync --verify & --dbtest-verify <WT-X>
+   -> Living Architecture 8-tag @doct parity + live PostgreSQL :5442 rollback canary
+5. Independent C3 Arbiter attestation (`docs/reports/reviewer_attestation_<wt>.json`) for high_risk lanes
+6. --audit-quality <WT-X> & --close-prepare <WT-X>
+   -> 5-Layer Fail-Closed Audit -> halts at `🛑 [AWAITING_OWNER_APPROVAL]`
+7. Owner signs via 16-char shortcut: `\vault\sign <WT-X>` (Ed25519 signature over `HEAD^{tree}`)
+8. --complete-seal <WT-X>
+   -> Verifies remote GitHub Actions CI + Ed25519 signature -> seals `CLOSED_WITH_EVIDENCE`
+9. git merge --no-ff <branch> into main (verified by `.githooks/pre-merge-commit`) + --reconcile-main
 ```
 
-* **Public Entrypoint**: `harness-cli` (Sole canonical public entrypoint).
-* **Physical Deletion Rule**: Physical deletion of quarantined items may only be proposed with explicit, separate Owner approval.
-
-## Preflight Contract (Specification)
+## 3. Release Packaging Flow (Owner-Authorized Only)
 
 ```text
-harness-cli preflight --operation <prepare|execute|verify|status|close> --task <REAL_TASK_ID>
+CLEAN_MAIN (Ed25519-verified CLOSED_WITH_EVIDENCE HEAD)
+-> Gate 1: cargo clippy --all-targets -- -D warnings
+-> Gate 2: cargo test --workspace
+-> Gate 3: Sealed WT & Ed25519 Provenance Gate
+-> Release build (`bin/releases/NRH-<X.Y.Z>/nautilus-rust-harness.exe`)
+-> Registry promotion (`harness/config/rust_runtime_registry.json`) & governance sync
 ```
 
-**Expected JSON Response Format**:
-```json
-{
-  "task_id": "<REAL_TASK_ID>",
-  "selected_run_id": "<SELECTED_RUN_ID>",
-  "task_contract_sha256": "<CONTRACT_SHA>",
-  "command_manifest_sha256": "<MANIFEST_SHA>",
-  "runtime_release_id": "<RELEASE_ID>",
-  "binary_sha256": "<BINARY_SHA>",
-  "release_manifest_sha256": "<RELEASE_MANIFEST_SHA>",
-  "database_profile": "postgresql://...",
-  "operation_eligibility": "ELIGIBLE | BLOCKED",
-  "missing_prerequisites": []
-}
-```
+## 4. AK-Vault Secrets Execution & Hardened v2 Flow
 
-## Explicit Operational Prohibitions
-
-1. Agent-selected source or binary execution paths.
-2. Operational use of `TASK-WP*-INCIDENT-*` identifiers.
-3. Fixture-based status, close, or seal actions.
-4. Database migration or `GRANT` statements used to bypass a gate.
-5. Router modification used to bypass a gate.
-6. Self-generated approval, seal, or closeout artifacts.
-7. Claiming WP closure from code implementation approval.
-8. Rewriting Git history to conceal the WP8 incident.
-9. Decoupled Manifest Injection: Pointing `command_manifest.yaml` verification commands to dummy governance fixtures while modifying production source code under `src/` or `runtime/`.
-10. Uncontained Hot-Loop Invocation: Calling auxiliary or experimental calculation modules from trading execution hot-loops without a fail-safe Fault Containment Zone (`try/except` fallback).
-11. Untested Cross-Engine Wiring: Modifying cross-engine data coupling without production-fixture integration tests (DO-178C §6.4.4.2).
-
----
-
-## Default Release Flow
-
-```text
-CHANGE_CLASSIFIED
-→ SOURCE_VERIFIED
-→ SOURCE_FROZEN
-→ BUILT_CANDIDATE
-→ SIGNED_CANDIDATE
-→ ARTIFACT_VERIFIED
-→ CERTIFIED
-→ WAITING_FOR_OWNER_APPROVAL
-```
-
-The command MUST stop at `WAITING_FOR_OWNER_APPROVAL`.
-
-Promotion is a separate owner-authorized action:
-
-```text
-OWNER_APPROVED
-→ PROMOTION_STARTED
-→ ACTIVE
-→ POST_PROMOTION_SMOKE
-→ SEALED
-```
-
-## Failure & Repair Rules
-
-When a stage fails, the agent MUST stop and report failure details. No source, test, or registry mutations are permitted during failure recovery.
-
----
-
-## AK-Vault Secrets Execution Flow (`harness-rust.cmd --vault-run`)
-
-For running tests, containers, or commands requiring credentials:
-```text
+For running commands requiring encrypted credentials:
+```powershell
 D:\harness-flow\harness-rust.cmd --vault-run -- <COMMAND> [ARGS...]
 ```
-- **Single Source of Truth**: All secrets reside in encrypted Master Vault at `D:\vault\vault.enc`.
+- **Single Source of Truth**: All secrets reside in encrypted Master Vault (`<vault_root>\vault.enc`, default `D:\vault\vault.enc`).
+- **v2 Crypto Hardening**: ChaCha20 + HKDF-SHA256 + constant-time HMAC-SHA256 (`--vault-migrate-v2` performs atomic decrypt-first backup + `.vault.key` provisioning + read-back verification).
 - **In-Memory Injection**: Secrets are injected into the child process environment in RAM; zero plaintext on disk.
 - **Detailed Operations Guide**: [`docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md`](file:///D:/harness-flow/docs/architecture/02_AK_VAULT_CENTRAL_OPERATIONS_AND_INJECTION_GUIDE.md)

@@ -2,7 +2,7 @@
 
 - **Tài liệu**: [`docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`](file:///D:/harness-flow/docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md)
 - **Phiên bản**: `v5.0 — Full 8-Stage Pipeline + Mandatory DBTest-First Gate + Git CI/CD Attestation Gate + 4 Closed Feedback Loops + Live User Telemetry`
-- **Kho quản trị gốc (`Harness OS`)**: [`D:\harness-flow\AGENTS.md`](file:///D:/harness-flow/AGENTS.md) | [`D:\harness-flow\tools\harness\ci_db_canary.py`](file:///D:/harness-flow/tools/harness/ci_db_canary.py) | [`D:\harness-flow\scripts\guards\cicd_attestation_guard.py`](file:///D:/harness-flow/scripts/guards/cicd_attestation_guard.py) | [`D:\harness-flow\scripts\guards\transcript_watchdog.py`](file:///D:/harness-flow/scripts/guards/transcript_watchdog.py)
+- **Kho quản trị gốc (`Harness OS`)**: [`D:\harness-flow\AGENTS.md`](file:///D:/harness-flow/AGENTS.md) | `D:\harness-flow\tools\harness\ci_db_canary.py` | `D:\harness-flow\scripts\guards\cicd_attestation_guard.py` | `D:\harness-flow\scripts\guards\transcript_watchdog.py`
 - **Kho thực thi đích (`Target Pure-Rust Repo`)**: [`D:\nautilus-rust-v2\AGENTS.md`](file:///D:/nautilus-rust-v2/AGENTS.md) | [`D:\nautilus-rust-v2\crates\nautilus-rust-node\src\bin\arch_doc_sync.rs`](file:///D:/nautilus-rust-v2/crates/nautilus-rust-node/src/bin/arch_doc_sync.rs)
 - **Liên kết SSOT trong `D:\harness-flow\docs\`**:
   - [`docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`](file:///D:/harness-flow/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md)
@@ -91,7 +91,7 @@ Mỗi gói Worktree Card trong `worktree_harness_state.json` và `PLAN_01` đư�
 ```powershell
 cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --dbtest-verify <WT-X>
 ```
-Lệnh này thực hiện 3 tầng kiểm định tự động (kế thừa [`D:\harness-flow\tools\harness\ci_db_canary.py`](file:///D:/harness-flow/tools/harness/ci_db_canary.py)):
+Lệnh này thực hiện 3 tầng kiểm định tự động (kế thừa `D:\harness-flow\tools\harness\ci_db_canary.py`):
 1. **Tầng 3.1 — Kiểm Định Khớp Schema DDL Tĩnh & Động (`SQL Schema Parity & DDL Load on DBTest`)**:
    - Đọc trực tiếp các file `.sql` chuẩn trong [`D:\nautilus-rust-v2\sql\postgres_trading\`](file:///D:/nautilus-rust-v2/sql/postgres_trading) và [`D:\nautilus-rust-v2\sql\timescale_ticks\`](file:///D:/nautilus-rust-v2/sql/timescale_ticks).
    - Đối chiếu từng tên bảng (`CREATE TABLE`), tên cột, kiểu dữ liệu (`TIMESTAMPTZ`, `DOUBLE PRECISION`, `NUMERIC`, `JSONB`), ràng buộc `CHECK` và hàm PL/pgSQL được gọi trong code Rust của `WT-X`.
@@ -109,7 +109,7 @@ Lệnh này thực hiện 3 tầng kiểm định tự động (kế thừa [`D:
 
 > [!IMPORTANT]
 > **Không một nhánh Worktree nào được phép gộp (`merge`) vào nhánh `main` nếu chưa vượt qua bước kiểm định `CI/CD` trên Git!**
-> Hệ thống kế thừa trực tiếp [`D:\harness-flow\scripts\guards\cicd_attestation_guard.py`](file:///D:/harness-flow/scripts/guards/cicd_attestation_guard.py) và chuẩn hóa workflow GitHub Actions tại [`.github/workflows/rust_aerospace_ci.yml`](file:///D:/nautilus-rust-v2/.github/workflows/rust_aerospace_ci.yml).
+> Hệ thống kế thừa trực tiếp `D:\harness-flow\scripts\guards\cicd_attestation_guard.py` và chuẩn hóa workflow GitHub Actions tại [`.github/workflows/rust_aerospace_ci.yml`](file:///D:/nautilus-rust-v2/.github/workflows/rust_aerospace_ci.yml).
 
 ### 3.1. Kiến Trúc Workflow `CI/CD` Trên Git (`.github/workflows/rust_aerospace_ci.yml`)
 
@@ -129,7 +129,7 @@ Tại **Trạm 6** (và được tích hợp tự động bên trong bước `--
    ```powershell
    cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --cicd-verify <WT-X>
    ```
-2. Cơ chế hoạt động của `--cicd-verify <WT-X>` (đồng bộ với [`cicd_attestation_guard.py`](file:///D:/harness-flow/scripts/guards/cicd_attestation_guard.py)):
+2. Cơ chế hoạt động của `--cicd-verify <WT-X>` (đồng bộ với `cicd_attestation_guard.py`):
    - Kiểm tra sự tồn tại và tính hợp lệ của file cấu hình `.github/workflows/rust_aerospace_ci.yml`.
    - Nếu kho đã kết nối `remote origin` và có `gh` CLI: tự động đẩy nhánh `feat/wtX-*` lên remote và truy vấn `gh run list --branch feat/wtX-* --limit 1 --json databaseId,status,conclusion,url,headSha`.
    - Nếu kết quả CI trên Git là `failure`, `cancelled`, hoặc `timed_out` $\to$ **Chặn đứng quá trình gộp nhánh `main` (`[CICD_FAIL: REMOTE_WORKFLOW_FAILED]`)**!
@@ -145,7 +145,7 @@ Tại **Trạm 6** (và được tích hợp tự động bên trong bước `--
 - Giới hạn tối đa **2 lần thử sửa trên cùng một chữ ký lỗi (`failure_signature_hash <= 2`)**. Quá 2 lần $\to$ tự động `ESCALATED` báo Chủ sở hữu.
 
 ### 4.2. Vòng Lặp 2: Giám Sát Thao Tác Lặp, Bước Chạy Lâu, Tốn Token & Hiển Thị Cho User Xem (`Execution Telemetry & Token-Waste Loop`)
-- Kết hợp [`transcript_watchdog.py`](file:///D:/harness-flow/scripts/guards/transcript_watchdog.py) và `arch_doc_sync.rs` để tự động đo và **hiển thị Bảng Dashboard 6 hạng mục trực tiếp cho User xem** khi chạy `--close-prepare <WT-X>`:
+- Kết hợp `transcript_watchdog.py` và `arch_doc_sync.rs` để tự động đo và **hiển thị Bảng Dashboard 6 hạng mục trực tiếp cho User xem** khi chạy `--close-prepare <WT-X>`:
   1. **Lỗi / Bug sai & Lệnh trượt ngầm (`Defects & Silent Command Failures`)**
   2. **Kết quả kiểm thử Database trên `dbtest` (`DBTest Schema & Canary Rollback Status`)**
   3. **Thao tác lặp đi lặp lại (`High File Edit Churn >= 3x` & Lệnh gọi lặp)**

@@ -74,7 +74,7 @@ flowchart TD
    - Tạo **View Bảng Điểm: `harness.v_learning_scorecard`** (Động hóa toàn bộ chỉ số thẩm định, xóa bỏ hoàn toàn 2 file tĩnh `learning_loop_scorecard.json` và `harness_learning_scorecard.json`).
    - Tạo các chỉ mục tối ưu: `idx_harness_lessons_jit`, `idx_harness_eng_crates` (GIN), `idx_harness_trade_lookup`, `idx_worktree_cards_state`, `idx_defect_sig`.
 3. **Cập nhật script công cụ Python sẵn có**:
-   - Cập nhật [`tools/harness/hsm8_memory_retriever.py`](file:///D:/harness-flow/tools/harness/hsm8_memory_retriever.py) trỏ đúng cổng 5442 và nhận tham số `--project-id`.
+   - Cập nhật `tools/harness/hsm8_memory_retriever.py` trỏ đúng cổng 5442 và nhận tham số `--project-id`.
 
 ---
 

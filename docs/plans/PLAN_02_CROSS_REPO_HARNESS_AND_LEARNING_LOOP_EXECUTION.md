@@ -4,9 +4,9 @@
 - **Tài liệu**: [`docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md)
 - **Kế hoạch mở rộng (`v6.0` — Kho Binary Trung Tâm & SSOT 1 Luồng)**: [`docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md`](file:///D:/harness-flow/docs/plans/PLAN_03_BUILD_RUST_HARNESS_BINARY_AND_AUTO_SYNC_EXECUTION.md)
 - **Đặc tả tham chiếu**: [`docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md`](file:///D:/harness-flow/docs/specs/SPEC_02_AGENTIC_HARNESS_ENGINEERING_AND_CROSS_REPO_LIFECYCLE.md) | [`docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md`](file:///D:/harness-flow/docs/specs/SPEC_03_RUST_HARNESS_BINARY_VAULT_AND_SINGLE_FLOW_SSOT.md)
-- **Bộ kiểm thử DB Canary gốc**: [`tools/harness/ci_db_canary.py`](file:///D:/harness-flow/tools/harness/ci_db_canary.py)
-- **Bộ kiểm chứng Git CI/CD gốc**: [`scripts/guards/cicd_attestation_guard.py`](file:///D:/harness-flow/scripts/guards/cicd_attestation_guard.py)
-- **Bộ quét Telemetry & Token**: [`scripts/guards/transcript_watchdog.py`](file:///D:/harness-flow/scripts/guards/transcript_watchdog.py)
+- **Bộ kiểm thử DB Canary gốc (lịch sử Python, đã thay bằng Pure-Rust `runtime_gates.rs`)**: `tools/harness/ci_db_canary.py`
+- **Bộ kiểm chứng Git CI/CD gốc (lịch sử Python, đã thay bằng Pure-Rust `runtime_gates.rs`)**: `scripts/guards/cicd_attestation_guard.py`
+- **Bộ quét Telemetry & Token gốc (lịch sử Python, đã thay bằng Pure-Rust `quality_audit.rs`)**: `scripts/guards/transcript_watchdog.py`
 
 ---
 

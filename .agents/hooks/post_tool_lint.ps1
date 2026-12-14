@@ -60,7 +60,13 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -or -not (Test-Path -LiteralPath $Fi
 # 1. Rust Source Anti-Stub & 8-Tag @doct Header Check (.rs)
 if ($FilePath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
     $normRs = $FilePath.Replace("\", "/")
-    $isSelfHarnessScanner = $normRs.EndsWith("/crates/nautilus-rust-harness/src/main.rs", [System.StringComparison]::OrdinalIgnoreCase)
+    $isSelfHarnessScanner = (
+        $normRs.EndsWith("/crates/nautilus-rust-harness/src/main.rs", [System.StringComparison]::OrdinalIgnoreCase) -or
+        $normRs.EndsWith("/crates/nautilus-rust-harness/src/doct_scanner.rs", [System.StringComparison]::OrdinalIgnoreCase) -or
+        $normRs.EndsWith("/crates/nautilus-rust-harness/src/quality_audit.rs", [System.StringComparison]::OrdinalIgnoreCase) -or
+        $normRs.EndsWith("/crates/nautilus-rust-harness/src/semantic_gates.rs", [System.StringComparison]::OrdinalIgnoreCase) -or
+        $normRs.EndsWith("/crates/nautilus-rust-harness/src/universal_gates.rs", [System.StringComparison]::OrdinalIgnoreCase)
+    )
     $isArchSyncBin = $normRs.EndsWith("arch_doc_sync.rs", [System.StringComparison]::OrdinalIgnoreCase)
     if ($normRs -match "/crates/[^/]+/src/" -and -not $isArchSyncBin -and -not $isSelfHarnessScanner) {
         $rsContent = Get-Content -LiteralPath $FilePath -Raw -ErrorAction SilentlyContinue
@@ -75,8 +81,8 @@ if ($FilePath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
                     if (-not $jsonMode) { exit 3 }
                 }
             }
-            # Fast (<150ms) fail-open unwrap / unwrap_or check on production lines before #[cfg(test)] mod tests (`R8.2`)
-            $prodChunk = ($rsContent -split '(?m)^\s*#\[cfg\(test\)\]\s*(\r?\n\s*#\[[^\]]+\])*\s*\r?\n\s*(pub\s+)?mod\s+tests')[0]
+            # Fast (<150ms) fail-open unwrap / unwrap_or check on production lines before #[cfg(test)] (`R8.2`)
+            $prodChunk = ($rsContent -split '(?m)^\s*#\[cfg\(test\)\]\s*(\r?\n\s*#\[[^\]]+\])*\s*\r?\n\s*(pub\s+)?mod\s+[A-Za-z_][A-Za-z0-9_]*')[0]
             if ($prodChunk -match '(?m)^[^/\r\n]*\.(unwrap\(\)|expect\()') {
                 Write-Warning "[POST_LINT_WARNING: NAKED_UNWRAP_OR_EXPECT] Production code in '$FilePath' appears to call .unwrap()/.expect(). Propagate Result with `?` or ok_or_else()."
             }
