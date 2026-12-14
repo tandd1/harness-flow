@@ -1213,10 +1213,7 @@ pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usiz
     out
 }
 
-/// Scans production Rust files for silent async DB/WS error swallowing and unbounded queries (delegated to `semantic_gates` SSOT).
-pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<String>, Vec<String>) {
-    crate::semantic_gates::audit_silent_error_and_unbounded_queries(crates_dir)
-}
+pub use crate::semantic_gates::audit_silent_error_and_unbounded_queries;
 
 /// Converts a `RuntimeProbeStatus` into a deterministic 4-state `AuditFinding`.
 pub fn bounded_runtime_probe_to_finding(

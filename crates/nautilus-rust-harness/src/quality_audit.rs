@@ -696,10 +696,7 @@ fn parse_iso_seconds(s: &str) -> Option<i64> {
     Some(h * 3600 + m * 60 + sec)
 }
 
-/// Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders (delegated to `learning_release` SSOT).
-pub fn find_latest_transcript() -> Option<PathBuf> {
-    crate::learning_release::find_latest_transcript()
-}
+pub use crate::learning_release::find_latest_transcript;
 
 /// Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line.
 pub fn read_transcript_tail(path: &Path, max_bytes: usize) -> Result<String> {
@@ -1800,10 +1797,7 @@ fn audit_execution_contract_and_evidence_with_opts(
     Ok(errors.is_empty() && ac_passed == all_acs.len())
 }
 
-/// Scans production Rust files for silent async DB/WS/Command error swallowing and unbounded queries (delegated to `semantic_gates` SSOT).
-pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<String>, Vec<String>) {
-    crate::semantic_gates::audit_silent_error_and_unbounded_queries(crates_dir)
-}
+pub use crate::semantic_gates::audit_silent_error_and_unbounded_queries;
 
 /// Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).
 pub fn execute_quality_audit(repo_root: &Path, wt_id: &str) -> Result<bool> {
