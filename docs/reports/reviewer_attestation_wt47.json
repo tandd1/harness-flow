@@ -4,8 +4,8 @@
   "reviewer_role": "C3_ARBITER",
   "maker_role": "ANTIGRAVITY_MAKER",
   "reviewer_model": "pro",
-  "reviewed_head_sha": "7007aa0f5da6f7ff03307890c958cd4107174ec1",
+  "reviewed_head_sha": "95b8437fcc7676548a4005b74c05db71f7234802",
   "verdict": "APPROVED",
-  "findings_summary": "Verified Gate 3 (execute_build_release_binary and verify_release_seal_and_ed25519_provenance in learning_release.rs) fails closed on non-main/dirty trees, unsealed merged worktrees, missing/forged Ed25519 signatures, tree-digest mismatches, and any non-metadata diff (.rs, Cargo.toml, .githooks/, configs/, sql/, AGENTS.md) above the sealed commit. Confirmed --verify-merge-seal (lifecycle.rs, verify_merge_head_sealed_provenance, verify_merge_commit_against_sealed_cards) and .githooks/pre-merge-commit enforce CLOSED_WITH_EVIDENCE + exact MERGE_HEAD commit/tree Ed25519 verification, semantic_gates::is_high_risk_path classifies learning_release.rs and git_worktree.rs as high-risk, and the reviewed WT-47 diff introduces zero .unwrap(), .expect(), panic!, let _ =, or weakened existing tests.",
-  "attested_at": "2026-12-14T21:06:00+07:00"
+  "findings_summary": "Verified delta 7007aa0..95b8437: quality_audit.rs (lines 2079-2095) solely assigns waiver_ticket = LEGACY_RULES_ENTROPY_OUTSIDE_WT to Degraded RULES_ENTROPY_DRIFT while keeping Blocked RULES_ENTROPY_CEILING_EXCEEDED intact with zero .unwrap()/.expect()/panic!/let _ =. Gate 3 (learning_release.rs), --verify-merge-seal (lifecycle.rs), git_worktree.rs, semantic_gates.rs, .githooks/pre-merge-commit, and all test suites remain APPROVED.",
+  "attested_at": "2026-12-14T21:22:00+07:00"
 }
