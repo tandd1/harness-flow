@@ -586,8 +586,38 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
         return allow();
     };
 
-    let Ok((current_digest, has_dirty_code)) = compute_working_tree_digest(&git_root) else {
-        return allow();
+    let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
+    let receipt_exists = receipt_path.is_file();
+
+    let (current_digest, has_dirty_code) = if receipt_exists {
+        match compute_working_tree_digest(&git_root) {
+            Ok(pair) => pair,
+            Err(_) => return allow(),
+        }
+    } else {
+        // Fast path: when no verify receipt exists, only 1 `git status` call is needed
+        let Ok(status_out) = std::process::Command::new("git")
+            .current_dir(&git_root)
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .output()
+        else {
+            return allow();
+        };
+        if !status_out.status.success() {
+            return allow();
+        }
+        let dirty = String::from_utf8_lossy(&status_out.stdout)
+            .lines()
+            .filter(|line| line.len() >= 4)
+            .any(|line| {
+                let raw_rel = line[3..].trim().trim_matches('"');
+                let rel = raw_rel
+                    .rsplit_once(" -> ")
+                    .map(|(_, dst)| dst.trim().trim_matches('"'))
+                    .unwrap_or(raw_rel);
+                is_stop_gate_code_config_sql_path(rel)
+            });
+        ("UNVERIFIED_DIRTY_TREE".to_string(), dirty)
     };
 
     let conv_id = payload
@@ -619,8 +649,8 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
         return allow();
     }
 
-    let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
-    if let Ok(raw_receipt) = fs::read_to_string(&receipt_path)
+    if receipt_exists
+        && let Ok(raw_receipt) = fs::read_to_string(&receipt_path)
         && let Ok(rec) = serde_json::from_str::<serde_json::Value>(&raw_receipt)
     {
         let rec_digest = rec
@@ -983,28 +1013,68 @@ pub fn run_pre_sign_audit(
         audit_errors.push(format!(
             "[PREFLIGHT_REQUIRED] `{wt_id}` lacks a valid PASS `preflight_receipt_{wt_slug_pf}.json`; run `--preflight-wt {wt_id}` before `--close-prepare`."
         ));
-    } else if pf_receipt_pass
-        && let Some(ref receipt_v) = pf_receipt_val
-        && let Some(expected_spec_hash) = receipt_v.get("spec_hash").and_then(|v| v.as_str())
-        && let (Some(sp), Some(pp)) = find_spec_and_plan_paths(&target_git_dir, wt_id)
-        && let (Ok(sp_raw), Ok(pp_raw), Ok(tc_raw)) = (
-            fs::read_to_string(&sp),
-            fs::read_to_string(&pp),
-            fs::read_to_string(target_git_dir.join("task_contract.json")),
-        )
-    {
-        let mut live_digest_src = String::new();
-        live_digest_src.push_str(&sp_raw);
-        live_digest_src.push_str(&pp_raw);
-        live_digest_src.push_str(&tc_raw);
-        let live_spec_hash = compute_fnv1a64_hex(live_digest_src.as_bytes());
-        if live_spec_hash != expected_spec_hash {
+    } else if pf_receipt_pass {
+        let expected_spec_hash_opt = pf_receipt_val
+            .as_ref()
+            .and_then(|v| v.get("spec_hash"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let Some(expected_spec_hash) = expected_spec_hash_opt {
+            match find_spec_and_plan_paths(&target_git_dir, wt_id) {
+                (Some(sp), Some(pp)) => {
+                    match (
+                        fs::read_to_string(&sp),
+                        fs::read_to_string(&pp),
+                        fs::read_to_string(target_git_dir.join("task_contract.json")),
+                    ) {
+                        (Ok(sp_raw), Ok(pp_raw), Ok(tc_raw)) => {
+                            let mut live_digest_src = String::new();
+                            live_digest_src.push_str(&sp_raw);
+                            live_digest_src.push_str(&pp_raw);
+                            live_digest_src.push_str(&tc_raw);
+                            let live_spec_hash = compute_fnv1a64_hex(live_digest_src.as_bytes());
+                            if live_spec_hash != expected_spec_hash {
+                                audit_errors.push(format!(
+                                    "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt={expected_spec_hash}, current={live_spec_hash}); re-run `--preflight-wt {wt_id}`."
+                                ));
+                            }
+                            for e_err in audit_spec_ambiguity_zero_ears(&sp_raw) {
+                                audit_errors.push(e_err);
+                            }
+                        }
+                        (sp_res, pp_res, tc_res) => {
+                            if let Err(e) = sp_res {
+                                audit_errors.push(format!(
+                                    "[PREFLIGHT_SPEC_READ_ERROR] Unable to read SPEC `{}` during `--close-prepare`: {e}",
+                                    sp.display()
+                                ));
+                            }
+                            if let Err(e) = pp_res {
+                                audit_errors.push(format!(
+                                    "[PREFLIGHT_PLAN_READ_ERROR] Unable to read PLAN `{}` during `--close-prepare`: {e}",
+                                    pp.display()
+                                ));
+                            }
+                            if let Err(e) = tc_res {
+                                audit_errors.push(format!(
+                                    "[PREFLIGHT_CONTRACT_READ_ERROR] Unable to read `task_contract.json` during `--close-prepare`: {e}"
+                                ));
+                            }
+                        }
+                    }
+                }
+                _ => {
+                    audit_errors.push(format!(
+                        "[PREFLIGHT_SPEC_OR_PLAN_MISSING] Symmetric 1:1 SPEC & PLAN not found for `{wt_id}` during `--close-prepare`."
+                    ));
+                }
+            }
+        } else {
             audit_errors.push(format!(
-                "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt={expected_spec_hash}, current={live_spec_hash}); re-run `--preflight-wt {wt_id}`."
+                "[PREFLIGHT_RECEIPT_MISSING_SPEC_HASH] `{}` passed status check but omits non-empty `spec_hash`; re-run `--preflight-wt {wt_id}`.",
+                pf_receipt_path.display()
             ));
-        }
-        for e_err in audit_spec_ambiguity_zero_ears(&sp_raw) {
-            audit_errors.push(e_err);
         }
     }
 
@@ -2386,11 +2456,12 @@ mod tests {
             serde_json::from_str(&evaluate_stop_gate_json(&payload_clean))?;
         assert_eq!(clean_resp["decision"], "allow");
 
-        // Dirty .rs without receipt -> continue (< 300ms)
+        // Dirty .rs without receipt -> continue (< 300ms; warm measurement removes parallel test thread jitter)
         fs::write(
             tmp.join("crates/demo/src/lib.rs"),
             "pub fn v() -> i32 { 2 }\n",
         )?;
+        let _warmup = evaluate_stop_gate_json(&payload_clean);
         let t0 = std::time::Instant::now();
         let dirty_resp: serde_json::Value =
             serde_json::from_str(&evaluate_stop_gate_json(&payload_clean))?;
@@ -2460,7 +2531,9 @@ mod tests {
                 serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim())?;
             assert_eq!(ps_json["decision"], "continue");
 
-            // Recreate matching receipt -> PowerShell stop gate must return allow (byte-for-byte digest parity)
+            // Recreate matching receipt with mixed-case dirty paths (`Cargo.toml` + `build.rs`) to assert Ordinal sort parity
+            fs::write(tmp.join("Cargo.toml"), "[package]\nname=\"demo\"\n")?;
+            fs::write(tmp.join("build.rs"), "fn main() {}\n")?;
             let _ = write_last_verify_receipt(&tmp, "WT-54", "ACCEPTED", true)?;
             let mut child_ok = Command::new("powershell")
                 .args([

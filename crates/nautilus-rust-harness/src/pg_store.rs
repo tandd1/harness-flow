@@ -2283,7 +2283,7 @@ fn tokenize_safe_verification_command(
     for arg in &tokens[1..] {
         if matches!(
             arg.as_str(),
-            "--audit-quality" | "--close-prepare" | "--verify-acs"
+            "--audit-quality" | "--close-prepare" | "--verify-acs" | "--pipeline"
         ) {
             return Err(format!(
                 "verification_command contains forbidden self-recursive flag `{arg}`"

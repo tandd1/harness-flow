@@ -66,13 +66,20 @@ function Compute-TreeDigest {
     }
 
     $sha = [System.Security.Cryptography.SHA256]::Create()
+    $ms = New-Object System.IO.MemoryStream
     try {
-        $ms = New-Object System.IO.MemoryStream
         $utf8 = [System.Text.UTF8Encoding]::new($false)
         $headerBytes = $utf8.GetBytes("$headTree`n")
         $ms.Write($headerBytes, 0, $headerBytes.Length)
-        foreach ($rel in ($DirtyCodeRelPaths | Sort-Object -Unique)) {
-            $normRel = $rel.Replace('\', '/')
+        # Sort and deduplicate using Ordinal byte order to match Rust `Vec<String>::sort()` + `dedup()` exactly
+        $ordinalSet = New-Object 'System.Collections.Generic.SortedSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($rawRel in $DirtyCodeRelPaths) {
+            $norm = $rawRel.Replace('\', '/')
+            if (-not [string]::IsNullOrWhiteSpace($norm)) {
+                $null = $ordinalSet.Add($norm)
+            }
+        }
+        foreach ($normRel in $ordinalSet) {
             $entryHeader = $utf8.GetBytes("FILE:$normRel`n")
             $ms.Write($entryHeader, 0, $entryHeader.Length)
             $fullFile = Join-Path $GitRoot $normRel
@@ -90,6 +97,7 @@ function Compute-TreeDigest {
         $hex = ([System.BitConverter]::ToString($hashBytes)).Replace("-", "").ToLowerInvariant()
         return "dirty:$hex"
     } finally {
+        $ms.Dispose()
         $sha.Dispose()
     }
 }

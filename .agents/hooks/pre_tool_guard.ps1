@@ -191,6 +191,7 @@ function Test-RunCommandSafety {
             '(?i)(^|[\\/\s"''=])AGENTS\.md(\b|["''\s;]|$)',
             '(?i)migration_ssot_registry\.json',
             '(?i)reviewer_attestation_[^\s"''`;|&]*\.json',
+            '(?i)preflight_receipt_[^\s"''`;|&]*\.json',
             '(?i)frozen_test_hashes',
             '(?i)(^|[\\/\s"''=])task_contract\.json(\b|["''\s;]|$)'
         )
@@ -639,7 +640,8 @@ $immutablePatterns = @(
     "^phase_registry\.md$",
     "(^|/)task_contract\.json$",
     "^docs/architecture/migration_ssot_registry\.json$",
-    "^docs/reports/reviewer_attestation_.*\.json$"
+    "^docs/reports/reviewer_attestation_.*\.json$",
+    "^docs/reports/preflight_receipt_.*\.json$"
 )
 
 # 2.6 Main-branch vs Worktree distinction in Antigravity global mode
@@ -758,15 +760,26 @@ if (Test-WorktreeDirName -DirPath $effectiveRoot) {
     }
 }
 
-# 9. Red Line #2 Guard: block deleting existing test assertions in tests/*.rs AND inline #[cfg(test)] in src/*.rs (No comment waiver!)
-if ($Action -eq "edit" -and $relPath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase) -and -not [string]::IsNullOrWhiteSpace($ProposedTargetText)) {
+# 9. Red Line #2 Guard: block deleting existing test assertions in tests/*.rs AND inline #[cfg(test)] in src/*.rs (edit OR overwrite via write_file; no waiver!)
+if ($relPath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
     $isIntegrationTest = ($relPath -match '(^|/)tests/.*\.rs$')
-    $touchesInlineTest = (-not $isIntegrationTest) -and (Test-EditTouchesInlineRustTest -FullPath $fullTargetPath -TargetSnippet $ProposedTargetText)
-    if ($isIntegrationTest -or $touchesInlineTest) {
-        $targetAsserts = ([regex]::Matches($ProposedTargetText, '\bassert(?:_eq|_ne)?!\s*\(')).Count
-        $replAsserts = ([regex]::Matches($ProposedContent, '\bassert(?:_eq|_ne)?!\s*\(')).Count
-        if ($targetAsserts -gt 0 -and $replAsserts -lt $targetAsserts) {
-            Exit-GuardDeny -Code "RED_LINE_2_TEST_ASSERTION_REMOVAL" -Reason "Edit to '$relPath' reduces test assertion count ($targetAsserts -> $replAsserts). Pre-existing tests are ground-truth invariants; consult Owner." -CliExitCode 5 -JsonMode $jsonMode
+    if ($Action -eq "edit" -and -not [string]::IsNullOrWhiteSpace($ProposedTargetText)) {
+        $touchesInlineTest = (-not $isIntegrationTest) -and (Test-EditTouchesInlineRustTest -FullPath $fullTargetPath -TargetSnippet $ProposedTargetText)
+        if ($isIntegrationTest -or $touchesInlineTest) {
+            $targetAsserts = ([regex]::Matches($ProposedTargetText, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+            $replAsserts = ([regex]::Matches($ProposedContent, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+            if ($targetAsserts -gt 0 -and $replAsserts -lt $targetAsserts) {
+                Exit-GuardDeny -Code "RED_LINE_2_TEST_ASSERTION_REMOVAL" -Reason "Edit to '$relPath' reduces test assertion count ($targetAsserts -> $replAsserts). Pre-existing tests are ground-truth invariants; consult Owner." -CliExitCode 5 -JsonMode $jsonMode
+            }
+        }
+    } elseif ($Action -eq "create" -and (Test-Path -LiteralPath $fullTargetPath -PathType Leaf) -and -not [string]::IsNullOrEmpty($ProposedContent)) {
+        $existingSrc = Get-Content -LiteralPath $fullTargetPath -Raw -ErrorAction SilentlyContinue
+        if (-not [string]::IsNullOrEmpty($existingSrc)) {
+            $oldAsserts = ([regex]::Matches($existingSrc, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+            $newAsserts = ([regex]::Matches($ProposedContent, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+            if ($oldAsserts -gt 0 -and $newAsserts -lt $oldAsserts) {
+                Exit-GuardDeny -Code "RED_LINE_2_TEST_ASSERTION_REMOVAL" -Reason "Overwrite of existing '$relPath' reduces test assertion count ($oldAsserts -> $newAsserts). Pre-existing tests are ground-truth invariants; consult Owner." -CliExitCode 5 -JsonMode $jsonMode
+            }
         }
     }
 }

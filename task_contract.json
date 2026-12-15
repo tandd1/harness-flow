@@ -33,14 +33,15 @@
     {
       "ac_id": "AC-BEHAVIOR-WT54",
       "description": "Execute Pure-Rust workspace tests & clippy parity for WT-54",
-      "evidence_path": "docs/reports/audit_findings_wt54.json",
+      "evidence_path": "docs/reports/ac_behavior_wt54.log",
       "evidence_sha256": null,
+      "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
   "branch_name": "feat/wt54-harness-v2-native-hooks-and-real-ac-gates",
-  "created_epoch_secs": 1797342279,
+  "created_epoch_secs": 1797343803,
   "forbidden_paths": [
     "bin/releases/**"
   ],
@@ -56,7 +57,7 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1797342279,
+    "epoch_secs": 1797343803,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
@@ -65,5 +66,10 @@
   "task_id": "WT-54",
   "work_package_id": "WT-54",
   "worktree": "wt54-harness-v2-native-hooks-and-real-ac-gates",
+  "worktree_binding": {
+    "base_commit_sha": "770b61865f7f23a06a2ca907857a6fc01a8a219b",
+    "branch_name": "feat/wt54-harness-v2-native-hooks-and-real-ac-gates",
+    "worktree_root": "D:/harness-flow/.worktrees/wt54-harness-v2-native-hooks-and-real-ac-gates"
+  },
   "wt_kind": "feature"
 }
