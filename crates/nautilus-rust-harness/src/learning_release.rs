@@ -1453,9 +1453,21 @@ pub fn execute_build_release_binary(
     })?;
     let expected_bin_fnv1a64 = compute_fnv1a64_hex(&src_bin_bytes);
 
+    let binary_name = built_exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "[BUILD_FAILED] Cargo-reported artifact has invalid filename: {}",
+                built_exe.display()
+            )
+        })?
+        .to_string();
+
     let vault_release_dir = config.repo.releases_dir().join(&release_id);
     fs::create_dir_all(&vault_release_dir)?;
-    let target_vault_exe = vault_release_dir.join("nautilus-rust-harness.exe");
+    let target_vault_exe = vault_release_dir.join(&binary_name);
 
     fs::copy(&built_exe, &target_vault_exe)?;
 
@@ -1495,7 +1507,7 @@ pub fn execute_build_release_binary(
 
     let manifest = RustBinaryReleaseManifest {
         release_id: release_id.clone(),
-        binary_name: "nautilus-rust-harness.exe".to_string(),
+        binary_name: binary_name.clone(),
         binary_size_bytes: bin_size,
         binary_fnv1a64: binary_fnv1a64.clone(),
         source_code_fnv1a64: source_code_fnv1a64.clone(),
@@ -1511,7 +1523,7 @@ pub fn execute_build_release_binary(
     )?;
     fs::write(
         vault_release_dir.join("runtime_manifest.fnv1a64"),
-        format!("{binary_fnv1a64}  nautilus-rust-harness.exe\n"),
+        format!("{binary_fnv1a64}  {binary_name}\n"),
     )?;
 
     if let Some(reg_parent) = global_reg_path.parent() {
