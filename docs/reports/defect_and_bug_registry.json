@@ -403,5 +403,14 @@
     "root_cause": "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
     "fix_applied": "PENDING_FIX",
     "lesson_candidate": "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-50",
+    "failure_signature_hash": "636592291aea995e",
+    "attempt_count": 1,
+    "symptom": "Initial --prepare-wt WT-50 ran prior to SPEC_WT50 target_files and 9 historical Markdown links pointed to deleted Python scripts",
+    "root_cause": "SPEC_WT50 did not exist on main before --prepare-wt; legacy docs SPEC_02/SPEC_03/PLAN_14 had file:/// links to tools/harness and scripts/guards",
+    "fix_applied": "Re-provisioned contract via --prepare-wt --force-contract from SPEC_WT50 YAML target_files and converted 9 historical dead file:/// links to inline code spans; --sync --verify passed with 0 broken links",
+    "lesson_candidate": "Always write SPEC YAML target_files before --prepare-wt and run --sync --verify right after deleting retired scripts"
   }
 ]
