@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 427,
+  "elapsed_ms": 411,
   "rust_files_scanned": 16,
-  "public_symbols_indexed": 357,
+  "public_symbols_indexed": 358,
   "config_files_count": 1,
   "sql_files_count": 5,
   "markdown_links_verified": 237,
@@ -158,12 +158,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2237,
-      "executable_code_lines": 1940,
-      "safety_guard_count": 58,
+      "total_lines": 2553,
+      "executable_code_lines": 2233,
+      "safety_guard_count": 62,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
-      "test_assertion_count": 43,
+      "test_assertion_count": 56,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -376,56 +376,63 @@
         {
           "kind": "fn",
           "name": "collect_required_c3_diff_paths",
-          "line": 491,
+          "line": 536,
           "doc_summary": "Collects the sorted list of `.rs`/`.sql`/`.json`/`.toml` files (outside `docs/`) changed up to `reviewed_head_sha`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_reviewer_attestation_receipt_v2",
-          "line": 547,
+          "line": 592,
           "doc_summary": "Validates a `ReviewerAttestationReceiptV2` against all 6 fail-closed security & coverage invariants (`SPEC_WT55` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_reviewer_attestation_gate_with_vault_root",
-          "line": 859,
+          "line": 904,
           "doc_summary": "Hardened independent C3 Reviewer attestation gate (`SPEC_WT55` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_clean_c3_context_bundle",
-          "line": 1054,
+          "line": 1099,
           "doc_summary": "Builds a Clean Context Bundle (`<= 120 KB`, `0` bytes from Maker `transcript.jsonl`) for isolated C3 evaluation (`SPEC_WT55` R1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_c3_json_from_provider_output",
-          "line": 1229,
+          "line": 1311,
           "doc_summary": "Extracts and strictly parses `C3RawEvaluationOutput` from direct JSON, CLI wrapper JSON (`result`/`response`), or fenced JSON output.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "append_c3_round_record",
-          "line": 1390,
+          "line": 1472,
           "doc_summary": "Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "update_last_verify_receipt_c3_status",
-          "line": 1432,
+          "line": 1514,
           "doc_summary": "Updates `.harness/last_verify_receipt.json` setting `c3_verified` for `current_tree_digest` without forging `overall_verdict` (`G8`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "resolve_fresh_reviewer_session_id",
+          "line": 1560,
+          "doc_summary": "Resolves the reviewer session ID from provider JSON output and fails closed with `[C3_NOT_FRESH_CONTEXT]`",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "execute_c3_adversarial_review",
-          "line": 1477,
+          "line": 1600,
           "doc_summary": "Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,",
           "is_associated_item": false
         }
@@ -434,7 +441,8 @@
         "test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
         "test_wt55_extract_c3_json_from_cli_envelopes_and_fenced_blocks",
         "test_wt55_pre_tool_guard_root_contract_and_c3_harness_tamper_locks",
-        "test_wt55_legacy_v1_readonly_closed_vs_active_wt_fail_closed"
+        "test_wt55_legacy_v1_readonly_closed_vs_active_wt_fail_closed",
+        "test_wt55_negative_main_root_fallback_rubric_verdict_session_and_bundle_budget"
       ]
     },
     {
@@ -1415,8 +1423,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2892,
-      "executable_code_lines": 2651,
+      "total_lines": 2912,
+      "executable_code_lines": 2671,
       "safety_guard_count": 48,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",

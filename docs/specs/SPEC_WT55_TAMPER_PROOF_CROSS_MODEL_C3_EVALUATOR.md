@@ -42,7 +42,7 @@ target_files:
   - **G6 (Windows 32 KB `CreateProcess` Limit)**: Toàn bộ prompt + Clean Context Bundle PHẢI truyền cho subprocess provider qua **piped `stdin`** (cấm truyền qua CLI argument), có 2 luồng nền đọc `stdout`/`stderr` chống pipe deadlock và timeout cứng `180s`:
     - `claude`: `claude -p --output-format json --permission-mode plan`
     - `codex`: `codex exec -s read-only -`
-    - `agy-pro`: `agy -p --mode plan --output-format json --model pro`
+    - `agy-pro`: `agy --mode plan --output-format json -p "..."` (đọc Clean Context Bundle đã khóa tamper tại `.harness/c3_bundle_<wt_slug>.md`, tùy chọn `HARNESS_C3_AGY_MODEL`)
   - Khi `--provider auto`:
     - **IF** Maker là họ Gemini/Antigravity $\to$ ưu tiên `claude` $\to$ `codex` $\to$ fallback `agy-pro`.
     - **IF** Maker là họ Claude $\to$ ưu tiên `codex` $\to$ `agy-pro`.

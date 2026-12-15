@@ -228,7 +228,7 @@ pub enum C3Provider {
     Claude,
     /// OpenAI Codex CLI (`codex exec -s read-only -`).
     Codex,
-    /// Antigravity CLI fresh-context pro (`agy -p --mode plan --output-format json --model pro`).
+    /// Antigravity CLI fresh-context plan mode (`agy --mode plan --output-format json -p "..."` reading tamper-locked `.harness/c3_bundle_<wt_slug>.md`, optional `HARNESS_C3_AGY_MODEL`).
     AgyPro,
 }
 
@@ -485,6 +485,51 @@ fn resolve_diff_base_for_commit(git_dir: &Path, target_sha: &str) -> Option<Stri
         }
     }
     None
+}
+
+fn is_reviewable_bundle_diff_path(rel_path: &str) -> bool {
+    let norm = rel_path.trim().replace('\\', "/");
+    let norm = norm.trim_start_matches("./");
+    if norm.is_empty()
+        || norm.starts_with(".harness/")
+        || norm.starts_with(".cloud-harness/")
+        || norm.starts_with("graphify-out/")
+        || norm.starts_with(".codegraph/")
+        || norm.to_ascii_lowercase().contains("transcript.jsonl")
+    {
+        return false;
+    }
+    true
+}
+
+fn collect_all_reviewable_diff_paths(
+    git_dir: &Path,
+    reviewed_head_sha: &str,
+) -> Result<Vec<String>> {
+    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha) {
+        let range = format!("{base}...{reviewed_head_sha}");
+        run_git_text(git_dir, &["diff", "--name-only", &range])?
+    } else {
+        run_git_text(
+            git_dir,
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--name-only",
+                "-r",
+                "--root",
+                reviewed_head_sha,
+            ],
+        )?
+    };
+    let mut set = BTreeSet::new();
+    for line in raw.lines() {
+        let norm = line.trim().replace('\\', "/");
+        if is_reviewable_bundle_diff_path(&norm) {
+            set.insert(norm);
+        }
+    }
+    Ok(set.into_iter().collect())
 }
 
 /// Collects the sorted list of `.rs`/`.sql`/`.json`/`.toml` files (outside `docs/`) changed up to `reviewed_head_sha`.
@@ -1066,18 +1111,40 @@ pub fn build_clean_c3_context_bundle(
 
     let required_diff_paths = collect_required_c3_diff_paths(wt_dir, &head_sha)
         .context("Failed collecting required diff paths for Clean Context Bundle")?;
+    let mut priority_paths = collect_all_reviewable_diff_paths(wt_dir, &head_sha)
+        .context("Failed collecting all reviewable diff paths for Clean Context Bundle")?;
+    // Priority: non-test .rs > tests/*.rs > .sql > .json/.toml > .ps1/.sh/.yml/.yaml/other non-docs > docs/
+    priority_paths.sort_by_key(|p| {
+        let lower = p.to_ascii_lowercase();
+        let rank = if lower.starts_with("docs/") {
+            5u8
+        } else if lower.ends_with(".rs") && !lower.contains("/tests/") {
+            0u8
+        } else if lower.ends_with(".rs") {
+            1u8
+        } else if lower.ends_with(".sql") {
+            2u8
+        } else if lower.ends_with(".json") || lower.ends_with(".toml") {
+            3u8
+        } else {
+            4u8
+        };
+        (rank, p.clone())
+    });
 
-    let mut sections: Vec<(String, String)> = Vec::new();
-    sections.push((
+    // Reserve fixed context sections FIRST so a large single-file diff can NEVER evict SPEC, contract, SSOT, or machine reports
+    let mut fixed_sections: Vec<(String, String)> = Vec::new();
+    fixed_sections.push((
         "ADVERSARIAL_PROMPT".to_string(),
         load_c3_prompt_template(wt_dir),
     ));
 
-    // 1. SPEC + task_contract.json
+    // 1. SPEC + task_contract.json (bounded so diff retains >= 70 KB)
     if let Some(spec_path) = find_spec_file_for_wt(wt_dir, wt_id)
         && let Ok(spec_text) = fs::read_to_string(&spec_path)
     {
-        sections.push((
+        let (slice, _) = truncate_utf8_to_bytes(&spec_text, 12 * 1024);
+        fixed_sections.push((
             format!(
                 "SPEC ({})",
                 spec_path
@@ -1085,57 +1152,19 @@ pub fn build_clean_c3_context_bundle(
                     .and_then(|n| n.to_str())
                     .unwrap_or("SPEC.md")
             ),
-            spec_text,
+            slice.to_string(),
         ));
     }
     let contract_path = wt_dir.join("task_contract.json");
     if contract_path.is_file()
         && let Ok(contract_text) = fs::read_to_string(&contract_path)
     {
-        sections.push((
+        let (slice, _) = truncate_utf8_to_bytes(&contract_text, 6 * 1024);
+        fixed_sections.push((
             "TASK_CONTRACT (task_contract.json)".to_string(),
-            contract_text,
+            slice.to_string(),
         ));
     }
-
-    // 2. Prioritized Git Diff (.rs > .sql > .json/.toml > other)
-    let mut priority_paths = required_diff_paths.clone();
-    priority_paths.sort_by_key(|p| {
-        let lower = p.to_ascii_lowercase();
-        let rank = if lower.ends_with(".rs") {
-            0u8
-        } else if lower.ends_with(".sql") {
-            1u8
-        } else if lower.ends_with(".json") || lower.ends_with(".toml") {
-            2u8
-        } else {
-            3u8
-        };
-        (rank, p.clone())
-    });
-
-    let mut diff_text = String::new();
-    if let Some(ref base) = base_ref {
-        let range = format!("{base}...{head_sha}");
-        if !priority_paths.is_empty() {
-            for rel in &priority_paths {
-                if let Ok(chunk) = run_git_text(wt_dir, &["diff", &range, "--", rel])
-                    && !chunk.trim().is_empty()
-                {
-                    diff_text.push_str(&chunk);
-                    diff_text.push('\n');
-                }
-            }
-        } else if let Ok(full_diff) = run_git_text(wt_dir, &["diff", &range]) {
-            diff_text = full_diff;
-        }
-    } else if let Ok(show_diff) = run_git_text(wt_dir, &["show", "--format=", &head_sha]) {
-        diff_text = show_diff;
-    }
-    sections.push((
-        format!("GIT_DIFF (required_paths={})", required_diff_paths.len()),
-        diff_text,
-    ));
 
     // 3. Directly relevant SSOT files present in repo (never touches any transcript.jsonl!)
     let mut ssot_candidates: Vec<PathBuf> = vec![
@@ -1167,13 +1196,14 @@ pub fn build_clean_c3_context_bundle(
                 .to_string_lossy()
                 .replace('\\', "/");
             ssot_block.push_str(&format!("--- SSOT: {rel} ---\n"));
-            let (slice, _) = truncate_utf8_to_bytes(&text, 8 * 1024);
+            let (slice, _) = truncate_utf8_to_bytes(&text, 4 * 1024);
             ssot_block.push_str(slice);
             ssot_block.push('\n');
         }
     }
     if !ssot_block.trim().is_empty() {
-        sections.push(("SSOT_CONTEXT".to_string(), ssot_block));
+        let (slice, _) = truncate_utf8_to_bytes(&ssot_block, 10 * 1024);
+        fixed_sections.push(("SSOT_CONTEXT".to_string(), slice.to_string()));
     }
 
     // 4. Existing Layer 1-4 audit / mutation reports (if present)
@@ -1185,18 +1215,17 @@ pub fn build_clean_c3_context_bundle(
         if p.is_file()
             && let Ok(text) = fs::read_to_string(&p)
         {
-            let (slice, _) = truncate_utf8_to_bytes(&text, 6 * 1024);
-            sections.push((format!("MACHINE_REPORT ({report_name})"), slice.to_string()));
+            let (slice, _) = truncate_utf8_to_bytes(&text, 4 * 1024);
+            fixed_sections.push((format!("MACHINE_REPORT ({report_name})"), slice.to_string()));
         }
     }
 
-    // Assemble payload strictly within `<= C3_CLEAN_BUNDLE_MAX_BYTES` (`120 KB`)
+    let footer_reserve = 320usize;
+    let hard_cap = C3_CLEAN_BUNDLE_MAX_BYTES.saturating_sub(footer_reserve);
     let mut payload = String::new();
     let mut truncated = false;
-    let footer_reserve = 256usize;
-    let hard_cap = C3_CLEAN_BUNDLE_MAX_BYTES.saturating_sub(footer_reserve);
 
-    for (title, body) in sections {
+    for (title, body) in fixed_sections {
         let header = format!("\n\n=== {title} ===\n");
         if payload.len().saturating_add(header.len()) >= hard_cap {
             truncated = true;
@@ -1211,9 +1240,62 @@ pub fn build_clean_c3_context_bundle(
             break;
         }
     }
+
+    // 2. Fair per-file budgeted Git Diff across ALL reviewable changed files (including .ps1, templates, tests, configs)
+    let diff_header = format!(
+        "\n\n=== GIT_DIFF (required_paths={}, total_reviewable_paths={}) ===\n",
+        required_diff_paths.len(),
+        priority_paths.len()
+    );
+    if payload.len().saturating_add(diff_header.len()) < hard_cap {
+        payload.push_str(&diff_header);
+        let diff_paths_to_emit: Vec<String> = priority_paths
+            .iter()
+            .filter(|p| {
+                !p.starts_with("docs/reports/")
+                    && !p.starts_with("docs/architecture/living_atlas_status.json")
+            })
+            .cloned()
+            .collect();
+        let total_files = diff_paths_to_emit.len().max(1);
+        for (idx, rel) in diff_paths_to_emit.iter().enumerate() {
+            let remaining_budget = hard_cap.saturating_sub(payload.len());
+            if remaining_budget < 256 {
+                truncated = true;
+                break;
+            }
+            let remaining_files = total_files.saturating_sub(idx).max(1);
+            let fair_cap = (remaining_budget / remaining_files).max(1024);
+            let chunk = if let Some(ref base) = base_ref {
+                let range = format!("{base}...{head_sha}");
+                run_git_text(wt_dir, &["diff", &range, "--", rel])
+                    .with_context(|| format!("Failed generating git diff for `{rel}`"))?
+            } else {
+                run_git_text(wt_dir, &["show", "--format=", &head_sha, "--", rel])
+                    .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
+            };
+            if chunk.trim().is_empty() {
+                continue;
+            }
+            let max_for_file = fair_cap.min(remaining_budget);
+            let (slice, file_cut) = truncate_utf8_to_bytes(&chunk, max_for_file.saturating_sub(96));
+            payload.push_str(slice);
+            if file_cut {
+                truncated = true;
+                payload.push_str(&format!(
+                    "\n[FILE_DIFF_TRUNCATED: `{rel}` exceeded fair per-file cap ({max_for_file}B) within 120KB bundle]\n"
+                ));
+            } else {
+                payload.push('\n');
+            }
+        }
+    } else {
+        truncated = true;
+    }
+
     if truncated {
         payload.push_str(
-            "\n\n[BUNDLE_TRUNCATED_AT_120KB_CEILING: Diff exceeded Atomic Scope budget; review prioritized .rs > .sql > .json/.toml.]\n",
+            "\n\n[BUNDLE_TRUNCATED_AT_120KB_CEILING: Per-file budgeted diff prioritized non-test .rs > tests/*.rs > .sql > .json/.toml > .ps1/other.]\n",
         );
     }
 
@@ -1439,20 +1521,21 @@ pub fn update_last_verify_receipt_c3_status(
     fs::create_dir_all(&harness_dir)?;
     let receipt_path = harness_dir.join("last_verify_receipt.json");
 
-    // Preserve existing `overall_verdict` ONLY when `tree_digest` matches; never forge `ACCEPTED`!
-    let preserved_verdict = if receipt_path.is_file()
+    // Downgrade to `BLOCKED` immediately whenever `!c3_verified`; preserve matching `overall_verdict` ONLY when `c3_verified == true` (never forge `ACCEPTED`)
+    let preserved_verdict = if !c3_verified {
+        "BLOCKED".to_string()
+    } else if receipt_path.is_file()
         && let Ok(raw) = fs::read_to_string(&receipt_path)
         && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
         && val.get("tree_digest").and_then(|v| v.as_str()) == Some(current_tree_digest)
     {
         val.get("overall_verdict")
             .and_then(|v| v.as_str())
+            .filter(|v| !v.trim().is_empty())
             .unwrap_or("C3_VERIFIED_PENDING_AUDIT")
             .to_string()
-    } else if c3_verified {
-        "C3_VERIFIED_PENDING_AUDIT".to_string()
     } else {
-        "BLOCKED".to_string()
+        "C3_VERIFIED_PENDING_AUDIT".to_string()
     };
 
     let epoch_secs = SystemTime::now()
@@ -1470,6 +1553,46 @@ pub fn update_last_verify_receipt_c3_status(
     fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
     fs::rename(&tmp_path, &receipt_path)?;
     Ok(receipt_path)
+}
+
+/// Resolves the reviewer session ID from provider JSON output and fails closed with `[C3_NOT_FRESH_CONTEXT]`
+/// if the provider returned a session ID matching `maker_conversation_id` (zero silent collision masking).
+pub fn resolve_fresh_reviewer_session_id(
+    raw_stdout: &str,
+    provider: C3Provider,
+    maker_conversation_id: &str,
+    epoch_secs: u64,
+    transcript_sha256: &str,
+) -> Result<String> {
+    let maker_trimmed = maker_conversation_id.trim();
+    if let Some(provider_sid) = extract_provider_session_id(raw_stdout) {
+        if !maker_trimmed.is_empty() && provider_sid.eq_ignore_ascii_case(maker_trimmed) {
+            anyhow::bail!(
+                "🛑 [C3_NOT_FRESH_CONTEXT] Provider `{}` returned session_id `{provider_sid}` identical to maker_conversation_id `{maker_trimmed}`; refusing to mask session collision.",
+                provider.as_str()
+            );
+        }
+        return Ok(provider_sid);
+    }
+    let short_hash = &transcript_sha256[..transcript_sha256.len().min(12)];
+    Ok(format!(
+        "c3-{}-{}-{}-{}",
+        provider.as_str(),
+        epoch_secs,
+        std::process::id(),
+        short_hash
+    ))
+}
+
+fn resolve_provider_model_label(provider: C3Provider, default_label: &str) -> String {
+    match provider {
+        C3Provider::AgyPro => std::env::var("HARNESS_C3_AGY_MODEL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "agy-plan-default".to_string()),
+        C3Provider::Claude | C3Provider::Codex => default_label.to_string(),
+    }
 }
 
 /// Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,
@@ -1593,18 +1716,14 @@ pub fn execute_c3_adversarial_review(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    let short_hash = &transcript_sha256[..12];
-    let reviewer_session_id = extract_provider_session_id(&raw_stdout)
-        .filter(|id| !id.eq_ignore_ascii_case(options.maker_conversation_id.trim()))
-        .unwrap_or_else(|| {
-            format!(
-                "c3-{}-{}-{}-{}",
-                provider.as_str(),
-                epoch_secs,
-                std::process::id(),
-                short_hash
-            )
-        });
+    let reviewer_session_id = resolve_fresh_reviewer_session_id(
+        &raw_stdout,
+        provider,
+        &options.maker_conversation_id,
+        epoch_secs,
+        &transcript_sha256,
+    )?;
+    let resolved_model_label = resolve_provider_model_label(provider, model_label);
 
     let mut receipt = ReviewerAttestationReceiptV2 {
         schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
@@ -1615,7 +1734,7 @@ pub fn execute_c3_adversarial_review(
         maker_model: options.maker_model.clone(),
         maker_conversation_id: options.maker_conversation_id.clone(),
         reviewer_role: "C3_ARBITER".to_string(),
-        reviewer_model: model_label.to_string(),
+        reviewer_model: resolved_model_label,
         reviewer_provider: provider.as_str().to_string(),
         reviewer_session_id,
         reviewer_transcript_sha256: transcript_sha256,
@@ -2228,6 +2347,203 @@ mod tests {
         )?;
         assert!(st_closed.contains("LEGACY_V1_CLOSED"), "got {st_closed}");
         assert!(errs_closed.is_empty());
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt55_negative_main_root_fallback_rubric_verdict_session_and_bundle_budget() -> Result<()>
+    {
+        let root = unique_tmp("neg_invariants");
+        let main_repo = root.join("main_repo");
+        let wt_repo = main_repo.join(".worktrees").join("wt99-neg");
+        let vault = root.join("vault");
+        fs::create_dir_all(main_repo.join("docs/reports"))?;
+        fs::create_dir_all(&vault)?;
+        fs::write(
+            vault.join(".vault.key"),
+            "wt55-negative-invariants-test-key-32bytes!",
+        )?;
+        git_ok(&main_repo, &["init", "-b", "main"]);
+        git_ok(&main_repo, &["config", "user.email", "wt55@local.test"]);
+        git_ok(&main_repo, &["config", "user.name", "WT55 Tester"]);
+        fs::write(main_repo.join("README.md"), "# base\n")?;
+        git_ok(&main_repo, &["add", "."]);
+        git_ok(&main_repo, &["commit", "-m", "base"]);
+
+        git_ok(
+            &main_repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/wt99-neg",
+                ".worktrees/wt99-neg",
+                "main",
+            ],
+        );
+        fs::create_dir_all(wt_repo.join("src"))?;
+        fs::create_dir_all(wt_repo.join(".agents/hooks"))?;
+        fs::create_dir_all(wt_repo.join("docs/reports"))?;
+        fs::create_dir_all(wt_repo.join("configs/gates"))?;
+        // Large first .rs file (>130KB) + small second .rs file + .ps1 hook + SSOT file to verify fair per-file budgeting
+        let big_rs = format!("pub fn big() -> usize {{ {} }}\n", "1 + ".repeat(35_000));
+        fs::write(wt_repo.join("src/a_big.rs"), big_rs)?;
+        fs::write(
+            wt_repo.join("src/z_small.rs"),
+            "pub fn small_marker_wt55() -> u32 { 7 }\n",
+        )?;
+        fs::write(
+            wt_repo.join(".agents/hooks/pre_tool_guard.ps1"),
+            "# PS1_HOOK_DIFF_CANARY_WT55\nWrite-Host 'guard'\n",
+        )?;
+        fs::write(
+            wt_repo.join("configs/gates/harness_invariants.json"),
+            r#"{"ssot_canary":"SSOT_BUDGET_CANARY_WT55"}"#,
+        )?;
+        let contract = serde_json::json!({
+            "task_id": "WT-99",
+            "risk_lane": "high_risk",
+            "allowed_paths": ["src/**", ".agents/**", "configs/**", "docs/**"]
+        });
+        fs::write(
+            wt_repo.join("task_contract.json"),
+            serde_json::to_string_pretty(&contract)?,
+        )?;
+        git_ok(&wt_repo, &["add", "."]);
+        git_ok(
+            &wt_repo,
+            &[
+                "commit",
+                "-m",
+                "feat: multi-file diff with ps1 and large rs",
+            ],
+        );
+        let head_sha = git_ok(&wt_repo, &["rev-parse", "HEAD"]);
+        let tree_sha = git_ok(&wt_repo, &["rev-parse", "HEAD^{tree}"]);
+
+        // 1. main_root fallback removed: receipt planted ONLY in main_repo/docs/reports MUST NOT satisfy wt_repo!
+        let valid_for_main = make_signed_v2_receipt(
+            "WT-99",
+            &head_sha,
+            &tree_sha,
+            vec![
+                "configs/gates/harness_invariants.json".to_string(),
+                "src/a_big.rs".to_string(),
+                "src/z_small.rs".to_string(),
+                "task_contract.json".to_string(),
+            ],
+            &vault,
+        );
+        fs::write(
+            main_repo.join("docs/reports/reviewer_attestation_wt99.json"),
+            serde_json::to_string_pretty(&valid_for_main)?,
+        )?;
+        let mut errs_main_only = Vec::new();
+        let st_main_only = audit_reviewer_attestation_gate_with_vault_root(
+            &wt_repo,
+            "WT-99",
+            "wt99-neg",
+            &vault,
+            &mut errs_main_only,
+        )?;
+        assert_eq!(st_main_only, "MISSING_HIGH_RISK");
+        assert!(
+            errs_main_only
+                .iter()
+                .any(|e| e.contains("MISSING_REVIEWER_ATTESTATION"))
+        );
+
+        // 2. C3_RUBRIC_AXIS_FAILED: malformed citation lacking `:line` -> INVALID
+        let mut bad_cite = valid_for_main.clone();
+        bad_cite.rubric_checks.wiring_and_reachability.citations =
+            vec!["src/z_small.rs".to_string()];
+        sign_reviewer_attestation_v2(&mut bad_cite, &vault)?;
+        let wt_receipt_path = wt_repo.join("docs/reports/reviewer_attestation_wt99.json");
+        fs::write(&wt_receipt_path, serde_json::to_string_pretty(&bad_cite)?)?;
+        let mut errs_cite = Vec::new();
+        let st_cite = audit_reviewer_attestation_gate_with_vault_root(
+            &wt_repo,
+            "WT-99",
+            "wt99-neg",
+            &vault,
+            &mut errs_cite,
+        )?;
+        assert_eq!(st_cite, "INVALID");
+        assert!(
+            errs_cite
+                .iter()
+                .any(|e| e.contains("C3_RUBRIC_AXIS_FAILED"))
+        );
+
+        // 3. C3_VERDICT_REJECTED: Approved verdict with non-empty p0_p1_findings -> INVALID
+        let mut bad_verdict = valid_for_main.clone();
+        bad_verdict.p0_p1_findings.push(AdversarialFinding {
+            severity: "P1".to_string(),
+            file_line: "src/z_small.rs:1".to_string(),
+            axis: "wiring_and_reachability".to_string(),
+            summary: "Blocking defect".to_string(),
+            remediation: "Fix".to_string(),
+        });
+        sign_reviewer_attestation_v2(&mut bad_verdict, &vault)?;
+        fs::write(
+            &wt_receipt_path,
+            serde_json::to_string_pretty(&bad_verdict)?,
+        )?;
+        let mut errs_verd = Vec::new();
+        let st_verd = audit_reviewer_attestation_gate_with_vault_root(
+            &wt_repo,
+            "WT-99",
+            "wt99-neg",
+            &vault,
+            &mut errs_verd,
+        )?;
+        assert_eq!(st_verd, "INVALID");
+        assert!(errs_verd.iter().any(|e| e.contains("C3_VERDICT_REJECTED")));
+
+        // 4. Session-ID collision fails closed with [C3_NOT_FRESH_CONTEXT] (no silent synthesis)
+        let collided_stdout = r#"{"conversation_id":"maker-same-42","response":"{}"}"#;
+        let sess_err = resolve_fresh_reviewer_session_id(
+            collided_stdout,
+            C3Provider::AgyPro,
+            "maker-same-42",
+            1000,
+            &"a".repeat(64),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(sess_err.contains("C3_NOT_FRESH_CONTEXT"));
+
+        // 5. Per-file fair budgeting keeps z_small.rs, pre_tool_guard.ps1, and SSOT_CONTEXT visible despite 130KB a_big.rs
+        let bundle = build_clean_c3_context_bundle(&wt_repo, "WT-99", Some("main"))?;
+        assert!(bundle.payload.len() <= C3_CLEAN_BUNDLE_MAX_BYTES);
+        assert!(bundle.payload.contains("small_marker_wt55"));
+        assert!(bundle.payload.contains("PS1_HOOK_DIFF_CANARY_WT55"));
+        assert!(bundle.payload.contains("SSOT_BUDGET_CANARY_WT55"));
+
+        // 6. c3_verified=false MUST downgrade a prior ACCEPTED stop receipt to BLOCKED
+        let harness_dir = wt_repo.join(".harness");
+        fs::create_dir_all(&harness_dir)?;
+        fs::write(
+            harness_dir.join("last_verify_receipt.json"),
+            serde_json::json!({
+                "wt_id": "WT-99",
+                "tree_digest": tree_sha,
+                "overall_verdict": "ACCEPTED",
+                "c3_verified": true,
+                "issued_at_utc": "epoch:1"
+            })
+            .to_string(),
+        )?;
+        let updated_path =
+            update_last_verify_receipt_c3_status(&wt_repo, "WT-99", &tree_sha, false)?;
+        let updated_val: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&updated_path)?)?;
+        assert_eq!(updated_val["c3_verified"], false);
+        assert_eq!(updated_val["overall_verdict"], "BLOCKED");
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");

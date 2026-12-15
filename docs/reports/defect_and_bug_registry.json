@@ -443,7 +443,7 @@
   {
     "wt_id": "WT-55",
     "failure_signature_hash": "b5244b377b526753",
-    "attempt_count": 2,
+    "attempt_count": 3,
     "symptom": "Unspecified symptom",
     "root_cause": "Unspecified root cause",
     "fix_applied": "Pending fix",

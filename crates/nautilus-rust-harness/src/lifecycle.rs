@@ -1922,6 +1922,24 @@ pub fn try_handle_fast_cli_command(
             .find(|c| c.wt_id.eq_ignore_ascii_case(&wt_id))
             .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
             .unwrap_or_else(|| config.repo.repo_root.clone());
+        if wt_dir == config.repo.repo_root {
+            let local_contract = wt_dir.join("task_contract.json");
+            let contract_matches = fs::read_to_string(&local_contract)
+                .ok()
+                .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
+                .is_some_and(|v| {
+                    ["task_id", "work_package_id", "wt_id"]
+                        .iter()
+                        .filter_map(|k| v.get(*k).and_then(|x| x.as_str()))
+                        .any(|s| s.trim().eq_ignore_ascii_case(wt_id.trim()))
+                });
+            if !contract_matches {
+                anyhow::bail!(
+                    "🛑 [C3_WORKTREE_NOT_FOUND] Could not resolve a worktree directory matching `{wt_id}` (and `{}` lacks a matching task_contract.json).",
+                    wt_dir.display()
+                );
+            }
+        }
         let requested_provider =
             get_arg_value(args, "--provider").unwrap_or_else(|| "auto".to_string());
         let maker_model = get_arg_value(args, "--maker-model")
@@ -1963,7 +1981,9 @@ pub fn try_handle_fast_cli_command(
         if let Err((_, ref val_err)) = validation {
             eprintln!("🛑 [C3_RECEIPT_VALIDATION_FAIL] {val_err}");
         }
-        if let Ok((tree_digest, _)) = compute_working_tree_digest(&wt_dir) {
+        if opts.output_override.is_none()
+            && let Ok((tree_digest, _)) = compute_working_tree_digest(&wt_dir)
+        {
             let receipt_is_ignored = Command::new("git")
                 .current_dir(&wt_dir)
                 .args(["check-ignore", "-q", ".harness/last_verify_receipt.json"])
