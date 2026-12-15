@@ -1119,12 +1119,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1830,
-    "executable_code_lines": 1662,
-    "safety_guard_count": 29,
+    "total_lines": 2775,
+    "executable_code_lines": 2536,
+    "safety_guard_count": 45,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-    "test_assertion_count": 6,
+    "test_assertion_count": 37,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1133,98 +1133,129 @@
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "(Pure-Rust)",
       "@q1_owner": "Canonical single-path Harness lifecycle engine unifying --prepare-wt, --close-prepare, --owner-sign, --cicd-verify, --complete-seal, --pipeline, and --reconcile-main",
-      "@q2_coupling": "Upstream(main.rs CLI dispatcher) -> Downstream(domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, learning_release.rs)",
-      "@q3_bounds": "Clean non-main worktree with HEAD != main required before all sign/audit/CI/seal gates; cryptographic Ed25519 re-verification over HEAD^{tree} enforced at seal time; zero shadow worktree state JSON",
+      "@q2_coupling": "Upstream(main.rs CLI dispatcher) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, semantic_gates.rs, universal_gates.rs, learning_release.rs)",
+      "@q3_bounds": "Clean non-main worktree with HEAD != main required before all sign/audit/CI/seal gates; Ambiguity-Zero EARS preflight lock deletes/withholds receipt on fail; --stop-gate < 300ms; cryptographic Ed25519 re-verification over HEAD^{tree} enforced at seal time; zero shadow worktree state JSON",
       "@q4_test": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction"
     },
     "symbols": [
       {
         "kind": "const",
         "name": "EXIT_AWAITING_OWNER_INPUT",
-        "line": 57,
+        "line": 58,
         "doc_summary": "Canonical exit code signalling interactive halt awaiting Owner decision (`EXIT_AWAITING_OWNER_INPUT`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "matches_allowed_prefix",
-        "line": 60,
+        "line": 61,
         "doc_summary": "Matches a repository-relative path against a comma-delimited `allowed_crate_prefix` pattern.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_real_closure_metrics",
-        "line": 81,
+        "line": 82,
         "doc_summary": "Computes the real count of Tier-3 verified Rust files within a card's `allowed_crate_prefix`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_prepare_wt",
-        "line": 121,
+        "line": 122,
         "doc_summary": "Stage 1: Provisions the isolated worktree card, `task_contract.json`, `TRACE_WT*.md`, and injects JIT lessons.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "audit_spec_ambiguity_zero_ears",
+        "line": 318,
+        "doc_summary": "Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "compute_working_tree_digest",
+        "line": 433,
+        "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "write_last_verify_receipt",
+        "line": 505,
+        "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "evaluate_stop_gate_json",
+        "line": 533,
+        "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "run_preflight_wt",
-        "line": 315,
-        "doc_summary": "Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic 6-point Pre-Flight checklist before `G-4 IMPLEMENT` (`R1`).",
+        "line": 692,
+        "doc_summary": "Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic Pre-Flight + Ambiguity-Zero EARS checklist before `G-4 IMPLEMENT` (`R1`, `WT-54` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pre_sign_audit",
-        "line": 555,
+        "line": 966,
         "doc_summary": "Stage 2 (Canonical Pass 1): Single Pre-Sign Audit path shared identically by `--close-prepare` AND `--pipeline` Pass 1.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_owner_sign",
-        "line": 774,
+        "line": 1268,
         "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_post_sign_ci",
-        "line": 834,
+        "line": 1328,
         "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_complete_seal",
-        "line": 879,
+        "line": 1373,
         "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pipeline",
-        "line": 1082,
+        "line": 1576,
         "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reconcile_merged_cards_on_main",
-        "line": 1128,
+        "line": 1622,
         "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_fast_cli_command",
-        "line": 1167,
+        "line": 1661,
         "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
-      "test_lifecycle_prefix_matching_and_metrics_extraction"
+      "test_lifecycle_prefix_matching_and_metrics_extraction",
+      "test_wt54_ac03_ears_ambiguity_zero_lock_blocks_unresolved_markers",
+      "test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop",
+      "test_wt54_ac02_native_hooks_schema_and_powershell_guards"
     ]
   },
   {
@@ -1271,9 +1302,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2385,
-    "executable_code_lines": 2189,
-    "safety_guard_count": 37,
+    "total_lines": 2692,
+    "executable_code_lines": 2475,
+    "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
     "test_assertion_count": 23,
@@ -1285,8 +1316,8 @@
       "@pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "@python_origin": "(Pure-Rust)",
       "@q1_owner": "Single-authority StateStore (Postgres :5442 or FileOnly), unified PgExecutor, SQL upsert builders, worktree card provisioning, and Markdown/JSON exporters",
-      "@q2_coupling": "Upstream(lifecycle.rs, runtime_gates.rs, quality_audit.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, universal_gates.rs, PostgreSQL :5442)",
-      "@q3_bounds": "Zero shadow state JSON inside .worktrees/*; fail-closed error propagation on DB/stdin writes; composite (project_id, wt_id) isolation; JSONB proof parity",
+      "@q2_coupling": "Upstream(lifecycle.rs, runtime_gates.rs, quality_audit.rs, learning_release.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, semantic_gates.rs, universal_gates.rs, PostgreSQL :5442)",
+      "@q3_bounds": "Zero shadow state JSON inside .worktrees/*; fail-closed error propagation on DB/stdin writes; composite (project_id, wt_id) isolation; JSONB proof parity; auto-provisioned worktree_binding in task_contract.json",
       "@q4_test": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence"
     },
     "symbols": [
@@ -1552,43 +1583,85 @@
       {
         "kind": "fn",
         "name": "discover_and_create_worktree_card",
-        "line": 1882,
+        "line": 1913,
         "doc_summary": "Discovers or constructs a new `WorktreeHarnessCardState` for an unregistered `wt_id`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "ensure_or_create_trace_template",
-        "line": 2006,
+        "line": 2037,
         "doc_summary": "Ensures a 6-section DO-178C `docs/traces/TRACE_WT<X>.md` template exists in the target worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_export_ledger_query_sql",
-        "line": 2091,
+        "line": 2122,
         "doc_summary": "Builds the canonical SQL query for exporting active (`VALID`) lessons to a Markdown ledger.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_load_defect_registry",
-        "line": 2100,
+        "line": 2131,
         "doc_summary": "Fail-closed loader for `docs/reports/defect_and_bug_registry.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_defect_registry",
-        "line": 2115,
+        "line": 2146,
         "doc_summary": "Loads `docs/reports/defect_and_bug_registry.json` from `repo_root` (returns empty vec if absent; warns on corrupt JSON).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "save_defect_registry",
-        "line": 2126,
+        "line": 2157,
         "doc_summary": "Persists `docs/reports/defect_and_bug_registry.json` under `repo_root`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "WorktreeBinding",
+        "line": 2170,
+        "doc_summary": "Machine-checked worktree binding auto-provisioned in `task_contract.json` (`WT-54` R4).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "CommandTimeoutResult",
+        "line": 2181,
+        "doc_summary": "Structured output of a bounded subprocess command executed for a behavioral AC (`WT-54` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "validate_safe_relative_evidence_path",
+        "line": 2193,
+        "doc_summary": "Validates a repository-relative AC `evidence_path` against path traversal and rooted/drive escapes (`WT-54` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "run_command_with_timeout",
+        "line": 2297,
+        "doc_summary": "Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "execute_behavioral_ac_to_evidence",
+        "line": 2370,
+        "doc_summary": "Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "validate_worktree_binding",
+        "line": 2400,
+        "doc_summary": "Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.",
         "is_associated_item": false
       }
     ],
@@ -1601,12 +1674,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2977,
-    "executable_code_lines": 2664,
-    "safety_guard_count": 50,
+    "total_lines": 3247,
+    "executable_code_lines": 2906,
+    "safety_guard_count": 59,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
-    "test_assertion_count": 67,
+    "test_assertion_count": 80,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1615,8 +1688,8 @@
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "(Pure-Rust)",
       "@q1_owner": "Five-layer quality audit engine, C3 reviewer commit-binding gate, cognitive watchdog, code hygiene scanner, execution contract verifier, and defect registry sync",
-      "@q2_coupling": "Upstream(lifecycle.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, universal_gates.rs, vault_crypto.rs)",
-      "@q3_bounds": "Zero unwrap/expect/panic/let_underscore; C3 reviewer head binding allows at most 1 attestation-only commit; C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes",
+      "@q2_coupling": "Upstream(lifecycle.rs, doct_scanner.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, semantic_gates.rs, learning_release.rs, universal_gates.rs, vault_crypto.rs)",
+      "@q3_bounds": "Zero unwrap/expect/panic/let_underscore; C3 reviewer head binding allows at most 1 attestation-only commit; C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes; AC command timeout 120s with 2-thread pipe drain & shell metachar/path-traversal fail-closed; empty allowed_paths -> BLOCKED",
       "@q4_test": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution"
     },
     "symbols": [
@@ -1685,120 +1758,148 @@
       },
       {
         "kind": "struct",
+        "name": "QualityAuditOutcome",
+        "line": 407,
+        "doc_summary": "Structured verdict returned by `execute_quality_audit_detailed` for Stop Gate receipt emission.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
         "name": "ExecutionContract",
-        "line": 396,
+        "line": 415,
         "doc_summary": "Hardened execution contract binding a work package to allowed files, ACs, and terminal state.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "VALID_EXECUTION_CONTRACT_TERMINAL_STATES",
-        "line": 423,
+        "line": 442,
         "doc_summary": "The 4 standard, immutable terminal states for Execution Contracts (NRH-1.3.1).",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "DefectAuditScope",
-        "line": 443,
+        "line": 462,
         "doc_summary": "Scope discriminator separating Quality Audit findings from Lifecycle Gate findings in the defect registry.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_candidate_diff_and_halt_gates",
-        "line": 472,
+        "line": 491,
         "doc_summary": "Interactive Halt Gate: verifies that working tree modifications do NOT violate Red Line 1 (scope) or Red Line 2 (test mutation).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "read_transcript_tail",
-        "line": 700,
+        "line": 709,
         "doc_summary": "Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_watchdog_token_metrics",
-        "line": 723,
+        "line": 732,
         "doc_summary": "Extracts `(peak_input_tokens, latest_input_tokens, latest_cache_read_tokens, total_output_tokens, latest_model)` from transcript JSONL lines, resetting window counters after `/compact`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_watchdog_check",
-        "line": 822,
+        "line": 831,
         "doc_summary": "Executes `--watchdog-check <WT-X>`: scans bounded tail of `transcript.jsonl`, assesses cognitive contamination `C_h`, and emits `SettledStateCard` / `AerrCheckpoint`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_code_hygiene_and_safety_boundaries",
-        "line": 1167,
+        "line": 1176,
         "doc_summary": "Audits code hygiene: Anti-Cheat (vacuous tests), Unslop (naked unwrap), GAP-08, destructive commands, and secrets.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_observability_telemetry",
-        "line": 1285,
+        "line": 1294,
         "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_trace_file",
-        "line": 1323,
+        "line": 1332,
         "doc_summary": "Audits `docs/traces/TRACE_WT<X>.md` for all 6 mandatory DO-178C sections and accountability footer keywords.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_worktree_maturity_and_trace",
-        "line": 1372,
+        "line": 1381,
         "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_audit_defects_to_registry",
-        "line": 1404,
+        "line": 1413,
         "doc_summary": "Auto-records failing quality/lifecycle gates into `defect_and_bug_registry.json` (`PENDING_FIX`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_wt_defect_lines",
-        "line": 1515,
+        "line": 1524,
         "doc_summary": "Prints formatted per-Worktree defect summary lines to stdout.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "validate_candidate_allowed_paths",
+        "line": 1549,
+        "doc_summary": "Validates candidate modified files against `task_contract.json.allowed_paths` (fail-closed on empty `allowed_paths`, symmetric with `universal_gates.rs:990`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "audit_execution_contract_and_evidence_executing",
+        "line": 1580,
+        "doc_summary": "Audits execution contract and physical AC evidence, optionally executing behavioral AC commands (`WT-54` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "execute_quality_audit",
-        "line": 1801,
+        "line": 1890,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_options",
-        "line": 1806,
+        "line": 1895,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_scope",
-        "line": 1815,
+        "line": 1904,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "execute_quality_audit_detailed",
+        "line": 1920,
+        "doc_summary": "Executes the 5-Layer Quality Audit and returns the full `QualityAuditOutcome` (terminal verdict + `HEAD^{tree}` OID) for Stop Gate receipt emission (`WT-54` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2333,
+        "line": 2464,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -1817,7 +1918,8 @@
       "test_watchdog_token_metrics_and_tail_reader",
       "test_trace_audit_and_candidate_diff_halt_gates",
       "test_ratcheted_legacy_degraded_waiver_prevents_unverified_escalation",
-      "test_wt48_allowed_path_boundary_rejects_sibling_prefix_collision"
+      "test_wt48_allowed_path_boundary_rejects_sibling_prefix_collision",
+      "test_wt54_ac04_real_behavioral_ac_runner_and_worktree_binding_and_empty_allowed"
     ]
   },
   {
@@ -2070,12 +2172,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3192,
-    "executable_code_lines": 2877,
-    "safety_guard_count": 20,
+    "total_lines": 3402,
+    "executable_code_lines": 3070,
+    "safety_guard_count": 21,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
-    "test_assertion_count": 56,
+    "test_assertion_count": 61,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [
       {
@@ -2145,8 +2247,8 @@
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "scripts/guards/anti_cheat_audit_guard.py, scripts/guards/anti_patchwork_diff_scanner.py, scripts/guards/ast_blast_radius_guard.py, harness/src/nautilus_harness_runtime/verifiers/execution_binding_verifier.py",
       "@q1_owner": "Động cơ kiểm toán phổ quát thuần Rust (0 Python): chẩn đoán 4 trạng thái, đối soát TRACE, Clippy JSON AST, Manifest bất biến repo, ma trận đa-binary và ExecutionBinding",
-      "@q2_coupling": "Upstream(crates/nautilus-rust-harness/src/main.rs) -> Downstream(Cargo.toml, git, cargo clippy/test, configs/gates/harness_invariants.json, reports/*/audit_findings.json)",
-      "@q3_bounds": "0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; 0 fallback sang WT khác",
+      "@q2_coupling": "Upstream(lifecycle.rs, quality_audit.rs, pg_store.rs, runtime_gates.rs, doct_scanner.rs, semantic_gates.rs, learning_release.rs) -> Downstream(config.rs, semantic_gates.rs, Cargo.toml, git, cargo fmt/clippy/test, configs/gates/harness_invariants.json, docs/reports/audit_findings_*.json)",
+      "@q3_bounds": "0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; allowed_paths rỗng -> BLOCKED; cargo fmt luôn chạy khi có Cargo.toml; 0 fallback sang WT khác",
       "@q4_test": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed"
     },
     "symbols": [
@@ -2307,77 +2409,84 @@
       {
         "kind": "fn",
         "name": "load_repo_invariant_manifest",
-        "line": 1060,
+        "line": 1073,
         "doc_summary": "Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_invariant_manifest",
-        "line": 1292,
+        "line": 1305,
         "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "discover_workspace_binaries",
-        "line": 1578,
+        "line": 1591,
         "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_multi_binary_impact_matrix",
-        "line": 1644,
+        "line": 1657,
         "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
+        "name": "audit_multi_binary_impact_matrix_with_cargo_check",
+        "line": 1673,
+        "doc_summary": "Checks multi-binary impact matrix AND executes real `cargo check --bin <name>` verification for each declared binary (`WT-54` R4).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "count_identifier_occurrences",
-        "line": 1716,
+        "line": 1817,
         "doc_summary": "Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "inspect_graph_index_freshness",
-        "line": 1739,
+        "line": 1840,
         "doc_summary": "Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_unwired_new_pub_symbols",
-        "line": 1892,
+        "line": 1993,
         "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_execution_binding",
-        "line": 1974,
+        "line": 2075,
         "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_workspace_test_threads",
-        "line": 2113,
+        "line": 2214,
         "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_test_args",
-        "line": 2134,
+        "line": 2235,
         "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_local_rust_verification_suite",
-        "line": 2150,
+        "line": 2251,
         "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`).",
         "is_associated_item": false
       }
@@ -2395,7 +2504,8 @@
       "test_branch_base_diff_catches_committed_changes_after_git_commit",
       "test_word_boundary_unwired_symbol_and_graph_freshness",
       "test_nrh_1_4_10_blast_radius_guard_impact_analysis_gate",
-      "test_midfile_cfg_test_helper_does_not_hide_production_code_below"
+      "test_midfile_cfg_test_helper_does_not_hide_production_code_below",
+      "test_wt54_ac04_empty_allowed_paths_blocked_and_nested_rustfmt_executed"
     ]
   },
   {

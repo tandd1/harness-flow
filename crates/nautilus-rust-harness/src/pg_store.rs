@@ -3,8 +3,8 @@
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Single-authority StateStore (Postgres :5442 or FileOnly), unified PgExecutor, SQL upsert builders, worktree card provisioning, and Markdown/JSON exporters
-//! @q2_coupling: Upstream(lifecycle.rs, runtime_gates.rs, quality_audit.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, universal_gates.rs, PostgreSQL :5442)
-//! @q3_bounds: Zero shadow state JSON inside .worktrees/*; fail-closed error propagation on DB/stdin writes; composite (project_id, wt_id) isolation; JSONB proof parity
+//! @q2_coupling: Upstream(lifecycle.rs, runtime_gates.rs, quality_audit.rs, learning_release.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, semantic_gates.rs, universal_gates.rs, PostgreSQL :5442)
+//! @q3_bounds: Zero shadow state JSON inside .worktrees/*; fail-closed error propagation on DB/stdin writes; composite (project_id, wt_id) isolation; JSONB proof parity; auto-provisioned worktree_binding in task_contract.json
 //! @q4_test: crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence
 
 use crate::config::{
@@ -1820,11 +1820,12 @@ pub fn provision_worktree_contract_and_git_dir(
             "description": format!("Execute Pure-Rust workspace tests & clippy parity for {wt_upper}"),
             "target_file": allowed_source_files.first().cloned().unwrap_or_else(|| "crates/".to_string()),
             "verification_command": "cargo test --workspace",
-            "evidence_path": format!("docs/reports/audit_findings_{wt_lower}.json"),
+            "expected_exit_code": 0,
+            "evidence_path": format!("docs/reports/ac_behavior_{wt_lower}.log"),
             "evidence_sha256": serde_json::Value::Null
         }));
     }
-    let discovered_bins = universal_gates::discover_workspace_binaries(&main_root);
+    let discovered_bins = universal_gates::discover_workspace_binaries(&target_contract_dir);
     let mut impacted_binaries_map = serde_json::Map::new();
     for (bin_name, _) in &discovered_bins {
         let default_note = if discovered_bins.len() == 1 && touches_code_or_config {
@@ -1835,6 +1836,31 @@ pub fn provision_worktree_contract_and_git_dir(
         impacted_binaries_map.insert(bin_name.clone(), serde_json::Value::String(default_note));
     }
 
+    let base_commit_sha = if target_contract_dir.join(".git").exists() {
+        let merge_base = Command::new("git")
+            .current_dir(&target_contract_dir)
+            .args(["merge-base", "HEAD", "main"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty());
+        merge_base
+            .or_else(|| {
+                Command::new("git")
+                    .current_dir(&target_contract_dir)
+                    .args(["rev-parse", "HEAD"])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or_else(|| "UNCOMMITTED_NON_GIT".to_string())
+    } else {
+        "UNCOMMITTED_NON_GIT".to_string()
+    };
+
     let contract_json = serde_json::json!({
         "schema_version": "1.0.0",
         "task_id": wt_upper,
@@ -1842,6 +1868,11 @@ pub fn provision_worktree_contract_and_git_dir(
         "wt_kind": "feature",
         "regression_or_parity_test": serde_json::Value::Null,
         "impacted_binaries": impacted_binaries_map,
+        "worktree_binding": {
+            "worktree_root": target_contract_dir.to_string_lossy().replace('\\', "/"),
+            "branch_name": card.branch_name,
+            "base_commit_sha": base_commit_sha
+        },
         "status": "PREPARED_AUTO_CONTRACT",
         "risk_lane": effective_risk_lane,
         "requires_independent_reviewer": requires_independent_reviewer,
@@ -2130,6 +2161,282 @@ pub fn save_defect_registry(repo_root: &Path, entries: &[DefectRegistryEntry]) -
         reports_dir.join("defect_and_bug_registry.json"),
         serde_json::to_string_pretty(entries)?,
     )?;
+    Ok(())
+}
+
+/// Machine-checked worktree binding auto-provisioned in `task_contract.json` (`WT-54` R4).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorktreeBinding {
+    /// Canonical forward-slash path to the worktree root directory.
+    pub worktree_root: String,
+    /// Git branch name bound to this worktree contract.
+    pub branch_name: String,
+    /// Base commit SHA (`merge-base HEAD main` or `HEAD`).
+    pub base_commit_sha: String,
+}
+
+/// Structured output of a bounded subprocess command executed for a behavioral AC (`WT-54` R3).
+#[derive(Debug, Clone)]
+pub struct CommandTimeoutResult {
+    /// Process exit code (`-1` when killed or terminated without status code).
+    pub exit_code: i32,
+    /// Captured UTF-8 stdout.
+    pub stdout: String,
+    /// Captured UTF-8 stderr.
+    pub stderr: String,
+    /// `true` if the process exceeded `timeout_secs` and was terminated.
+    pub timed_out: bool,
+}
+
+/// Validates a repository-relative AC `evidence_path` against path traversal and rooted/drive escapes (`WT-54` R3).
+pub fn validate_safe_relative_evidence_path(
+    evidence_path: &str,
+) -> std::result::Result<(), String> {
+    let trimmed = evidence_path.trim();
+    if trimmed.is_empty() {
+        return Err("evidence_path is empty".to_string());
+    }
+    if trimmed.contains('\0') {
+        return Err("evidence_path contains null byte".to_string());
+    }
+    if trimmed.contains(':') || trimmed.starts_with('/') || trimmed.starts_with('\\') {
+        return Err(format!(
+            "evidence_path `{trimmed}` must be repository-relative (rooted or drive-qualified path forbidden)"
+        ));
+    }
+    if trimmed.replace('\\', "/").split('/').any(|s| s == "..") {
+        return Err(format!(
+            "evidence_path `{trimmed}` contains forbidden parent traversal `..`"
+        ));
+    }
+    Ok(())
+}
+
+fn tokenize_safe_verification_command(
+    raw_command: &str,
+) -> std::result::Result<Vec<String>, String> {
+    let trimmed = raw_command.trim();
+    if trimmed.is_empty() {
+        return Err("verification_command is empty".to_string());
+    }
+    for forbidden in [";", "&", "|", ">", "<", "`", "$(", "\n", "\r"] {
+        if trimmed.contains(forbidden) {
+            return Err(format!(
+                "verification_command `{trimmed}` contains forbidden shell metacharacter `{forbidden}`"
+            ));
+        }
+    }
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_quote: Option<char> = None;
+    for ch in trimmed.chars() {
+        match in_quote {
+            Some(q) if ch == q => in_quote = None,
+            Some(_) => current.push(ch),
+            None if ch == '"' || ch == '\'' => in_quote = Some(ch),
+            None if ch.is_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(ch),
+        }
+    }
+    if in_quote.is_some() {
+        return Err(format!(
+            "verification_command `{trimmed}` has unclosed quote"
+        ));
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    if tokens.is_empty() {
+        return Err("verification_command produced zero tokens".to_string());
+    }
+    let bin_leaf = Path::new(&tokens[0])
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(&tokens[0])
+        .to_ascii_lowercase();
+    const ALLOWED_BINS: [&str; 14] = [
+        "cargo",
+        "cargo.exe",
+        "git",
+        "git.exe",
+        "psql",
+        "psql.exe",
+        "curl",
+        "curl.exe",
+        "harness-rust.cmd",
+        "arch_doc_sync",
+        "arch_doc_sync.exe",
+        "powershell",
+        "powershell.exe",
+        "pwsh",
+    ];
+    if !ALLOWED_BINS.contains(&bin_leaf.as_str()) && bin_leaf != "pwsh.exe" {
+        return Err(format!(
+            "verification_command binary `{bin_leaf}` is not in the fail-closed verifier allowlist"
+        ));
+    }
+    for arg in &tokens[1..] {
+        if matches!(
+            arg.as_str(),
+            "--audit-quality" | "--close-prepare" | "--verify-acs" | "--pipeline"
+        ) {
+            return Err(format!(
+                "verification_command contains forbidden self-recursive flag `{arg}`"
+            ));
+        }
+    }
+    Ok(tokens)
+}
+
+/// Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).
+pub fn run_command_with_timeout(
+    repo_root: &Path,
+    raw_command: &str,
+    timeout_secs: u64,
+) -> Result<CommandTimeoutResult> {
+    let tokens = tokenize_safe_verification_command(raw_command)
+        .map_err(|e| anyhow::anyhow!("[AC_COMMAND_REJECTED] {e}"))?;
+    let mut child = Command::new(&tokens[0])
+        .current_dir(repo_root)
+        .args(&tokens[1..])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| {
+            format!(
+                "Failed to spawn verification command `{}` in `{}`",
+                tokens[0],
+                repo_root.display()
+            )
+        })?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let out_handle = std::thread::spawn(move || -> String {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stdout_pipe
+            && let Err(err) = std::io::Read::read_to_end(&mut pipe, &mut buf)
+        {
+            return format!("[STDOUT_READ_ERR: {err}]");
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let err_handle = std::thread::spawn(move || -> String {
+        let mut buf = Vec::new();
+        if let Some(mut pipe) = stderr_pipe
+            && let Err(err) = std::io::Read::read_to_end(&mut pipe, &mut buf)
+        {
+            return format!("[STDERR_READ_ERR: {err}]");
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.max(1));
+    let mut timed_out = false;
+    let status = loop {
+        match child.try_wait()? {
+            Some(st) => break st,
+            None if std::time::Instant::now() >= deadline => {
+                timed_out = true;
+                if let Err(kill_err) = child.kill() {
+                    eprintln!(
+                        "⚠️ [AC_TIMEOUT_KILL_WARN] Failed to kill timed-out AC process: {kill_err}"
+                    );
+                }
+                break child.wait()?;
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(25)),
+        }
+    };
+    let stdout = out_handle.join().unwrap_or_default();
+    let stderr = err_handle.join().unwrap_or_default();
+    let exit_code = if timed_out {
+        -1
+    } else {
+        status.code().unwrap_or(-1)
+    };
+    Ok(CommandTimeoutResult {
+        exit_code,
+        stdout,
+        stderr,
+        timed_out,
+    })
+}
+
+/// Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).
+pub fn execute_behavioral_ac_to_evidence(
+    repo_root: &Path,
+    ac_id: &str,
+    verification_command: &str,
+    expected_exit_code: i32,
+    evidence_file: &Path,
+) -> std::result::Result<(), String> {
+    let cmd_res = run_command_with_timeout(repo_root, verification_command, 120).map_err(|e| {
+        format!(
+            "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` failed to execute `{verification_command}`: {e}"
+        )
+    })?;
+    if cmd_res.timed_out || cmd_res.exit_code != expected_exit_code {
+        return Err(format!(
+            "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` command `{verification_command}` exited with {} (expected {expected_exit_code}, timed_out={}).",
+            cmd_res.exit_code, cmd_res.timed_out
+        ));
+    }
+    if let Some(parent) = evidence_file.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("[AUDIT_FAIL: EVIDENCE_DIR_ERR] {e}"))?;
+    }
+    let log_payload = format!(
+        "AC_ID: {ac_id}\nCOMMAND: {verification_command}\nEXIT_CODE: {}\n--- STDOUT ---\n{}\n--- STDERR ---\n{}\n",
+        cmd_res.exit_code, cmd_res.stdout, cmd_res.stderr
+    );
+    fs::write(evidence_file, log_payload.as_bytes())
+        .map_err(|e| format!("[AUDIT_FAIL: EVIDENCE_WRITE_ERR] {e}"))
+}
+
+/// Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.
+pub fn validate_worktree_binding(
+    repo_root: &Path,
+    raw_val: &serde_json::Value,
+) -> std::result::Result<(), String> {
+    let binding: WorktreeBinding = serde_json::from_value(raw_val.clone())
+        .map_err(|e| format!("Malformed worktree_binding payload: {e}"))?;
+    if binding.worktree_root.trim().is_empty() || binding.worktree_root.contains("..") {
+        return Err(
+            "worktree_binding.worktree_root must be non-empty and free of `..`".to_string(),
+        );
+    }
+    if binding.branch_name.trim().is_empty() {
+        return Err("worktree_binding.branch_name must be non-empty".to_string());
+    }
+    let sha = binding.base_commit_sha.trim();
+    let is_valid_sha = sha == "UNCOMMITTED_NON_GIT"
+        || (sha.len() >= 7 && sha.chars().all(|c| c.is_ascii_hexdigit()));
+    if !is_valid_sha {
+        return Err(format!(
+            "worktree_binding.base_commit_sha `{sha}` is not a valid commit hash"
+        ));
+    }
+    if repo_root.join(".git").exists()
+        && let Ok(out) = Command::new("git")
+            .current_dir(repo_root)
+            .args(["rev-parse", "--abbrev-ref", "HEAD"])
+            .output()
+        && out.status.success()
+    {
+        let current_branch = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !current_branch.is_empty()
+            && current_branch != "HEAD"
+            && current_branch != binding.branch_name.trim()
+        {
+            return Err(format!(
+                "worktree_binding.branch_name (`{}`) != active git branch (`{current_branch}`)",
+                binding.branch_name
+            ));
+        }
+    }
     Ok(())
 }
 
