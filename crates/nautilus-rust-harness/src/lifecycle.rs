@@ -8,8 +8,9 @@
 //! @q4_test: crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction
 
 use crate::c3_evaluator::{
-    C3_SUBPROCESS_TIMEOUT_SECS, C3ReviewOptions, ReviewerVerdict, execute_c3_adversarial_review,
+    C3_SUBPROCESS_TIMEOUT_SECS, C3ReviewOptions, execute_c3_adversarial_review,
     is_reviewer_gate_status_verified, update_last_verify_receipt_c3_status,
+    validate_reviewer_attestation_receipt_v2,
 };
 use crate::config::{HarnessRuntimeConfig, get_arg_value, resolve_vault_root_dir};
 use crate::doct_scanner::{DoctScanOutcome, RustFileDoctRecord};
@@ -1907,7 +1908,15 @@ pub fn try_handle_fast_cli_command(
     }
 
     if let Some(wt_id) = get_arg_value(args, "--run-c3-review") {
-        let cards = store.load_cards().unwrap_or_default();
+        let cards = match store.load_cards() {
+            Ok(c) => c,
+            Err(err) => {
+                eprintln!(
+                    "⚠️ [C3_STATE_LOAD_WARN] Unable to load worktree cards from StateStore ({err}); using `--repo-root` directly."
+                );
+                Vec::new()
+            }
+        };
         let wt_dir = cards
             .iter()
             .find(|c| c.wt_id.eq_ignore_ascii_case(&wt_id))
@@ -1937,8 +1946,23 @@ pub fn try_handle_fast_cli_command(
             timeout_secs,
         };
         let res = execute_c3_adversarial_review(&wt_dir, &wt_id, &vault_root, &opts)?;
-        let c3_approved = res.receipt.verdict == ReviewerVerdict::Approved
-            && res.receipt.p0_p1_findings.is_empty();
+        let expected_rel = res
+            .receipt_path
+            .strip_prefix(&wt_dir)
+            .unwrap_or(&res.receipt_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let validation = validate_reviewer_attestation_receipt_v2(
+            &res.receipt,
+            &wt_id,
+            &wt_dir,
+            &expected_rel,
+            &vault_root,
+        );
+        let c3_approved = validation.is_ok();
+        if let Err((_, ref val_err)) = validation {
+            eprintln!("🛑 [C3_RECEIPT_VALIDATION_FAIL] {val_err}");
+        }
         if let Ok((tree_digest, _)) = compute_working_tree_digest(&wt_dir) {
             let receipt_is_ignored = Command::new("git")
                 .current_dir(&wt_dir)

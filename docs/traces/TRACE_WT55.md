@@ -18,8 +18,9 @@
 - Verification Evidence:
   - `cargo fmt --all -- --check`: PASS (0 diffs)
   - `cargo clippy --workspace --all-targets -- -D warnings`: PASS (0 warnings)
-  - `cargo test --workspace`: **108/108 PASS** (`94` lib + `1` bin + `13` E2E, including 5 new `WT-55` tests & `T7` structural ceiling check)
+  - `cargo test --workspace`: **109/109 PASS** (`95` lib + `1` bin + `13` E2E, including 6 new `WT-55` tests covering HMAC tamper, fresh-context, diff coverage, legacy V1 read-only, real `pre_tool_guard.ps1` execution, and `T7` structural ceiling check)
   - `D:\harness-flow\harness-rust.cmd --sync --verify`: **PASS** (`16` Rust files, `357` pub symbols, `15` Tier-3 Verified, `237` links, `0` broken)
+  - Independent C3 Arbiter (`Model: pro`) Pass 1 `APPROVED` with 5 non-blocking P2 hardening recommendations; all 5 P2 items proactively applied (pre-validate V2 receipt in `--run-c3-review` before `c3_verified`, fail-closed when `.git` missing, spawn stdout/stderr pipe threads before `stdin.write_all`, propagate diff-path errors, dedicated legacy V1 read-only unit test) plus verified `agy --mode plan --output-format json -p` bundle invocation.
 
 ## [FRICTION_TAGS]
 - `PRE_TOOL_HOOK_DECOY_CONTRACT_ROOT_CAUSE`: Resolved at root cause by embedding `c3_adversarial_prompt.md` inside `crates/nautilus-rust-harness/templates/` for multi-project portability AND fixing `Resolve-RootAndContract` in `.agents/hooks/pre_tool_guard.ps1` with integration test coverage.

@@ -194,6 +194,7 @@ function Test-RunCommandSafety {
             '(?i)preflight_receipt_[^\s"''`;|&]*\.json',
             '(?i)c3_transcript_[^\s"''`;|&]*\.log',
             '(?i)c3_rounds_[^\s"''`;|&]*\.jsonl',
+            '(?i)c3_bundle_[^\s"''`;|&]*\.md',
             '(?i)last_verify_receipt\.json',
             '(?i)frozen_test_hashes',
             '(?i)(^|[\\/\s"''=])task_contract\.json(\b|["''\s;]|$)'
@@ -652,6 +653,7 @@ $immutablePatterns = @(
     "^docs/reports/preflight_receipt_.*\.json$",
     "^\.harness/c3_transcript_.*\.log$",
     "^\.harness/c3_rounds_.*\.jsonl$",
+    "^\.harness/c3_bundle_.*\.md$",
     "^\.harness/last_verify_receipt\.json$"
 )
 

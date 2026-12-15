@@ -251,7 +251,7 @@ impl C3Provider {
         }
     }
 
-    /// Returns the executable binary name and read-only non-interactive CLI arguments (`G6`).
+    /// Returns the executable binary name, read-only non-interactive CLI arguments, and model label (`G6`).
     pub fn command_spec(self) -> (&'static str, &'static [&'static str], &'static str) {
         match self {
             Self::Claude => (
@@ -262,15 +262,7 @@ impl C3Provider {
             Self::Codex => ("codex", &["exec", "-s", "read-only", "-"], "codex-c3"),
             Self::AgyPro => (
                 "agy",
-                &[
-                    "-p",
-                    "--mode",
-                    "plan",
-                    "--output-format",
-                    "json",
-                    "--model",
-                    "pro",
-                ],
+                &["--mode", "plan", "--output-format", "json"],
                 "agy-pro-c3",
             ),
         }
@@ -646,75 +638,82 @@ pub fn validate_reviewer_attestation_receipt_v2(
         ));
     }
 
-    // 3. HEAD & reviewed_tree_sha binding (`G4`: reviewed_tree_sha == <reviewed_head_sha>^{tree} for both delta=0 and delta=1)
-    if target_git_dir.join(".git").exists() {
-        if let Err(stale_msg) = verify_reviewer_head_binding(
-            target_git_dir,
-            &receipt.reviewed_head_sha,
-            expected_rel_path,
-        ) {
-            return Err((
+    // 3. HEAD & reviewed_tree_sha binding (`G4`: fail-closed if `.git` missing; reviewed_tree_sha == <reviewed_head_sha>^{tree} for delta=0 and delta=1)
+    if !target_git_dir.join(".git").exists() {
+        return Err((
+            "STALE_HEAD".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] Target directory `{}` is not a valid Git worktree (`.git` missing); cannot verify HEAD/tree binding or diff coverage.",
+                target_git_dir.display()
+            ),
+        ));
+    }
+    if let Err(stale_msg) = verify_reviewer_head_binding(
+        target_git_dir,
+        &receipt.reviewed_head_sha,
+        expected_rel_path,
+    ) {
+        return Err((
+            "STALE_HEAD".to_string(),
+            format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] {stale_msg}"),
+        ));
+    }
+    let tree_spec = format!("{}^{{tree}}", receipt.reviewed_head_sha.trim());
+    let expected_tree = run_git_text(target_git_dir, &["rev-parse", &tree_spec])
+        .map(|s| s.trim().to_string())
+        .map_err(|e| {
+            (
                 "STALE_HEAD".to_string(),
-                format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] {stale_msg}"),
-            ));
-        }
-        let tree_spec = format!("{}^{{tree}}", receipt.reviewed_head_sha.trim());
-        let expected_tree = run_git_text(target_git_dir, &["rev-parse", &tree_spec])
-            .map(|s| s.trim().to_string())
+                format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] Failed resolving tree SHA for `{tree_spec}`: {e}"),
+            )
+        })?;
+    if !receipt
+        .reviewed_tree_sha
+        .trim()
+        .eq_ignore_ascii_case(&expected_tree)
+    {
+        return Err((
+            "STALE_HEAD".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] reviewed_tree_sha `{}` does not match `{tree_spec}` (`{expected_tree}`).",
+                receipt.reviewed_tree_sha
+            ),
+        ));
+    }
+
+    // 4. 100% diff coverage in `paths_checked`
+    let required_paths =
+        collect_required_c3_diff_paths(target_git_dir, receipt.reviewed_head_sha.trim())
             .map_err(|e| {
                 (
-                    "STALE_HEAD".to_string(),
-                    format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] Failed resolving tree SHA for `{tree_spec}`: {e}"),
+                    "INVALID".to_string(),
+                    format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_INCOMPLETE_DIFF_COVERAGE] Failed collecting diff paths: {e}"),
                 )
             })?;
-        if !receipt
-            .reviewed_tree_sha
-            .trim()
-            .eq_ignore_ascii_case(&expected_tree)
-        {
-            return Err((
-                "STALE_HEAD".to_string(),
-                format!(
-                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] reviewed_tree_sha `{}` does not match `{tree_spec}` (`{expected_tree}`).",
-                    receipt.reviewed_tree_sha
-                ),
-            ));
-        }
-
-        // 4. 100% diff coverage in `paths_checked`
-        let required_paths =
-            collect_required_c3_diff_paths(target_git_dir, receipt.reviewed_head_sha.trim())
-                .map_err(|e| {
-                    (
-                        "INVALID".to_string(),
-                        format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_INCOMPLETE_DIFF_COVERAGE] Failed collecting diff paths: {e}"),
-                    )
-                })?;
-        let checked_norm: BTreeSet<String> = receipt
-            .paths_checked
-            .iter()
-            .map(|p| {
-                p.trim()
-                    .replace('\\', "/")
-                    .trim_start_matches("./")
-                    .to_string()
-            })
-            .filter(|p| !p.is_empty())
-            .collect();
-        let missing: Vec<String> = required_paths
-            .into_iter()
-            .filter(|req| !checked_norm.contains(req))
-            .collect();
-        if !missing.is_empty() {
-            return Err((
-                "INVALID".to_string(),
-                format!(
-                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_INCOMPLETE_DIFF_COVERAGE] paths_checked omitted {} required diff file(s): {:?}",
-                    missing.len(),
-                    missing
-                ),
-            ));
-        }
+    let checked_norm: BTreeSet<String> = receipt
+        .paths_checked
+        .iter()
+        .map(|p| {
+            p.trim()
+                .replace('\\', "/")
+                .trim_start_matches("./")
+                .to_string()
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    let missing: Vec<String> = required_paths
+        .into_iter()
+        .filter(|req| !checked_norm.contains(req))
+        .collect();
+    if !missing.is_empty() {
+        return Err((
+            "INVALID".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_INCOMPLETE_DIFF_COVERAGE] paths_checked omitted {} required diff file(s): {:?}",
+                missing.len(),
+                missing
+            ),
+        ));
     }
 
     // 5. 6-axis adversarial rubric & path:line citations
@@ -1065,7 +1064,8 @@ pub fn build_clean_c3_context_bundle(
         .map(str::to_string)
         .or_else(|| resolve_diff_base_for_commit(wt_dir, &head_sha));
 
-    let required_diff_paths = collect_required_c3_diff_paths(wt_dir, &head_sha).unwrap_or_default();
+    let required_diff_paths = collect_required_c3_diff_paths(wt_dir, &head_sha)
+        .context("Failed collecting required diff paths for Clean Context Bundle")?;
 
     let mut sections: Vec<(String, String)> = Vec::new();
     sections.push((
@@ -1286,27 +1286,25 @@ fn parse_c3_json_from_text_block(text: &str) -> Result<C3RawEvaluationOutput> {
 
 fn execute_provider_subprocess_stdin(
     program: &str,
-    args: &[&str],
+    args: &[String],
     cwd: &Path,
-    stdin_payload: &str,
+    stdin_payload: Option<&str>,
     timeout_secs: u64,
 ) -> Result<(i32, String, String)> {
     let mut cmd = Command::new(program);
     cmd.current_dir(cwd)
         .args(args)
-        .stdin(Stdio::piped())
+        .stdin(if stdin_payload.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
     let mut child = cmd
         .spawn()
         .with_context(|| format!("Failed spawning C3 provider `{program}`"))?;
-
-    if let Some(mut stdin_pipe) = child.stdin.take() {
-        stdin_pipe
-            .write_all(stdin_payload.as_bytes())
-            .with_context(|| format!("Failed writing Clean Context Bundle to `{program}` stdin"))?;
-    }
 
     let stdout_pipe = child
         .stdout
@@ -1317,6 +1315,7 @@ fn execute_provider_subprocess_stdin(
         .take()
         .ok_or_else(|| anyhow::anyhow!("Failed capturing stderr for `{program}`"))?;
 
+    // Spawn pipe reader threads BEFORE writing stdin to eliminate >64KB bidirectional pipe deadlocks
     let out_thread = std::thread::spawn(move || {
         let mut buf = Vec::new();
         let mut rdr = stdout_pipe;
@@ -1333,6 +1332,14 @@ fn execute_provider_subprocess_stdin(
         }
         String::from_utf8_lossy(&buf).to_string()
     });
+
+    if let Some(payload) = stdin_payload
+        && let Some(mut stdin_pipe) = child.stdin.take()
+        && let Err(err) = stdin_pipe.write_all(payload.as_bytes())
+        && err.kind() != std::io::ErrorKind::BrokenPipe
+    {
+        eprintln!("⚠️ [C3_STDIN_WRITE_WARN] `{program}` stdin write error: {err}");
+    }
 
     let deadline = Instant::now() + Duration::from_secs(timeout_secs.clamp(10, 300));
     let mut exit_code = -1i32;
@@ -1364,6 +1371,19 @@ fn execute_provider_subprocess_stdin(
         );
     }
     Ok((exit_code, stdout_str, stderr_str))
+}
+
+fn extract_provider_session_id(raw_stdout: &str) -> Option<String> {
+    let val = serde_json::from_str::<serde_json::Value>(raw_stdout.trim()).ok()?;
+    for key in ["conversation_id", "session_id"] {
+        if let Some(s) = val.get(key).and_then(|v| v.as_str()) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).
@@ -1478,26 +1498,54 @@ pub fn execute_c3_adversarial_review(
         );
     }
 
+    let harness_dir = wt_dir.join(".harness");
+    fs::create_dir_all(&harness_dir)?;
+    let bundle_rel = format!(".harness/c3_bundle_{wt_slug}.md");
+    let bundle_path = wt_dir.join(&bundle_rel);
+    fs::write(&bundle_path, bundle.payload.as_bytes())?;
+
     let providers =
         select_cross_model_provider_chain(&options.maker_model, &options.requested_provider)?;
     let mut fallback_reasons = Vec::new();
     let mut winning: Option<(C3Provider, &'static str, String, C3RawEvaluationOutput)> = None;
 
     for provider in providers {
-        let (bin, args, model_label) = provider.command_spec();
+        let (bin, base_args, model_label) = provider.command_spec();
+        let mut owned_args: Vec<String> = base_args.iter().map(|s| (*s).to_string()).collect();
+        let stdin_opt = match provider {
+            C3Provider::Claude | C3Provider::Codex => Some(bundle.payload.as_str()),
+            C3Provider::AgyPro => {
+                if let Ok(custom_model) = std::env::var("HARNESS_C3_AGY_MODEL")
+                    && !custom_model.trim().is_empty()
+                {
+                    owned_args.push("--model".to_string());
+                    owned_args.push(custom_model.trim().to_string());
+                }
+                owned_args.push("-p".to_string());
+                owned_args.push(format!(
+                    "Read ONLY `{bundle_rel}` in this workspace (do not read any transcript.jsonl) and follow every instruction inside it verbatim. Return ONLY the strict JSON object matching C3RawEvaluationOutput."
+                ));
+                None
+            }
+        };
         match execute_provider_subprocess_stdin(
             bin,
-            args,
+            &owned_args,
             wt_dir,
-            &bundle.payload,
+            stdin_opt,
             options.timeout_secs,
         ) {
             Ok((code, stdout_str, stderr_str)) => {
                 if code != 0 {
+                    let diag = if !stderr_str.trim().is_empty() {
+                        stderr_str.trim()
+                    } else {
+                        stdout_str.trim()
+                    };
                     let reason = format!(
                         "provider_fallback_reason: `{}` exited with code {code}: {}",
                         provider.as_str(),
-                        stderr_str.trim().chars().take(240).collect::<String>()
+                        diag.chars().take(240).collect::<String>()
                     );
                     eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
                     fallback_reasons.push(reason);
@@ -1537,8 +1585,6 @@ pub fn execute_c3_adversarial_review(
     })?;
 
     // Save raw transcript & compute SHA-256
-    let harness_dir = wt_dir.join(".harness");
-    fs::create_dir_all(&harness_dir)?;
     let transcript_path = harness_dir.join(format!("c3_transcript_{wt_slug}.log"));
     fs::write(&transcript_path, raw_stdout.as_bytes())?;
     let transcript_sha256 = compute_sha256_hex(raw_stdout.as_bytes());
@@ -1548,13 +1594,17 @@ pub fn execute_c3_adversarial_review(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let short_hash = &transcript_sha256[..12];
-    let reviewer_session_id = format!(
-        "c3-{}-{}-{}-{}",
-        provider.as_str(),
-        epoch_secs,
-        std::process::id(),
-        short_hash
-    );
+    let reviewer_session_id = extract_provider_session_id(&raw_stdout)
+        .filter(|id| !id.eq_ignore_ascii_case(options.maker_conversation_id.trim()))
+        .unwrap_or_else(|| {
+            format!(
+                "c3-{}-{}-{}-{}",
+                provider.as_str(),
+                epoch_secs,
+                std::process::id(),
+                short_hash
+            )
+        });
 
     let mut receipt = ReviewerAttestationReceiptV2 {
         schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
@@ -2094,6 +2144,90 @@ mod tests {
         .to_string();
         let res_rounds = run_guard(&payload_rounds)?;
         assert_eq!(res_rounds["decision"], "deny");
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt55_legacy_v1_readonly_closed_vs_active_wt_fail_closed() -> Result<()> {
+        let root = unique_tmp("legacy_v1");
+        let repo = root.join("repo");
+        let vault = root.join("vault");
+        fs::create_dir_all(repo.join("docs/reports"))?;
+        fs::create_dir_all(&vault)?;
+        fs::write(
+            vault.join(".vault.key"),
+            "wt55-legacy-v1-test-key-material-32bytes!",
+        )?;
+        git_ok(&repo, &["init", "-b", "main"]);
+        git_ok(&repo, &["config", "user.email", "wt55@local.test"]);
+        git_ok(&repo, &["config", "user.name", "WT55 Tester"]);
+        fs::write(repo.join("README.md"), "# base\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "base"]);
+        let head_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
+
+        let v1_json = serde_json::json!({
+            "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+            "wt_id": "WT-54",
+            "reviewer_role": "C3_ARBITER",
+            "maker_role": "ANTIGRAVITY_MAKER",
+            "reviewer_model": "pro",
+            "reviewed_head_sha": head_sha,
+            "verdict": "APPROVED",
+            "findings_summary": "Historical WT-54 review.",
+            "attested_at": "2026-12-15T10:00:00Z"
+        });
+        fs::write(
+            repo.join("docs/reports/reviewer_attestation_wt54.json"),
+            serde_json::to_string_pretty(&v1_json)?,
+        )?;
+
+        // 1. Active/unknown WT without CLOSED_WITH_EVIDENCE -> REJECTED & must NOT create worktree_harness_state.json
+        let state_file = repo.join("docs/reports/worktree_harness_state.json");
+        assert!(!state_file.exists());
+        let mut errs_active = Vec::new();
+        let st_active = audit_reviewer_attestation_gate_with_vault_root(
+            &repo,
+            "WT-54",
+            "",
+            &vault,
+            &mut errs_active,
+        )?;
+        assert_eq!(st_active, "INVALID");
+        assert!(
+            errs_active
+                .iter()
+                .any(|e| e.contains("C3_LEGACY_V1_FORBIDDEN_FOR_ACTIVE_WT"))
+        );
+        assert!(
+            !state_file.exists(),
+            "Read-only legacy V1 lookup must never create worktree_harness_state.json on disk"
+        );
+
+        // 2. Historical WT-54 recorded as CLOSED_WITH_EVIDENCE -> accepted read-only as LEGACY_V1_CLOSED
+        let closed_card = WorktreeHarnessCardState {
+            wt_id: "WT-54".to_string(),
+            lifecycle_state: "CLOSED_WITH_EVIDENCE".to_string(),
+            ..Default::default()
+        };
+        fs::write(
+            &state_file,
+            serde_json::to_string_pretty(&vec![closed_card])?,
+        )?;
+        let mut errs_closed = Vec::new();
+        let st_closed = audit_reviewer_attestation_gate_with_vault_root(
+            &repo,
+            "WT-54",
+            "",
+            &vault,
+            &mut errs_closed,
+        )?;
+        assert!(st_closed.contains("LEGACY_V1_CLOSED"), "got {st_closed}");
+        assert!(errs_closed.is_empty());
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
