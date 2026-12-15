@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-51",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "3ed666cf4d4340b9aaee44b61c71f5e9cf4d244f",
+  "verdict": "APPROVED",
+  "findings_summary": "Independent read-only C3 verification of WT-51 at HEAD 3ed666cf4d4340b9aaee44b61c71f5e9cf4d244f (tree ed174f33f674495c0a8f8c14e8af208f7415defd) confirms 100% compliance with task_contract.json.allowed_paths across all 114 diff entries (102 deletions, 9 modifications, 3 additions; 0 violations). Protected paths (crates/**, Cargo.*, sql/**, .github/**, .agents/**, harness-rust.cmd, harness/config/rust_runtime_registry.json, harness/config/owner_public_key.pem) have 0 mutations or deletions. git ls-files '*.py' is empty (0 tracked Python files remain) and harness/config/ holds strictly owner_public_key.pem and rust_runtime_registry.json. SPEC_03 and SPEC_12 cleanly convert the 2 historical dead file:/// links to inline code spans.",
+  "attested_at": "2026-12-15T10:53:33+07:00"
+}

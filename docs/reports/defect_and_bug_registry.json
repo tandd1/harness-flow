@@ -412,5 +412,14 @@
     "root_cause": "SPEC_WT50 did not exist on main before --prepare-wt; legacy docs SPEC_02/SPEC_03/PLAN_14 had file:/// links to tools/harness and scripts/guards",
     "fix_applied": "Re-provisioned contract via --prepare-wt --force-contract from SPEC_WT50 YAML target_files and converted 9 historical dead file:/// links to inline code spans; --sync --verify passed with 0 broken links",
     "lesson_candidate": "Always write SPEC YAML target_files before --prepare-wt and run --sync --verify right after deleting retired scripts"
+  },
+  {
+    "wt_id": "WT-51",
+    "failure_signature_hash": "040cd57ce10901a9",
+    "attempt_count": 1,
+    "symptom": "Zero-defect HL-050 preflight audit & 2 historical dead file:/// links (SPEC_03 contamination_watchdog.py, SPEC_12 sync_spec_worktree.py)",
+    "root_cause": "Historical specs retained file:/// links to retired Python scripts deleted in WT-51",
+    "fix_applied": "Converted both historical links to inline code spans and verified 0 tracked .py files, strictly 2 active files in harness/config, 0 broken links, and 95/95 tests PASS",
+    "lesson_candidate": "Author SPEC YAML target_files before --prepare-wt and write exact - NONE under HARNESS_ESCALATION when 0 Rust changes"
   }
 ]
