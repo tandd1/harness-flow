@@ -3,8 +3,8 @@
 //! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: scripts/guards/anti_cheat_audit_guard.py, scripts/guards/anti_patchwork_diff_scanner.py, scripts/guards/ast_blast_radius_guard.py, harness/src/nautilus_harness_runtime/verifiers/execution_binding_verifier.py
 //! @q1_owner: Động cơ kiểm toán phổ quát thuần Rust (0 Python): chẩn đoán 4 trạng thái, đối soát TRACE, Clippy JSON AST, Manifest bất biến repo, ma trận đa-binary và ExecutionBinding
-//! @q2_coupling: Upstream(crates/nautilus-rust-harness/src/main.rs) -> Downstream(Cargo.toml, git, cargo clippy/test, configs/gates/harness_invariants.json, reports/*/audit_findings.json)
-//! @q3_bounds: 0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; 0 fallback sang WT khác
+//! @q2_coupling: Upstream(lifecycle.rs, quality_audit.rs, pg_store.rs, runtime_gates.rs, doct_scanner.rs, semantic_gates.rs, learning_release.rs) -> Downstream(config.rs, semantic_gates.rs, Cargo.toml, git, cargo fmt/clippy/test, configs/gates/harness_invariants.json, docs/reports/audit_findings_*.json)
+//! @q3_bounds: 0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; allowed_paths rỗng -> BLOCKED; cargo fmt luôn chạy khi có Cargo.toml; 0 fallback sang WT khác
 //! @q4_test: crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed
 
 use anyhow::{Context, Result};
@@ -981,14 +981,27 @@ pub fn run_pure_rust_scope_and_blast_guard(
     let mut touched_rs_sources = 0usize;
     let mut scope_violations = 0usize;
 
+    if allowed.is_empty() {
+        scope_violations += 1;
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "EMPTY_ALLOWED_PATHS_FORBIDDEN".to_string(),
+            location: "task_contract.json::allowed_paths".to_string(),
+            message: format!(
+                "`task_contract.json.allowed_paths` is empty for `{wt_id}` (fail-closed: unrestricted mutation boundary is forbidden)."
+            ),
+            waiver_ticket: None,
+        });
+    }
+
     for (rel, is_untracked) in &dirty {
         if is_permitted_system_artifact(repo_root, rel, &allowed) {
             continue;
         }
-        // Validate strictly against forbidden_paths and allowed_paths.
+        // Validate strictly against forbidden_paths and allowed_paths (fail-closed when allowed is empty).
         let is_forbidden = forbidden.iter().any(|pat| path_matches_glob(rel, pat));
         let is_allowed =
-            allowed.is_empty() || allowed.iter().any(|pat| path_matches_glob(rel, pat));
+            !allowed.is_empty() && allowed.iter().any(|pat| path_matches_glob(rel, pat));
 
         if is_forbidden {
             scope_violations += 1;
@@ -1647,6 +1660,38 @@ pub fn audit_multi_binary_impact_matrix(
     contract_json: &serde_json::Value,
     findings: &mut Vec<AuditFinding>,
 ) {
+    audit_multi_binary_impact_matrix_with_opts(
+        repo_root,
+        dirty_paths,
+        contract_json,
+        findings,
+        false,
+    );
+}
+
+/// Checks multi-binary impact matrix AND executes real `cargo check --bin <name>` verification for each declared binary (`WT-54` R4).
+pub fn audit_multi_binary_impact_matrix_with_cargo_check(
+    repo_root: &Path,
+    dirty_paths: &[(String, bool)],
+    contract_json: &serde_json::Value,
+    findings: &mut Vec<AuditFinding>,
+) {
+    audit_multi_binary_impact_matrix_with_opts(
+        repo_root,
+        dirty_paths,
+        contract_json,
+        findings,
+        true,
+    );
+}
+
+fn audit_multi_binary_impact_matrix_with_opts(
+    repo_root: &Path,
+    dirty_paths: &[(String, bool)],
+    contract_json: &serde_json::Value,
+    findings: &mut Vec<AuditFinding>,
+    run_cargo_check: bool,
+) {
     let binaries = discover_workspace_binaries(repo_root);
     if binaries.len() <= 1 {
         return;
@@ -1698,18 +1743,74 @@ pub fn audit_multi_binary_impact_matrix(
             ),
             waiver_ticket: None,
         });
-    } else {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Verified,
-            rule_id: "MULTI_BINARY_IMPACT_COMPLETE".to_string(),
-            location: "task_contract.json::impacted_binaries".to_string(),
-            message: format!(
+        return;
+    }
+
+    if run_cargo_check && repo_root.join("Cargo.toml").is_file() {
+        let manifest_path = repo_root.join("Cargo.toml");
+        let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
+        let isolated_target = std::env::temp_dir().join("harness-multi-bin-check-target");
+        let mut failed_bins = Vec::new();
+        for (bin_name, _) in &binaries {
+            let mut cmd = Command::new("cargo");
+            cmd.current_dir(repo_root).args([
+                "check",
+                "--manifest-path",
+                manifest_str,
+                "--bin",
+                bin_name,
+            ]);
+            if std::env::var_os("CARGO_TARGET_DIR").is_none() {
+                cmd.env("CARGO_TARGET_DIR", &isolated_target);
+            }
+            match cmd.output() {
+                Ok(out) if out.status.success() => {}
+                Ok(out) => {
+                    let stderr_snippet = String::from_utf8_lossy(&out.stderr)
+                        .lines()
+                        .filter(|l| !l.trim().is_empty())
+                        .take(3)
+                        .collect::<Vec<_>>()
+                        .join(" | ");
+                    failed_bins.push(format!("{bin_name} ({stderr_snippet})"));
+                }
+                Err(err) => {
+                    failed_bins.push(format!("{bin_name} (spawn error: {err})"));
+                }
+            }
+        }
+        if !failed_bins.is_empty() {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "MULTI_BINARY_CARGO_CHECK_FAILED".to_string(),
+                location: "task_contract.json::impacted_binaries".to_string(),
+                message: format!(
+                    "Real `cargo check --bin <name>` failed for impacted binary(ies): {}",
+                    failed_bins.join("; ")
+                ),
+                waiver_ticket: None,
+            });
+            return;
+        }
+    }
+
+    findings.push(AuditFinding {
+        severity: FindingSeverity::Verified,
+        rule_id: "MULTI_BINARY_IMPACT_COMPLETE".to_string(),
+        location: "task_contract.json::impacted_binaries".to_string(),
+        message: if run_cargo_check {
+            format!(
+                "All {} workspace binaries verified via `impacted_binaries` and real `cargo check --bin`.",
+                binaries.len()
+            )
+        } else {
+            format!(
                 "All {} workspace binaries explicitly accounted for in `impacted_binaries`.",
                 binaries.len()
-            ),
-            waiver_ticket: None,
-        });
-    }
+            )
+        },
+        waiver_ticket: None,
+    });
 }
 
 /// Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).
@@ -2167,57 +2268,74 @@ pub fn execute_local_rust_verification_suite(
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
     let mut all_ok = true;
 
-    if repo_root.join("rustfmt.toml").exists() {
-        let fmt_out = Command::new("cargo")
-            .current_dir(repo_root)
-            .args([
-                "fmt",
-                "--manifest-path",
-                manifest_str,
-                "--all",
-                "--",
-                "--check",
-            ])
-            .output();
-        match fmt_out {
-            Ok(o) if o.status.success() => {
-                findings.push(AuditFinding {
-                    severity: FindingSeverity::Verified,
-                    rule_id: "LOCAL_RUSTFMT_PASS".to_string(),
-                    location: "rustfmt.toml".to_string(),
-                    message: "cargo fmt --all -- --check exited 0.".to_string(),
-                    waiver_ticket: None,
-                });
-            }
-            Ok(o) => {
-                all_ok = false;
-                let stdout_str = String::from_utf8_lossy(&o.stdout);
-                let stderr_str = String::from_utf8_lossy(&o.stderr);
-                let detail = stdout_str
-                    .lines()
-                    .chain(stderr_str.lines())
-                    .filter(|l| !l.trim().is_empty())
-                    .take(5)
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                findings.push(AuditFinding {
-                    severity: FindingSeverity::Blocked,
-                    rule_id: "LOCAL_RUSTFMT_FAILED".to_string(),
-                    location: "rustfmt.toml".to_string(),
-                    message: format!("cargo fmt --all -- --check failed: {detail}"),
-                    waiver_ticket: None,
-                });
-            }
-            Err(e) => {
-                all_ok = false;
-                findings.push(AuditFinding {
-                    severity: FindingSeverity::Unverified,
-                    rule_id: "LOCAL_RUSTFMT_EXEC_ERR".to_string(),
-                    location: "rustfmt.toml".to_string(),
-                    message: format!("Failed running cargo fmt: {e}"),
-                    waiver_ticket: None,
-                });
-            }
+    // Never silently skip `cargo fmt --check` when Cargo.toml exists (`WT-54` R5 / GAP-H6).
+    let root_rustfmt = repo_root.join("rustfmt.toml");
+    let nested_rustfmt = repo_root.join(".nautilus-engineering").join("rustfmt.toml");
+    let (fmt_location, fmt_config_path) = if root_rustfmt.is_file() {
+        ("rustfmt.toml".to_string(), None)
+    } else if nested_rustfmt.is_file() {
+        (
+            ".nautilus-engineering/rustfmt.toml".to_string(),
+            Some(nested_rustfmt),
+        )
+    } else {
+        ("Cargo.toml (default rustfmt)".to_string(), None)
+    };
+    let mut fmt_cmd = Command::new("cargo");
+    fmt_cmd.current_dir(repo_root).args([
+        "fmt",
+        "--manifest-path",
+        manifest_str,
+        "--all",
+        "--",
+        "--check",
+    ]);
+    if let Some(ref cfg_path) = fmt_config_path {
+        fmt_cmd.arg("--config-path").arg(cfg_path);
+    }
+    let fmt_out = fmt_cmd.output();
+    match fmt_out {
+        Ok(o) if o.status.success() => {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Verified,
+                rule_id: "LOCAL_RUSTFMT_PASS".to_string(),
+                location: fmt_location,
+                message: if fmt_config_path.is_some() {
+                    "cargo fmt --all -- --check --config-path .nautilus-engineering/rustfmt.toml exited 0.".to_string()
+                } else {
+                    "cargo fmt --all -- --check exited 0.".to_string()
+                },
+                waiver_ticket: None,
+            });
+        }
+        Ok(o) => {
+            all_ok = false;
+            let stdout_str = String::from_utf8_lossy(&o.stdout);
+            let stderr_str = String::from_utf8_lossy(&o.stderr);
+            let detail = stdout_str
+                .lines()
+                .chain(stderr_str.lines())
+                .filter(|l| !l.trim().is_empty())
+                .take(5)
+                .collect::<Vec<_>>()
+                .join(" | ");
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "LOCAL_RUSTFMT_FAILED".to_string(),
+                location: fmt_location,
+                message: format!("cargo fmt --all -- --check failed: {detail}"),
+                waiver_ticket: None,
+            });
+        }
+        Err(e) => {
+            all_ok = false;
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Unverified,
+                rule_id: "LOCAL_RUSTFMT_EXEC_ERR".to_string(),
+                location: fmt_location,
+                message: format!("Failed running cargo fmt: {e}"),
+                waiver_ticket: None,
+            });
         }
     }
 
@@ -3185,6 +3303,98 @@ mod tests {
                 .iter()
                 .any(|f| f.severity == FindingSeverity::Blocked),
             "Unexpected blocked findings: {findings:?}"
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wt54_ac04_empty_allowed_paths_blocked_and_nested_rustfmt_executed() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir().join(format!("nrh_wt54_ug_{unique}"));
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join(".nautilus-engineering")).unwrap();
+
+        // 1. Minimal valid Cargo crate with rustfmt.toml nested under .nautilus-engineering/
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[package]\nname = \"wt54_fmt_probe\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn ping() -> u32 {\n    42\n}\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join(".nautilus-engineering/rustfmt.toml"),
+            "edition = \"2024\"\n",
+        )
+        .unwrap();
+
+        let mut fmt_findings = Vec::new();
+        let suite_ok = execute_local_rust_verification_suite(&tmp, &[], &mut fmt_findings);
+        assert!(
+            suite_ok,
+            "Expected nested .nautilus-engineering/rustfmt.toml suite to pass: {fmt_findings:?}"
+        );
+        assert!(
+            fmt_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_RUSTFMT_PASS"
+                    && f.location == ".nautilus-engineering/rustfmt.toml"),
+            "Expected LOCAL_RUSTFMT_PASS on .nautilus-engineering/rustfmt.toml: {fmt_findings:?}"
+        );
+
+        // 2. Removing rustfmt.toml must STILL execute cargo fmt --check with defaults (never silently skip)
+        fs::remove_file(tmp.join(".nautilus-engineering/rustfmt.toml")).unwrap();
+        let mut default_fmt_findings = Vec::new();
+        let _ = execute_local_rust_verification_suite(&tmp, &[], &mut default_fmt_findings);
+        assert!(
+            default_fmt_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_RUSTFMT_PASS"
+                    && f.location == "Cargo.toml (default rustfmt)"),
+            "Expected default rustfmt execution without rustfmt.toml: {default_fmt_findings:?}"
+        );
+
+        // 3. Empty allowed_paths in task_contract.json MUST be BLOCKED (`EMPTY_ALLOWED_PATHS_FORBIDDEN`)
+        for git_args in [
+            &["init"][..],
+            &["config", "user.email", "wt54@test.local"][..],
+            &["config", "user.name", "WT54 Test"][..],
+            &["add", "."][..],
+            &["commit", "-m", "init"][..],
+        ] {
+            let st = Command::new("git")
+                .current_dir(&tmp)
+                .args(git_args)
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {git_args:?} failed");
+        }
+        fs::write(
+            tmp.join("task_contract.json"),
+            r#"{"task_id":"WT-54","allowed_paths":[],"forbidden_paths":[]}"#,
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn ping() -> u32 {\n    43\n}\n",
+        )
+        .unwrap();
+
+        let mut scope_findings = Vec::new();
+        run_pure_rust_scope_and_blast_guard(&tmp, "WT-54", None, &mut scope_findings).unwrap();
+        assert!(
+            scope_findings.iter().any(|f| {
+                f.severity == FindingSeverity::Blocked
+                    && f.rule_id == "EMPTY_ALLOWED_PATHS_FORBIDDEN"
+            }),
+            "Empty allowed_paths must be BLOCKED: {scope_findings:?}"
         );
 
         let _ = fs::remove_dir_all(&tmp);

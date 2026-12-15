@@ -421,5 +421,23 @@
     "root_cause": "Historical specs retained file:/// links to retired Python scripts deleted in WT-51",
     "fix_applied": "Converted both historical links to inline code spans and verified 0 tracked .py files, strictly 2 active files in harness/config, 0 broken links, and 95/95 tests PASS",
     "lesson_candidate": "Author SPEC YAML target_files before --prepare-wt and write exact - NONE under HARNESS_ESCALATION when 0 Rust changes"
+  },
+  {
+    "wt_id": "WT-54",
+    "failure_signature_hash": "f9e09118c6d07312",
+    "attempt_count": 1,
+    "symptom": "T7 line ceiling exceeded on quality_audit.rs (2785 > 2500)",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Extracted helpers into pg_store.rs (zero new cycles) reducing quality_audit.rs below 2500 lines",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-54",
+    "failure_signature_hash": "3578b0b563487084",
+    "attempt_count": 1,
+    "symptom": "T3/T4 E2E dirty worktree from unignored .harness/last_verify_receipt.json",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Guarded --close-prepare receipt write with git check-ignore -q",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
   }
 ]

@@ -3,8 +3,8 @@
 //! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Five-layer quality audit engine, C3 reviewer commit-binding gate, cognitive watchdog, code hygiene scanner, execution contract verifier, and defect registry sync
-//! @q2_coupling: Upstream(lifecycle.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, universal_gates.rs, vault_crypto.rs)
-//! @q3_bounds: Zero unwrap/expect/panic/let_underscore; C3 reviewer head binding allows at most 1 attestation-only commit; C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes
+//! @q2_coupling: Upstream(lifecycle.rs, doct_scanner.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, semantic_gates.rs, learning_release.rs, universal_gates.rs, vault_crypto.rs)
+//! @q3_bounds: Zero unwrap/expect/panic/let_underscore; C3 reviewer head binding allows at most 1 attestation-only commit; C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes; AC command timeout 120s with 2-thread pipe drain & shell metachar/path-traversal fail-closed; empty allowed_paths -> BLOCKED
 //! @q4_test: crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution
 
 use crate::config::{HarnessRuntimeConfig, StateBackend, detect_project_id};
@@ -385,10 +385,29 @@ pub struct AcceptanceCriterion {
     /// Command executed to verify this criterion.
     #[serde(default)]
     pub verification_command: String,
+    /// Expected process exit code when executing `verification_command` (default `0`).
+    #[serde(default)]
+    pub expected_exit_code: i32,
+    /// Optional verification status (`VERIFIED`, `PENDING`, etc.).
+    #[serde(default)]
+    pub status: Option<String>,
     /// Repository-relative path to physical evidence artifact.
     pub evidence_path: String,
     /// Optional expected lowercase SHA-256 hex digest of `evidence_path`.
     pub evidence_sha256: Option<String>,
+}
+
+pub use crate::pg_store::{
+    CommandTimeoutResult, WorktreeBinding, run_command_with_timeout,
+    validate_safe_relative_evidence_path, validate_worktree_binding,
+};
+
+/// Structured verdict returned by `execute_quality_audit_detailed` for Stop Gate receipt emission.
+#[derive(Debug, Clone)]
+pub struct QualityAuditOutcome {
+    pub passed: bool,
+    pub terminal_verdict: String,
+    pub head_tree_oid: String,
 }
 
 /// Hardened execution contract binding a work package to allowed files, ACs, and terminal state.
@@ -556,6 +575,12 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         }
     }
 
+    if let Err(err) =
+        validate_candidate_allowed_paths(contract_path.exists(), &allowed_paths, &modified_files)
+    {
+        check_halt_and_exit("RED LINE 1 - SCOPE EXPANSION DETECTED", &[err]);
+    }
+
     for file in &modified_files {
         if file.starts_with("bin/releases/")
             || file.starts_with("bin/")
@@ -575,22 +600,6 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                     "RED LINE 1 - SCOPE EXPANSION DETECTED",
                     &[format!(
                         "File `{file}` matches forbidden_paths pattern `{forbidden}`!"
-                    )],
-                );
-            }
-        }
-        if !allowed_paths.is_empty() {
-            let is_allowed = allowed_paths
-                .iter()
-                .any(|allowed| matches_allowed_path_boundary(file, allowed));
-            let is_ephemeral_report = ["docs/reports/", "docs/traces/", ".git/"]
-                .iter()
-                .any(|p| file.starts_with(p));
-            if !is_allowed && !is_ephemeral_report {
-                check_halt_and_exit(
-                    "RED LINE 1 - SCOPE EXPANSION DETECTED",
-                    &[format!(
-                        "File `{file}` is outside task_contract.json allowed_paths: {allowed_paths:?}"
                     )],
                 );
             }
@@ -1533,14 +1542,47 @@ fn audit_execution_contract_and_evidence(
     wt_id: &str,
     errors: &mut Vec<String>,
 ) -> Result<bool> {
-    audit_execution_contract_and_evidence_with_opts(repo_root, wt_id, errors, false)
+    audit_execution_contract_and_evidence_executing(repo_root, wt_id, errors, false, false)
 }
 
-fn audit_execution_contract_and_evidence_with_opts(
+/// Validates candidate modified files against `task_contract.json.allowed_paths` (fail-closed on empty `allowed_paths`, symmetric with `universal_gates.rs:990`).
+pub fn validate_candidate_allowed_paths(
+    contract_exists: bool,
+    allowed_paths: &[String],
+    modified_files: &[String],
+) -> std::result::Result<(), String> {
+    if !contract_exists {
+        return Ok(());
+    }
+    if allowed_paths.is_empty() {
+        return Err(
+            "[EMPTY_ALLOWED_PATHS_FORBIDDEN] task_contract.json declares empty allowed_paths (fail-closed)."
+                .to_string(),
+        );
+    }
+    for file in modified_files {
+        let is_allowed = allowed_paths
+            .iter()
+            .any(|allowed| matches_allowed_path_boundary(file, allowed));
+        let is_ephemeral_report = ["docs/reports/", "docs/traces/", ".git/"]
+            .iter()
+            .any(|p| file.starts_with(p));
+        if !is_allowed && !is_ephemeral_report {
+            return Err(format!(
+                "File `{file}` is outside task_contract.json allowed_paths: {allowed_paths:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Audits execution contract and physical AC evidence, optionally executing behavioral AC commands (`WT-54` R3).
+pub fn audit_execution_contract_and_evidence_executing(
     repo_root: &Path,
     wt_id: &str,
     errors: &mut Vec<String>,
     defer_self_audit_finding_ac: bool,
+    execute_behavioral_commands: bool,
 ) -> Result<bool> {
     let wt_num = wt_id
         .trim_start_matches("WT-")
@@ -1589,6 +1631,8 @@ fn audit_execution_contract_and_evidence_with_opts(
                             description: format!("Verify SQL table {s}"),
                             target_file: "sql/".to_string(),
                             verification_command: "psql".to_string(),
+                            expected_exit_code: 0,
+                            status: None,
                             evidence_path: format!("reports/{wt_id}/evidence_wp01_db_schema.json"),
                             evidence_sha256: None,
                         });
@@ -1671,6 +1715,11 @@ fn audit_execution_contract_and_evidence_with_opts(
         }
     }
 
+    let behavioral_ids: BTreeSet<&str> = ext_meta
+        .behavioral_acs
+        .iter()
+        .map(|ac| ac.ac_id.as_str())
+        .collect();
     let all_acs: Vec<&AcceptanceCriterion> = contract
         .acceptance_criteria
         .iter()
@@ -1680,16 +1729,28 @@ fn audit_execution_contract_and_evidence_with_opts(
     let expected_self_audit_path = format!("docs/reports/audit_findings_{wt_lower}.json");
     let mut ac_passed = 0usize;
     for ac in &all_acs {
-        let is_behavioral = ac.ac_id.starts_with("AC-BEHAVIOR-");
+        let is_behavioral =
+            ac.ac_id.starts_with("AC-BEHAVIOR-") || behavioral_ids.contains(ac.ac_id.as_str());
+        if let Err(path_err) = validate_safe_relative_evidence_path(&ac.evidence_path) {
+            errors.push(format!(
+                "[AUDIT_FAIL: INVALID_EVIDENCE_PATH] AC `{}` invalid evidence_path: {path_err}",
+                ac.ac_id
+            ));
+            continue;
+        }
         if is_behavioral {
             let cmd = ac.verification_command.trim();
             let valid_verifier = [
                 "cargo test",
+                "cargo check",
+                "cargo --version",
+                "git ",
                 "pytest",
                 "psql",
                 "curl",
                 "harness-rust",
                 "arch_doc_sync",
+                "powershell",
             ]
             .iter()
             .any(|tok| cmd.contains(tok));
@@ -1702,9 +1763,10 @@ fn audit_execution_contract_and_evidence_with_opts(
             }
         }
         let evidence_file = repo_root.join(&ac.evidence_path);
+        let norm_evidence_path = ac.evidence_path.replace('\\', "/");
         if defer_self_audit_finding_ac
             && is_behavioral
-            && ac.evidence_path.replace('\\', "/") == expected_self_audit_path
+            && norm_evidence_path == expected_self_audit_path
             && ac
                 .evidence_sha256
                 .as_deref()
@@ -1719,6 +1781,21 @@ fn audit_execution_contract_and_evidence_with_opts(
             ac_passed += 1;
             continue;
         }
+
+        if execute_behavioral_commands
+            && is_behavioral
+            && let Err(exec_err) = crate::pg_store::execute_behavioral_ac_to_evidence(
+                repo_root,
+                &ac.ac_id,
+                &ac.verification_command,
+                ac.expected_exit_code,
+                &evidence_file,
+            )
+        {
+            errors.push(exec_err);
+            continue;
+        }
+
         if !evidence_file.exists() {
             errors.push(format!(
                 "[AUDIT_FAIL: MISSING_EVIDENCE] AC `{}` missing evidence file at `{}`!",
@@ -1761,12 +1838,24 @@ fn audit_execution_contract_and_evidence_with_opts(
         hasher.update(&bytes);
         let calculated_hash = format!("{:x}", hasher.finalize());
 
-        if let Some(expected_hash) = &ac.evidence_sha256
-            && !expected_hash.is_empty()
-            && calculated_hash.to_lowercase() != expected_hash.to_lowercase()
+        let is_claimed_verified = ac
+            .status
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("VERIFIED"));
+        let expected_hash_trimmed = ac.evidence_sha256.as_deref().map(str::trim).unwrap_or("");
+        if is_claimed_verified && expected_hash_trimmed.is_empty() {
+            errors.push(format!(
+                "[AUDIT_FAIL: AC_EVIDENCE_HASH_MISSING] AC `{}` has status=VERIFIED but `evidence_sha256` is missing/empty (actual sha256={calculated_hash})!",
+                ac.ac_id
+            ));
+            continue;
+        }
+
+        if !expected_hash_trimmed.is_empty()
+            && calculated_hash.to_lowercase() != expected_hash_trimmed.to_lowercase()
         {
             errors.push(format!(
-                "[AUDIT_FAIL: EVIDENCE_HASH_MISMATCH] AC `{}` actual SHA-256 ({calculated_hash}) != expected ({expected_hash})!",
+                "[AUDIT_FAIL: EVIDENCE_HASH_MISMATCH] AC `{}` actual SHA-256 ({calculated_hash}) != expected ({expected_hash_trimmed})!",
                 ac.ac_id
             ));
             continue;
@@ -1818,6 +1907,22 @@ pub fn execute_quality_audit_with_scope(
     required_test_names: &[String],
     runtime_probe_finding: Option<universal_gates::AuditFinding>,
 ) -> Result<bool> {
+    let outcome = execute_quality_audit_detailed(
+        repo_root,
+        wt_id,
+        required_test_names,
+        runtime_probe_finding,
+    )?;
+    Ok(outcome.passed)
+}
+
+/// Executes the 5-Layer Quality Audit and returns the full `QualityAuditOutcome` (terminal verdict + `HEAD^{tree}` OID) for Stop Gate receipt emission (`WT-54` R3).
+pub fn execute_quality_audit_detailed(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+    runtime_probe_finding: Option<universal_gates::AuditFinding>,
+) -> Result<QualityAuditOutcome> {
     println!("================================================================================");
     println!("🛡️ [5-LAYER FAIL-CLOSED RUST QUALITY AUDIT] (Universal Quality Audit)");
     println!("• Worktree ID : {wt_id}");
@@ -1966,11 +2071,13 @@ pub fn execute_quality_audit_with_scope(
     // Layer 2: Execution Contract & Physical AC Evidence Hash Audit (No WT Fallback)
     println!("\n[Layer 2/5] Execution Contract & Physical AC Evidence Hash Audit (No Fallback)...");
     let mut contract_errors = Vec::new();
-    match audit_execution_contract_and_evidence_with_opts(
+    let execute_real_behavioral = is_git_workspace && repo_root.join("Cargo.toml").exists();
+    match audit_execution_contract_and_evidence_executing(
         repo_root,
         wt_id,
         &mut contract_errors,
         true,
+        execute_real_behavioral,
     ) {
         Ok(true) => {
             println!("  ✅ PASS: 100% Acceptance Criteria physical evidence & SHA-256 verified.");
@@ -2128,12 +2235,32 @@ pub fn execute_quality_audit_with_scope(
             &mut findings,
         )?;
         if let Some(ref tc_val) = tc_val_opt {
-            universal_gates::audit_multi_binary_impact_matrix(
+            universal_gates::audit_multi_binary_impact_matrix_with_cargo_check(
                 repo_root,
                 &dirty_paths,
                 tc_val,
                 &mut findings,
             );
+            if let Some(wb_val) = tc_val.get("worktree_binding") {
+                match validate_worktree_binding(repo_root, wb_val) {
+                    Ok(()) => {
+                        findings.push(make_finding(
+                            universal_gates::FindingSeverity::Verified,
+                            "WORKTREE_BINDING_VERIFIED",
+                            "task_contract.json::worktree_binding",
+                            "Worktree binding (root, branch, base_commit_sha) verified.",
+                        ));
+                    }
+                    Err(err) => {
+                        findings.push(make_finding(
+                            universal_gates::FindingSeverity::Blocked,
+                            "WORKTREE_BINDING_INVALID",
+                            "task_contract.json::worktree_binding",
+                            err,
+                        ));
+                    }
+                }
+            }
             if let Some(eb_val) = tc_val.get("execution_binding") {
                 match serde_json::from_value::<universal_gates::ExecutionBinding>(eb_val.clone()) {
                     Ok(binding) => {
@@ -2208,7 +2335,11 @@ pub fn execute_quality_audit_with_scope(
     }
     println!("================================================================================");
 
-    Ok(audit_pass)
+    Ok(QualityAuditOutcome {
+        passed: audit_pass,
+        terminal_verdict: report.terminal_verdict,
+        head_tree_oid: report.head_tree_oid,
+    })
 }
 
 fn make_finding(
@@ -2460,6 +2591,8 @@ mod tests {
                 description: "Test criterion".to_string(),
                 target_file: "crates/test.rs".to_string(),
                 verification_command: "cargo test".to_string(),
+                expected_exit_code: 0,
+                status: None,
                 evidence_path: "reports/WT-99/evidence_test.json".to_string(),
                 evidence_sha256: Some(valid_hash),
             }],
@@ -2512,6 +2645,8 @@ mod tests {
                 description: "Test AC".to_string(),
                 target_file: "test.rs".to_string(),
                 verification_command: "cargo test".to_string(),
+                expected_exit_code: 0,
+                status: None,
                 evidence_path: "reports/WT-TEST/evidence.json".to_string(),
                 evidence_sha256: Some(hash),
             }],
@@ -2973,5 +3108,140 @@ mod tests {
             "harness-rust.cmd.bak",
             "harness-rust.cmd"
         ));
+    }
+
+    #[test]
+    fn test_wt54_ac04_real_behavioral_ac_runner_and_worktree_binding_and_empty_allowed()
+    -> Result<()> {
+        let tmp = unique_temp_dir("wt54_real_ac");
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+
+        // 1. Real behavioral command execution PASS (`git --version`)
+        let pass_contract = serde_json::json!({
+            "work_package_id": "WT-54",
+            "status": "LOCKED",
+            "allowed_paths": ["crates/**"],
+            "acceptance_criteria": [],
+            "behavioral_acs": [{
+                "ac_id": "AC-BEHAVIOR-WT54-GIT",
+                "description": "Execute real git --version command",
+                "target_file": "crates/",
+                "verification_command": "git --version",
+                "expected_exit_code": 0,
+                "evidence_path": "docs/reports/ac_git_version.log",
+                "evidence_sha256": null
+            }]
+        });
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&pass_contract)?,
+        )?;
+        let mut errs = Vec::new();
+        let ok =
+            audit_execution_contract_and_evidence_executing(&tmp, "WT-54", &mut errs, false, true)?;
+        assert!(ok, "Expected real git --version AC to pass, errs={errs:?}");
+        let log_content = fs::read_to_string(tmp.join("docs/reports/ac_git_version.log"))?;
+        assert!(log_content.contains("EXIT_CODE: 0"));
+
+        // 2. Failing command (exit != expected_exit_code) -> BLOCKED AC_COMMAND_FAILED
+        let fail_contract = serde_json::json!({
+            "work_package_id": "WT-54",
+            "status": "LOCKED",
+            "allowed_paths": ["crates/**"],
+            "acceptance_criteria": [],
+            "behavioral_acs": [{
+                "ac_id": "AC-BEHAVIOR-WT54-FAIL",
+                "description": "Invalid git subcommand must fail",
+                "target_file": "crates/",
+                "verification_command": "git definitely-not-a-valid-subcommand-wt54",
+                "expected_exit_code": 0,
+                "evidence_path": "docs/reports/ac_fail.log",
+                "evidence_sha256": null
+            }]
+        });
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&fail_contract)?,
+        )?;
+        let mut fail_errs = Vec::new();
+        let fail_ok = audit_execution_contract_and_evidence_executing(
+            &tmp,
+            "WT-54",
+            &mut fail_errs,
+            false,
+            true,
+        )?;
+        assert!(!fail_ok);
+        assert!(fail_errs.iter().any(|e| e.contains("AC_COMMAND_FAILED")));
+
+        // 3. Shell metacharacter injection & path traversal rejected fail-closed
+        let inject_res = run_command_with_timeout(&tmp, "git --version; echo injected", 10);
+        assert!(inject_res.is_err());
+        assert!(validate_safe_relative_evidence_path("../outside.log").is_err());
+        assert!(validate_safe_relative_evidence_path("C:\\temp\\escape.log").is_err());
+
+        // 4. status=VERIFIED with missing evidence_sha256 -> BLOCKED AC_EVIDENCE_HASH_MISSING
+        let missing_hash_contract = serde_json::json!({
+            "work_package_id": "WT-54",
+            "status": "LOCKED",
+            "allowed_paths": ["crates/**"],
+            "acceptance_criteria": [],
+            "behavioral_acs": [{
+                "ac_id": "AC-BEHAVIOR-WT54-NOHASH",
+                "description": "VERIFIED without hash must block",
+                "target_file": "crates/",
+                "verification_command": "git --version",
+                "expected_exit_code": 0,
+                "status": "VERIFIED",
+                "evidence_path": "docs/reports/ac_git_version.log",
+                "evidence_sha256": null
+            }]
+        });
+        fs::write(
+            tmp.join("task_contract.json"),
+            serde_json::to_string_pretty(&missing_hash_contract)?,
+        )?;
+        let mut hash_errs = Vec::new();
+        let hash_ok = audit_execution_contract_and_evidence_executing(
+            &tmp,
+            "WT-54",
+            &mut hash_errs,
+            false,
+            true,
+        )?;
+        assert!(!hash_ok);
+        assert!(
+            hash_errs
+                .iter()
+                .any(|e| e.contains("AC_EVIDENCE_HASH_MISSING"))
+        );
+
+        // 5. Symmetric empty allowed_paths check & worktree_binding validation
+        let empty_scope_err =
+            validate_candidate_allowed_paths(true, &[], &["crates/foo/src/lib.rs".to_string()]);
+        assert!(empty_scope_err.is_err());
+        assert!(
+            empty_scope_err
+                .err()
+                .unwrap_or_default()
+                .contains("EMPTY_ALLOWED_PATHS_FORBIDDEN")
+        );
+
+        let valid_wb = serde_json::json!({
+            "worktree_root": "D:/harness-flow/.worktrees/wt54-test",
+            "branch_name": "feat/wt54-test",
+            "base_commit_sha": "770b618"
+        });
+        assert!(validate_worktree_binding(&tmp, &valid_wb).is_ok());
+
+        let bad_wb = serde_json::json!({
+            "worktree_root": "../escape",
+            "branch_name": "feat/wt54-test",
+            "base_commit_sha": "not-hex"
+        });
+        assert!(validate_worktree_binding(&tmp, &bad_wb).is_err());
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
     }
 }

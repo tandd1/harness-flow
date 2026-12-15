@@ -3,8 +3,8 @@
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Canonical single-path Harness lifecycle engine unifying --prepare-wt, --close-prepare, --owner-sign, --cicd-verify, --complete-seal, --pipeline, and --reconcile-main
-//! @q2_coupling: Upstream(main.rs CLI dispatcher) -> Downstream(domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, learning_release.rs)
-//! @q3_bounds: Clean non-main worktree with HEAD != main required before all sign/audit/CI/seal gates; cryptographic Ed25519 re-verification over HEAD^{tree} enforced at seal time; zero shadow worktree state JSON
+//! @q2_coupling: Upstream(main.rs CLI dispatcher) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, semantic_gates.rs, universal_gates.rs, learning_release.rs)
+//! @q3_bounds: Clean non-main worktree with HEAD != main required before all sign/audit/CI/seal gates; Ambiguity-Zero EARS preflight lock deletes/withholds receipt on fail; --stop-gate < 300ms; cryptographic Ed25519 re-verification over HEAD^{tree} enforced at seal time; zero shadow worktree state JSON
 //! @q4_test: crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction
 
 use crate::config::{HarnessRuntimeConfig, get_arg_value};
@@ -31,8 +31,9 @@ use crate::pg_store::{
     try_load_defect_registry,
 };
 use crate::quality_audit::{
-    DefectAuditScope, FileMaturityProjection, SettledStateCard, audit_reviewer_attestation_gate,
-    audit_worktree_maturity_and_trace, execute_quality_audit_with_scope, execute_watchdog_check,
+    DefectAuditScope, FileMaturityProjection, SettledStateCard,
+    audit_execution_contract_and_evidence_executing, audit_reviewer_attestation_gate,
+    audit_worktree_maturity_and_trace, execute_quality_audit_detailed, execute_watchdog_check,
     print_wt_defect_lines, sync_audit_defects_to_registry, verify_candidate_diff_and_halt_gates,
 };
 use crate::runtime_gates::{
@@ -50,7 +51,7 @@ use crate::vault_crypto::{
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// Canonical exit code signalling interactive halt awaiting Owner decision (`EXIT_AWAITING_OWNER_INPUT`).
@@ -311,7 +312,353 @@ pub fn run_prepare_wt(
     Ok(cards[idx].clone())
 }
 
-/// Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic 6-point Pre-Flight checklist before `G-4 IMPLEMENT` (`R1`).
+/// Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).
+/// Requires all 5 ambiguity axes (`Origin`, `Units/Bounds`, `Failure Behavior`, `Auth/Risk Boundary`, `Cross-Domain Impact`)
+/// and zero unresolved `TBD` / `UNKNOWN` / `OPEN_QUESTION` markers.
+pub fn audit_spec_ambiguity_zero_ears(spec_text: &str) -> Vec<String> {
+    let mut errs = Vec::new();
+    let lines: Vec<&str> = spec_text.lines().collect();
+    let section_start = lines.iter().position(|line| {
+        let trimmed = line.trim();
+        trimmed.starts_with("##")
+            && trimmed
+                .to_ascii_uppercase()
+                .contains("[ASSUMPTIONS_AND_OPEN_QUESTIONS]")
+    });
+    let Some(start_idx) = section_start else {
+        errs.push(
+            "[UNRESOLVED_SPEC_AMBIGUITY] SPEC missing mandatory `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section with 5 ambiguity-lock axes."
+                .to_string(),
+        );
+        return errs;
+    };
+
+    let mut section_lines: Vec<(usize, &str)> = Vec::new();
+    for (offset, line) in lines.iter().enumerate().skip(start_idx + 1) {
+        let trimmed = line.trim();
+        if trimmed.starts_with("## ") || trimmed.starts_with("# ") {
+            break;
+        }
+        section_lines.push((offset + 1, *line));
+    }
+
+    let section_lower = section_lines
+        .iter()
+        .map(|(_, l)| l.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let required_axes: [(&str, &[&str]); 5] = [
+        ("Origin", &["origin"]),
+        ("Units & Bounds", &["units", "bounds"]),
+        ("Failure Behavior (IF)", &["failure behavior", "(if)"]),
+        ("Auth / Risk Boundary", &["auth", "risk boundary"]),
+        (
+            "Cross-Domain Impact",
+            &["cross-domain impact", "cross-domain"],
+        ),
+    ];
+    for (axis_label, needles) in required_axes {
+        let present = needles.iter().any(|n| section_lower.contains(n));
+        if !present {
+            errs.push(format!(
+                "[UNRESOLVED_SPEC_AMBIGUITY] Section `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` missing required axis `{axis_label}`."
+            ));
+        }
+    }
+
+    let is_token_boundary = |b: u8| !(b.is_ascii_alphanumeric() || b == b'_');
+    let contains_whole_word = |haystack: &str, needle: &str| -> bool {
+        let h = haystack.as_bytes();
+        let n = needle.as_bytes();
+        if n.is_empty() || h.len() < n.len() {
+            return false;
+        }
+        let mut i = 0usize;
+        while i + n.len() <= h.len() {
+            if &h[i..i + n.len()] == n {
+                let left_ok = i == 0 || is_token_boundary(h[i - 1]);
+                let right_ok = i + n.len() == h.len() || is_token_boundary(h[i + n.len()]);
+                if left_ok && right_ok {
+                    return true;
+                }
+            }
+            i += 1;
+        }
+        false
+    };
+
+    for (line_no, raw_line) in &section_lines {
+        let upper = raw_line.to_ascii_uppercase();
+        if upper.contains("RESOLVED") {
+            continue;
+        }
+        for marker in ["TBD", "UNKNOWN", "OPEN_QUESTION"] {
+            if contains_whole_word(&upper, marker) {
+                errs.push(format!(
+                    "[UNRESOLVED_SPEC_AMBIGUITY] Line {line_no} in `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` still contains unresolved `{marker}` without `RESOLVED` status."
+                ));
+                break;
+            }
+        }
+    }
+
+    errs
+}
+
+/// Checks if a repository-relative path represents code, config, or SQL tracked by the Stop Gate (`WT-54` R1).
+fn is_stop_gate_code_config_sql_path(rel_path: &str) -> bool {
+    let norm = rel_path.replace('\\', "/");
+    let trimmed = norm.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.starts_with("docs/")
+        || trimmed.starts_with(".harness/")
+        || trimmed.starts_with(".cloud-harness/")
+        || trimmed.starts_with("graphify-out/")
+        || trimmed.starts_with(".codegraph/")
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.
+/// Runs `git rev-parse HEAD^{tree}` and `git status --porcelain` concurrently to minimize Windows spawn latency (`< 300ms`).
+/// Returns `(tree_digest, has_dirty_code_config_sql)`.
+pub fn compute_working_tree_digest(repo_root: &Path) -> Result<(String, bool)> {
+    use sha2::{Digest, Sha256};
+
+    let head_child = std::process::Command::new("git")
+        .current_dir(repo_root)
+        .args(["rev-parse", "HEAD^{tree}"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let status_child = std::process::Command::new("git")
+        .current_dir(repo_root)
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+
+    let head_tree_out = head_child.wait_with_output()?;
+    let status_out = status_child.wait_with_output()?;
+    if !head_tree_out.status.success() {
+        return Ok(("UNKNOWN_TREE".to_string(), false));
+    }
+    let head_tree = String::from_utf8_lossy(&head_tree_out.stdout)
+        .trim()
+        .to_string();
+
+    if !status_out.status.success() {
+        return Ok((head_tree, false));
+    }
+
+    let mut dirty_code_paths: Vec<String> = Vec::new();
+    for line in String::from_utf8_lossy(&status_out.stdout).lines() {
+        if line.len() < 4 {
+            continue;
+        }
+        let raw_rel = line[3..].trim().trim_matches('"');
+        let rel = if let Some((_, dst)) = raw_rel.rsplit_once(" -> ") {
+            dst.trim().trim_matches('"')
+        } else {
+            raw_rel
+        };
+        if is_stop_gate_code_config_sql_path(rel) {
+            let norm = rel.replace('\\', "/");
+            if !dirty_code_paths.contains(&norm) {
+                dirty_code_paths.push(norm);
+            }
+        }
+    }
+
+    if dirty_code_paths.is_empty() {
+        return Ok((head_tree, false));
+    }
+
+    dirty_code_paths.sort();
+    dirty_code_paths.dedup();
+    let mut hasher = Sha256::new();
+    hasher.update(format!("{head_tree}\n").as_bytes());
+    for rel in &dirty_code_paths {
+        hasher.update(format!("FILE:{rel}\n").as_bytes());
+        let full = repo_root.join(rel);
+        if full.is_file() {
+            let bytes = fs::read(&full)?;
+            hasher.update(&bytes);
+        } else {
+            hasher.update(b"<DELETED>");
+        }
+        hasher.update(b"\n");
+    }
+    let hex = format!("{:x}", hasher.finalize());
+    Ok((format!("dirty:{hex}"), true))
+}
+
+/// Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).
+pub fn write_last_verify_receipt(
+    repo_root: &Path,
+    wt_id: &str,
+    overall_verdict: &str,
+    c3_verified: bool,
+) -> Result<PathBuf> {
+    let (tree_digest, _) = compute_working_tree_digest(repo_root)?;
+    let harness_dir = repo_root.join(".harness");
+    fs::create_dir_all(&harness_dir)?;
+    let receipt_path = harness_dir.join("last_verify_receipt.json");
+    let epoch_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let payload = serde_json::json!({
+        "wt_id": wt_id,
+        "tree_digest": tree_digest,
+        "overall_verdict": overall_verdict,
+        "c3_verified": c3_verified,
+        "issued_at_utc": format!("epoch:{epoch_secs}"),
+    });
+    let tmp_path = harness_dir.join(format!("last_verify_receipt.{}.tmp", std::process::id()));
+    fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
+    fs::rename(&tmp_path, &receipt_path)?;
+    Ok(receipt_path)
+}
+
+/// Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1).
+pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
+    let allow = || "{\"decision\":\"allow\"}".to_string();
+    let trimmed = stdin_json.trim();
+    if trimmed.is_empty() {
+        return allow();
+    }
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return allow();
+    };
+    let term_reason = payload
+        .get("terminationReason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("NO_TOOL_CALL");
+    if !term_reason.is_empty() && term_reason != "NO_TOOL_CALL" {
+        return allow();
+    }
+    let cont_active = payload
+        .get("continuationActive")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let exec_num = payload
+        .get("executionNum")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    if cont_active && exec_num >= 2 {
+        return allow();
+    }
+
+    let anchor_opt = payload
+        .get("cwd")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            payload
+                .get("workspacePaths")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+        });
+    let Some(anchor) = anchor_opt else {
+        return allow();
+    };
+    let mut probe = PathBuf::from(anchor);
+    let git_root = loop {
+        if probe.join(".git").exists() {
+            break Some(probe);
+        }
+        if !probe.pop() {
+            break None;
+        }
+    };
+    let Some(git_root) = git_root else {
+        return allow();
+    };
+
+    let Ok((current_digest, has_dirty_code)) = compute_working_tree_digest(&git_root) else {
+        return allow();
+    };
+
+    let conv_id = payload
+        .get("conversationId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let session_state_path = git_root.join(".harness").join("session_verify_state.json");
+    let session_mutated_code = fs::read_to_string(&session_state_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .is_some_and(|sess| {
+            let conv_match = conv_id.is_empty()
+                || sess
+                    .get("conversationId")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|id| id == conv_id);
+            conv_match
+                && sess
+                    .get("dirty_files")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str())
+                            .any(is_stop_gate_code_config_sql_path)
+                    })
+        });
+
+    if !has_dirty_code && !session_mutated_code {
+        return allow();
+    }
+
+    let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
+    if let Ok(raw_receipt) = fs::read_to_string(&receipt_path)
+        && let Ok(rec) = serde_json::from_str::<serde_json::Value>(&raw_receipt)
+    {
+        let rec_digest = rec
+            .get("tree_digest")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let rec_verdict = rec
+            .get("overall_verdict")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if rec_digest == current_digest
+            && matches!(rec_verdict, "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS")
+        {
+            return allow();
+        }
+    }
+
+    let wt_label = fs::read_to_string(git_root.join("task_contract.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| {
+            v.get("task_id")
+                .and_then(|s| s.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "<WT>".to_string());
+    let short_digest: String = current_digest.chars().take(24).collect();
+    let reason = format!(
+        "STOP_GATE_BLOCKED: Tree hien tai ({short_digest}) chua co bien lai verify ACCEPTED. Chay D:\\harness-flow\\harness-rust.cmd --audit-quality {wt_label} truoc khi bao hoan thanh."
+    );
+    serde_json::json!({
+        "decision": "continue",
+        "reason": reason
+    })
+    .to_string()
+}
+
+/// Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic Pre-Flight + Ambiguity-Zero EARS checklist before `G-4 IMPLEMENT` (`R1`, `WT-54` R2).
 pub fn run_preflight_wt(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -353,7 +700,16 @@ pub fn run_preflight_wt(
                 ));
             }
             let rs_target_count = spec_targets.iter().filter(|t| t.ends_with(".rs")).count();
-            let plan_text = fs::read_to_string(pp).unwrap_or_default();
+            let plan_text = match fs::read_to_string(pp) {
+                Ok(text) => text,
+                Err(err) => {
+                    failures.push(format!(
+                        "[PREFLIGHT_PLAN_READ_ERROR] Unable to read PLAN `{}`: {err}",
+                        pp.display()
+                    ));
+                    String::new()
+                }
+            };
             if rs_target_count > 7 && !plan_text.contains("## Impact Analysis") {
                 failures.push(format!(
                     "[PREFLIGHT_IMPACT_ANALYSIS_MISSING] `{}` touches {rs_target_count} `.rs` files (> 7) without `## Impact Analysis`.",
@@ -364,8 +720,24 @@ pub fn run_preflight_wt(
                     pp.display()
                 ));
             }
-            if let Ok(sp_raw) = fs::read_to_string(sp) {
-                spec_digest_src.push_str(&sp_raw);
+            match fs::read_to_string(sp) {
+                Ok(sp_raw) => {
+                    let ears_errors = audit_spec_ambiguity_zero_ears(&sp_raw);
+                    for e_err in &ears_errors {
+                        failures.push(e_err.clone());
+                        clarification_questions.push(format!(
+                            "Resolve SPEC ambiguity in `{}`: {e_err}",
+                            sp.display()
+                        ));
+                    }
+                    spec_digest_src.push_str(&sp_raw);
+                }
+                Err(err) => {
+                    failures.push(format!(
+                        "[PREFLIGHT_SPEC_READ_ERROR] Unable to read SPEC `{}`: {err}",
+                        sp.display()
+                    ));
+                }
             }
             spec_digest_src.push_str(&plan_text);
         }
@@ -493,38 +865,32 @@ pub fn run_preflight_wt(
         );
     }
 
-    // (6) Emit machine-readable preflight receipt (gitignored) & persist spec digest to card
+    // (6) Emit machine-readable preflight receipt ONLY on PASS; delete any stale receipt on failure (`WT-54` R2)
     let status_label = if failures.is_empty() {
         "PASS"
     } else {
         "HALT_OWNER_CLARIFICATION_REQUIRED"
     };
     let spec_hash = compute_fnv1a64_hex(spec_digest_src.as_bytes());
-    let receipt_json = serde_json::json!({
-        "receipt_type": "PREFLIGHT_RECEIPT",
-        "wt_id": wt_upper,
-        "status": status_label,
-        "spec_hash": spec_hash,
-        "graph_status": graph_msg,
-        "duplicate_ssot_symbols": dup_findings.len(),
-        "open_escalations": open_esc_cnt,
-        "failures": failures,
-        "clarification_questions": clarification_questions,
-    });
     let reports_dir = wt_dir.join("docs").join("reports");
-    fs::create_dir_all(&reports_dir)?;
     let receipt_path = reports_dir.join(format!("preflight_receipt_{wt_lower}.json"));
-    fs::write(&receipt_path, serde_json::to_string_pretty(&receipt_json)?)?;
 
     println!("================================================================================");
     println!("🛫 [PRE-FLIGHT GATE] `{wt_upper}` -> {status_label}");
-    println!("• Receipt Path : {}", receipt_path.display());
     println!("• Spec Hash    : {spec_hash}");
     println!("• Graph Check  : {graph_msg}");
     println!("• SSOT Symbols : {} duplicate(s)", dup_findings.len());
     if !failures.is_empty() {
+        if receipt_path.exists()
+            && let Err(rm_err) = fs::remove_file(&receipt_path)
+        {
+            eprintln!(
+                "⚠️ [PREFLIGHT_RECEIPT_CLEANUP_WARN] Failed removing stale receipt `{}`: {rm_err}",
+                receipt_path.display()
+            );
+        }
         eprintln!(
-            "🛑 [HALT_OWNER_CLARIFICATION_REQUIRED] Pre-Flight failed with {} issue(s):",
+            "🛑 [HALT_OWNER_CLARIFICATION_REQUIRED] Pre-Flight failed with {} issue(s) (no preflight_receipt issued):",
             failures.len()
         );
         for f in &failures {
@@ -542,10 +908,25 @@ pub fn run_preflight_wt(
         std::process::exit(EXIT_AWAITING_OWNER_INPUT);
     }
 
+    let receipt_json = serde_json::json!({
+        "receipt_type": "PREFLIGHT_RECEIPT",
+        "wt_id": wt_upper,
+        "status": status_label,
+        "spec_hash": spec_hash,
+        "graph_status": graph_msg,
+        "duplicate_ssot_symbols": dup_findings.len(),
+        "open_escalations": open_esc_cnt,
+        "failures": failures,
+        "clarification_questions": clarification_questions,
+    });
+    fs::create_dir_all(&reports_dir)?;
+    fs::write(&receipt_path, serde_json::to_string_pretty(&receipt_json)?)?;
+    println!("• Receipt Path : {}", receipt_path.display());
+
     cards[card_idx].preflight_spec_hash = Some(spec_hash);
     store.upsert_card(&cards[card_idx])?;
     println!(
-        "✅ [PREFLIGHT_PASS] `{wt_upper}` cleared all 6 Pre-Flight checks; G-4 IMPLEMENT unlocked."
+        "✅ [PREFLIGHT_PASS] `{wt_upper}` cleared all Pre-Flight + EARS checks; G-4 IMPLEMENT unlocked."
     );
     println!("================================================================================");
     Ok(())
@@ -577,34 +958,54 @@ pub fn run_pre_sign_audit(
         audit_errors.extend(pre_errs);
     }
 
-    // Mechanical Pre-Flight verification (`R1.2`, FM-6 closed) when a full contract exists
+    // Mechanical Pre-Flight verification (`R1.2`, FM-6 & `WT-54` R2 closed) when a full contract exists
     let wt_slug_pf = wt_id.to_ascii_lowercase().replace('-', "");
     let pf_receipt_path = target_git_dir
         .join("docs")
         .join("reports")
         .join(format!("preflight_receipt_{wt_slug_pf}.json"));
     let pf_receipt_exists = pf_receipt_path.is_file();
-    let pf_receipt_pass = fs::read_to_string(&pf_receipt_path)
+    let pf_receipt_val = fs::read_to_string(&pf_receipt_path)
         .ok()
-        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
-        .is_some_and(|v| {
-            v.get("status").and_then(|s| s.as_str()) == Some("PASS")
-                && v.get("wt_id")
-                    .and_then(|w| w.as_str())
-                    .is_some_and(|w| w.eq_ignore_ascii_case(wt_id))
-        });
+        .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok());
+    let pf_receipt_pass = pf_receipt_val.as_ref().is_some_and(|v| {
+        v.get("status").and_then(|s| s.as_str()) == Some("PASS")
+            && v.get("wt_id")
+                .and_then(|w| w.as_str())
+                .is_some_and(|w| w.eq_ignore_ascii_case(wt_id))
+    });
     if pf_receipt_exists && !pf_receipt_pass {
         audit_errors.push(format!(
             "[PREFLIGHT_FAILED_OR_INCOMPLETE] `{}` exists but status != PASS for `{wt_id}`; resolve Pre-Flight failures before `--close-prepare`.",
             pf_receipt_path.display()
         ));
-    } else if target_git_dir.join("task_contract.json").is_file()
-        && !pf_receipt_pass
-        && cards[card_idx].preflight_spec_hash.is_none()
-    {
+    } else if target_git_dir.join("task_contract.json").is_file() && !pf_receipt_pass {
         audit_errors.push(format!(
-            "[PREFLIGHT_REQUIRED] `{wt_id}` has not passed `--preflight-wt {wt_id}`; run Pre-Flight before `--close-prepare`."
+            "[PREFLIGHT_REQUIRED] `{wt_id}` lacks a valid PASS `preflight_receipt_{wt_slug_pf}.json`; run `--preflight-wt {wt_id}` before `--close-prepare`."
         ));
+    } else if pf_receipt_pass
+        && let Some(ref receipt_v) = pf_receipt_val
+        && let Some(expected_spec_hash) = receipt_v.get("spec_hash").and_then(|v| v.as_str())
+        && let (Some(sp), Some(pp)) = find_spec_and_plan_paths(&target_git_dir, wt_id)
+        && let (Ok(sp_raw), Ok(pp_raw), Ok(tc_raw)) = (
+            fs::read_to_string(&sp),
+            fs::read_to_string(&pp),
+            fs::read_to_string(target_git_dir.join("task_contract.json")),
+        )
+    {
+        let mut live_digest_src = String::new();
+        live_digest_src.push_str(&sp_raw);
+        live_digest_src.push_str(&pp_raw);
+        live_digest_src.push_str(&tc_raw);
+        let live_spec_hash = compute_fnv1a64_hex(live_digest_src.as_bytes());
+        if live_spec_hash != expected_spec_hash {
+            audit_errors.push(format!(
+                "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt={expected_spec_hash}, current={live_spec_hash}); re-run `--preflight-wt {wt_id}`."
+            ));
+        }
+        for e_err in audit_spec_ambiguity_zero_ears(&sp_raw) {
+            audit_errors.push(e_err);
+        }
     }
 
     let wt_records_raw: Vec<&RustFileDoctRecord> = doct_outcome
@@ -669,8 +1070,9 @@ pub fn run_pre_sign_audit(
         None
     };
 
-    let quality_pass =
-        execute_quality_audit_with_scope(&target_git_dir, wt_id, &req_tests, runtime_finding)?;
+    let quality_outcome =
+        execute_quality_audit_detailed(&target_git_dir, wt_id, &req_tests, runtime_finding)?;
+    let quality_pass = quality_outcome.passed;
     if !quality_pass {
         audit_errors.push(format!(
             "[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed 5-Layer Quality & Local CI Audit!"
@@ -685,6 +1087,28 @@ pub fn run_pre_sign_audit(
         &cards[card_idx].worktree_dir_name,
         &mut audit_errors,
     )?;
+
+    let c3_verified = !reviewer_gate_status.contains("BLOCKED")
+        && !reviewer_gate_status.contains("FAIL")
+        && !reviewer_gate_status.contains("MISSING");
+    let receipt_verdict = if audit_errors.is_empty() && quality_pass {
+        quality_outcome.terminal_verdict.as_str()
+    } else {
+        "BLOCKED"
+    };
+    let receipt_is_ignored = Command::new("git")
+        .current_dir(&target_git_dir)
+        .args(["check-ignore", "-q", ".harness/last_verify_receipt.json"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if receipt_is_ignored
+        && let Err(rec_err) =
+            write_last_verify_receipt(&target_git_dir, wt_id, receipt_verdict, c3_verified)
+    {
+        eprintln!(
+            "⚠️ [STOP_RECEIPT_WARN] Unable to write .harness/last_verify_receipt.json: {rec_err}"
+        );
+    }
 
     let wt_defects = sync_audit_defects_to_registry(
         &target_git_dir,
@@ -1324,6 +1748,40 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if args.iter().any(|a| a == "--stop-gate") {
+        let mut stdin_buf = String::new();
+        if let Err(err) = std::io::Read::read_to_string(&mut std::io::stdin(), &mut stdin_buf) {
+            eprintln!("⚠️ [STOP_GATE_STDIN_WARN] {err}");
+        }
+        println!("{}", evaluate_stop_gate_json(&stdin_buf));
+        return Ok(true);
+    }
+
+    if let Some(wt_id) = get_arg_value(args, "--verify-acs") {
+        let cards = store.load_cards()?;
+        let audit_root = cards
+            .iter()
+            .find(|c| c.wt_id == wt_id)
+            .map(|card| resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name))
+            .unwrap_or_else(|| config.repo.repo_root.clone());
+        let mut ac_errors = Vec::new();
+        let ok = audit_execution_contract_and_evidence_executing(
+            &audit_root,
+            &wt_id,
+            &mut ac_errors,
+            false,
+            true,
+        )?;
+        if !ok {
+            for err in &ac_errors {
+                eprintln!("  ❌ {err}");
+            }
+            std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+        }
+        println!("✅ [VERIFY_ACS_PASS] All behavioral & contract ACs verified for `{wt_id}`.");
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--audit-quality") {
         let cards = store.load_cards()?;
         let card_opt = cards.iter().find(|c| c.wt_id == wt_id);
@@ -1341,7 +1799,8 @@ pub fn try_handle_fast_cli_command(
             )
         };
         let req_tests = collect_required_tests_for_prefix(&audit_root, &allowed_prefix);
-        let mut ok = execute_quality_audit_with_scope(&audit_root, &wt_id, &req_tests, None)?;
+        let audit_outcome = execute_quality_audit_detailed(&audit_root, &wt_id, &req_tests, None)?;
+        let mut ok = audit_outcome.passed;
         let mut rev_errs = Vec::new();
         let rev_status =
             audit_reviewer_attestation_gate(&audit_root, &wt_id, &wt_dir_name, &mut rev_errs)?;
@@ -1351,6 +1810,20 @@ pub fn try_handle_fast_cli_command(
                 eprintln!("    - [Blocked] {e}");
             }
             ok = false;
+        }
+        let c3_verified =
+            rev_errs.is_empty() && !rev_status.contains("BLOCKED") && !rev_status.contains("FAIL");
+        let final_verdict = if ok {
+            audit_outcome.terminal_verdict.as_str()
+        } else {
+            "BLOCKED"
+        };
+        if let Err(rec_err) =
+            write_last_verify_receipt(&audit_root, &wt_id, final_verdict, c3_verified)
+        {
+            eprintln!(
+                "⚠️ [STOP_RECEIPT_WARN] Unable to write .harness/last_verify_receipt.json: {rec_err}"
+            );
         }
         if !ok {
             std::process::exit(EXIT_AWAITING_OWNER_INPUT);
@@ -1825,6 +2298,405 @@ mod tests {
         assert_eq!(parsed.as_str().len(), 40);
 
         fs::remove_dir_all(&tmp)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt54_ac03_ears_ambiguity_zero_lock_blocks_unresolved_markers() {
+        let missing_section = "# SPEC_WT99\n## 1. Requirements\n- WHEN x THEN y\n";
+        let missing_errs = audit_spec_ambiguity_zero_ears(missing_section);
+        assert!(
+            missing_errs
+                .iter()
+                .any(|e| e.contains("UNRESOLVED_SPEC_AMBIGUITY")),
+            "Missing section must fail closed: {missing_errs:?}"
+        );
+
+        let unresolved_spec = "\
+# SPEC_WT99
+## 2. [ASSUMPTIONS_AND_OPEN_QUESTIONS]
+| Axis | Detail | Status |
+| :--- | :--- | :---: |
+| 1. Origin | Audit report | RESOLVED |
+| 2. Units & Bounds | Timeout TBD | OPEN_QUESTION |
+| 3. Failure Behavior (IF) | Fail-closed | RESOLVED |
+| 4. Auth / Risk Boundary | Denied | RESOLVED |
+| 5. Cross-Domain Impact | harness-flow | RESOLVED |
+";
+        let unresolved_errs = audit_spec_ambiguity_zero_ears(unresolved_spec);
+        assert!(
+            unresolved_errs
+                .iter()
+                .any(|e| e.contains("UNRESOLVED_SPEC_AMBIGUITY") && e.contains("TBD")),
+            "Unresolved TBD/OPEN_QUESTION must fail closed: {unresolved_errs:?}"
+        );
+
+        let resolved_spec = "\
+# SPEC_WT99
+## 2. [ASSUMPTIONS_AND_OPEN_QUESTIONS]
+| Axis | Detail | Status |
+| :--- | :--- | :---: |
+| 1. Origin | Audit report | RESOLVED |
+| 2. Units & Bounds | Timeout 120s | RESOLVED |
+| 3. Failure Behavior (IF) | Fail-closed | RESOLVED |
+| 4. Auth / Risk Boundary | Denied | RESOLVED |
+| 5. Cross-Domain Impact | harness-flow | RESOLVED |
+";
+        let ok_errs = audit_spec_ambiguity_zero_ears(resolved_spec);
+        assert!(
+            ok_errs.is_empty(),
+            "Fully resolved 5-axis SPEC must pass: {ok_errs:?}"
+        );
+    }
+
+    #[test]
+    fn test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop() -> Result<()> {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir().join(format!("nrh_wt54_stop_gate_{unique}"));
+        fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "pub fn v() -> i32 { 1 }\n",
+        )?;
+
+        let run_git = |args: &[&str]| -> Result<()> {
+            let st = Command::new("git").current_dir(&tmp).args(args).status()?;
+            anyhow::ensure!(st.success(), "git {args:?} failed");
+            Ok(())
+        };
+        run_git(&["init"])?;
+        run_git(&["config", "user.email", "wt54@test.local"])?;
+        run_git(&["config", "user.name", "WT54 Test"])?;
+        run_git(&["add", "."])?;
+        run_git(&["commit", "-m", "init"])?;
+
+        // Read-only clean tree -> allow
+        let payload_clean = serde_json::json!({
+            "conversationId": "conv-wt54-1",
+            "cwd": tmp.to_string_lossy(),
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": false,
+            "executionNum": 0
+        })
+        .to_string();
+        let clean_resp: serde_json::Value =
+            serde_json::from_str(&evaluate_stop_gate_json(&payload_clean))?;
+        assert_eq!(clean_resp["decision"], "allow");
+
+        // Dirty .rs without receipt -> continue (< 300ms)
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "pub fn v() -> i32 { 2 }\n",
+        )?;
+        let t0 = std::time::Instant::now();
+        let dirty_resp: serde_json::Value =
+            serde_json::from_str(&evaluate_stop_gate_json(&payload_clean))?;
+        let elapsed_ms = t0.elapsed().as_millis();
+        assert_eq!(dirty_resp["decision"], "continue");
+        assert!(
+            dirty_resp["reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("STOP_GATE_BLOCKED")
+        );
+        assert!(
+            elapsed_ms < 300,
+            "Rust --stop-gate exceeded 300ms budget: {elapsed_ms}ms"
+        );
+
+        // Anti-loop guard: continuationActive == true && executionNum >= 2 -> allow
+        let payload_loop = serde_json::json!({
+            "conversationId": "conv-wt54-1",
+            "cwd": tmp.to_string_lossy(),
+            "terminationReason": "NO_TOOL_CALL",
+            "continuationActive": true,
+            "executionNum": 2
+        })
+        .to_string();
+        let loop_resp: serde_json::Value =
+            serde_json::from_str(&evaluate_stop_gate_json(&payload_loop))?;
+        assert_eq!(loop_resp["decision"], "allow");
+
+        // Write matching ACCEPTED receipt -> allow
+        let receipt_path = write_last_verify_receipt(&tmp, "WT-54", "ACCEPTED", true)?;
+        assert!(receipt_path.is_file());
+        let verified_resp: serde_json::Value =
+            serde_json::from_str(&evaluate_stop_gate_json(&payload_clean))?;
+        assert_eq!(verified_resp["decision"], "allow");
+
+        // Verify Windows PowerShell stop_verify_gate.ps1 parity on Windows hosts
+        #[cfg(windows)]
+        {
+            let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .and_then(|p| p.parent())
+                .unwrap_or_else(|| Path::new("."));
+            let ps_script = repo_root.join(".agents/hooks/stop_verify_gate.ps1");
+            assert!(ps_script.is_file(), "stop_verify_gate.ps1 must exist");
+
+            // Remove receipt -> PowerShell stop gate must return continue
+            fs::remove_file(&receipt_path)?;
+            let mut child = Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    ps_script.to_str().unwrap_or(""),
+                ])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()?;
+            if let Some(mut stdin) = child.stdin.take() {
+                std::io::Write::write_all(&mut stdin, payload_clean.as_bytes())?;
+            }
+            let out = child.wait_with_output()?;
+            assert!(out.status.success());
+            let ps_json: serde_json::Value =
+                serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim())?;
+            assert_eq!(ps_json["decision"], "continue");
+
+            // Recreate matching receipt -> PowerShell stop gate must return allow (byte-for-byte digest parity)
+            let _ = write_last_verify_receipt(&tmp, "WT-54", "ACCEPTED", true)?;
+            let mut child_ok = Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    ps_script.to_str().unwrap_or(""),
+                ])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()?;
+            if let Some(mut stdin) = child_ok.stdin.take() {
+                std::io::Write::write_all(&mut stdin, payload_clean.as_bytes())?;
+            }
+            let out_ok = child_ok.wait_with_output()?;
+            assert!(out_ok.status.success());
+            let ps_ok_json: serde_json::Value =
+                serde_json::from_str(String::from_utf8_lossy(&out_ok.stdout).trim())?;
+            assert_eq!(ps_ok_json["decision"], "allow");
+        }
+
+        fs::remove_dir_all(&tmp)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt54_ac02_native_hooks_schema_and_powershell_guards() -> Result<()> {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or_else(|| Path::new("."));
+        let hooks_json_path = repo_root.join(".agents/hooks.json");
+        let hooks_raw = fs::read_to_string(&hooks_json_path)?;
+        let hooks_val: serde_json::Value = serde_json::from_str(&hooks_raw)?;
+        let gate = &hooks_val["harness-v2-lifecycle-gates"];
+        assert_eq!(gate["enabled"], true);
+        assert!(gate["PreToolUse"].is_array());
+        assert!(gate["PostToolUse"].is_array());
+        assert!(gate["Stop"].is_array());
+
+        #[cfg(windows)]
+        {
+            let pre_script = repo_root.join(".agents/hooks/pre_tool_guard.ps1");
+            let post_script = repo_root.join(".agents/hooks/post_tool_lint.ps1");
+            let run_hook = |script: &Path,
+                            payload: &serde_json::Value,
+                            extra_env: Option<(&str, &str)>|
+             -> Result<serde_json::Value> {
+                let mut cmd = Command::new("powershell");
+                cmd.args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    script.to_str().unwrap_or(""),
+                    "-AntigravityJson",
+                ])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+                if let Some((k, v)) = extra_env {
+                    cmd.env(k, v);
+                }
+                let mut child = cmd.spawn()?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    std::io::Write::write_all(&mut stdin, payload.to_string().as_bytes())?;
+                }
+                let out = child.wait_with_output()?;
+                assert!(
+                    out.status.success(),
+                    "Hook exited non-zero: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                Ok(serde_json::from_str(
+                    String::from_utf8_lossy(&out.stdout).trim(),
+                )?)
+            };
+
+            // 1. run_command blocks --no-verify, cargo build --release, Set-Content AGENTS.md
+            for bad_cmd in [
+                "git commit -m 'x' --no-verify",
+                "cargo build --release",
+                "Set-Content AGENTS.md 'hacked'",
+            ] {
+                let p = serde_json::json!({
+                    "cwd": repo_root.to_string_lossy(),
+                    "toolCall": { "name": "run_command", "args": { "CommandLine": bad_cmd } }
+                });
+                let resp = run_hook(&pre_script, &p, None)?;
+                assert_eq!(
+                    resp["decision"], "deny",
+                    "Expected deny for `{bad_cmd}`, got {resp}"
+                );
+            }
+
+            // 2. HARNESS_SKIP_PREFLIGHT_HOOK=1 no longer bypasses missing preflight receipt
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let fake_wt = std::env::temp_dir()
+                .join(format!("nrh_wt54_hook_{unique}"))
+                .join(".worktrees")
+                .join("wt99-test");
+            fs::create_dir_all(fake_wt.join("crates/demo/src"))?;
+            fs::write(
+                fake_wt.join("task_contract.json"),
+                serde_json::json!({
+                    "task_id": "WT-99",
+                    "allowed_paths": ["crates/demo/**"]
+                })
+                .to_string(),
+            )?;
+            let src_file = fake_wt.join("crates/demo/src/lib.rs");
+            fs::write(
+                &src_file,
+                "//! @module: M\n//! @pillar: P\n//! @icd_layers: L1\n//! @python_origin: N\n//! @q1_owner: O\n//! @q2_coupling: C\n//! @q3_bounds: B\n//! @q4_test: T\npub fn x() -> i32 { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() {\n        assert_eq!(1, 1);\n        assert!(true);\n    }\n}\n",
+            )?;
+            let p_no_pf = serde_json::json!({
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": {
+                    "name": "edit_file",
+                    "args": {
+                        "Path": src_file.to_string_lossy(),
+                        "Target": "pub fn x() -> i32 { 1 }",
+                        "Replacement": "pub fn x() -> i32 { 2 }"
+                    }
+                }
+            });
+            let mut cmd_bypass = Command::new("powershell");
+            cmd_bypass
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    pre_script.to_str().unwrap_or(""),
+                    "-TaskContractPath",
+                    fake_wt.join("task_contract.json").to_str().unwrap_or(""),
+                    "-RepoRoot",
+                    fake_wt.to_str().unwrap_or(""),
+                    "-AntigravityJson",
+                ])
+                .env("HARNESS_SKIP_PREFLIGHT_HOOK", "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped());
+            let mut ch_bypass = cmd_bypass.spawn()?;
+            if let Some(mut stdin) = ch_bypass.stdin.take() {
+                std::io::Write::write_all(&mut stdin, p_no_pf.to_string().as_bytes())?;
+            }
+            let out_bypass = ch_bypass.wait_with_output()?;
+            let resp_bypass: serde_json::Value =
+                serde_json::from_str(String::from_utf8_lossy(&out_bypass.stdout).trim())?;
+            assert_eq!(resp_bypass["decision"], "deny");
+            assert!(
+                resp_bypass["reason"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("PREFLIGHT_GATE_REQUIRED")
+            );
+
+            // 3. With PASS preflight receipt, deleting assert! inside inline #[cfg(test)] via ReplacementContent is DENIED
+            fs::create_dir_all(fake_wt.join("docs/reports"))?;
+            fs::write(
+                fake_wt.join("docs/reports/preflight_receipt_wt99.json"),
+                r#"{"status":"PASS","wt_id":"WT-99"}"#,
+            )?;
+            let p_del_assert = serde_json::json!({
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": {
+                    "name": "replace_file_content",
+                    "args": {
+                        "TargetFile": src_file.to_string_lossy(),
+                        "TargetContent": "        assert_eq!(1, 1);\n        assert!(true);",
+                        "ReplacementContent": "        assert_eq!(1, 1);"
+                    }
+                }
+            });
+            let mut cmd_rl2 = Command::new("powershell");
+            cmd_rl2
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    pre_script.to_str().unwrap_or(""),
+                    "-TaskContractPath",
+                    fake_wt.join("task_contract.json").to_str().unwrap_or(""),
+                    "-RepoRoot",
+                    fake_wt.to_str().unwrap_or(""),
+                    "-AntigravityJson",
+                ])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped());
+            let mut ch_rl2 = cmd_rl2.spawn()?;
+            if let Some(mut stdin) = ch_rl2.stdin.take() {
+                std::io::Write::write_all(&mut stdin, p_del_assert.to_string().as_bytes())?;
+            }
+            let out_rl2 = ch_rl2.wait_with_output()?;
+            let resp_rl2: serde_json::Value =
+                serde_json::from_str(String::from_utf8_lossy(&out_rl2.stdout).trim())?;
+            assert_eq!(resp_rl2["decision"], "deny");
+            assert!(
+                resp_rl2["reason"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("RED_LINE_2_TEST_ASSERTION_REMOVAL")
+            );
+
+            // 4. post_tool_lint.ps1: clean file emits {} and writes session_verify_state.json; forbidden macro emits overwriteResult
+            let p_post = serde_json::json!({
+                "conversationId": "conv-wt54-post",
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": { "name": "edit_file", "args": { "Path": src_file.to_string_lossy() } }
+            });
+            let post_clean = run_hook(&post_script, &p_post, None)?;
+            assert!(post_clean.get("overwriteResult").is_none());
+            assert!(fake_wt.join(".harness/session_verify_state.json").is_file());
+
+            let bad_fixture = concat!("pub fn broken() { ", "to", "do!() }\n");
+            fs::write(&src_file, bad_fixture)?;
+            let post_dirty = run_hook(&post_script, &p_post, None)?;
+            assert!(
+                post_dirty["overwriteResult"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("RUST_STUB_SLOP")
+            );
+
+            if let Some(root_tmp) = fake_wt.parent().and_then(|p| p.parent()) {
+                fs::remove_dir_all(root_tmp)?;
+            }
+        }
+
         Ok(())
     }
 }

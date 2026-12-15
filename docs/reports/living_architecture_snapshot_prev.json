@@ -63,9 +63,9 @@
       "file": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1662,
-      "safety_guard_count": 29,
-      "test_assertion_count": 6
+      "executable_code_lines": 2465,
+      "safety_guard_count": 41,
+      "test_assertion_count": 37
     },
     "crates/nautilus-rust-harness/src/main.rs": {
       "file": "crates/nautilus-rust-harness/src/main.rs",
@@ -79,17 +79,17 @@
       "file": "crates/nautilus-rust-harness/src/pg_store.rs",
       "pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2189,
-      "safety_guard_count": 37,
+      "executable_code_lines": 2475,
+      "safety_guard_count": 60,
       "test_assertion_count": 23
     },
     "crates/nautilus-rust-harness/src/quality_audit.rs": {
       "file": "crates/nautilus-rust-harness/src/quality_audit.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2664,
-      "safety_guard_count": 50,
-      "test_assertion_count": 67
+      "executable_code_lines": 2906,
+      "safety_guard_count": 59,
+      "test_assertion_count": 80
     },
     "crates/nautilus-rust-harness/src/runtime_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/runtime_gates.rs",
@@ -111,9 +111,9 @@
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2877,
-      "safety_guard_count": 20,
-      "test_assertion_count": 56
+      "executable_code_lines": 3070,
+      "safety_guard_count": 21,
+      "test_assertion_count": 61
     },
     "crates/nautilus-rust-harness/src/vault_crypto.rs": {
       "file": "crates/nautilus-rust-harness/src/vault_crypto.rs",
