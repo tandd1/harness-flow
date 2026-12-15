@@ -1951,9 +1951,20 @@ pub fn try_handle_fast_cli_command(
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "maker-unspecified".to_string());
         let output_override = get_arg_value(args, "--output").map(PathBuf::from);
-        let timeout_secs = get_arg_value(args, "--timeout-secs")
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(C3_SUBPROCESS_TIMEOUT_SECS);
+        let timeout_secs = match get_arg_value(args, "--timeout-secs") {
+            Some(raw) => {
+                let parsed = raw.trim().parse::<u64>().map_err(|e| {
+                    anyhow::anyhow!(
+                        "[C3_INVALID_TIMEOUT] Invalid `--timeout-secs` value `{raw}`: {e}"
+                    )
+                })?;
+                if parsed == 0 {
+                    anyhow::bail!("[C3_INVALID_TIMEOUT] `--timeout-secs` must be > 0 (got 0).");
+                }
+                parsed
+            }
+            None => C3_SUBPROCESS_TIMEOUT_SECS,
+        };
         let vault_root = resolve_vault_root_dir();
 
         let opts = C3ReviewOptions {

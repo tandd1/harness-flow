@@ -1900,14 +1900,24 @@ mod tests {
 
         // Missing `.vault.key` (when HARNESS_VAULT_KEY not set) -> fail closed
         let payload = br#"{"receipt_type":"REVIEWER_ATTESTATION_RECEIPT_V2","wt_id":"WT-55"}"#;
+        if std::env::var("HARNESS_VAULT_KEY")
+            .ok()
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            assert!(sign_c3_attestation_payload(payload, &tmp_dir).is_err());
+        }
         fs::write(
             tmp_dir.join(".vault.key"),
             "wt55-isolated-test-vault-key-material-32bytes!!",
         )?;
 
+        // Empty payload -> fail closed
+        assert!(sign_c3_attestation_payload(b"", &tmp_dir).is_err());
+
         let sig = sign_c3_attestation_payload(payload, &tmp_dir)?;
         assert_eq!(sig.len(), 64);
         assert!(verify_c3_attestation_payload(payload, &sig, &tmp_dir)?);
+        assert!(!verify_c3_attestation_payload(b"", &sig, &tmp_dir)?);
 
         // Tampered payload -> false
         let tampered = br#"{"receipt_type":"REVIEWER_ATTESTATION_RECEIPT_V2","wt_id":"WT-99"}"#;

@@ -1139,11 +1139,18 @@ pub fn build_clean_c3_context_bundle(
         load_c3_prompt_template(wt_dir),
     ));
 
-    // 1. SPEC + task_contract.json (bounded so diff retains >= 70 KB)
+    // 1. SPEC + task_contract.json (sized to preserve full EARS + Acceptance Criteria without duplicating in GIT_DIFF)
+    let mut already_inlined_rel: BTreeSet<String> = BTreeSet::new();
+    already_inlined_rel
+        .insert("crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md".to_string());
+    already_inlined_rel.insert("harness/templates/c3_adversarial_prompt.md".to_string());
     if let Some(spec_path) = find_spec_file_for_wt(wt_dir, wt_id)
         && let Ok(spec_text) = fs::read_to_string(&spec_path)
     {
-        let (slice, _) = truncate_utf8_to_bytes(&spec_text, 12 * 1024);
+        if let Ok(rel) = spec_path.strip_prefix(wt_dir) {
+            already_inlined_rel.insert(rel.to_string_lossy().replace('\\', "/"));
+        }
+        let (slice, _) = truncate_utf8_to_bytes(&spec_text, 18 * 1024);
         fixed_sections.push((
             format!(
                 "SPEC ({})",
@@ -1159,6 +1166,7 @@ pub fn build_clean_c3_context_bundle(
     if contract_path.is_file()
         && let Ok(contract_text) = fs::read_to_string(&contract_path)
     {
+        already_inlined_rel.insert("task_contract.json".to_string());
         let (slice, _) = truncate_utf8_to_bytes(&contract_text, 6 * 1024);
         fixed_sections.push((
             "TASK_CONTRACT (task_contract.json)".to_string(),
@@ -1241,7 +1249,7 @@ pub fn build_clean_c3_context_bundle(
         }
     }
 
-    // 2. Fair per-file budgeted Git Diff across ALL reviewable changed files (including .ps1, templates, tests, configs)
+    // 2. Priority-tiered Git Diff: emit code/hooks/tests/configs WITHOUT duplicating already-inlined SPEC/contract/prompt or generated docs/ bloat
     let diff_header = format!(
         "\n\n=== GIT_DIFF (required_paths={}, total_reviewable_paths={}) ===\n",
         required_diff_paths.len(),
@@ -1249,23 +1257,20 @@ pub fn build_clean_c3_context_bundle(
     );
     if payload.len().saturating_add(diff_header.len()) < hard_cap {
         payload.push_str(&diff_header);
-        let diff_paths_to_emit: Vec<String> = priority_paths
+        let code_diff_paths: Vec<String> = priority_paths
             .iter()
-            .filter(|p| {
-                !p.starts_with("docs/reports/")
-                    && !p.starts_with("docs/architecture/living_atlas_status.json")
-            })
+            .filter(|p| !already_inlined_rel.contains(p.as_str()) && !p.starts_with("docs/"))
             .cloned()
             .collect();
-        let total_files = diff_paths_to_emit.len().max(1);
-        for (idx, rel) in diff_paths_to_emit.iter().enumerate() {
-            let remaining_budget = hard_cap.saturating_sub(payload.len());
-            if remaining_budget < 256 {
-                truncated = true;
-                break;
-            }
-            let remaining_files = total_files.saturating_sub(idx).max(1);
-            let fair_cap = (remaining_budget / remaining_files).max(1024);
+        let docs_summary_paths: Vec<String> = priority_paths
+            .iter()
+            .filter(|p| p.starts_with("docs/") || already_inlined_rel.contains(p.as_str()))
+            .cloned()
+            .collect();
+
+        // Pre-fetch all code/hook/config diffs so small files get 100% verbatim and remaining budget flows greedily to larger production files
+        let mut fetched_chunks: Vec<(String, String)> = Vec::new();
+        for rel in &code_diff_paths {
             let chunk = if let Some(ref base) = base_ref {
                 let range = format!("{base}...{head_sha}");
                 run_git_text(wt_dir, &["diff", &range, "--", rel])
@@ -1274,20 +1279,78 @@ pub fn build_clean_c3_context_bundle(
                 run_git_text(wt_dir, &["show", "--format=", &head_sha, "--", rel])
                     .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
             };
-            if chunk.trim().is_empty() {
+            if !chunk.trim().is_empty() {
+                fetched_chunks.push((rel.clone(), chunk));
+            }
+        }
+
+        // Compute per-file allocation: guarantee small files fit completely, then distribute surplus to oversized files
+        let avail_for_code = hard_cap.saturating_sub(payload.len()).saturating_sub(512);
+        let total_needed: usize = fetched_chunks.iter().map(|(_, c)| c.len() + 1).sum();
+        let mut allocs: Vec<usize> = vec![0; fetched_chunks.len()];
+        if total_needed <= avail_for_code {
+            for (i, (_, c)) in fetched_chunks.iter().enumerate() {
+                allocs[i] = c.len() + 1;
+            }
+        } else {
+            // Water-filling allocation: smaller files get 100% first, remaining budget split evenly among files exceeding the water level
+            let mut remaining = avail_for_code;
+            let mut active: Vec<usize> = (0..fetched_chunks.len()).collect();
+            while !active.is_empty() && remaining > 0 {
+                let share = (remaining / active.len()).max(1);
+                let mut next_active = Vec::new();
+                let mut settled_any = false;
+                for idx in active {
+                    let need = fetched_chunks[idx].1.len() + 1;
+                    if need <= share {
+                        allocs[idx] = need;
+                        remaining = remaining.saturating_sub(need);
+                        settled_any = true;
+                    } else {
+                        next_active.push(idx);
+                    }
+                }
+                if !settled_any {
+                    let final_share = (remaining / next_active.len()).max(1);
+                    for idx in next_active {
+                        allocs[idx] = final_share;
+                    }
+                    break;
+                }
+                active = next_active;
+            }
+        }
+
+        for ((rel, chunk), cap) in fetched_chunks.into_iter().zip(allocs.into_iter()) {
+            let remaining_budget = hard_cap.saturating_sub(payload.len());
+            if remaining_budget < 256 || cap < 128 {
+                truncated = true;
                 continue;
             }
-            let max_for_file = fair_cap.min(remaining_budget);
-            let (slice, file_cut) = truncate_utf8_to_bytes(&chunk, max_for_file.saturating_sub(96));
-            payload.push_str(slice);
-            if file_cut {
+            let max_for_file = cap.min(remaining_budget);
+            if chunk.len() < max_for_file {
+                payload.push_str(&chunk);
+                payload.push('\n');
+            } else {
+                let (slice, _) = truncate_utf8_to_bytes(&chunk, max_for_file.saturating_sub(112));
+                payload.push_str(slice);
                 truncated = true;
                 payload.push_str(&format!(
-                    "\n[FILE_DIFF_TRUNCATED: `{rel}` exceeded fair per-file cap ({max_for_file}B) within 120KB bundle]\n"
+                    "\n[FILE_DIFF_TRUNCATED: `{rel}` emitted {}/{}B within 120KB bundle]\n",
+                    slice.len(),
+                    chunk.len()
                 ));
-            } else {
-                payload.push('\n');
             }
+        }
+
+        if !docs_summary_paths.is_empty() && hard_cap.saturating_sub(payload.len()) >= 256 {
+            let note = format!(
+                "\n--- INLINED_OR_DOCS_PATHS_OMITTED_FROM_DIFF ({}): {} ---\n",
+                docs_summary_paths.len(),
+                docs_summary_paths.join(", ")
+            );
+            let (slice, _) = truncate_utf8_to_bytes(&note, hard_cap.saturating_sub(payload.len()));
+            payload.push_str(slice);
         }
     } else {
         truncated = true;
