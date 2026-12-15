@@ -259,6 +259,8 @@ pub struct VaultV2Keys {
 pub struct VaultMigrationReport {
     /// Number of secret entries migrated to `v2-chacha20-hmac-sha256`.
     pub migrated_count: usize,
+    /// Number of early v1.0.0 ciphertext-only-tagged entries upgraded via `--allow-legacy-v1-ct-tag`.
+    pub legacy_ct_only_upgraded: usize,
     /// Backup path created prior to overwriting `vault.enc` (if migration occurred).
     pub backup_path: Option<PathBuf>,
     /// Whether a new high-entropy `.vault.key` file was provisioned during migration.
@@ -745,9 +747,64 @@ pub fn read_vault_secret(vault_path: &Path, key: &str) -> Result<Option<String>>
     read_vault_secret_with_root(vault_path, &vault_root, key)
 }
 
+/// Strictly migration-only decryption fallback for early `harness-vault-v1.0.0` entries whose
+/// legacy `tag_hex` was computed as `FNV-1a-64(ciphertext)`. Never invoked by runtime read paths.
+fn decrypt_legacy_v1_ct_only_for_migration(
+    key: &str,
+    entry: &VaultSecretEntry,
+    vault_root: &Path,
+    v1_key_cache: &mut Option<[u8; 32]>,
+) -> Result<String> {
+    if entry.crypto_version.is_some() {
+        anyhow::bail!(
+            "[VAULT_INTEGRITY_FAIL] Legacy v1 ciphertext-only fallback is forbidden for versioned key `{key}`"
+        );
+    }
+    let ciphertext = decode_hex(&entry.ciphertext_hex)?;
+    let nonce_vec = decode_hex(&entry.nonce_hex)?;
+    if nonce_vec.len() != 12 {
+        anyhow::bail!("[VAULT_TAMPER_DETECTED] Invalid nonce length for `{key}`");
+    }
+    let mut nonce = [0u8; 12];
+    nonce.copy_from_slice(&nonce_vec);
+
+    let expected_ct_only_hex = compute_fnv1a64_hex(&ciphertext);
+    let provided_tag = decode_hex(&entry.tag_hex)
+        .with_context(|| format!("[VAULT_INTEGRITY_FAIL] Invalid v1 tag hex for `{key}`"))?;
+    let expected_tag = decode_hex(&expected_ct_only_hex)?;
+    if !constant_time_eq(&provided_tag, &expected_tag) {
+        anyhow::bail!(
+            "[VAULT_INTEGRITY_FAIL] Authentication tag mismatch for legacy v1 key `{key}` (failed both key+env and ciphertext-only v1 tag checks)"
+        );
+    }
+    let master_key = match v1_key_cache {
+        Some(existing) => *existing,
+        None => {
+            let derived = derive_vault_master_key_v1(vault_root)?;
+            *v1_key_cache = Some(derived);
+            derived
+        }
+    };
+    let cipher = ChaCha20::new(&master_key, &nonce, 1);
+    let pt_bytes = cipher.apply_keystream(&ciphertext);
+    String::from_utf8(pt_bytes)
+        .with_context(|| format!("Decrypted legacy v1 bytes for `{key}` are not valid UTF-8"))
+}
+
 /// Atomically migrates a legacy `harness-vault-v1.0.0` store to `harness-vault-v2.0.0`
 /// (HKDF-SHA256 + HMAC-SHA256) with timestamped backup and 100% read-back parity verification (`L5_FAIL_CLOSED`).
+/// Rejects unkeyed legacy v1 ciphertext-only tags by default.
 pub fn migrate_vault_to_v2(vault_path: &Path, vault_root: &Path) -> Result<VaultMigrationReport> {
+    migrate_vault_to_v2_with_options(vault_path, vault_root, false)
+}
+
+/// Atomically migrates a legacy `harness-vault-v1.0.0` store to `harness-vault-v2.0.0` with an
+/// explicit opt-in `allow_legacy_v1_ct_tag` toggle strictly scoped to one-time v1->v2 upgrade (`L5_FAIL_CLOSED`).
+pub fn migrate_vault_to_v2_with_options(
+    vault_path: &Path,
+    vault_root: &Path,
+    allow_legacy_v1_ct_tag: bool,
+) -> Result<VaultMigrationReport> {
     if !vault_path.exists() {
         anyhow::bail!(
             "🛑 [VAULT_MIGRATE_ERROR] Vault file does not exist: {}",
@@ -763,6 +820,7 @@ pub fn migrate_vault_to_v2(vault_path: &Path, vault_root: &Path) -> Result<Vault
     if already_v2 {
         return Ok(VaultMigrationReport {
             migrated_count: 0,
+            legacy_ct_only_upgraded: 0,
             backup_path: None,
             key_file_created: false,
         });
@@ -771,13 +829,33 @@ pub fn migrate_vault_to_v2(vault_path: &Path, vault_root: &Path) -> Result<Vault
     // Step 1: Decrypt every existing entry BEFORE creating `.vault.key` so v1 key derivation matches original state.
     let mut decrypted_entries: Vec<(String, String, String)> =
         Vec::with_capacity(current_store.secrets.len());
+    let mut legacy_ct_only_upgraded: usize = 0;
     let mut v2_cache = None;
     let mut v1_cache = None;
     for (k, entry) in &current_store.secrets {
-        let pt = decrypt_vault_entry(k, entry, vault_root, &mut v2_cache, &mut v1_cache)
-            .with_context(|| {
-                format!("Failed decrypting existing key `{k}` prior to v2 migration")
-            })?;
+        let pt = match decrypt_vault_entry(k, entry, vault_root, &mut v2_cache, &mut v1_cache) {
+            Ok(plain) => plain,
+            Err(strict_err) if allow_legacy_v1_ct_tag && entry.crypto_version.is_none() => {
+                let plain = decrypt_legacy_v1_ct_only_for_migration(
+                    k,
+                    entry,
+                    vault_root,
+                    &mut v1_cache,
+                )
+                .with_context(|| {
+                    format!(
+                        "Failed decrypting existing key `{k}` prior to v2 migration (strict error: {strict_err})"
+                    )
+                })?;
+                legacy_ct_only_upgraded += 1;
+                plain
+            }
+            Err(strict_err) => {
+                return Err(strict_err).with_context(|| {
+                    format!("Failed decrypting existing key `{k}` prior to v2 migration")
+                });
+            }
+        };
         decrypted_entries.push((k.clone(), pt, entry.environment.clone()));
     }
 
@@ -868,6 +946,7 @@ pub fn migrate_vault_to_v2(vault_path: &Path, vault_root: &Path) -> Result<Vault
 
     Ok(VaultMigrationReport {
         migrated_count: decrypted_entries.len(),
+        legacy_ct_only_upgraded,
         backup_path: Some(backup_path),
         key_file_created,
     })
@@ -894,7 +973,8 @@ pub fn handle_vault_cli_commands(args: &[String]) -> Result<bool> {
     if args.iter().any(|a| a == "--vault-migrate-v2") {
         let vault_path = resolve_vault_path(args);
         let vault_root = resolve_vault_root_dir();
-        let report = migrate_vault_to_v2(&vault_path, &vault_root)?;
+        let allow_legacy_ct = args.iter().any(|a| a == "--allow-legacy-v1-ct-tag");
+        let report = migrate_vault_to_v2_with_options(&vault_path, &vault_root, allow_legacy_ct)?;
         println!(
             "================================================================================"
         );
@@ -906,6 +986,10 @@ pub fn handle_vault_cli_commands(args: &[String]) -> Result<bool> {
         println!("• Vault Root        : {}", vault_root.display());
         println!("• Schema Version    : {VAULT_SCHEMA_V2}");
         println!("• Migrated Secrets  : {}", report.migrated_count);
+        println!(
+            "• Legacy CT-Only Up : {} (re-encrypted under {VAULT_CRYPTO_V2_LABEL})",
+            report.legacy_ct_only_upgraded
+        );
         println!(
             "• Key File Created  : {}",
             if report.key_file_created {
@@ -1640,6 +1724,115 @@ mod tests {
         let second = migrate_vault_to_v2(&vault_path, &tmp_dir)?;
         assert_eq!(second.migrated_count, 0);
         assert!(second.backup_path.is_none());
+
+        if let Err(err) = fs::remove_dir_all(&tmp_dir) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt53_opt_in_legacy_v1_ct_tag_migration_keeps_runtime_reads_fail_closed() -> Result<()> {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "wt53_legacy_ct_mig_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        if tmp_dir.exists() {
+            fs::remove_dir_all(&tmp_dir)?;
+        }
+        fs::create_dir_all(&tmp_dir)?;
+
+        let v1_key = derive_vault_master_key_v1(&tmp_dir)?;
+
+        // Entry 1: Standard v1 (key+env bound tag)
+        let n1 = derive_nonce("STD_V1_KEY", 7);
+        let ct1 = ChaCha20::new(&v1_key, &n1, 1).apply_keystream(b"Standard_V1_Value");
+        let mut tag_mat1 = ct1.clone();
+        tag_mat1.extend_from_slice(b"STD_V1_KEY");
+        tag_mat1.extend_from_slice(b"production");
+        let std_entry = VaultSecretEntry {
+            hint: "St***ue".to_string(),
+            ciphertext_hex: encode_hex(&ct1),
+            nonce_hex: encode_hex(&n1),
+            tag_hex: compute_fnv1a64_hex(&tag_mat1),
+            environment: "production".to_string(),
+            updated_at: get_vault_timestamp(),
+            crypto_version: None,
+        };
+
+        // Entry 2: Early v1.0.0 ciphertext-only tag (`FNV-1a-64(ct)`)
+        let n2 = derive_nonce("LEGACY_CT_KEY", 9);
+        let ct2 = ChaCha20::new(&v1_key, &n2, 1).apply_keystream(b"Legacy_CT_Only_Secret");
+        let legacy_entry = VaultSecretEntry {
+            hint: "Le***et".to_string(),
+            ciphertext_hex: encode_hex(&ct2),
+            nonce_hex: encode_hex(&n2),
+            tag_hex: compute_fnv1a64_hex(&ct2),
+            environment: "nautilus_engine".to_string(),
+            updated_at: get_vault_timestamp(),
+            crypto_version: None,
+        };
+
+        let vault_path = tmp_dir.join("vault.enc");
+        let mut v1_store = VaultStoreFile {
+            schema_version: VAULT_SCHEMA_V1.to_string(),
+            updated_at: get_vault_timestamp(),
+            secrets: BTreeMap::new(),
+        };
+        v1_store.secrets.insert("STD_V1_KEY".to_string(), std_entry);
+        v1_store
+            .secrets
+            .insert("LEGACY_CT_KEY".to_string(), legacy_entry.clone());
+        save_vault_store(&vault_path, &v1_store)?;
+
+        // 1. Normal runtime read MUST remain fail-closed against `tag_ct_only`
+        let rt_err = read_vault_secret_with_root(&vault_path, &tmp_dir, "LEGACY_CT_KEY")
+            .unwrap_err()
+            .to_string();
+        assert!(rt_err.contains("VAULT_INTEGRITY_FAIL"));
+
+        // 2. Default strict `migrate_vault_to_v2` MUST reject `tag_ct_only`
+        let default_mig_err = migrate_vault_to_v2(&vault_path, &tmp_dir)
+            .unwrap_err()
+            .to_string();
+        assert!(default_mig_err.contains("LEGACY_CT_KEY"));
+
+        // 3. Tampered/corrupted tag MUST STILL fail closed even with `allow_legacy_v1_ct_tag = true`
+        let tampered_path = tmp_dir.join("tampered.enc");
+        let mut bad_store = v1_store.clone();
+        if let Some(e) = bad_store.secrets.get_mut("LEGACY_CT_KEY") {
+            e.tag_hex = "0000000000000000".to_string();
+        }
+        save_vault_store(&tampered_path, &bad_store)?;
+        assert!(migrate_vault_to_v2_with_options(&tampered_path, &tmp_dir, true).is_err());
+
+        // 4. Opt-in migration upgrades both entries to strict v2-chacha20-hmac-sha256
+        let report = migrate_vault_to_v2_with_options(&vault_path, &tmp_dir, true)?;
+        assert_eq!(report.migrated_count, 2);
+        assert_eq!(report.legacy_ct_only_upgraded, 1);
+        assert!(report.backup_path.as_ref().is_some_and(|p| p.exists()));
+
+        // 5. Post-migration strict runtime reads succeed for BOTH keys under v2 HMAC-SHA256
+        assert_eq!(
+            read_vault_secret_with_root(&vault_path, &tmp_dir, "STD_V1_KEY")?.as_deref(),
+            Some("Standard_V1_Value")
+        );
+        assert_eq!(
+            read_vault_secret_with_root(&vault_path, &tmp_dir, "LEGACY_CT_KEY")?.as_deref(),
+            Some("Legacy_CT_Only_Secret")
+        );
+        let upgraded_store = load_vault_store(&vault_path)?;
+        assert_eq!(upgraded_store.schema_version, VAULT_SCHEMA_V2);
+        assert!(
+            upgraded_store
+                .secrets
+                .values()
+                .all(|e| e.crypto_version.as_deref() == Some(VAULT_CRYPTO_V2_LABEL))
+        );
 
         if let Err(err) = fs::remove_dir_all(&tmp_dir) {
             eprintln!("cleanup warning: {err}");

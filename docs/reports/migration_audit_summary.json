@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 1229,
+  "elapsed_ms": 1897,
   "rust_files_scanned": 15,
-  "public_symbols_indexed": 302,
+  "public_symbols_indexed": 303,
   "config_files_count": 1,
   "sql_files_count": 5,
   "markdown_links_verified": 236,
@@ -870,8 +870,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2545,
-      "executable_code_lines": 2242,
+      "total_lines": 2557,
+      "executable_code_lines": 2253,
       "safety_guard_count": 39,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation",
@@ -1053,42 +1053,42 @@
         {
           "kind": "fn",
           "name": "sync_lessons_and_handover_from_trace",
-          "line": 1590,
+          "line": 1602,
           "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md`,",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RuleGraduationCandidate",
-          "line": 1865,
+          "line": 1877,
           "doc_summary": "Candidate recurring defect class eligible for graduation from prose lessons to a deterministic invariant (`R9.2`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RulesEntropyReport",
-          "line": 1884,
+          "line": 1896,
           "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "analyze_rule_graduation_candidates",
-          "line": 1901,
+          "line": 1913,
           "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` distinct worktrees)",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_always_on_rules_entropy",
-          "line": 2034,
+          "line": 2046,
           "doc_summary": "Audits Always-On governance rules (`AGENTS.md` + `.agents/rules/*.md`) for token ceiling, cross-file duplication,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_mandatory_post_milestone_chat_directive",
-          "line": 2115,
+          "line": 2127,
           "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
           "is_associated_item": false
         }
@@ -2415,12 +2415,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/vault_crypto.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1649,
-      "executable_code_lines": 1427,
-      "safety_guard_count": 39,
+      "total_lines": 1842,
+      "executable_code_lines": 1593,
+      "safety_guard_count": 46,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/vault_crypto.rs::test_vault_encrypt_decrypt_roundtrip",
-      "test_assertion_count": 37,
+      "test_assertion_count": 47,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2535,154 +2535,161 @@
         {
           "kind": "struct",
           "name": "VaultSecretEntry",
-          "line": 270,
+          "line": 272,
           "doc_summary": "An individual encrypted secret entry persisted inside the AK Vault file.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "VaultStoreFile",
-          "line": 290,
+          "line": 292,
           "doc_summary": "Representation of the Master Vault file (`<vault_root>/vault.enc`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_vault_v2_keys_from_material",
-          "line": 362,
+          "line": 364,
           "doc_summary": "Derives independent ChaCha20 encryption and HMAC-SHA256 MAC keys via HKDF-SHA256 from high-entropy IKM (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_vault_v2_keys",
-          "line": 376,
+          "line": 378,
           "doc_summary": "Resolves high-entropy key material from `vault_root/.vault.key` or `HARNESS_VAULT_KEY` and derives v2 keys (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_nonce",
-          "line": 412,
+          "line": 414,
           "doc_summary": "Derives a deterministic 96-bit nonce for a specific secret key name and salt.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "mask_secret_hint",
-          "line": 445,
+          "line": 447,
           "doc_summary": "Masks an arbitrary secret value into a safe human-readable hint (e.g. `po***es`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "get_vault_timestamp",
-          "line": 457,
+          "line": 459,
           "doc_summary": "Computes a monotonic timestamp string formatted as `timestamp-<epoch_secs>`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "encrypt_vault_secret_v2",
-          "line": 545,
+          "line": 547,
           "doc_summary": "Encrypts a plaintext secret using hardened v2 ChaCha20 + HKDF-SHA256 + HMAC-SHA256 (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "encrypt_vault_secret",
-          "line": 570,
+          "line": 572,
           "doc_summary": "Encrypts a plaintext secret string using hardened v2 (ChaCha20 + HKDF-SHA256 + HMAC-SHA256)",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_vault_store",
-          "line": 616,
+          "line": 618,
           "doc_summary": "Loads the vault store from disk or initializes an empty v2 vault representation.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "save_vault_store",
-          "line": 632,
+          "line": 634,
           "doc_summary": "Atomically persists the vault store file to disk via a PID/timestamp-unique temp file rename.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "set_vault_secret",
-          "line": 680,
+          "line": 682,
           "doc_summary": "Encrypts and saves a named secret into the specified vault store file.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_all_vault_secrets_with_root",
-          "line": 702,
+          "line": 704,
           "doc_summary": "Decrypts all secrets in `vault_path` using an explicit `vault_root` directory.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_all_vault_secrets",
-          "line": 718,
+          "line": 720,
           "doc_summary": "Decrypts all secrets in the vault store file into a plaintext map.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_vault_secret_with_root",
-          "line": 724,
+          "line": 726,
           "doc_summary": "Reads and decrypts a specific secret entry using an explicit `vault_root` directory.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_vault_secret",
-          "line": 743,
+          "line": 745,
           "doc_summary": "Reads and decrypts a specific secret entry from the central AK Vault file.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "migrate_vault_to_v2",
-          "line": 750,
+          "line": 797,
           "doc_summary": "Atomically migrates a legacy `harness-vault-v1.0.0` store to `harness-vault-v2.0.0`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "migrate_vault_to_v2_with_options",
+          "line": 803,
+          "doc_summary": "Atomically migrates a legacy `harness-vault-v1.0.0` store to `harness-vault-v2.0.0` with an",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "resolve_vault_path",
-          "line": 877,
+          "line": 956,
           "doc_summary": "Resolves the canonical vault store path (`<vault_root>/vault.enc` by default or via `--vault-path` / `HARNESS_VAULT_PATH`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "handle_vault_cli_commands",
-          "line": 893,
+          "line": 972,
           "doc_summary": "Handles the 6 AK Vault CLI commands (`--vault-list`, `--vault-get`, `--vault-set`, `--vault-import`, `--vault-run`, `--vault-migrate-v2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_owner_public_key_and_pin",
-          "line": 1117,
+          "line": 1201,
           "doc_summary": "Resolves the trusted Owner Public Key, validating its SHA-256 fingerprint against Master Vault PIN (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_owner_signature_for_tree",
-          "line": 1204,
+          "line": 1288,
           "doc_summary": "Cryptographically verifies a persisted 128-hex Ed25519 Owner signature against the exact live `HEAD^{tree}` (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_or_create_owner_signature",
-          "line": 1233,
+          "line": 1317,
           "doc_summary": "Resolves or signs the canonical approval payload with Ed25519 (or validates `--signature-hex`).",
           "is_associated_item": false
         }
@@ -2697,7 +2704,8 @@
         "test_vault_nonce_derivation_determinism",
         "test_vault_encrypt_decrypt_roundtrip",
         "test_wt49_hmac_hkdf_and_v2_encrypt_then_mac_fail_closed",
-        "test_wt49_atomic_vault_migrate_v1_to_v2_and_idempotency"
+        "test_wt49_atomic_vault_migrate_v1_to_v2_and_idempotency",
+        "test_wt53_opt_in_legacy_v1_ct_tag_migration_keeps_runtime_reads_fail_closed"
       ]
     }
   ]
