@@ -1,57 +1,58 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT51",
-      "description": "Maintain DO-178C 6-section execution trace for WT-51",
-      "evidence_path": "docs/traces/TRACE_WT51.md",
+      "ac_id": "AC-TRACE-WT52",
+      "description": "Maintain DO-178C 6-section execution trace for WT-52",
+      "evidence_path": "docs/traces/TRACE_WT52.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT51.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-51"
+      "target_file": "docs/traces/TRACE_WT52.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-52"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT51",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-51",
+      "ac_id": "AC-DOCT-SSOT-WT52",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-52",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT51",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-51",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt51.json",
+      "ac_id": "AC-SQL-CANARY-WT52",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-52",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt52.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-51"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-52"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "harness/__init__.py",
-    "harness/engine/**",
-    "harness/scripts/**",
-    "harness/config/release/**",
-    "harness/config/subagents/**",
-    "harness/config/workflows/**",
-    "harness/config/*.yaml",
-    "scripts/**",
-    "tests/**",
-    "scratch/**",
-    "tools/data/**",
+    "crates/**",
     "docs/**"
   ],
-  "allowed_source_files": [],
-  "behavioral_acs": [],
-  "branch_name": "feat/wt51-final-legacy-python-and-yaml-purge",
-  "created_epoch_secs": 1797306600,
+  "allowed_source_files": [
+    "crates/**"
+  ],
+  "behavioral_acs": [
+    {
+      "ac_id": "AC-BEHAVIOR-WT52",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-52",
+      "evidence_path": "docs/reports/audit_findings_wt52.json",
+      "evidence_sha256": null,
+      "target_file": "crates/**",
+      "verification_command": "cargo test --workspace"
+    }
+  ],
+  "branch_name": "feat/wt52-task",
+  "created_epoch_secs": 1797311972,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": ""
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-52 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT51_FINAL_LEGACY_PYTHON_AND_YAML_PURGE.md",
+  "plan_path": null,
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -66,14 +67,14 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797306600,
+    "epoch_secs": 1797311972,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT51_FINAL_LEGACY_PYTHON_AND_YAML_PURGE.md",
+  "spec_path": null,
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-51",
-  "work_package_id": "WT-51",
-  "worktree": "wt51-final-legacy-python-and-yaml-purge",
+  "task_id": "WT-52",
+  "work_package_id": "WT-52",
+  "worktree": "wt52-task",
   "wt_kind": "feature"
 }

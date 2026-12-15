@@ -37,7 +37,7 @@ pub struct RustRuntimeRegistry {
     pub active_version: String,
     /// 16-char FNV-1a-64 digest of the packaged release binary.
     pub binary_fnv1a64: String,
-    /// 16-char FNV-1a-64 digest of the source entrypoint at release time.
+    /// 16-char FNV-1a-64 digest of the full harness crate source tree at release time.
     pub source_code_fnv1a64: String,
     /// Path to the active release binary inside the central releases vault.
     pub vault_path: String,
@@ -56,7 +56,7 @@ pub struct ProjectRuntimePin {
     pub central_vault_path: String,
     /// 16-char FNV-1a-64 digest of the pinned binary.
     pub binary_fnv1a64: String,
-    /// 16-char FNV-1a-64 digest of the source entrypoint.
+    /// 16-char FNV-1a-64 digest of the full harness crate source tree.
     pub source_code_fnv1a64: String,
     /// Epoch seconds timestamp of the last pin synchronization.
     pub synced_at: String,
@@ -73,7 +73,7 @@ pub struct RustBinaryReleaseManifest {
     pub binary_size_bytes: u64,
     /// 16-char FNV-1a-64 digest of the packaged executable.
     pub binary_fnv1a64: String,
-    /// 16-char FNV-1a-64 digest of the source entrypoint.
+    /// 16-char FNV-1a-64 digest of the full harness crate source tree.
     pub source_code_fnv1a64: String,
     /// Git `HEAD` commit SHA at release build time.
     pub git_commit_sha: String,
@@ -1235,6 +1235,113 @@ pub fn verify_merge_head_sealed_provenance(
     Ok(())
 }
 
+/// Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts
+/// the authoritative executable path emitted for `expected_bin_name` (`L2/L5_FAIL_CLOSED`).
+pub fn parse_cargo_artifact_executable(stdout: &str, expected_bin_name: &str) -> Result<PathBuf> {
+    let mut resolved: Option<PathBuf> = None;
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            continue;
+        };
+        if val.get("reason").and_then(|r| r.as_str()) != Some("compiler-artifact") {
+            continue;
+        }
+        let Some(target) = val.get("target") else {
+            continue;
+        };
+        if target.get("name").and_then(|n| n.as_str()) != Some(expected_bin_name) {
+            continue;
+        }
+        let is_bin = target
+            .get("kind")
+            .and_then(|k| k.as_array())
+            .is_some_and(|kinds| kinds.iter().any(|item| item.as_str() == Some("bin")));
+        if !is_bin {
+            continue;
+        }
+        if let Some(exe) = val
+            .get("executable")
+            .and_then(|e| e.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            resolved = Some(PathBuf::from(exe));
+        }
+    }
+    resolved.ok_or_else(|| {
+        anyhow::anyhow!(
+            "[BUILD_FAILED: MISSING_CARGO_EXECUTABLE_ARTIFACT] Cargo JSON stream did not emit a `bin` compiler-artifact executable path for `{expected_bin_name}`."
+        )
+    })
+}
+
+fn collect_rs_files_recursively(
+    dir: &Path,
+    root: &Path,
+    out: &mut Vec<(String, PathBuf)>,
+) -> Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)
+        .with_context(|| format!("Failed reading harness source directory {}", dir.display()))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rs_files_recursively(&path, root, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.push((rel, path));
+        }
+    }
+    Ok(())
+}
+
+/// Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in
+/// `crates/nautilus-rust-harness/src/**/*.rs` (plus `crates/nautilus-rust-harness/Cargo.toml`).
+pub fn compute_harness_source_fnv1a64(harness_root: &Path) -> Result<String> {
+    let crate_dir = harness_root.join("crates").join("nautilus-rust-harness");
+    let src_dir = crate_dir.join("src");
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    collect_rs_files_recursively(&src_dir, harness_root, &mut files)?;
+    if files.is_empty() {
+        anyhow::bail!(
+            "[BUILD_FAILED: EMPTY_HARNESS_SOURCE_TREE] No `.rs` source files found under {}",
+            src_dir.display()
+        );
+    }
+    let crate_manifest = crate_dir.join("Cargo.toml");
+    if crate_manifest.is_file() {
+        let rel = crate_manifest
+            .strip_prefix(harness_root)
+            .unwrap_or(&crate_manifest)
+            .to_string_lossy()
+            .replace('\\', "/");
+        files.push((rel, crate_manifest));
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut payload = Vec::new();
+    for (rel, path) in files {
+        payload.extend_from_slice(rel.as_bytes());
+        payload.push(b'\n');
+        let bytes = fs::read(&path)
+            .with_context(|| format!("Failed reading harness source file {}", path.display()))?;
+        payload.extend_from_slice(&bytes);
+        payload.push(b'\n');
+    }
+    Ok(compute_fnv1a64_hex(&payload))
+}
+
 /// Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.
 pub fn execute_build_release_binary(
     config: &HarnessRuntimeConfig,
@@ -1298,13 +1405,17 @@ pub fn execute_build_release_binary(
     println!("📦 Packaging Release Version: {release_id} (Previous: {cur_version})");
 
     let cargo_manifest = harness_root.join("Cargo.toml");
-    let status = Command::new("cargo")
+    let build_output = Command::new("cargo")
         .arg("build")
         .arg("--release")
         .arg("--manifest-path")
         .arg(&cargo_manifest)
-        .args(["--bin", "nautilus-rust-harness"])
-        .status()
+        .args([
+            "--bin",
+            "nautilus-rust-harness",
+            "--message-format=json-render-diagnostics",
+        ])
+        .output()
         .with_context(|| {
             format!(
                 "Failed to run `cargo build --release --bin nautilus-rust-harness` in {}",
@@ -1312,20 +1423,35 @@ pub fn execute_build_release_binary(
             )
         })?;
 
-    if !status.success() {
-        anyhow::bail!("[BUILD_FAILED] cargo build --release exited with status {status}");
+    if !build_output.stderr.is_empty() {
+        eprint!("{}", String::from_utf8_lossy(&build_output.stderr));
+    }
+    if !build_output.status.success() {
+        anyhow::bail!(
+            "[BUILD_FAILED] cargo build --release exited with status {}",
+            build_output.status
+        );
     }
 
-    let built_exe = harness_root
-        .join("target")
-        .join("release")
-        .join("nautilus-rust-harness.exe");
-    if !built_exe.exists() {
+    let build_stdout = String::from_utf8(build_output.stdout).context(
+        "[BUILD_FAILED] cargo build --message-format=json-render-diagnostics emitted non-UTF-8 stdout",
+    )?;
+    let built_exe = parse_cargo_artifact_executable(&build_stdout, "nautilus-rust-harness")?;
+    if !built_exe.is_file() {
         anyhow::bail!(
-            "[BUILD_FAILED] Expected built binary `nautilus-rust-harness.exe` does not exist at {}",
+            "[BUILD_FAILED] Cargo-reported built binary does not exist on disk at {}",
             built_exe.display()
         );
     }
+    println!("• Resolved Cargo Artifact : {}", built_exe.display());
+
+    let src_bin_bytes = fs::read(&built_exe).with_context(|| {
+        format!(
+            "Failed reading Cargo-reported release binary at {}",
+            built_exe.display()
+        )
+    })?;
+    let expected_bin_fnv1a64 = compute_fnv1a64_hex(&src_bin_bytes);
 
     let vault_release_dir = config.repo.releases_dir().join(&release_id);
     fs::create_dir_all(&vault_release_dir)?;
@@ -1335,19 +1461,20 @@ pub fn execute_build_release_binary(
 
     let bin_bytes = fs::read(&target_vault_exe)?;
     let binary_fnv1a64 = compute_fnv1a64_hex(&bin_bytes);
+    if bin_bytes.len() != src_bin_bytes.len() || binary_fnv1a64 != expected_bin_fnv1a64 {
+        anyhow::bail!(
+            "[BUILD_FAILED: ARTIFACT_COPY_PARITY_MISMATCH] Copied binary `{}` (len={}, fnv1a64={}) does not match Cargo artifact `{}` (len={}, fnv1a64={})",
+            target_vault_exe.display(),
+            bin_bytes.len(),
+            binary_fnv1a64,
+            built_exe.display(),
+            src_bin_bytes.len(),
+            expected_bin_fnv1a64
+        );
+    }
     let bin_size = bin_bytes.len() as u64;
 
-    let main_rs_path = harness_root
-        .join("crates")
-        .join("nautilus-rust-harness")
-        .join("src")
-        .join("main.rs");
-    let src_bytes = if main_rs_path.exists() {
-        fs::read(&main_rs_path)?
-    } else {
-        Vec::new()
-    };
-    let source_code_fnv1a64 = compute_fnv1a64_hex(&src_bytes);
+    let source_code_fnv1a64 = compute_harness_source_fnv1a64(harness_root)?;
 
     let git_commit_sha = match Command::new("git")
         .arg("-C")
@@ -2335,6 +2462,84 @@ mod tests {
             &vk,
         )?;
         assert_eq!(matched, "WT-47");
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt52_parse_cargo_artifact_executable_resolves_custom_target_dir() -> Result<()> {
+        // 1. Custom Windows target-dir (e.g. ~/.cargo/config.toml target-dir = "D:/nautilus-rust-v2/target")
+        let win_stream = concat!(
+            "{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"lib\"],\"name\":\"nautilus_rust_harness\"},\"executable\":null}\n",
+            "{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"bin\"],\"name\":\"other-tool\"},\"executable\":\"D:/nautilus-rust-v2/target/release/other-tool.exe\"}\n",
+            "{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"bin\"],\"name\":\"nautilus-rust-harness\"},\"executable\":\"D:/nautilus-rust-v2/target/release/nautilus-rust-harness.exe\"}\n",
+            "{\"reason\":\"build-finished\",\"success\":true}\n"
+        );
+        let resolved_win = parse_cargo_artifact_executable(win_stream, "nautilus-rust-harness")?;
+        assert_eq!(
+            resolved_win,
+            PathBuf::from("D:/nautilus-rust-v2/target/release/nautilus-rust-harness.exe")
+        );
+
+        // 2. Custom POSIX target-dir
+        let posix_stream = "{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"bin\"],\"name\":\"nautilus-rust-harness\"},\"executable\":\"/tmp/custom-target/release/nautilus-rust-harness\"}\n";
+        let resolved_posix =
+            parse_cargo_artifact_executable(posix_stream, "nautilus-rust-harness")?;
+        assert_eq!(
+            resolved_posix,
+            PathBuf::from("/tmp/custom-target/release/nautilus-rust-harness")
+        );
+
+        // 3. Fail-closed when only library artifact or null executable is emitted
+        let missing_stream = "{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"lib\"],\"name\":\"nautilus-rust-harness\"},\"executable\":null}\n{\"reason\":\"build-finished\",\"success\":true}\n";
+        let err = parse_cargo_artifact_executable(missing_stream, "nautilus-rust-harness")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("MISSING_CARGO_EXECUTABLE_ARTIFACT"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt52_compute_harness_source_fnv1a64_detects_non_main_module_edits() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt52_src_hash_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let src_dir = tmp.join("crates").join("nautilus-rust-harness").join("src");
+        fs::create_dir_all(&src_dir)?;
+        fs::write(src_dir.join("main.rs"), "fn main() {}\n")?;
+        fs::write(src_dir.join("vault_crypto.rs"), "pub const V: u8 = 1;\n")?;
+        fs::write(
+            tmp.join("crates")
+                .join("nautilus-rust-harness")
+                .join("Cargo.toml"),
+            "[package]\nname = \"nautilus-rust-harness\"\n",
+        )?;
+
+        let h1 = compute_harness_source_fnv1a64(&tmp)?;
+        let h1_repeat = compute_harness_source_fnv1a64(&tmp)?;
+        assert_eq!(h1.len(), 16);
+        assert_eq!(h1, h1_repeat);
+
+        // Mutate a non-main.rs module while leaving main.rs untouched
+        fs::write(src_dir.join("vault_crypto.rs"), "pub const V: u8 = 2;\n")?;
+        let h2 = compute_harness_source_fnv1a64(&tmp)?;
+        assert_ne!(h1, h2);
+
+        // Empty source tree must fail-closed
+        let empty_tmp = tmp.join("empty_repo");
+        fs::create_dir_all(&empty_tmp)?;
+        let err = compute_harness_source_fnv1a64(&empty_tmp)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("EMPTY_HARNESS_SOURCE_TREE"));
+
+        if let Err(rm_err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warning: {rm_err}");
+        }
         Ok(())
     }
 }
