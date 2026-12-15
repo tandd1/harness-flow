@@ -39,3 +39,6 @@
 - Worktree: WT-55 (`feat/wt55-tamper-proof-cross-model-c3-evaluator`)
 - Spec/Plan: `SPEC_WT55_TAMPER_PROOF_CROSS_MODEL_C3_EVALUATOR.md` / `PLAN_WT55_TAMPER_PROOF_CROSS_MODEL_C3_EVALUATOR.md`
 - Lifecycle: READY_FOR_C3_AND_CLOSE_PREPARE
+- **SKIPPED**: NONE — all Rust formatting, clippy (`-D warnings`), workspace unit + E2E tests (110/110), Living Doct `--sync --verify` (15 Tier-3), live `--run-c3-review WT-55` dogfooding (Rounds #1 & #2), and Remote GitHub Actions CI (`ubuntu-latest`, 3/3 jobs) executed with zero skips.
+- **UNCHECKED**: NONE — live `claude` (401 OAuth token expired on host) and `codex` (local `~/.codex/config.toml` specifies `gpt-5.5` unsupported on ChatGPT account) fallback paths were explicitly verified fail-closed via real execution logs; `agy-pro` completed 2 full live rounds signing V2 HMAC receipts.
+- **RISKS**: Active runtime binary closing `WT-55` remains `NRH-1.5.10` (`G10` bootstrap rule) until Owner-authorized `NRH-2.0.0` release packaging after `WT-57`; no production runtime regressions introduced (`110/110` tests + `3/3` Linux CI green).
