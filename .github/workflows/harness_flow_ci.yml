@@ -1,4 +1,4 @@
-name: Harness OS Pure-Rust Governance, Clippy & Unit Test CI
+name: Harness OS Pure-Rust Governance, Aerospace ICD & Unit Canary CI
 
 on:
   push:
@@ -39,7 +39,50 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Run Rust Harness Unit Tests
-        run: cargo test --workspace
+        run: cargo test --workspace --lib --bins
+
+  lint-and-aerospace-governance:
+    name: "Job 2: Pure-Rust Living Doct & Always-On Rules Governance"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust 1.88.0 Toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88.0"
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
 
       - name: Verify Living Doct & Markdown Integrity
         run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify
+
+      - name: Audit Always-On Rules Entropy (Zero Legacy Python References)
+        run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --audit-rules-entropy
+
+  unit-test-canary:
+    name: "Job 3: Pure-Rust Harness OS E2E Lifecycle Canary"
+    runs-on: ubuntu-latest
+    needs:
+      - rust-harness-build-clippy-test
+      - lint-and-aerospace-governance
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust 1.88.0 Toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88.0"
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Pure-Rust Lifecycle E2E Canary Suite
+        run: cargo test --test lifecycle_e2e_test

@@ -3,7 +3,7 @@
 ## 1. Execution Sequence
 1. Expand `task_contract.json.allowed_paths` in `.worktrees/wt50-task` to match Owner-approved deletion & CI/hook cleanup scope, refresh Graphify, and pass `--preflight-wt WT-50`.
 2. Physically delete the 369 retired legacy Python/wrapper files via `git rm -rf` (`harness/src`, `harness/tests`, `tools/harness`, `scripts/guards`, `scripts/bin`, `harness.cmd`, `harness.ps1`, `harness/config/runtime_registry.yaml`, `harness/config/deployment_topology.yaml`).
-3. Remove Python Jobs 2 & 3 from `.github/workflows/harness_flow_ci.yml` so CI runs pure Rust Job 1.
+3. Replace Python steps in Jobs 2 & 3 of `.github/workflows/harness_flow_ci.yml` with 100% Pure-Rust governance (`--verify`, `--audit-rules-entropy`) and E2E canary (`cargo test --test lifecycle_e2e_test`) while retaining the 3 canonical Job IDs enforced by `runtime_gates.rs`.
 4. Harden `.agents/hooks/post_tool_lint.ps1` (self-scanner exemptions & generic `#[cfg(test)] mod <ident>` split).
 5. Update `harness/FLOW.md`, `docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`, and `docs/plans/PLAN_02_CROSS_REPO_HARNESS_AND_LEARNING_LOOP_EXECUTION.md` to eliminate every broken link and retired `harness-cli` contradiction.
 6. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `--sync --verify`, `codegraph sync`, `graphify update .`, `--dbtest-verify WT-50`, independent C3 Arbiter (`Model: pro`), `--close-prepare WT-50`, push & verify remote CI GREEN, await `\vault\sign WT-50`, `--complete-seal WT-50`, and merge into `main`.

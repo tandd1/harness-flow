@@ -38,8 +38,8 @@ Delete the following Owner-approved legacy Python paths so `D:\harness-flow` is 
 - `harness/config/runtime_registry.yaml` (1 file) & `harness/config/deployment_topology.yaml` (1 file)
 
 ### R2 — 100% Pure-Rust GitHub Actions CI (`.github/workflows/harness_flow_ci.yml`)
-- Remove retired Python Job 2 (`lint-and-aerospace-governance`: `ruff` + `scripts/guards/aerospace_icd_guard.py`) and Job 3 (`unit-test-canary`: `pytest harness/tests/unit`).
-- Retain Pure-Rust Job 1 (`rust-harness-build-clippy-test`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify`).
+- Replace retired Python commands in Job 2 (`lint-and-aerospace-governance`: `ruff` + `scripts/guards/aerospace_icd_guard.py`) and Job 3 (`unit-test-canary`: `pytest harness/tests/unit`) with 100% Pure-Rust verification (`--verify` + `--audit-rules-entropy` in Job 2; `cargo test --test lifecycle_e2e_test` in Job 3), preserving all 3 canonical Job IDs required by `runtime_gates.rs` (`NRH-1.5.8`) with zero Python dependencies.
+- Retain Pure-Rust Job 1 (`rust-harness-build-clippy-test`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --lib --bins`).
 
 ### R3 — Post-Tool Hook Parity (`.agents/hooks/post_tool_lint.ps1`)
 - Exempt self-scanner Rust modules (`main.rs`, `doct_scanner.rs`, `quality_audit.rs`, `semantic_gates.rs`, `universal_gates.rs`) from pattern-literal false positives on `todo!()` / `.unwrap()`.
