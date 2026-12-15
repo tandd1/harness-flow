@@ -3,15 +3,16 @@
 //! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Five-layer quality audit engine, C3 reviewer commit-binding gate, cognitive watchdog, code hygiene scanner, execution contract verifier, and defect registry sync
-//! @q2_coupling: Upstream(lifecycle.rs, doct_scanner.rs, main.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, semantic_gates.rs, learning_release.rs, universal_gates.rs, vault_crypto.rs)
-//! @q3_bounds: Zero unwrap/expect/panic/let_underscore; C3 reviewer head binding allows at most 1 attestation-only commit; C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes; AC command timeout 120s with 2-thread pipe drain & shell metachar/path-traversal fail-closed; empty allowed_paths -> BLOCKED
+//! @q2_coupling: Upstream(lifecycle.rs, doct_scanner.rs, main.rs) -> Downstream(c3_evaluator.rs, config.rs, domain.rs, git_worktree.rs, pg_store.rs, semantic_gates.rs, learning_release.rs, universal_gates.rs, vault_crypto.rs)
+//! @q3_bounds: Zero unwrap/expect/panic/let_underscore; C3 V2 HKDF/HMAC-SHA256 & head/tree binding allows at most 1 attestation-only commit (zero main_root fallback); C_h in [0.0, 1.0]; SettledStateCard <= 2048 bytes; AC command timeout 120s with 2-thread pipe drain & shell metachar/path-traversal fail-closed; empty allowed_paths -> BLOCKED
 //! @q4_test: crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution
 
-use crate::config::{HarnessRuntimeConfig, StateBackend, detect_project_id};
-use crate::domain::DefectRegistryEntry;
-use crate::git_worktree::{
-    current_tree_digest, resolve_main_root, resolve_worktree_git_dir, verify_reviewer_head_binding,
+use crate::c3_evaluator::audit_reviewer_attestation_gate_with_vault_root;
+use crate::config::{
+    HarnessRuntimeConfig, StateBackend, detect_project_id, resolve_vault_root_dir,
 };
+use crate::domain::DefectRegistryEntry;
+use crate::git_worktree::{current_tree_digest, resolve_main_root};
 use crate::pg_store::{
     PgExecutor, StateStore, contract_matches_wt_id, find_spec_and_plan_paths, load_defect_registry,
     normalize_wt_id_parts, save_defect_registry,
@@ -108,7 +109,8 @@ pub fn validate_reviewer_attestation_receipt(
     Ok(())
 }
 
-/// Enforces independent Reviewer / C3 Arbiter attestation and Git HEAD commit binding before Owner signoff.
+/// Enforces tamper-proof `ReviewerAttestationReceiptV2` HMAC-SHA256 and Git HEAD/tree binding before Owner signoff (`SPEC_WT55` R3).
+/// Permanently removes the legacy `main_root` fallback; delegates validation to `c3_evaluator.rs`.
 /// Returns a concise status label (`VERIFIED (...)`, `NOT_REQUIRED`, `MISSING_HIGH_RISK`, `INVALID`, or `STALE_HEAD`).
 pub fn audit_reviewer_attestation_gate(
     repo_root: &Path,
@@ -116,130 +118,14 @@ pub fn audit_reviewer_attestation_gate(
     worktree_dir_name: &str,
     audit_errors: &mut Vec<String>,
 ) -> Result<String> {
-    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
-    let main_root = resolve_main_root(repo_root);
-    let target_git_dir = resolve_worktree_git_dir(repo_root, worktree_dir_name);
-
-    let mut contract_candidates = vec![repo_root.join("task_contract.json")];
-    if !worktree_dir_name.trim().is_empty() {
-        contract_candidates.push(
-            main_root
-                .join(".worktrees")
-                .join(worktree_dir_name)
-                .join("task_contract.json"),
-        );
-    }
-    contract_candidates.push(main_root.join("task_contract.json"));
-
-    let mut requires_reviewer = false;
-    for path in &contract_candidates {
-        if let Ok(raw) = fs::read_to_string(path)
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-            && contract_matches_wt_id(&val, wt_id)
-        {
-            let lane_norm = crate::semantic_gates::normalize_risk_lane(
-                val.get("risk_lane")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("standard"),
-            )
-            .unwrap_or("high_risk");
-            let explicit_flag = val
-                .get("requires_independent_reviewer")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let req_db = val
-                .get("requires_db_test")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            requires_reviewer = lane_norm == "high_risk" || explicit_flag || req_db;
-            break;
-        }
-    }
-    if !requires_reviewer && target_git_dir.join(".git").exists() {
-        let live_diff_paths = crate::semantic_gates::collect_live_diff_paths(&target_git_dir);
-        if crate::semantic_gates::any_high_risk_path(live_diff_paths.iter().map(String::as_str)) {
-            requires_reviewer = true;
-        }
-    }
-
-    let receipt_candidates = [
-        target_git_dir
-            .join("docs")
-            .join("reports")
-            .join(format!("reviewer_attestation_{wt_slug}.json")),
-        repo_root
-            .join("docs")
-            .join("reports")
-            .join(format!("reviewer_attestation_{wt_slug}.json")),
-        repo_root
-            .join("reports")
-            .join(wt_id)
-            .join("reviewer_attestation_receipt.json"),
-        main_root
-            .join("docs")
-            .join("reports")
-            .join(format!("reviewer_attestation_{wt_slug}.json")),
-    ];
-
-    let existing_receipt = receipt_candidates.iter().find(|p| p.exists());
-    match existing_receipt {
-        Some(path) => {
-            let raw = fs::read_to_string(path)?;
-            let receipt: ReviewerAttestationReceipt = match serde_json::from_str(&raw) {
-                Ok(r) => r,
-                Err(e) => {
-                    audit_errors.push(format!(
-                        "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Malformed JSON at `{}`: {e}",
-                        path.display()
-                    ));
-                    return Ok("INVALID".to_string());
-                }
-            };
-            if let Err(msg) = validate_reviewer_attestation_receipt(&receipt, wt_id) {
-                audit_errors.push(format!(
-                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] `{}`: {msg}",
-                    path.display()
-                ));
-                return Ok("INVALID".to_string());
-            }
-
-            if target_git_dir.join(".git").exists() {
-                let expected_rel_path = path
-                    .strip_prefix(&target_git_dir)
-                    .or_else(|_| path.strip_prefix(repo_root))
-                    .or_else(|_| path.strip_prefix(&main_root))
-                    .unwrap_or(path)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                if let Err(stale_msg) = verify_reviewer_head_binding(
-                    &target_git_dir,
-                    &receipt.reviewed_head_sha,
-                    &expected_rel_path,
-                ) {
-                    audit_errors.push(format!(
-                        "[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] `{}`: {stale_msg}",
-                        path.display()
-                    ));
-                    return Ok("STALE_HEAD".to_string());
-                }
-            }
-
-            Ok(format!(
-                "VERIFIED ({} / {} / {})",
-                receipt.reviewer_role, receipt.reviewer_model, receipt.verdict
-            ))
-        }
-        None => {
-            if requires_reviewer {
-                audit_errors.push(format!(
-                    "[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION] `{wt_id}` is on `high_risk` lane and requires an independent Reviewer/C3 Arbiter receipt at `docs/reports/reviewer_attestation_{wt_slug}.json` before Owner signoff."
-                ));
-                Ok("MISSING_HIGH_RISK".to_string())
-            } else {
-                Ok("NOT_REQUIRED".to_string())
-            }
-        }
-    }
+    let vault_root = resolve_vault_root_dir();
+    audit_reviewer_attestation_gate_with_vault_root(
+        repo_root,
+        wt_id,
+        worktree_dir_name,
+        &vault_root,
+        audit_errors,
+    )
 }
 
 /// Cognitive contamination report emitted by `--watchdog-check <WT-X>`.
@@ -2874,7 +2760,13 @@ mod tests {
 
     #[test]
     fn test_reviewer_attestation_gate_maker_checker_and_head_binding() -> Result<()> {
-        let tmp = unique_temp_dir("qa_reviewer_gate");
+        let tmp = unique_tmp_dir_for_v2_gate("qa_reviewer_gate");
+        let vault_dir = tmp.join(".test_vault");
+        fs::create_dir_all(&vault_dir)?;
+        fs::write(
+            vault_dir.join(".vault.key"),
+            "qa-reviewer-gate-test-vault-key-32bytes!",
+        )?;
         fs::create_dir_all(tmp.join("src"))?;
         fs::create_dir_all(tmp.join("docs/reports"))?;
         run_git_checked(&tmp, &["init", "-b", "main"])?;
@@ -2891,35 +2783,70 @@ mod tests {
             tmp.join("task_contract.json"),
             serde_json::to_string_pretty(&contract)?,
         )?;
-        run_git_checked(&tmp, &["add", "."])?;
+        run_git_checked(&tmp, &["add", "src/lib.rs", "task_contract.json"])?;
         run_git_checked(&tmp, &["commit", "-m", "initial impl"])?;
         let reviewed_sha = run_git_checked(&tmp, &["rev-parse", "HEAD"])?;
+        let reviewed_tree = run_git_checked(&tmp, &["rev-parse", "HEAD^{tree}"])?;
 
         // Missing receipt on high_risk -> fail closed
         let mut errs = Vec::new();
-        let st = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs)?;
+        let st = crate::c3_evaluator::audit_reviewer_attestation_gate_with_vault_root(
+            &tmp, "WT-35", "", &vault_dir, &mut errs,
+        )?;
         assert_eq!(st, "MISSING_HIGH_RISK");
         assert!(
             errs.iter()
                 .any(|e| e.contains("[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION]"))
         );
 
-        // Self-review receipt (reviewer_role == maker_role) -> fail closed
-        let receipt_path = tmp.join("docs/reports/reviewer_attestation_wt35.json");
-        let bad_receipt = ReviewerAttestationReceipt {
-            receipt_type: "REVIEWER_ATTESTATION_RECEIPT".to_string(),
-            wt_id: "WT-35".to_string(),
-            reviewer_role: "MAKER".to_string(),
-            maker_role: "MAKER".to_string(),
-            reviewer_model: "pro".to_string(),
-            reviewed_head_sha: reviewed_sha.clone(),
-            verdict: "APPROVED".to_string(),
-            findings_summary: "self review".to_string(),
-            attested_at: "2026-12-09T10:00:00Z".to_string(),
+        let ok_axis = |cite: &str| crate::c3_evaluator::RubricAxisCheck {
+            status: "PASS".to_string(),
+            citations: vec![cite.to_string()],
         };
+        let passing_rubric = crate::c3_evaluator::AdversarialRubricChecks {
+            ssot_cross_layer_parity: ok_axis("src/lib.rs:1"),
+            zero_synthetic_and_fallback_audit: ok_axis("src/lib.rs:1"),
+            fail_closed_and_auth_boundary: ok_axis("src/lib.rs:1"),
+            wiring_and_reachability: ok_axis("src/lib.rs:1"),
+            test_non_tautology_and_edge_cases: ok_axis("src/lib.rs:1"),
+            spec_and_scope_fidelity: ok_axis("src/lib.rs:1"),
+        };
+
+        // Self-review receipt (reviewer_role != C3_ARBITER / same session) -> fail closed
+        let receipt_path = tmp.join("docs/reports/reviewer_attestation_wt35.json");
+        let mut bad_receipt = crate::c3_evaluator::ReviewerAttestationReceiptV2 {
+            schema_version: crate::c3_evaluator::REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+            receipt_type: crate::c3_evaluator::REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
+            wt_id: "WT-35".to_string(),
+            reviewed_head_sha: reviewed_sha.clone(),
+            reviewed_tree_sha: reviewed_tree.clone(),
+            maker_model: "gemini-3-pro".to_string(),
+            maker_conversation_id: "conv-self-1".to_string(),
+            reviewer_role: "MAKER".to_string(),
+            reviewer_model: "pro".to_string(),
+            reviewer_provider: "claude".to_string(),
+            reviewer_session_id: "conv-self-1".to_string(),
+            reviewer_transcript_sha256: crate::vault_crypto::compute_sha256_hex(b"self review"),
+            cross_model_family: false,
+            rubric_checks: passing_rubric.clone(),
+            paths_checked: vec!["src/lib.rs".to_string(), "task_contract.json".to_string()],
+            p0_p1_findings: Vec::new(),
+            p2_deferred_backlog: Vec::new(),
+            known_debt_candidates: Vec::new(),
+            verdict: crate::c3_evaluator::ReviewerVerdict::Approved,
+            issued_at_utc: "2026-12-09T10:00:00Z".to_string(),
+            harness_hmac_sha256: String::new(),
+        };
+        crate::c3_evaluator::sign_reviewer_attestation_v2(&mut bad_receipt, &vault_dir)?;
         fs::write(&receipt_path, serde_json::to_string_pretty(&bad_receipt)?)?;
         let mut errs_self = Vec::new();
-        let st_self = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_self)?;
+        let st_self = crate::c3_evaluator::audit_reviewer_attestation_gate_with_vault_root(
+            &tmp,
+            "WT-35",
+            "",
+            &vault_dir,
+            &mut errs_self,
+        )?;
         assert_eq!(st_self, "INVALID");
         assert!(
             errs_self
@@ -2927,18 +2854,33 @@ mod tests {
                 .any(|e| e.contains("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID]"))
         );
 
-        // Valid independent C3 Arbiter receipt committed as single attestation commit -> PASS
-        let good_receipt = ReviewerAttestationReceipt {
-            receipt_type: "REVIEWER_ATTESTATION_RECEIPT".to_string(),
+        // Valid signed independent C3 Arbiter V2 receipt committed as single attestation commit -> PASS
+        let mut good_receipt = crate::c3_evaluator::ReviewerAttestationReceiptV2 {
+            schema_version: crate::c3_evaluator::REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+            receipt_type: crate::c3_evaluator::REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
             wt_id: "WT-35".to_string(),
-            reviewer_role: "C3_ARBITER".to_string(),
-            maker_role: "MAKER".to_string(),
-            reviewer_model: "pro".to_string(),
             reviewed_head_sha: reviewed_sha,
-            verdict: "APPROVED".to_string(),
-            findings_summary: "Independent C3 verification passed.".to_string(),
-            attested_at: "2026-12-09T10:05:00Z".to_string(),
+            reviewed_tree_sha: reviewed_tree,
+            maker_model: "gemini-3-pro".to_string(),
+            maker_conversation_id: "conv-maker-1".to_string(),
+            reviewer_role: "C3_ARBITER".to_string(),
+            reviewer_model: "claude-code-c3".to_string(),
+            reviewer_provider: "claude".to_string(),
+            reviewer_session_id: "c3-claude-fresh-2".to_string(),
+            reviewer_transcript_sha256: crate::vault_crypto::compute_sha256_hex(
+                b"independent c3 review transcript",
+            ),
+            cross_model_family: true,
+            rubric_checks: passing_rubric,
+            paths_checked: vec!["src/lib.rs".to_string(), "task_contract.json".to_string()],
+            p0_p1_findings: Vec::new(),
+            p2_deferred_backlog: Vec::new(),
+            known_debt_candidates: Vec::new(),
+            verdict: crate::c3_evaluator::ReviewerVerdict::Approved,
+            issued_at_utc: "2026-12-09T10:05:00Z".to_string(),
+            harness_hmac_sha256: String::new(),
         };
+        crate::c3_evaluator::sign_reviewer_attestation_v2(&mut good_receipt, &vault_dir)?;
         fs::write(&receipt_path, serde_json::to_string_pretty(&good_receipt)?)?;
         run_git_checked(
             &tmp,
@@ -2947,7 +2889,13 @@ mod tests {
         run_git_checked(&tmp, &["commit", "-m", "chore: c3 attestation"])?;
 
         let mut errs_ok = Vec::new();
-        let st_ok = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_ok)?;
+        let st_ok = crate::c3_evaluator::audit_reviewer_attestation_gate_with_vault_root(
+            &tmp,
+            "WT-35",
+            "",
+            &vault_dir,
+            &mut errs_ok,
+        )?;
         assert!(st_ok.starts_with("VERIFIED (C3_ARBITER"));
         assert!(errs_ok.is_empty());
 
@@ -2957,7 +2905,13 @@ mod tests {
         run_git_checked(&tmp, &["commit", "-m", "feat: post-review mutation"])?;
 
         let mut errs_stale = Vec::new();
-        let st_stale = audit_reviewer_attestation_gate(&tmp, "WT-35", "", &mut errs_stale)?;
+        let st_stale = crate::c3_evaluator::audit_reviewer_attestation_gate_with_vault_root(
+            &tmp,
+            "WT-35",
+            "",
+            &vault_dir,
+            &mut errs_stale,
+        )?;
         assert_eq!(st_stale, "STALE_HEAD");
         assert!(
             errs_stale
@@ -2967,6 +2921,10 @@ mod tests {
 
         cleanup_temp_dir(&tmp);
         Ok(())
+    }
+
+    fn unique_tmp_dir_for_v2_gate(label: &str) -> PathBuf {
+        unique_temp_dir(label)
     }
 
     #[test]

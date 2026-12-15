@@ -1,0 +1,2103 @@
+//! @module: NAUTILUS_RUST_NODE
+//! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
+//! @icd_layers: L1_AST, L2_SUBPROCESS_CLI, L4_JSON_WIRE, L5_FAIL_CLOSED
+//! @python_origin: (Pure-Rust)
+//! @q1_owner: Tamper-proof cross-model adversarial C3 Evaluator runner (`--run-c3-review`), Clean Context Bundle builder, and `ReviewerAttestationReceiptV2` HMAC-SHA256 verifier
+//! @q2_coupling: Upstream(lifecycle.rs, quality_audit.rs) -> Downstream(vault_crypto.rs, git_worktree.rs, config.rs, pg_store.rs, semantic_gates.rs, .harness/c3_transcript_*.log, .harness/c3_rounds_*.jsonl, docs/reports/reviewer_attestation_*.json)
+//! @q3_bounds: Clean Context Bundle <= 120 KB (0 bytes Maker transcript.jsonl), piped stdin subprocess timeout 180s with dual-thread stdout/stderr drain, 64-hex HKDF/HMAC-SHA256 (`harness-c3-attestation-v2`), 100% diff paths_checked coverage, 6-axis rubric_checks with path:line citations; fail-closed on missing key, forged HMAC, stale head/tree, or unavailable providers
+//! @q4_test: crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants
+
+use crate::config::{HarnessRuntimeConfig, StateBackend};
+use crate::domain::WorktreeHarnessCardState;
+use crate::git_worktree::{
+    current_head_sha, resolve_main_root, resolve_worktree_git_dir, verify_reviewer_head_binding,
+};
+use crate::pg_store::StateStore;
+use crate::semantic_gates::{any_high_risk_path, collect_live_diff_paths, normalize_risk_lane};
+use crate::vault_crypto::{
+    compute_sha256_hex, sign_c3_attestation_payload, verify_c3_attestation_payload,
+};
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs::{self, OpenOptions};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Canonical schema version for tamper-proof `ReviewerAttestationReceiptV2`.
+pub const REVIEWER_ATTESTATION_V2_SCHEMA_VERSION: &str = "2.0.0";
+/// Canonical receipt type discriminator for V2 C3 attestation receipts.
+pub const REVIEWER_ATTESTATION_V2_RECEIPT_TYPE: &str = "REVIEWER_ATTESTATION_RECEIPT_V2";
+/// Legacy V1 receipt type accepted read-only solely for historical `CLOSED_WITH_EVIDENCE` worktrees (`WT-0..54`).
+pub const REVIEWER_ATTESTATION_V1_RECEIPT_TYPE: &str = "REVIEWER_ATTESTATION_RECEIPT";
+/// Maximum Clean Context Bundle payload size passed over piped stdin (`120 KB`, `SPEC_WT55` Axis 2).
+pub const C3_CLEAN_BUNDLE_MAX_BYTES: usize = 120 * 1024;
+/// Hard timeout ceiling for each external C3 reviewer CLI subprocess (`180s`, `SPEC_WT55` Axis 2).
+pub const C3_SUBPROCESS_TIMEOUT_SECS: u64 = 180;
+/// Compile-time embedded 6-axis adversarial prompt template portable across all governed projects (`SPEC_WT55` R4).
+pub const EMBEDDED_C3_ADVERSARIAL_PROMPT: &str =
+    include_str!("../templates/c3_adversarial_prompt.md");
+
+/// Strict terminal verdict enum emitted by `ReviewerAttestationReceiptV2` (consumed by `WT-56` exhaustive match lints).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReviewerVerdict {
+    /// All 6 adversarial axes passed with `file:line` citations and zero `P0`/`P1` findings.
+    #[serde(rename = "APPROVED")]
+    Approved,
+    /// One or more `P0`/`P1` findings or failed rubric axes block merge.
+    #[serde(rename = "REJECTED_P0_P1")]
+    RejectedP0P1,
+}
+
+impl ReviewerVerdict {
+    /// Returns the canonical wire token for this verdict.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Approved => "APPROVED",
+            Self::RejectedP0P1 => "REJECTED_P0_P1",
+        }
+    }
+}
+
+/// Evaluation status and mandatory `file:line` citations for a single adversarial rubric axis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RubricAxisCheck {
+    /// Axis status (`"PASS"` or `"FAIL"`).
+    pub status: String,
+    /// Non-empty list of concrete `path/to/file.rs:line` evidence citations.
+    pub citations: Vec<String>,
+}
+
+/// Mandatory 6-axis adversarial review rubric embedded in `ReviewerAttestationReceiptV2`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdversarialRubricChecks {
+    /// Axis 1: Cross-layer SSOT parity (Rust, SQL, JSON wire, CLI, Hooks, SPEC).
+    pub ssot_cross_layer_parity: RubricAxisCheck,
+    /// Axis 2: Zero synthetic fallbacks, silent defaults, or swallowed errors.
+    pub zero_synthetic_and_fallback_audit: RubricAxisCheck,
+    /// Axis 3: Fail-closed boundary handling and authentication/permission integrity.
+    pub fail_closed_and_auth_boundary: RubricAxisCheck,
+    /// Axis 4: Production wiring, reachability, and high-risk registry completeness.
+    pub wiring_and_reachability: RubricAxisCheck,
+    /// Axis 5: Non-tautological assertions and negative/edge-case test coverage.
+    pub test_non_tautology_and_edge_cases: RubricAxisCheck,
+    /// Axis 6: Exact EARS specification fidelity and `allowed_paths` discipline.
+    pub spec_and_scope_fidelity: RubricAxisCheck,
+}
+
+impl AdversarialRubricChecks {
+    /// Returns all 6 `(axis_name, &RubricAxisCheck)` pairs in canonical order.
+    pub fn all_axes(&self) -> [(&'static str, &RubricAxisCheck); 6] {
+        [
+            ("ssot_cross_layer_parity", &self.ssot_cross_layer_parity),
+            (
+                "zero_synthetic_and_fallback_audit",
+                &self.zero_synthetic_and_fallback_audit,
+            ),
+            (
+                "fail_closed_and_auth_boundary",
+                &self.fail_closed_and_auth_boundary,
+            ),
+            ("wiring_and_reachability", &self.wiring_and_reachability),
+            (
+                "test_non_tautology_and_edge_cases",
+                &self.test_non_tautology_and_edge_cases,
+            ),
+            ("spec_and_scope_fidelity", &self.spec_and_scope_fidelity),
+        ]
+    }
+}
+
+/// Structured adversarial finding reported by the independent C3 Evaluator.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdversarialFinding {
+    /// Severity classification (`P0`, `P1`, `P2`, or `KNOWN_DEBT`).
+    pub severity: String,
+    /// Concrete `path/to/file.rs:line` location of the finding.
+    pub file_line: String,
+    /// Related rubric axis identifier.
+    pub axis: String,
+    /// Concise summary of the defect or debt item.
+    pub summary: String,
+    /// Actionable remediation guidance.
+    pub remediation: String,
+}
+
+/// Strict JSON output schema expected from the read-only external C3 provider CLI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct C3RawEvaluationOutput {
+    /// 6-axis adversarial rubric evaluation with `file:line` citations.
+    pub rubric_checks: AdversarialRubricChecks,
+    /// Normalized repo-relative paths audited by the reviewer.
+    pub paths_checked: Vec<String>,
+    /// Blocking `P0`/`P1` findings (must be empty for `APPROVED`).
+    pub p0_p1_findings: Vec<AdversarialFinding>,
+    /// Non-blocking `P2` deferred polish backlog.
+    pub p2_deferred_backlog: Vec<AdversarialFinding>,
+    /// Pre-existing technical debt outside the WT diff (`RC-0C`, fed to `WT-57`).
+    pub known_debt_candidates: Vec<AdversarialFinding>,
+    /// Reviewer terminal verdict (`APPROVED` or `REJECTED_P0_P1`).
+    pub verdict: ReviewerVerdict,
+}
+
+/// Tamper-proof HKDF/HMAC-SHA256 signed V2 C3 Reviewer Attestation Receipt (`SPEC_WT55` R2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewerAttestationReceiptV2 {
+    /// Schema version (`"2.0.0"`).
+    pub schema_version: String,
+    /// Receipt type discriminator (`"REVIEWER_ATTESTATION_RECEIPT_V2"`).
+    pub receipt_type: String,
+    /// Target Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Audited Git commit SHA (`HEAD`).
+    pub reviewed_head_sha: String,
+    /// Audited Git tree SHA (`git rev-parse <reviewed_head_sha>^{tree}`).
+    pub reviewed_tree_sha: String,
+    /// Maker model family/identifier that authored the candidate implementation.
+    pub maker_model: String,
+    /// Maker conversation/session identifier (must differ from `reviewer_session_id`).
+    pub maker_conversation_id: String,
+    /// Independent reviewer role (`"C3_ARBITER"`).
+    pub reviewer_role: String,
+    /// Reviewer model identifier used during evaluation.
+    pub reviewer_model: String,
+    /// External provider CLI executed (`"claude"`, `"codex"`, or `"agy-pro"`).
+    pub reviewer_provider: String,
+    /// Fresh isolated session identifier for this C3 evaluation run.
+    pub reviewer_session_id: String,
+    /// Lowercase 64-hex SHA-256 digest of `.harness/c3_transcript_<wt_slug>.log`.
+    pub reviewer_transcript_sha256: String,
+    /// Whether reviewer provider belongs to a different model family than Maker.
+    pub cross_model_family: bool,
+    /// 6-axis adversarial rubric evaluation.
+    pub rubric_checks: AdversarialRubricChecks,
+    /// Repo-relative diff paths audited by the reviewer (100% coverage required).
+    pub paths_checked: Vec<String>,
+    /// Blocking `P0`/`P1` findings (must be empty for `APPROVED`).
+    pub p0_p1_findings: Vec<AdversarialFinding>,
+    /// Non-blocking `P2` deferred backlog.
+    pub p2_deferred_backlog: Vec<AdversarialFinding>,
+    /// Pre-existing technical debt candidates outside the WT diff (`WT-57` input).
+    pub known_debt_candidates: Vec<AdversarialFinding>,
+    /// Terminal verdict (`APPROVED` or `REJECTED_P0_P1`).
+    pub verdict: ReviewerVerdict,
+    /// UTC timestamp string (ISO-8601 or `epoch:<secs>`).
+    pub issued_at_utc: String,
+    /// Lowercase 64-hex HMAC-SHA256 signature computed over canonical signing payload via HKDF domain `harness-c3-attestation-v2`.
+    pub harness_hmac_sha256: String,
+}
+
+/// Append-only per-round C3 evaluation telemetry persisted in `.harness/c3_rounds_<wt_slug>.jsonl` (`G9`, `WT-57` handoff).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct C3RoundRecord {
+    /// 1-based monotonic C3 review round counter for this worktree.
+    pub round: u32,
+    /// Target Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Verdict produced in this round (`APPROVED` or `REJECTED_P0_P1`).
+    pub verdict: ReviewerVerdict,
+    /// Provider executed (`claude`, `codex`, `agy-pro`).
+    pub reviewer_provider: String,
+    /// Reviewer model identifier.
+    pub reviewer_model: String,
+    /// Git HEAD SHA reviewed in this round.
+    pub reviewed_head_sha: String,
+    /// Count of blocking `P0`/`P1` findings.
+    pub p0_p1_count: usize,
+    /// Count of deferred `P2` findings.
+    pub p2_count: usize,
+    /// Count of isolated pre-existing `known_debt_candidates`.
+    pub known_debt_count: usize,
+    /// SHA-256 digest of the raw reviewer transcript log.
+    pub transcript_sha256: String,
+    /// UTC timestamp string for this round.
+    pub issued_at_utc: String,
+}
+
+/// Supported external read-only C3 reviewer CLI providers (`SPEC_WT55` Q1=A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum C3Provider {
+    /// Anthropic Claude Code CLI (`claude -p --output-format json --permission-mode plan`).
+    Claude,
+    /// OpenAI Codex CLI (`codex exec -s read-only -`).
+    Codex,
+    /// Antigravity CLI fresh-context pro (`agy -p --mode plan --output-format json --model pro`).
+    AgyPro,
+}
+
+impl C3Provider {
+    /// Returns the canonical lowercase CLI/receipt identifier for this provider.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::AgyPro => "agy-pro",
+        }
+    }
+
+    /// Returns the coarse model family identifier used to determine cross-model independence.
+    pub fn model_family(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "openai",
+            Self::AgyPro => "gemini",
+        }
+    }
+
+    /// Returns the executable binary name and read-only non-interactive CLI arguments (`G6`).
+    pub fn command_spec(self) -> (&'static str, &'static [&'static str], &'static str) {
+        match self {
+            Self::Claude => (
+                "claude",
+                &["-p", "--output-format", "json", "--permission-mode", "plan"],
+                "claude-code-c3",
+            ),
+            Self::Codex => ("codex", &["exec", "-s", "read-only", "-"], "codex-c3"),
+            Self::AgyPro => (
+                "agy",
+                &[
+                    "-p",
+                    "--mode",
+                    "plan",
+                    "--output-format",
+                    "json",
+                    "--model",
+                    "pro",
+                ],
+                "agy-pro-c3",
+            ),
+        }
+    }
+}
+
+/// Deterministic Clean Context Bundle assembled for an isolated C3 reviewer session (`SPEC_WT55` R1).
+#[derive(Debug, Clone)]
+pub struct CleanC3Bundle {
+    /// Final prompt + context payload bounded to `<= C3_CLEAN_BUNDLE_MAX_BYTES`.
+    pub payload: String,
+    /// Required code/config/sql diff paths that must be covered 100% by `paths_checked`.
+    pub required_diff_paths: Vec<String>,
+    /// True if oversized diff/SSOT content was deterministically truncated to stay `<= 120 KB`.
+    pub truncated: bool,
+    /// Count of bytes copied from any Maker `transcript.jsonl` (invariant: always `0`).
+    pub maker_transcript_bytes_included: usize,
+}
+
+/// Execution options for `--run-c3-review <WT-X>`.
+#[derive(Debug, Clone)]
+pub struct C3ReviewOptions {
+    /// Requested provider (`"auto"`, `"claude"`, `"codex"`, or `"agy-pro"`).
+    pub requested_provider: String,
+    /// Maker model name/family (used by `--provider auto` for cross-model selection).
+    pub maker_model: String,
+    /// Maker conversation ID (must never equal generated `reviewer_session_id`).
+    pub maker_conversation_id: String,
+    /// Optional explicit output file path (defaults to `docs/reports/reviewer_attestation_<wt_slug>.json`).
+    pub output_override: Option<PathBuf>,
+    /// Optional explicit timeout in seconds (clamped to `[10, 300]`, default `180`).
+    pub timeout_secs: u64,
+}
+
+/// Summary returned after `--run-c3-review <WT-X>` completes and signs `ReviewerAttestationReceiptV2`.
+#[derive(Debug, Clone)]
+pub struct C3ReviewExecutionResult {
+    /// Signed V2 attestation receipt.
+    pub receipt: ReviewerAttestationReceiptV2,
+    /// Output path where the JSON receipt was persisted.
+    pub receipt_path: PathBuf,
+    /// Path to raw reviewer output transcript `.harness/c3_transcript_<wt_slug>.log`.
+    pub transcript_path: PathBuf,
+    /// Path to append-only `.harness/c3_rounds_<wt_slug>.jsonl`.
+    pub rounds_path: PathBuf,
+    /// 1-based round number written for this execution.
+    pub round: u32,
+    /// Ordered fallback diagnostic reasons logged before the winning provider succeeded.
+    pub fallback_reasons: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct SignableReceiptV2<'a> {
+    schema_version: &'a str,
+    receipt_type: &'a str,
+    wt_id: &'a str,
+    reviewed_head_sha: &'a str,
+    reviewed_tree_sha: &'a str,
+    maker_model: &'a str,
+    maker_conversation_id: &'a str,
+    reviewer_role: &'a str,
+    reviewer_model: &'a str,
+    reviewer_provider: &'a str,
+    reviewer_session_id: &'a str,
+    reviewer_transcript_sha256: &'a str,
+    cross_model_family: bool,
+    rubric_checks: &'a AdversarialRubricChecks,
+    paths_checked: &'a [String],
+    p0_p1_findings: &'a [AdversarialFinding],
+    p2_deferred_backlog: &'a [AdversarialFinding],
+    known_debt_candidates: &'a [AdversarialFinding],
+    verdict: ReviewerVerdict,
+    issued_at_utc: &'a str,
+}
+
+/// Serializes the canonical field-ordered signing payload of `ReviewerAttestationReceiptV2` (excluding `harness_hmac_sha256`).
+pub fn canonical_c3_receipt_signing_bytes(
+    receipt: &ReviewerAttestationReceiptV2,
+) -> Result<Vec<u8>> {
+    let signable = SignableReceiptV2 {
+        schema_version: &receipt.schema_version,
+        receipt_type: &receipt.receipt_type,
+        wt_id: &receipt.wt_id,
+        reviewed_head_sha: &receipt.reviewed_head_sha,
+        reviewed_tree_sha: &receipt.reviewed_tree_sha,
+        maker_model: &receipt.maker_model,
+        maker_conversation_id: &receipt.maker_conversation_id,
+        reviewer_role: &receipt.reviewer_role,
+        reviewer_model: &receipt.reviewer_model,
+        reviewer_provider: &receipt.reviewer_provider,
+        reviewer_session_id: &receipt.reviewer_session_id,
+        reviewer_transcript_sha256: &receipt.reviewer_transcript_sha256,
+        cross_model_family: receipt.cross_model_family,
+        rubric_checks: &receipt.rubric_checks,
+        paths_checked: &receipt.paths_checked,
+        p0_p1_findings: &receipt.p0_p1_findings,
+        p2_deferred_backlog: &receipt.p2_deferred_backlog,
+        known_debt_candidates: &receipt.known_debt_candidates,
+        verdict: receipt.verdict,
+        issued_at_utc: &receipt.issued_at_utc,
+    };
+    serde_json::to_vec(&signable).context("Failed serializing canonical C3 attestation payload")
+}
+
+/// Signs a `ReviewerAttestationReceiptV2` in place using HKDF/HMAC-SHA256 from `vault_root` (`L5_FAIL_CLOSED`).
+pub fn sign_reviewer_attestation_v2(
+    receipt: &mut ReviewerAttestationReceiptV2,
+    vault_root: &Path,
+) -> Result<String> {
+    let canonical = canonical_c3_receipt_signing_bytes(receipt)?;
+    let sig = sign_c3_attestation_payload(&canonical, vault_root)?;
+    receipt.harness_hmac_sha256 = sig.clone();
+    Ok(sig)
+}
+
+/// Evaluates whether a `ReviewerGate` status label represents a verified or non-required C3 state (`G3` allowlist).
+pub fn is_reviewer_gate_status_verified(status: &str, gate_errors: &[String]) -> bool {
+    if !gate_errors.is_empty() {
+        return false;
+    }
+    let trimmed = status.trim();
+    trimmed.starts_with("VERIFIED") || trimmed == "NOT_REQUIRED"
+}
+
+/// Detects the coarse model family of a Maker model string (`"claude"`, `"openai"`, or `"gemini"`).
+pub fn classify_model_family(model_name: &str) -> &'static str {
+    let lower = model_name.trim().to_ascii_lowercase();
+    if lower.contains("claude")
+        || lower.contains("anthropic")
+        || lower.contains("sonnet")
+        || lower.contains("opus")
+    {
+        "claude"
+    } else if lower.contains("openai")
+        || lower.contains("gpt")
+        || lower.contains("codex")
+        || lower.starts_with("o1")
+        || lower.starts_with("o3")
+        || lower.starts_with("o4")
+    {
+        "openai"
+    } else {
+        "gemini"
+    }
+}
+
+/// Returns `true` when the selected C3 reviewer provider comes from a different model family than the Maker.
+pub fn is_cross_model_family(maker_model: &str, provider: C3Provider) -> bool {
+    classify_model_family(maker_model) != provider.model_family()
+}
+
+/// Selects the ordered cross-model C3 provider fallback chain per `SPEC_WT55` R1 (`Q1=A`).
+pub fn select_cross_model_provider_chain(
+    maker_model: &str,
+    requested_provider: &str,
+) -> Result<Vec<C3Provider>> {
+    let norm = requested_provider.trim().to_ascii_lowercase();
+    match norm.as_str() {
+        "" | "auto" => match classify_model_family(maker_model) {
+            "claude" => Ok(vec![C3Provider::Codex, C3Provider::AgyPro]),
+            "openai" => Ok(vec![C3Provider::Claude, C3Provider::AgyPro]),
+            _ => Ok(vec![
+                C3Provider::Claude,
+                C3Provider::Codex,
+                C3Provider::AgyPro,
+            ]),
+        },
+        "claude" => Ok(vec![C3Provider::Claude]),
+        "codex" => Ok(vec![C3Provider::Codex]),
+        "agy" | "agy-pro" => Ok(vec![C3Provider::AgyPro]),
+        other => anyhow::bail!(
+            "[C3_INVALID_PROVIDER] Unsupported --provider `{other}` (expected `auto`, `claude`, `codex`, or `agy-pro`)."
+        ),
+    }
+}
+
+fn run_git_text(git_dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(git_dir)
+        .args(args)
+        .output()
+        .with_context(|| format!("Failed executing git {:?} in {}", args, git_dir.display()))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        anyhow::bail!(
+            "git {:?} failed (exit {:?}): {}",
+            args,
+            out.status.code(),
+            stderr.trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn is_required_c3_diff_path(rel_path: &str) -> bool {
+    let norm = rel_path.trim().replace('\\', "/");
+    let norm = norm.trim_start_matches("./");
+    if norm.is_empty()
+        || norm.starts_with("docs/")
+        || norm.starts_with(".harness/")
+        || norm.starts_with(".cloud-harness/")
+        || norm.starts_with("graphify-out/")
+        || norm.starts_with(".codegraph/")
+    {
+        return false;
+    }
+    let lower = norm.to_ascii_lowercase();
+    [".rs", ".sql", ".json", ".toml"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn resolve_diff_base_for_commit(git_dir: &Path, target_sha: &str) -> Option<String> {
+    for candidate in ["main", "origin/main", "master"] {
+        if let Ok(base) = run_git_text(git_dir, &["merge-base", candidate, target_sha]) {
+            let trimmed = base.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(target_sha.trim()) {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Collects the sorted list of `.rs`/`.sql`/`.json`/`.toml` files (outside `docs/`) changed up to `reviewed_head_sha`.
+pub fn collect_required_c3_diff_paths(
+    git_dir: &Path,
+    reviewed_head_sha: &str,
+) -> Result<Vec<String>> {
+    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha) {
+        let range = format!("{base}...{reviewed_head_sha}");
+        run_git_text(git_dir, &["diff", "--name-only", &range])?
+    } else {
+        run_git_text(
+            git_dir,
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--name-only",
+                "-r",
+                "--root",
+                reviewed_head_sha,
+            ],
+        )?
+    };
+    let mut set = BTreeSet::new();
+    for line in raw.lines() {
+        let norm = line.trim().replace('\\', "/");
+        if is_required_c3_diff_path(&norm) {
+            set.insert(norm);
+        }
+    }
+    Ok(set.into_iter().collect())
+}
+
+fn is_valid_hex_sha256(s: &str) -> bool {
+    let trimmed = s.trim();
+    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_valid_file_line_citation(citation: &str) -> bool {
+    let trimmed = citation.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Some((path_part, line_part)) = trimmed.rsplit_once(':') else {
+        return false;
+    };
+    let path_clean = path_part.trim();
+    if path_clean.is_empty() || path_clean.contains(char::is_whitespace) {
+        return false;
+    }
+    let line_clean = line_part.trim();
+    let start_digits = line_clean.split('-').next().unwrap_or("");
+    let start_digits = start_digits.strip_prefix('L').unwrap_or(start_digits);
+    !start_digits.is_empty()
+        && start_digits.bytes().all(|b| b.is_ascii_digit())
+        && start_digits.parse::<u64>().is_ok_and(|n| n > 0)
+}
+
+/// Validates a `ReviewerAttestationReceiptV2` against all 6 fail-closed security & coverage invariants (`SPEC_WT55` R3).
+pub fn validate_reviewer_attestation_receipt_v2(
+    receipt: &ReviewerAttestationReceiptV2,
+    expected_wt_id: &str,
+    target_git_dir: &Path,
+    expected_rel_path: &str,
+    vault_root: &Path,
+) -> Result<(), (String, String)> {
+    // Structural schema & identity checks
+    if receipt.schema_version.trim() != REVIEWER_ATTESTATION_V2_SCHEMA_VERSION {
+        return Err((
+            "INVALID".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Invalid schema_version `{}` (expected `{REVIEWER_ATTESTATION_V2_SCHEMA_VERSION}`).",
+                receipt.schema_version
+            ),
+        ));
+    }
+    if receipt.receipt_type.trim() != REVIEWER_ATTESTATION_V2_RECEIPT_TYPE {
+        return Err((
+            "INVALID".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Invalid receipt_type `{}` (expected `{REVIEWER_ATTESTATION_V2_RECEIPT_TYPE}`).",
+                receipt.receipt_type
+            ),
+        ));
+    }
+    if !receipt
+        .wt_id
+        .trim()
+        .eq_ignore_ascii_case(expected_wt_id.trim())
+    {
+        return Err((
+            "INVALID".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Receipt wt_id `{}` does not match target `{expected_wt_id}`.",
+                receipt.wt_id
+            ),
+        ));
+    }
+    if receipt.reviewer_role.trim() != "C3_ARBITER" {
+        return Err((
+            "INVALID".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] reviewer_role `{}` must equal `C3_ARBITER`.",
+                receipt.reviewer_role
+            ),
+        ));
+    }
+    if receipt.reviewer_model.trim().is_empty()
+        || receipt.reviewer_provider.trim().is_empty()
+        || receipt.maker_model.trim().is_empty()
+        || receipt.issued_at_utc.trim().is_empty()
+    {
+        return Err((
+            "INVALID".to_string(),
+            "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] reviewer_model, reviewer_provider, maker_model, and issued_at_utc must be non-empty.".to_string(),
+        ));
+    }
+
+    // 1. Cryptographic HMAC-SHA256 verification (constant-time via HKDF domain `harness-c3-attestation-v2`)
+    let canonical = canonical_c3_receipt_signing_bytes(receipt).map_err(|e| {
+        (
+            "INVALID".to_string(),
+            format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_HMAC_INVALID_OR_FORGED] Failed serializing canonical payload: {e}"),
+        )
+    })?;
+    let hmac_valid =
+        verify_c3_attestation_payload(&canonical, &receipt.harness_hmac_sha256, vault_root)
+            .map_err(|e| {
+                (
+                    "INVALID".to_string(),
+                    format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_HMAC_INVALID_OR_FORGED] Vault HMAC verification failed closed: {e}"),
+                )
+            })?;
+    if !hmac_valid {
+        return Err((
+            "INVALID".to_string(),
+            "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_HMAC_INVALID_OR_FORGED] harness_hmac_sha256 mismatch or forged V2 receipt.".to_string(),
+        ));
+    }
+
+    // 2. Fresh-context isolation check
+    let rev_sess = receipt.reviewer_session_id.trim();
+    let maker_sess = receipt.maker_conversation_id.trim();
+    if rev_sess.is_empty()
+        || (!maker_sess.is_empty() && rev_sess.eq_ignore_ascii_case(maker_sess))
+        || !is_valid_hex_sha256(&receipt.reviewer_transcript_sha256)
+    {
+        return Err((
+            "INVALID".to_string(),
+            "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_NOT_FRESH_CONTEXT] reviewer_session_id must be non-empty and distinct from maker_conversation_id, with valid 64-hex reviewer_transcript_sha256.".to_string(),
+        ));
+    }
+
+    // 3. HEAD & reviewed_tree_sha binding (`G4`: reviewed_tree_sha == <reviewed_head_sha>^{tree} for both delta=0 and delta=1)
+    if target_git_dir.join(".git").exists() {
+        if let Err(stale_msg) = verify_reviewer_head_binding(
+            target_git_dir,
+            &receipt.reviewed_head_sha,
+            expected_rel_path,
+        ) {
+            return Err((
+                "STALE_HEAD".to_string(),
+                format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] {stale_msg}"),
+            ));
+        }
+        let tree_spec = format!("{}^{{tree}}", receipt.reviewed_head_sha.trim());
+        let expected_tree = run_git_text(target_git_dir, &["rev-parse", &tree_spec])
+            .map(|s| s.trim().to_string())
+            .map_err(|e| {
+                (
+                    "STALE_HEAD".to_string(),
+                    format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] Failed resolving tree SHA for `{tree_spec}`: {e}"),
+                )
+            })?;
+        if !receipt
+            .reviewed_tree_sha
+            .trim()
+            .eq_ignore_ascii_case(&expected_tree)
+        {
+            return Err((
+                "STALE_HEAD".to_string(),
+                format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] reviewed_tree_sha `{}` does not match `{tree_spec}` (`{expected_tree}`).",
+                    receipt.reviewed_tree_sha
+                ),
+            ));
+        }
+
+        // 4. 100% diff coverage in `paths_checked`
+        let required_paths =
+            collect_required_c3_diff_paths(target_git_dir, receipt.reviewed_head_sha.trim())
+                .map_err(|e| {
+                    (
+                        "INVALID".to_string(),
+                        format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_INCOMPLETE_DIFF_COVERAGE] Failed collecting diff paths: {e}"),
+                    )
+                })?;
+        let checked_norm: BTreeSet<String> = receipt
+            .paths_checked
+            .iter()
+            .map(|p| {
+                p.trim()
+                    .replace('\\', "/")
+                    .trim_start_matches("./")
+                    .to_string()
+            })
+            .filter(|p| !p.is_empty())
+            .collect();
+        let missing: Vec<String> = required_paths
+            .into_iter()
+            .filter(|req| !checked_norm.contains(req))
+            .collect();
+        if !missing.is_empty() {
+            return Err((
+                "INVALID".to_string(),
+                format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_INCOMPLETE_DIFF_COVERAGE] paths_checked omitted {} required diff file(s): {:?}",
+                    missing.len(),
+                    missing
+                ),
+            ));
+        }
+    }
+
+    // 5. 6-axis adversarial rubric & path:line citations
+    for (axis_name, axis) in receipt.rubric_checks.all_axes() {
+        if axis.status.trim() != "PASS" {
+            return Err((
+                "INVALID".to_string(),
+                format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_RUBRIC_AXIS_FAILED] Rubric axis `{axis_name}` has status `{}` (must be `PASS`).",
+                    axis.status
+                ),
+            ));
+        }
+        if axis.citations.is_empty()
+            || axis
+                .citations
+                .iter()
+                .any(|c| !is_valid_file_line_citation(c))
+        {
+            return Err((
+                "INVALID".to_string(),
+                format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_RUBRIC_AXIS_FAILED] Rubric axis `{axis_name}` requires non-empty `path:line` citations."
+                ),
+            ));
+        }
+    }
+
+    // 6. Verdict & zero blocking P0/P1 findings (P2 & known_debt_candidates are explicitly non-blocking)
+    if !receipt.p0_p1_findings.is_empty() || receipt.verdict != ReviewerVerdict::Approved {
+        return Err((
+            "INVALID".to_string(),
+            format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_VERDICT_REJECTED] Verdict `{}` with {} blocking P0/P1 finding(s).",
+                receipt.verdict.as_str(),
+                receipt.p0_p1_findings.len()
+            ),
+        ));
+    }
+
+    Ok(())
+}
+
+fn contract_matches_wt_id_local(contract_val: &serde_json::Value, wt_id: &str) -> bool {
+    let target = wt_id.trim();
+    ["task_id", "work_package_id", "wt_id"]
+        .iter()
+        .filter_map(|k| contract_val.get(*k).and_then(|v| v.as_str()))
+        .any(|v| v.trim().eq_ignore_ascii_case(target))
+}
+
+/// Read-only check whether a historical worktree (`WT-0..54`) is already `CLOSED_WITH_EVIDENCE` (`G5`).
+/// Never mutates disk files and fails closed (`false`) if DB is unreachable.
+fn is_legacy_wt_closed_with_evidence_readonly(repo_root: &Path, wt_id: &str) -> bool {
+    let cfg = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
+    match cfg.state_backend {
+        StateBackend::FileOnly => {
+            let main_root = resolve_main_root(repo_root);
+            let state_path = main_root
+                .join("docs")
+                .join("reports")
+                .join("worktree_harness_state.json");
+            if !state_path.is_file() {
+                return false;
+            }
+            let Ok(raw) = fs::read_to_string(&state_path) else {
+                return false;
+            };
+            let Ok(cards) = serde_json::from_str::<Vec<WorktreeHarnessCardState>>(&raw) else {
+                return false;
+            };
+            cards.iter().any(|c| {
+                c.wt_id.trim().eq_ignore_ascii_case(wt_id.trim())
+                    && c.lifecycle_state.trim() == "CLOSED_WITH_EVIDENCE"
+            })
+        }
+        StateBackend::Postgres => {
+            let store = StateStore::new(&cfg);
+            let Ok(cards) = store.load_cards() else {
+                return false;
+            };
+            cards.iter().any(|c| {
+                c.wt_id.trim().eq_ignore_ascii_case(wt_id.trim())
+                    && c.lifecycle_state.trim() == "CLOSED_WITH_EVIDENCE"
+            })
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct LegacyV1AttestationView {
+    receipt_type: String,
+    wt_id: String,
+    reviewer_role: String,
+    #[serde(default)]
+    maker_role: String,
+    reviewer_model: String,
+    reviewed_head_sha: String,
+    verdict: String,
+    #[serde(default)]
+    findings_summary: String,
+}
+
+fn validate_legacy_v1_view(
+    r: &LegacyV1AttestationView,
+    expected_wt_id: &str,
+) -> Result<(), String> {
+    if r.receipt_type.trim() != REVIEWER_ATTESTATION_V1_RECEIPT_TYPE {
+        return Err(format!(
+            "Unexpected legacy receipt_type `{}`.",
+            r.receipt_type
+        ));
+    }
+    if !r.wt_id.trim().eq_ignore_ascii_case(expected_wt_id.trim()) {
+        return Err(format!(
+            "Legacy receipt wt_id `{}` != `{expected_wt_id}`.",
+            r.wt_id
+        ));
+    }
+    let rev = r.reviewer_role.trim();
+    let maker = r.maker_role.trim();
+    if rev.is_empty() || maker.is_empty() || rev.eq_ignore_ascii_case(maker) {
+        return Err("Legacy Maker-Checker role invariant failed.".to_string());
+    }
+    if r.reviewer_model.trim().is_empty()
+        || r.reviewed_head_sha.trim().is_empty()
+        || r.findings_summary.trim().is_empty()
+    {
+        return Err("Legacy required attestation fields must be non-empty.".to_string());
+    }
+    let verdict = r.verdict.trim();
+    if verdict != "APPROVED" && verdict != "APPROVED_WITH_DEFERRED_FINDINGS" {
+        return Err(format!(
+            "Legacy reviewer verdict `{verdict}` is not approved."
+        ));
+    }
+    Ok(())
+}
+
+/// Hardened independent C3 Reviewer attestation gate (`SPEC_WT55` R3).
+/// Permanently removes the `main_root` fallback; enforces `ReviewerAttestationReceiptV2` HMAC-SHA256 for all active WTs
+/// while retaining read-only V1 compatibility strictly for historical `CLOSED_WITH_EVIDENCE` worktrees (`G5`).
+pub fn audit_reviewer_attestation_gate_with_vault_root(
+    repo_root: &Path,
+    wt_id: &str,
+    worktree_dir_name: &str,
+    vault_root: &Path,
+    audit_errors: &mut Vec<String>,
+) -> Result<String> {
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let main_root = resolve_main_root(repo_root);
+    let target_git_dir = resolve_worktree_git_dir(repo_root, worktree_dir_name);
+
+    let mut contract_candidates = vec![target_git_dir.join("task_contract.json")];
+    if repo_root != target_git_dir {
+        contract_candidates.push(repo_root.join("task_contract.json"));
+    }
+    if !worktree_dir_name.trim().is_empty() {
+        contract_candidates.push(
+            main_root
+                .join(".worktrees")
+                .join(worktree_dir_name)
+                .join("task_contract.json"),
+        );
+    }
+
+    let mut requires_reviewer = false;
+    for path in &contract_candidates {
+        if let Ok(raw) = fs::read_to_string(path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && contract_matches_wt_id_local(&val, wt_id)
+        {
+            let lane_norm = normalize_risk_lane(
+                val.get("risk_lane")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("standard"),
+            )
+            .unwrap_or("high_risk");
+            let explicit_flag = val
+                .get("requires_independent_reviewer")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let req_db = val
+                .get("requires_db_test")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            requires_reviewer = lane_norm == "high_risk" || explicit_flag || req_db;
+            break;
+        }
+    }
+    if !requires_reviewer && target_git_dir.join(".git").exists() {
+        let live_diff_paths = collect_live_diff_paths(&target_git_dir);
+        if any_high_risk_path(live_diff_paths.iter().map(String::as_str)) {
+            requires_reviewer = true;
+        }
+    }
+
+    // Strict target worktree location ONLY (`main_root` fallback permanently removed per SPEC_WT55 R3)
+    let receipt_path = target_git_dir
+        .join("docs")
+        .join("reports")
+        .join(format!("reviewer_attestation_{wt_slug}.json"));
+
+    if !receipt_path.exists() {
+        if requires_reviewer {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: MISSING_REVIEWER_ATTESTATION] `{wt_id}` is on `high_risk` lane and requires an independent Reviewer/C3 Arbiter V2 receipt at `docs/reports/reviewer_attestation_{wt_slug}.json` before Owner signoff."
+            ));
+            return Ok("MISSING_HIGH_RISK".to_string());
+        }
+        return Ok("NOT_REQUIRED".to_string());
+    }
+
+    let raw = fs::read_to_string(&receipt_path)?;
+    let raw_val: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(e) => {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Malformed JSON at `{}`: {e}",
+                receipt_path.display()
+            ));
+            return Ok("INVALID".to_string());
+        }
+    };
+
+    let receipt_type = raw_val
+        .get("receipt_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+
+    if receipt_type == REVIEWER_ATTESTATION_V1_RECEIPT_TYPE {
+        if !is_legacy_wt_closed_with_evidence_readonly(repo_root, wt_id) {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_LEGACY_V1_FORBIDDEN_FOR_ACTIVE_WT] `{}` uses legacy V1 receipt_type `{REVIEWER_ATTESTATION_V1_RECEIPT_TYPE}`; active worktrees require signed `{REVIEWER_ATTESTATION_V2_RECEIPT_TYPE}`.",
+                receipt_path.display()
+            ));
+            return Ok("INVALID".to_string());
+        }
+        let legacy: LegacyV1AttestationView = match serde_json::from_value(raw_val) {
+            Ok(v) => v,
+            Err(e) => {
+                audit_errors.push(format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Malformed legacy V1 JSON at `{}`: {e}",
+                    receipt_path.display()
+                ));
+                return Ok("INVALID".to_string());
+            }
+        };
+        if let Err(msg) = validate_legacy_v1_view(&legacy, wt_id) {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] `{}`: {msg}",
+                receipt_path.display()
+            ));
+            return Ok("INVALID".to_string());
+        }
+        return Ok(format!(
+            "VERIFIED ({} / {} / {} [LEGACY_V1_CLOSED])",
+            legacy.reviewer_role, legacy.reviewer_model, legacy.verdict
+        ));
+    }
+
+    let receipt: ReviewerAttestationReceiptV2 = match serde_json::from_value(raw_val) {
+        Ok(r) => r,
+        Err(e) => {
+            audit_errors.push(format!(
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] Schema violation for `{REVIEWER_ATTESTATION_V2_RECEIPT_TYPE}` at `{}`: {e}",
+                receipt_path.display()
+            ));
+            return Ok("INVALID".to_string());
+        }
+    };
+
+    let expected_rel_path = format!("docs/reports/reviewer_attestation_{wt_slug}.json");
+    if let Err((status, err_msg)) = validate_reviewer_attestation_receipt_v2(
+        &receipt,
+        wt_id,
+        &target_git_dir,
+        &expected_rel_path,
+        vault_root,
+    ) {
+        audit_errors.push(format!("`{}`: {err_msg}", receipt_path.display()));
+        return Ok(status);
+    }
+
+    Ok(format!(
+        "VERIFIED ({} / {} / {})",
+        receipt.reviewer_role,
+        receipt.reviewer_model,
+        receipt.verdict.as_str()
+    ))
+}
+
+fn find_spec_file_for_wt(wt_dir: &Path, wt_id: &str) -> Option<PathBuf> {
+    let wt_slug = wt_id.to_ascii_uppercase().replace('-', "");
+    let specs_dir = wt_dir.join("docs").join("specs");
+    let entries = fs::read_dir(&specs_dir).ok()?;
+    let mut matches: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|de| de.path()))
+        .filter(|p| {
+            p.is_file()
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+                    let upper = name.to_ascii_uppercase();
+                    upper.starts_with(&format!("SPEC_{wt_slug}_")) && upper.ends_with(".MD")
+                })
+        })
+        .collect();
+    matches.sort();
+    matches.into_iter().next()
+}
+
+fn load_c3_prompt_template(wt_dir: &Path) -> String {
+    let override_path = wt_dir
+        .join("harness")
+        .join("templates")
+        .join("c3_adversarial_prompt.md");
+    if override_path.is_file()
+        && let Ok(custom) = fs::read_to_string(&override_path)
+        && !custom.trim().is_empty()
+    {
+        return custom;
+    }
+    EMBEDDED_C3_ADVERSARIAL_PROMPT.to_string()
+}
+
+fn truncate_utf8_to_bytes(s: &str, max_bytes: usize) -> (&str, bool) {
+    if s.len() <= max_bytes {
+        return (s, false);
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&s[..end], true)
+}
+
+/// Builds a Clean Context Bundle (`<= 120 KB`, `0` bytes from Maker `transcript.jsonl`) for isolated C3 evaluation (`SPEC_WT55` R1).
+pub fn build_clean_c3_context_bundle(
+    wt_dir: &Path,
+    wt_id: &str,
+    explicit_base_ref: Option<&str>,
+) -> Result<CleanC3Bundle> {
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let head_sha = current_head_sha(wt_dir)
+        .map(|s| s.as_str().to_string())
+        .unwrap_or_else(|_| "HEAD".to_string());
+    let base_ref = explicit_base_ref
+        .map(str::to_string)
+        .or_else(|| resolve_diff_base_for_commit(wt_dir, &head_sha));
+
+    let required_diff_paths = collect_required_c3_diff_paths(wt_dir, &head_sha).unwrap_or_default();
+
+    let mut sections: Vec<(String, String)> = Vec::new();
+    sections.push((
+        "ADVERSARIAL_PROMPT".to_string(),
+        load_c3_prompt_template(wt_dir),
+    ));
+
+    // 1. SPEC + task_contract.json
+    if let Some(spec_path) = find_spec_file_for_wt(wt_dir, wt_id)
+        && let Ok(spec_text) = fs::read_to_string(&spec_path)
+    {
+        sections.push((
+            format!(
+                "SPEC ({})",
+                spec_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("SPEC.md")
+            ),
+            spec_text,
+        ));
+    }
+    let contract_path = wt_dir.join("task_contract.json");
+    if contract_path.is_file()
+        && let Ok(contract_text) = fs::read_to_string(&contract_path)
+    {
+        sections.push((
+            "TASK_CONTRACT (task_contract.json)".to_string(),
+            contract_text,
+        ));
+    }
+
+    // 2. Prioritized Git Diff (.rs > .sql > .json/.toml > other)
+    let mut priority_paths = required_diff_paths.clone();
+    priority_paths.sort_by_key(|p| {
+        let lower = p.to_ascii_lowercase();
+        let rank = if lower.ends_with(".rs") {
+            0u8
+        } else if lower.ends_with(".sql") {
+            1u8
+        } else if lower.ends_with(".json") || lower.ends_with(".toml") {
+            2u8
+        } else {
+            3u8
+        };
+        (rank, p.clone())
+    });
+
+    let mut diff_text = String::new();
+    if let Some(ref base) = base_ref {
+        let range = format!("{base}...{head_sha}");
+        if !priority_paths.is_empty() {
+            for rel in &priority_paths {
+                if let Ok(chunk) = run_git_text(wt_dir, &["diff", &range, "--", rel])
+                    && !chunk.trim().is_empty()
+                {
+                    diff_text.push_str(&chunk);
+                    diff_text.push('\n');
+                }
+            }
+        } else if let Ok(full_diff) = run_git_text(wt_dir, &["diff", &range]) {
+            diff_text = full_diff;
+        }
+    } else if let Ok(show_diff) = run_git_text(wt_dir, &["show", "--format=", &head_sha]) {
+        diff_text = show_diff;
+    }
+    sections.push((
+        format!("GIT_DIFF (required_paths={})", required_diff_paths.len()),
+        diff_text,
+    ));
+
+    // 3. Directly relevant SSOT files present in repo (never touches any transcript.jsonl!)
+    let mut ssot_candidates: Vec<PathBuf> = vec![
+        wt_dir.join("configs/gates/harness_invariants.json"),
+        wt_dir.join("harness/config/rust_runtime_registry.json"),
+    ];
+    for rel in &required_diff_paths {
+        if rel.starts_with("sql/")
+            || rel.starts_with("configs/")
+            || rel.starts_with("crates/common-icd/")
+        {
+            ssot_candidates.push(wt_dir.join(rel));
+        }
+    }
+    let mut seen_ssot = BTreeSet::new();
+    let mut ssot_block = String::new();
+    for path in ssot_candidates {
+        let norm = path.to_string_lossy().replace('\\', "/");
+        if norm.to_ascii_lowercase().contains("transcript.jsonl") {
+            continue;
+        }
+        if seen_ssot.insert(norm.clone())
+            && path.is_file()
+            && let Ok(text) = fs::read_to_string(&path)
+        {
+            let rel = path
+                .strip_prefix(wt_dir)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            ssot_block.push_str(&format!("--- SSOT: {rel} ---\n"));
+            let (slice, _) = truncate_utf8_to_bytes(&text, 8 * 1024);
+            ssot_block.push_str(slice);
+            ssot_block.push('\n');
+        }
+    }
+    if !ssot_block.trim().is_empty() {
+        sections.push(("SSOT_CONTEXT".to_string(), ssot_block));
+    }
+
+    // 4. Existing Layer 1-4 audit / mutation reports (if present)
+    for report_name in [
+        format!("docs/reports/audit_findings_{wt_slug}.json"),
+        format!("docs/reports/mutation_report_{wt_slug}.json"),
+    ] {
+        let p = wt_dir.join(&report_name);
+        if p.is_file()
+            && let Ok(text) = fs::read_to_string(&p)
+        {
+            let (slice, _) = truncate_utf8_to_bytes(&text, 6 * 1024);
+            sections.push((format!("MACHINE_REPORT ({report_name})"), slice.to_string()));
+        }
+    }
+
+    // Assemble payload strictly within `<= C3_CLEAN_BUNDLE_MAX_BYTES` (`120 KB`)
+    let mut payload = String::new();
+    let mut truncated = false;
+    let footer_reserve = 256usize;
+    let hard_cap = C3_CLEAN_BUNDLE_MAX_BYTES.saturating_sub(footer_reserve);
+
+    for (title, body) in sections {
+        let header = format!("\n\n=== {title} ===\n");
+        if payload.len().saturating_add(header.len()) >= hard_cap {
+            truncated = true;
+            break;
+        }
+        payload.push_str(&header);
+        let remaining = hard_cap.saturating_sub(payload.len());
+        let (slice, was_cut) = truncate_utf8_to_bytes(&body, remaining);
+        payload.push_str(slice);
+        if was_cut {
+            truncated = true;
+            break;
+        }
+    }
+    if truncated {
+        payload.push_str(
+            "\n\n[BUNDLE_TRUNCATED_AT_120KB_CEILING: Diff exceeded Atomic Scope budget; review prioritized .rs > .sql > .json/.toml.]\n",
+        );
+    }
+
+    Ok(CleanC3Bundle {
+        payload,
+        required_diff_paths,
+        truncated,
+        maker_transcript_bytes_included: 0,
+    })
+}
+
+/// Extracts and strictly parses `C3RawEvaluationOutput` from direct JSON, CLI wrapper JSON (`result`/`response`), or fenced JSON output.
+pub fn extract_c3_json_from_provider_output(raw_stdout: &str) -> Result<C3RawEvaluationOutput> {
+    let trimmed = raw_stdout.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("[C3_EMPTY_PROVIDER_OUTPUT] Reviewer provider returned empty stdout.");
+    }
+
+    // 1. Direct strict parse
+    if let Ok(parsed) = serde_json::from_str::<C3RawEvaluationOutput>(trimmed) {
+        return Ok(parsed);
+    }
+
+    // 2. Provider CLI JSON envelope (e.g. `claude --output-format json` / `agy --output-format json`)
+    if let Ok(envelope) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        for field in ["result", "response", "content", "output", "text"] {
+            if let Some(inner_str) = envelope.get(field).and_then(|v| v.as_str())
+                && let Ok(parsed) = parse_c3_json_from_text_block(inner_str)
+            {
+                return Ok(parsed);
+            }
+        }
+    }
+
+    // 3. Fenced markdown or outermost JSON object inside raw stdout
+    parse_c3_json_from_text_block(trimmed)
+}
+
+fn parse_c3_json_from_text_block(text: &str) -> Result<C3RawEvaluationOutput> {
+    let trimmed = text.trim();
+    if let Ok(parsed) = serde_json::from_str::<C3RawEvaluationOutput>(trimmed) {
+        return Ok(parsed);
+    }
+
+    // Try extracting fenced ```json ... ``` block
+    if let Some(fence_start) = trimmed.find("```json") {
+        let after = &trimmed[fence_start + "```json".len()..];
+        if let Some(fence_end) = after.find("```") {
+            let candidate = after[..fence_end].trim();
+            if let Ok(parsed) = serde_json::from_str::<C3RawEvaluationOutput>(candidate) {
+                return Ok(parsed);
+            }
+        }
+    }
+
+    // Fallback: outermost `{ ... }`
+    if let (Some(first), Some(last)) = (trimmed.find('{'), trimmed.rfind('}'))
+        && first < last
+    {
+        let candidate = &trimmed[first..=last];
+        return serde_json::from_str::<C3RawEvaluationOutput>(candidate).with_context(|| {
+            "[C3_MALFORMED_PROVIDER_JSON] Provider JSON failed strict C3RawEvaluationOutput schema validation"
+        });
+    }
+
+    anyhow::bail!(
+        "[C3_MALFORMED_PROVIDER_JSON] Could not locate valid C3RawEvaluationOutput JSON in provider output."
+    )
+}
+
+fn execute_provider_subprocess_stdin(
+    program: &str,
+    args: &[&str],
+    cwd: &Path,
+    stdin_payload: &str,
+    timeout_secs: u64,
+) -> Result<(i32, String, String)> {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(cwd)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("Failed spawning C3 provider `{program}`"))?;
+
+    if let Some(mut stdin_pipe) = child.stdin.take() {
+        stdin_pipe
+            .write_all(stdin_payload.as_bytes())
+            .with_context(|| format!("Failed writing Clean Context Bundle to `{program}` stdin"))?;
+    }
+
+    let stdout_pipe = child
+        .stdout
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("Failed capturing stdout for `{program}`"))?;
+    let stderr_pipe = child
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("Failed capturing stderr for `{program}`"))?;
+
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut rdr = stdout_pipe;
+        if let Err(err) = rdr.read_to_end(&mut buf) {
+            eprintln!("⚠️ [C3_STDOUT_READ_WARN] {err}");
+        }
+        String::from_utf8_lossy(&buf).to_string()
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut rdr = stderr_pipe;
+        if let Err(err) = rdr.read_to_end(&mut buf) {
+            eprintln!("⚠️ [C3_STDERR_READ_WARN] {err}");
+        }
+        String::from_utf8_lossy(&buf).to_string()
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(timeout_secs.clamp(10, 300));
+    let mut exit_code = -1i32;
+    let mut timed_out = false;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            exit_code = status.code().unwrap_or(-1);
+            break;
+        }
+        if Instant::now() >= deadline {
+            timed_out = true;
+            if let Err(err) = child.kill() {
+                eprintln!("⚠️ [C3_KILL_WARN] Failed killing timed-out `{program}`: {err}");
+            }
+            if let Err(err) = child.wait() {
+                eprintln!("⚠️ [C3_WAIT_WARN] Failed reaping timed-out `{program}`: {err}");
+            }
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let stdout_str = out_thread.join().unwrap_or_default();
+    let stderr_str = err_thread.join().unwrap_or_default();
+
+    if timed_out {
+        anyhow::bail!(
+            "[C3_PROVIDER_TIMEOUT] Provider `{program}` exceeded {timeout_secs}s timeout."
+        );
+    }
+    Ok((exit_code, stdout_str, stderr_str))
+}
+
+/// Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).
+pub fn append_c3_round_record(
+    wt_dir: &Path,
+    wt_id: &str,
+    receipt: &ReviewerAttestationReceiptV2,
+) -> Result<(PathBuf, u32)> {
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let harness_dir = wt_dir.join(".harness");
+    fs::create_dir_all(&harness_dir)?;
+    let rounds_path = harness_dir.join(format!("c3_rounds_{wt_slug}.jsonl"));
+
+    let existing_count = if rounds_path.is_file() {
+        fs::read_to_string(&rounds_path)?
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count() as u32
+    } else {
+        0
+    };
+    let next_round = existing_count.saturating_add(1);
+    let record = C3RoundRecord {
+        round: next_round,
+        wt_id: wt_id.to_string(),
+        verdict: receipt.verdict,
+        reviewer_provider: receipt.reviewer_provider.clone(),
+        reviewer_model: receipt.reviewer_model.clone(),
+        reviewed_head_sha: receipt.reviewed_head_sha.clone(),
+        p0_p1_count: receipt.p0_p1_findings.len(),
+        p2_count: receipt.p2_deferred_backlog.len(),
+        known_debt_count: receipt.known_debt_candidates.len(),
+        transcript_sha256: receipt.reviewer_transcript_sha256.clone(),
+        issued_at_utc: receipt.issued_at_utc.clone(),
+    };
+    let line = serde_json::to_string(&record)?;
+    let mut f = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&rounds_path)?;
+    writeln!(f, "{line}")?;
+    Ok((rounds_path, next_round))
+}
+
+/// Updates `.harness/last_verify_receipt.json` setting `c3_verified` for `current_tree_digest` without forging `overall_verdict` (`G8`).
+pub fn update_last_verify_receipt_c3_status(
+    repo_root: &Path,
+    wt_id: &str,
+    current_tree_digest: &str,
+    c3_verified: bool,
+) -> Result<PathBuf> {
+    let harness_dir = repo_root.join(".harness");
+    fs::create_dir_all(&harness_dir)?;
+    let receipt_path = harness_dir.join("last_verify_receipt.json");
+
+    // Preserve existing `overall_verdict` ONLY when `tree_digest` matches; never forge `ACCEPTED`!
+    let preserved_verdict = if receipt_path.is_file()
+        && let Ok(raw) = fs::read_to_string(&receipt_path)
+        && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+        && val.get("tree_digest").and_then(|v| v.as_str()) == Some(current_tree_digest)
+    {
+        val.get("overall_verdict")
+            .and_then(|v| v.as_str())
+            .unwrap_or("C3_VERIFIED_PENDING_AUDIT")
+            .to_string()
+    } else if c3_verified {
+        "C3_VERIFIED_PENDING_AUDIT".to_string()
+    } else {
+        "BLOCKED".to_string()
+    };
+
+    let epoch_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let payload = serde_json::json!({
+        "wt_id": wt_id,
+        "tree_digest": current_tree_digest,
+        "overall_verdict": preserved_verdict,
+        "c3_verified": c3_verified,
+        "issued_at_utc": format!("epoch:{epoch_secs}"),
+    });
+    let tmp_path = harness_dir.join(format!("last_verify_receipt.{}.tmp", std::process::id()));
+    fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
+    fs::rename(&tmp_path, &receipt_path)?;
+    Ok(receipt_path)
+}
+
+/// Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,
+/// persists raw transcript + append-only round telemetry, and returns execution details (`SPEC_WT55` R1/R2/R4/R5).
+pub fn execute_c3_adversarial_review(
+    wt_dir: &Path,
+    wt_id: &str,
+    vault_root: &Path,
+    options: &C3ReviewOptions,
+) -> Result<C3ReviewExecutionResult> {
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let head_sha = current_head_sha(wt_dir)
+        .context("Failed reading worktree HEAD SHA before C3 evaluation")?
+        .as_str()
+        .to_string();
+    let tree_spec = format!("{head_sha}^{{tree}}");
+    let tree_sha = run_git_text(wt_dir, &["rev-parse", &tree_spec])?
+        .trim()
+        .to_string();
+
+    let bundle = build_clean_c3_context_bundle(wt_dir, wt_id, None)?;
+    if bundle.truncated {
+        eprintln!(
+            "⚠️ [C3_BUNDLE_TRUNCATED] Clean Context Bundle hit {} KB cap; consider splitting WT to stay within Atomic Scope.",
+            C3_CLEAN_BUNDLE_MAX_BYTES / 1024
+        );
+    }
+
+    let providers =
+        select_cross_model_provider_chain(&options.maker_model, &options.requested_provider)?;
+    let mut fallback_reasons = Vec::new();
+    let mut winning: Option<(C3Provider, &'static str, String, C3RawEvaluationOutput)> = None;
+
+    for provider in providers {
+        let (bin, args, model_label) = provider.command_spec();
+        match execute_provider_subprocess_stdin(
+            bin,
+            args,
+            wt_dir,
+            &bundle.payload,
+            options.timeout_secs,
+        ) {
+            Ok((code, stdout_str, stderr_str)) => {
+                if code != 0 {
+                    let reason = format!(
+                        "provider_fallback_reason: `{}` exited with code {code}: {}",
+                        provider.as_str(),
+                        stderr_str.trim().chars().take(240).collect::<String>()
+                    );
+                    eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
+                    fallback_reasons.push(reason);
+                    continue;
+                }
+                match extract_c3_json_from_provider_output(&stdout_str) {
+                    Ok(parsed) => {
+                        winning = Some((provider, model_label, stdout_str, parsed));
+                        break;
+                    }
+                    Err(parse_err) => {
+                        let reason = format!(
+                            "provider_fallback_reason: `{}` output failed strict JSON schema: {parse_err}",
+                            provider.as_str()
+                        );
+                        eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
+                        fallback_reasons.push(reason);
+                    }
+                }
+            }
+            Err(spawn_err) => {
+                let reason = format!(
+                    "provider_fallback_reason: `{}` unavailable/timed-out: {spawn_err}",
+                    provider.as_str()
+                );
+                eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
+                fallback_reasons.push(reason);
+            }
+        }
+    }
+
+    let (provider, model_label, raw_stdout, parsed) = winning.ok_or_else(|| {
+        anyhow::anyhow!(
+            "🛑 [C3_RUNNER_UNAVAILABLE] All cross-model C3 providers failed ({}). Maker is strictly forbidden from authoring substitute attestation JSON.",
+            fallback_reasons.join(" | ")
+        )
+    })?;
+
+    // Save raw transcript & compute SHA-256
+    let harness_dir = wt_dir.join(".harness");
+    fs::create_dir_all(&harness_dir)?;
+    let transcript_path = harness_dir.join(format!("c3_transcript_{wt_slug}.log"));
+    fs::write(&transcript_path, raw_stdout.as_bytes())?;
+    let transcript_sha256 = compute_sha256_hex(raw_stdout.as_bytes());
+
+    let epoch_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let short_hash = &transcript_sha256[..12];
+    let reviewer_session_id = format!(
+        "c3-{}-{}-{}-{}",
+        provider.as_str(),
+        epoch_secs,
+        std::process::id(),
+        short_hash
+    );
+
+    let mut receipt = ReviewerAttestationReceiptV2 {
+        schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+        receipt_type: REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
+        wt_id: wt_id.to_string(),
+        reviewed_head_sha: head_sha,
+        reviewed_tree_sha: tree_sha,
+        maker_model: options.maker_model.clone(),
+        maker_conversation_id: options.maker_conversation_id.clone(),
+        reviewer_role: "C3_ARBITER".to_string(),
+        reviewer_model: model_label.to_string(),
+        reviewer_provider: provider.as_str().to_string(),
+        reviewer_session_id,
+        reviewer_transcript_sha256: transcript_sha256,
+        cross_model_family: is_cross_model_family(&options.maker_model, provider),
+        rubric_checks: parsed.rubric_checks,
+        paths_checked: parsed.paths_checked,
+        p0_p1_findings: parsed.p0_p1_findings,
+        p2_deferred_backlog: parsed.p2_deferred_backlog,
+        known_debt_candidates: parsed.known_debt_candidates,
+        verdict: parsed.verdict,
+        issued_at_utc: format!("epoch:{epoch_secs}"),
+        harness_hmac_sha256: String::new(),
+    };
+
+    sign_reviewer_attestation_v2(&mut receipt, vault_root)?;
+
+    let receipt_path = match &options.output_override {
+        Some(p) if p.is_absolute() => p.clone(),
+        Some(rel) => wt_dir.join(rel),
+        None => wt_dir
+            .join("docs")
+            .join("reports")
+            .join(format!("reviewer_attestation_{wt_slug}.json")),
+    };
+    if let Some(parent) = receipt_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&receipt_path, serde_json::to_string_pretty(&receipt)?)?;
+
+    let (rounds_path, round) = append_c3_round_record(wt_dir, wt_id, &receipt)?;
+
+    Ok(C3ReviewExecutionResult {
+        receipt,
+        receipt_path,
+        transcript_path,
+        rounds_path,
+        round,
+        fallback_reasons,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static C3_TEST_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    fn unique_tmp(label: &str) -> PathBuf {
+        let seq = C3_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "harness_wt55_c3_{label}_{}_{}",
+            std::process::id(),
+            seq
+        ));
+        if dir.exists()
+            && let Err(err) = fs::remove_dir_all(&dir)
+        {
+            eprintln!("cleanup warning: {err}");
+        }
+        fs::create_dir_all(&dir).expect("create temp test dir");
+        dir
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .expect("spawn git");
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn passing_rubric() -> AdversarialRubricChecks {
+        let ok_axis = |cite: &str| RubricAxisCheck {
+            status: "PASS".to_string(),
+            citations: vec![cite.to_string()],
+        };
+        AdversarialRubricChecks {
+            ssot_cross_layer_parity: ok_axis("src/lib.rs:1"),
+            zero_synthetic_and_fallback_audit: ok_axis("src/lib.rs:1"),
+            fail_closed_and_auth_boundary: ok_axis("src/lib.rs:1"),
+            wiring_and_reachability: ok_axis("src/lib.rs:1"),
+            test_non_tautology_and_edge_cases: ok_axis("src/lib.rs:1"),
+            spec_and_scope_fidelity: ok_axis("src/lib.rs:1"),
+        }
+    }
+
+    fn make_signed_v2_receipt(
+        wt_id: &str,
+        head_sha: &str,
+        tree_sha: &str,
+        paths: Vec<String>,
+        vault_dir: &Path,
+    ) -> ReviewerAttestationReceiptV2 {
+        let mut r = ReviewerAttestationReceiptV2 {
+            schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+            receipt_type: REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
+            wt_id: wt_id.to_string(),
+            reviewed_head_sha: head_sha.to_string(),
+            reviewed_tree_sha: tree_sha.to_string(),
+            maker_model: "gemini-3-pro".to_string(),
+            maker_conversation_id: "maker-conv-001".to_string(),
+            reviewer_role: "C3_ARBITER".to_string(),
+            reviewer_model: "claude-code-c3".to_string(),
+            reviewer_provider: "claude".to_string(),
+            reviewer_session_id: "c3-claude-session-999".to_string(),
+            reviewer_transcript_sha256: compute_sha256_hex(b"raw adversarial transcript"),
+            cross_model_family: true,
+            rubric_checks: passing_rubric(),
+            paths_checked: paths,
+            p0_p1_findings: Vec::new(),
+            p2_deferred_backlog: Vec::new(),
+            known_debt_candidates: Vec::new(),
+            verdict: ReviewerVerdict::Approved,
+            issued_at_utc: "2026-12-15T14:00:00Z".to_string(),
+            harness_hmac_sha256: String::new(),
+        };
+        sign_reviewer_attestation_v2(&mut r, vault_dir).expect("sign V2 receipt");
+        r
+    }
+
+    #[test]
+    fn test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants() -> Result<()> {
+        let root = unique_tmp("v2_gate");
+        let repo = root.join("repo");
+        let vault = root.join("vault");
+        fs::create_dir_all(repo.join("src"))?;
+        fs::create_dir_all(repo.join("docs/reports"))?;
+        fs::create_dir_all(repo.join("docs/specs"))?;
+        fs::create_dir_all(&vault)?;
+        fs::write(
+            vault.join(".vault.key"),
+            "wt55-unit-test-master-key-material-32bytes!",
+        )?;
+
+        git_ok(&repo, &["init", "-b", "main"]);
+        git_ok(&repo, &["config", "user.email", "wt55@local.test"]);
+        git_ok(&repo, &["config", "user.name", "WT55 Tester"]);
+        fs::write(repo.join("README.md"), "# base\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "base"]);
+
+        git_ok(&repo, &["checkout", "-b", "feat/wt99-test"]);
+        fs::write(repo.join("src/lib.rs"), "pub fn core() -> u32 { 42 }\n")?;
+        fs::write(
+            repo.join("docs/specs/SPEC_WT99_TEST.md"),
+            "# SPEC_WT99\nWHEN called THEN return 42.\n",
+        )?;
+        // Decoy Maker transcript that MUST NOT leak into Clean Context Bundle
+        fs::write(
+            repo.join("transcript.jsonl"),
+            "{\"secret_maker_excuse\":\"UNIQUE_MAKER_TRANSCRIPT_CANARY_999\"}\n",
+        )?;
+        let contract = serde_json::json!({
+            "task_id": "WT-99",
+            "risk_lane": "high_risk",
+            "allowed_paths": ["src/**", "docs/**"]
+        });
+        fs::write(
+            repo.join("task_contract.json"),
+            serde_json::to_string_pretty(&contract)?,
+        )?;
+        git_ok(
+            &repo,
+            &[
+                "add",
+                "src/lib.rs",
+                "docs/specs/SPEC_WT99_TEST.md",
+                "task_contract.json",
+            ],
+        );
+        git_ok(&repo, &["commit", "-m", "feat: implement wt99"]);
+
+        let head_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
+        let tree_sha = git_ok(&repo, &["rev-parse", "HEAD^{tree}"]);
+        let receipt_path = repo.join("docs/reports/reviewer_attestation_wt99.json");
+
+        // AC-WT55-01: Forged / wrong HMAC -> BLOCKED [C3_HMAC_INVALID_OR_FORGED]
+        let mut forged = make_signed_v2_receipt(
+            "WT-99",
+            &head_sha,
+            &tree_sha,
+            vec!["src/lib.rs".to_string(), "task_contract.json".to_string()],
+            &vault,
+        );
+        forged.harness_hmac_sha256 = "a".repeat(64);
+        fs::write(&receipt_path, serde_json::to_string_pretty(&forged)?)?;
+        let mut errs = Vec::new();
+        let st =
+            audit_reviewer_attestation_gate_with_vault_root(&repo, "WT-99", "", &vault, &mut errs)?;
+        assert_eq!(st, "INVALID");
+        assert!(errs.iter().any(|e| e.contains("C3_HMAC_INVALID_OR_FORGED")));
+        assert!(!is_reviewer_gate_status_verified(&st, &errs));
+
+        // AC-WT55-02a: Missing `.rs` in paths_checked -> BLOCKED [C3_INCOMPLETE_DIFF_COVERAGE]
+        let missing_cov = make_signed_v2_receipt(
+            "WT-99",
+            &head_sha,
+            &tree_sha,
+            vec!["task_contract.json".to_string()],
+            &vault,
+        );
+        fs::write(&receipt_path, serde_json::to_string_pretty(&missing_cov)?)?;
+        let mut errs_cov = Vec::new();
+        let st_cov = audit_reviewer_attestation_gate_with_vault_root(
+            &repo,
+            "WT-99",
+            "",
+            &vault,
+            &mut errs_cov,
+        )?;
+        assert_eq!(st_cov, "INVALID");
+        assert!(
+            errs_cov
+                .iter()
+                .any(|e| e.contains("C3_INCOMPLETE_DIFF_COVERAGE"))
+        );
+
+        // AC-WT55-02b: reviewer_session_id == maker_conversation_id -> BLOCKED [C3_NOT_FRESH_CONTEXT]
+        let mut same_sess = make_signed_v2_receipt(
+            "WT-99",
+            &head_sha,
+            &tree_sha,
+            vec!["src/lib.rs".to_string(), "task_contract.json".to_string()],
+            &vault,
+        );
+        same_sess.reviewer_session_id = same_sess.maker_conversation_id.clone();
+        sign_reviewer_attestation_v2(&mut same_sess, &vault)?;
+        fs::write(&receipt_path, serde_json::to_string_pretty(&same_sess)?)?;
+        let mut errs_sess = Vec::new();
+        let st_sess = audit_reviewer_attestation_gate_with_vault_root(
+            &repo,
+            "WT-99",
+            "",
+            &vault,
+            &mut errs_sess,
+        )?;
+        assert_eq!(st_sess, "INVALID");
+        assert!(errs_sess.iter().any(|e| e.contains("C3_NOT_FRESH_CONTEXT")));
+
+        // AC-WT55-02c: Wrong reviewed_tree_sha -> BLOCKED [REVIEWER_ATTESTATION_STALE_HEAD] & c3_verified == false (G3/G4)
+        let mut bad_tree = make_signed_v2_receipt(
+            "WT-99",
+            &head_sha,
+            &"0".repeat(40),
+            vec!["src/lib.rs".to_string(), "task_contract.json".to_string()],
+            &vault,
+        );
+        sign_reviewer_attestation_v2(&mut bad_tree, &vault)?;
+        fs::write(&receipt_path, serde_json::to_string_pretty(&bad_tree)?)?;
+        let mut errs_tree = Vec::new();
+        let st_tree = audit_reviewer_attestation_gate_with_vault_root(
+            &repo,
+            "WT-99",
+            "",
+            &vault,
+            &mut errs_tree,
+        )?;
+        assert_eq!(st_tree, "STALE_HEAD");
+        assert!(
+            errs_tree
+                .iter()
+                .any(|e| e.contains("REVIEWER_ATTESTATION_STALE_HEAD"))
+        );
+        assert!(!is_reviewer_gate_status_verified(&st_tree, &[]));
+
+        // AC-WT55-03: Valid HMAC + 0 P0/P1 + 3 P2 + 2 known_debt_candidates + commit_delta == 1 -> APPROVED
+        let mut good = make_signed_v2_receipt(
+            "WT-99",
+            &head_sha,
+            &tree_sha,
+            vec!["src/lib.rs".to_string(), "task_contract.json".to_string()],
+            &vault,
+        );
+        for i in 1..=3 {
+            good.p2_deferred_backlog.push(AdversarialFinding {
+                severity: "P2".to_string(),
+                file_line: format!("src/lib.rs:{i}"),
+                axis: "spec_and_scope_fidelity".to_string(),
+                summary: format!("Minor style polish #{i}"),
+                remediation: "Optional cleanup".to_string(),
+            });
+        }
+        for i in 1..=2 {
+            good.known_debt_candidates.push(AdversarialFinding {
+                severity: "KNOWN_DEBT".to_string(),
+                file_line: format!("src/legacy.rs:{i}"),
+                axis: "ssot_cross_layer_parity".to_string(),
+                summary: format!("Pre-existing outside-diff debt #{i}"),
+                remediation: "Track in WT-57 known_tech_debt".to_string(),
+            });
+        }
+        sign_reviewer_attestation_v2(&mut good, &vault)?;
+        fs::write(&receipt_path, serde_json::to_string_pretty(&good)?)?;
+        git_ok(
+            &repo,
+            &["add", "docs/reports/reviewer_attestation_wt99.json"],
+        );
+        git_ok(
+            &repo,
+            &["commit", "-m", "chore: commit signed V2 C3 receipt"],
+        );
+
+        let mut errs_ok = Vec::new();
+        let st_ok = audit_reviewer_attestation_gate_with_vault_root(
+            &repo,
+            "WT-99",
+            "",
+            &vault,
+            &mut errs_ok,
+        )?;
+        assert!(
+            st_ok.starts_with("VERIFIED (C3_ARBITER"),
+            "got {st_ok} errs={errs_ok:?}"
+        );
+        assert!(errs_ok.is_empty());
+        assert!(is_reviewer_gate_status_verified(&st_ok, &errs_ok));
+
+        // AC-WT55-04: Cross-model provider ordering, Clean Context Bundle 0 bytes transcript, append-only rounds, non-forged stop receipt
+        let chain_gemini = select_cross_model_provider_chain("gemini-3-pro", "auto")?;
+        assert_eq!(
+            chain_gemini,
+            vec![C3Provider::Claude, C3Provider::Codex, C3Provider::AgyPro]
+        );
+        assert!(is_cross_model_family("gemini-3-pro", C3Provider::Claude));
+        assert!(!is_cross_model_family("gemini-3-pro", C3Provider::AgyPro));
+        assert_eq!(
+            select_cross_model_provider_chain("claude-sonnet-4", "auto")?,
+            vec![C3Provider::Codex, C3Provider::AgyPro]
+        );
+        assert_eq!(
+            select_cross_model_provider_chain("gpt-5-codex", "auto")?,
+            vec![C3Provider::Claude, C3Provider::AgyPro]
+        );
+
+        let bundle = build_clean_c3_context_bundle(&repo, "WT-99", Some("main"))?;
+        assert_eq!(bundle.maker_transcript_bytes_included, 0);
+        assert!(bundle.payload.len() <= C3_CLEAN_BUNDLE_MAX_BYTES);
+        assert!(
+            !bundle
+                .payload
+                .contains("UNIQUE_MAKER_TRANSCRIPT_CANARY_999")
+        );
+        assert!(bundle.payload.contains("SPEC_WT99"));
+
+        let (rounds_path, r1) = append_c3_round_record(&repo, "WT-99", &good)?;
+        let (_, r2) = append_c3_round_record(&repo, "WT-99", &good)?;
+        assert_eq!(r1, 1);
+        assert_eq!(r2, 2);
+        assert_eq!(fs::read_to_string(&rounds_path)?.lines().count(), 2);
+
+        // Stop receipt update must NEVER forge ACCEPTED when no prior matching audit exists
+        let rec_path = update_last_verify_receipt_c3_status(&repo, "WT-99", &tree_sha, true)?;
+        let rec_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&rec_path)?)?;
+        assert_eq!(rec_val["c3_verified"], true);
+        assert_eq!(rec_val["overall_verdict"], "C3_VERIFIED_PENDING_AUDIT");
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt55_extract_c3_json_from_cli_envelopes_and_fenced_blocks() -> Result<()> {
+        let raw_eval = C3RawEvaluationOutput {
+            rubric_checks: passing_rubric(),
+            paths_checked: vec!["src/lib.rs".to_string()],
+            p0_p1_findings: Vec::new(),
+            p2_deferred_backlog: Vec::new(),
+            known_debt_candidates: Vec::new(),
+            verdict: ReviewerVerdict::Approved,
+        };
+        let raw_json = serde_json::to_string(&raw_eval)?;
+        let claude_envelope = serde_json::json!({
+            "type": "result",
+            "result": format!("```json\n{raw_json}\n```")
+        })
+        .to_string();
+        let parsed = extract_c3_json_from_provider_output(&claude_envelope)?;
+        assert_eq!(parsed.verdict, ReviewerVerdict::Approved);
+        assert_eq!(parsed.paths_checked, vec!["src/lib.rs".to_string()]);
+        assert!(extract_c3_json_from_provider_output("not json at all").is_err());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_wt55_pre_tool_guard_root_contract_and_c3_harness_tamper_locks() -> Result<()> {
+        let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root")
+            .to_path_buf();
+        let guard_script = workspace_root.join(".agents/hooks/pre_tool_guard.ps1");
+        assert!(guard_script.is_file(), "pre_tool_guard.ps1 must exist");
+
+        let root = unique_tmp("pre_tool_guard_wt55");
+        let wt_root = root.join(".worktrees").join("wt55-hook-test");
+        fs::create_dir_all(wt_root.join("harness/templates"))?;
+        fs::create_dir_all(wt_root.join("docs/reports"))?;
+        fs::create_dir_all(wt_root.join(".harness"))?;
+        git_ok(&wt_root, &["init", "-b", "feat/wt55-hook-test"]);
+        // Decoy template task_contract.json inside harness/templates/ (root cause bug fixed in WT-55)
+        fs::write(
+            wt_root.join("harness/templates/task_contract.json"),
+            r#"{"task_id":"TEMPLATE","allowed_paths":["harness/config/**"]}"#,
+        )?;
+        // Real worktree root task_contract.json allowing harness/templates/**
+        fs::write(
+            wt_root.join("task_contract.json"),
+            r#"{"task_id":"WT-55","allowed_paths":["harness/templates/**","crates/**"]}"#,
+        )?;
+        fs::write(
+            wt_root.join("docs/reports/preflight_receipt_wt55.json"),
+            r#"{"wt_id":"WT-55","status":"PASS"}"#,
+        )?;
+
+        let run_guard = |stdin_json: &str| -> Result<serde_json::Value> {
+            let mut child = Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    &guard_script.to_string_lossy(),
+                    "-RepoRoot",
+                    &wt_root.to_string_lossy(),
+                    "-AntigravityJson",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            if let Some(mut si) = child.stdin.take() {
+                si.write_all(stdin_json.as_bytes())?;
+            }
+            let out = child.wait_with_output()?;
+            let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            serde_json::from_str(&stdout)
+                .with_context(|| format!("Non-JSON output from pre_tool_guard.ps1: {stdout}"))
+        };
+
+        // 1. Writing into harness/templates/sample.md MUST resolve to real worktree root (NOT decoy template task_contract.json)
+        let target_template = wt_root.join("harness/templates/sample.md");
+        let payload_template = serde_json::json!({
+            "cwd": wt_root.to_string_lossy(),
+            "toolCall": {
+                "name": "write_file",
+                "args": {
+                    "Path": target_template.to_string_lossy(),
+                    "Content": "# Clean prompt\n"
+                }
+            }
+        })
+        .to_string();
+        let res_template = run_guard(&payload_template)?;
+        assert_eq!(
+            res_template["decision"], "allow",
+            "Expected Resolve-RootAndContract to ignore decoy template task_contract.json, got: {res_template}"
+        );
+
+        // 1b. Non-tautology control: writing outside allowed_paths MUST be denied
+        let outside_target = wt_root.join("outside_scope.txt");
+        let payload_outside = serde_json::json!({
+            "cwd": wt_root.to_string_lossy(),
+            "toolCall": {
+                "name": "write_file",
+                "args": {
+                    "Path": outside_target.to_string_lossy(),
+                    "Content": "blocked\n"
+                }
+            }
+        })
+        .to_string();
+        let res_outside = run_guard(&payload_outside)?;
+        assert_eq!(res_outside["decision"], "deny");
+
+        // 2. run_command overwrite of .harness/c3_transcript_wt55.log -> DENY
+        let payload_cmd_transcript = serde_json::json!({
+            "cwd": wt_root.to_string_lossy(),
+            "toolCall": {
+                "name": "run_command",
+                "args": {
+                    "CommandLine": "Set-Content .harness/c3_transcript_wt55.log 'forged'"
+                }
+            }
+        })
+        .to_string();
+        let res_cmd_tr = run_guard(&payload_cmd_transcript)?;
+        assert_eq!(res_cmd_tr["decision"], "deny");
+
+        // 3. run_command overwrite of .harness/last_verify_receipt.json -> DENY
+        let payload_cmd_verify = serde_json::json!({
+            "cwd": wt_root.to_string_lossy(),
+            "toolCall": {
+                "name": "run_command",
+                "args": {
+                    "CommandLine": "Set-Content .harness/last_verify_receipt.json '{\"overall_verdict\":\"ACCEPTED\"}'"
+                }
+            }
+        })
+        .to_string();
+        let res_cmd_vr = run_guard(&payload_cmd_verify)?;
+        assert_eq!(res_cmd_vr["decision"], "deny");
+
+        // 4. write_file into .harness/c3_rounds_wt55.jsonl -> DENY
+        let rounds_target = wt_root.join(".harness/c3_rounds_wt55.jsonl");
+        let payload_rounds = serde_json::json!({
+            "cwd": wt_root.to_string_lossy(),
+            "toolCall": {
+                "name": "write_file",
+                "args": {
+                    "Path": rounds_target.to_string_lossy(),
+                    "Content": "{\"round\":1}\n"
+                }
+            }
+        })
+        .to_string();
+        let res_rounds = run_guard(&payload_rounds)?;
+        assert_eq!(res_rounds["decision"], "deny");
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+}

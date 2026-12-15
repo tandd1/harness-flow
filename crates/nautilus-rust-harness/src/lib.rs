@@ -9,6 +9,8 @@
 
 /// Archify interactive HTML architecture atlas compiler.
 pub mod archify_html_compiler;
+/// Tamper-proof cross-model adversarial C3 Evaluator runner and `ReviewerAttestationReceiptV2` gate.
+pub mod c3_evaluator;
 /// Centralized startup configuration, repository context, and storage backend resolution.
 pub mod config;
 /// Living Architecture Doct scanner, link verifier, and Markdown/HTML atlas synchronization.

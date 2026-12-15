@@ -1,0 +1,39 @@
+# TRACE_WT55 — Worktree Execution Trace & Verification Receipt
+
+## [DECISIONS]
+- **Scope & Architecture (`SPEC_WT55`, `G1..G12`)**:
+  - Added isolated `crates/nautilus-rust-harness/src/c3_evaluator.rs` (P5, 8-tag `@doct`, `TIER_3_PRODUCTION_VERIFIED`) containing `ReviewerAttestationReceiptV2` (`#[serde(deny_unknown_fields)]`), `AdversarialRubricChecks` (6 axes with `path:line` citations), `AdversarialFinding`, `ReviewerVerdict` (`Approved` / `RejectedP0P1` for `WT-56` exhaustive match), `C3RoundRecord` (append-only `.harness/c3_rounds_<wt_slug>.jsonl` for `WT-57`), Clean Context Bundle builder (`<= 120 KB`, `0` bytes Maker `transcript.jsonl`), cross-model CLI runner (`claude` / `codex` / `agy-pro` via piped `stdin`, `180s` timeout, dual-thread `stdout`/`stderr` drain), and strict V2 gate validator.
+  - Added pure-Rust HKDF-SHA256 / HMAC-SHA256 C3 attestation signing & constant-time verification (`sign_c3_attestation_payload`, `verify_c3_attestation_payload`, domain `"harness-c3-attestation-v2"`, `0` new external crates) in `crates/nautilus-rust-harness/src/vault_crypto.rs`.
+  - Embedded 6-axis adversarial prompt template at `crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md` via `include_str!` for 100% cross-project portability (including `D:\nautilus-rust-v2` and future governed repos without `harness/`).
+  - Permanently removed `main_root` fallback in `quality_audit.rs` (keeping `quality_audit.rs` well under `T7 <= 2,500` prod lines), delegated `audit_reviewer_attestation_gate` to `c3_evaluator.rs`, and retained read-only V1 compatibility strictly for historical `CLOSED_WITH_EVIDENCE` worktrees (`WT-0..54`, fail-closed if DB unreachable).
+  - Wired `--run-c3-review <WT-X>` through `lifecycle::try_handle_fast_cli_command` (`main.rs` untouched), registered `c3_evaluator.rs` in `semantic_gates.rs:47-59` (`core_harness_files`) and `docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
+  - Upgraded input fixtures of 2 pre-existing tests (`quality_audit.rs::test_reviewer_attestation_gate_maker_checker_and_head_binding` and `tests/lifecycle_e2e_test.rs::test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper` + ephemeral `.vault.key` in `TempGitWorktreeFixture::create`) under explicit Owner Red Line #2 approval (`G1`), preserving 100% of original assertions.
+
+## [DEFECTS_AND_BUGS_FIXED]
+- **`DEF-WT55-01` (P0 — Fail-Open `c3_verified` Denylist in `lifecycle.rs:1161-1163, 1884-1885`)**: Replaced denylist (`!contains("BLOCKED") && !contains("FAIL") && !contains("MISSING")`), which returned `c3_verified = true` on `"INVALID"` and `"STALE_HEAD"`, with strict allowlist `c3_evaluator::is_reviewer_gate_status_verified(status, gate_errors)`.
+- **`DEF-WT55-02` (P1 — `Resolve-RootAndContract` False Match on Decoy `task_contract.json` Templates in `.agents/hooks/pre_tool_guard.ps1:359`)**: Required `.git` / worktree root / `$boundRoot` alongside `task_contract.json` so templates like `harness/templates/task_contract.json` never shadow the real worktree contract on any project, and locked `.harness/c3_transcript_*.log`, `.harness/c3_rounds_*.jsonl`, and `.harness/last_verify_receipt.json` against Maker overwrites.
+
+## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
+- Pre-implementation forensic audit executed via CodeGraph (73 symbols), Graphify (`query`/`path`/`explain`), Living Atlas, 5 ICD layers, and 4 Authoring Questions; locked 12 gaps (`G1..G12`) into `SPEC_WT55` & `PLAN_WT55` before coding.
+- Verification Evidence:
+  - `cargo fmt --all -- --check`: PASS (0 diffs)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: PASS (0 warnings)
+  - `cargo test --workspace`: **108/108 PASS** (`94` lib + `1` bin + `13` E2E, including 5 new `WT-55` tests & `T7` structural ceiling check)
+  - `D:\harness-flow\harness-rust.cmd --sync --verify`: **PASS** (`16` Rust files, `357` pub symbols, `15` Tier-3 Verified, `237` links, `0` broken)
+
+## [FRICTION_TAGS]
+- `PRE_TOOL_HOOK_DECOY_CONTRACT_ROOT_CAUSE`: Resolved at root cause by embedding `c3_adversarial_prompt.md` inside `crates/nautilus-rust-harness/templates/` for multi-project portability AND fixing `Resolve-RootAndContract` in `.agents/hooks/pre_tool_guard.ps1` with integration test coverage.
+- `BOOTSTRAP_NRH_1_5_10_CLOSEOUT`: Active binary closing `WT-55` is `NRH-1.5.10` (V1 receipt format); real V2 `--run-c3-review WT-55` dogfooding executed via newly built `WT-55` binary into `.harness/c3_v2_dogfood_wt55.json` (`G10`).
+
+## [HARNESS_ESCALATION]
+- NONE
+
+## [LESSON_CANDIDATES]
+- **`HL-WT55-01`**: Never use denylist string matching (`!contains("BLOCKED")`) for security/gate booleans like `c3_verified`; always enforce explicit positive allowlists (`starts_with("VERIFIED") || == "NOT_REQUIRED"`) plus empty error slices (`L5_FAIL_CLOSED`).
+- **`HL-WT55-02`**: Upward contract-discovery hooks (`Resolve-RootAndContract`) must anchor on a Git/worktree root (`.git` or `.worktrees/<wt>`) so template or fixture files named `task_contract.json` in subdirectories can never hijack `allowed_paths` enforcement across governed repos.
+- **`HL-WT55-03`**: Prompt templates consumed by a standalone multi-project Rust binary must be embedded via `include_str!` inside the crate (with optional repo override) so target repos with zero `harness/` directory (`D:\nautilus-rust-v2` and future projects) execute deterministically without missing-file failures.
+
+## [ACCOUNTABILITY_FOOTER]
+- Worktree: WT-55 (`feat/wt55-tamper-proof-cross-model-c3-evaluator`)
+- Spec/Plan: `SPEC_WT55_TAMPER_PROOF_CROSS_MODEL_C3_EVALUATOR.md` / `PLAN_WT55_TAMPER_PROOF_CROSS_MODEL_C3_EVALUATOR.md`
+- Lifecycle: READY_FOR_C3_AND_CLOSE_PREPARE

@@ -439,5 +439,14 @@
     "root_cause": "Unspecified root cause",
     "fix_applied": "Guarded --close-prepare receipt write with git check-ignore -q",
     "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-55",
+    "failure_signature_hash": "b5244b377b526753",
+    "attempt_count": 2,
+    "symptom": "Unspecified symptom",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
   }
 ]

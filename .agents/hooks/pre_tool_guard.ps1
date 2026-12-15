@@ -192,6 +192,9 @@ function Test-RunCommandSafety {
             '(?i)migration_ssot_registry\.json',
             '(?i)reviewer_attestation_[^\s"''`;|&]*\.json',
             '(?i)preflight_receipt_[^\s"''`;|&]*\.json',
+            '(?i)c3_transcript_[^\s"''`;|&]*\.log',
+            '(?i)c3_rounds_[^\s"''`;|&]*\.jsonl',
+            '(?i)last_verify_receipt\.json',
             '(?i)frozen_test_hashes',
             '(?i)(^|[\\/\s"''=])task_contract\.json(\b|["''\s;]|$)'
         )
@@ -355,8 +358,13 @@ function Resolve-RootAndContract {
 
     $probe = Split-Path -Path $TargetFullPath -Parent
     while (-not [string]::IsNullOrWhiteSpace($probe)) {
+        $isGitOrWorktreeRoot = (
+            (Test-Path -LiteralPath (Join-Path $probe ".git")) -or
+            (Test-WorktreeDirName -DirPath $probe) -or
+            ($boundRoot -and $probe.Equals($boundRoot, [System.StringComparison]::OrdinalIgnoreCase))
+        )
         $candidateContract = Join-Path $probe "task_contract.json"
-        if (Test-Path -LiteralPath $candidateContract) {
+        if ((Test-Path -LiteralPath $candidateContract) -and $isGitOrWorktreeRoot) {
             $resolvedRoot = if ($boundRoot) { $boundRoot } else { $probe }
             return @{ Root = $resolvedRoot; Contract = $candidateContract; Error = $null }
         }
@@ -641,7 +649,10 @@ $immutablePatterns = @(
     "(^|/)task_contract\.json$",
     "^docs/architecture/migration_ssot_registry\.json$",
     "^docs/reports/reviewer_attestation_.*\.json$",
-    "^docs/reports/preflight_receipt_.*\.json$"
+    "^docs/reports/preflight_receipt_.*\.json$",
+    "^\.harness/c3_transcript_.*\.log$",
+    "^\.harness/c3_rounds_.*\.jsonl$",
+    "^\.harness/last_verify_receipt\.json$"
 )
 
 # 2.6 Main-branch vs Worktree distinction in Antigravity global mode
