@@ -856,12 +856,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2340,
-    "executable_code_lines": 2059,
-    "safety_guard_count": 33,
+    "total_lines": 2545,
+    "executable_code_lines": 2242,
+    "safety_guard_count": 39,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation",
-    "test_assertion_count": 35,
+    "test_assertion_count": 42,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1017,50 +1017,64 @@
       },
       {
         "kind": "fn",
+        "name": "parse_cargo_artifact_executable",
+        "line": 1240,
+        "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "compute_harness_source_fnv1a64",
+        "line": 1311,
+        "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1239,
+        "line": 1346,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 1463,
+        "line": 1590,
         "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md`,",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RuleGraduationCandidate",
-        "line": 1738,
+        "line": 1865,
         "doc_summary": "Candidate recurring defect class eligible for graduation from prose lessons to a deterministic invariant (`R9.2`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1757,
+        "line": 1884,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "analyze_rule_graduation_candidates",
-        "line": 1774,
+        "line": 1901,
         "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` distinct worktrees)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1907,
+        "line": 2034,
         "doc_summary": "Audits Always-On governance rules (`AGENTS.md` + `.agents/rules/*.md`) for token ceiling, cross-file duplication,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1988,
+        "line": 2115,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -1073,7 +1087,9 @@
       "test_sync_lessons_and_handover_file_only_offline",
       "test_build_release_binary_rejects_non_harness_flow_origin",
       "test_wt48_additive_ledger_sync_uses_harness_ledger_and_never_clobbers_main",
-      "test_wt47_gate3_release_metadata_allowlist_and_merge_seal_verifier"
+      "test_wt47_gate3_release_metadata_allowlist_and_merge_seal_verifier",
+      "test_wt52_parse_cargo_artifact_executable_resolves_custom_target_dir",
+      "test_wt52_compute_harness_source_fnv1a64_detects_non_main_module_edits"
     ]
   },
   {
