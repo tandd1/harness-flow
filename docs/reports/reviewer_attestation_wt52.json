@@ -1,0 +1,11 @@
+{
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
+  "wt_id": "WT-52",
+  "reviewer_role": "C3_ARBITER",
+  "maker_role": "ANTIGRAVITY_MAKER",
+  "reviewer_model": "pro",
+  "reviewed_head_sha": "3e850e24669291b6aad9cda70c09f7ecd939a351",
+  "verdict": "APPROVED",
+  "findings_summary": "Independent read-only C3 verification of WT-52 at HEAD 3e850e24669291b6aad9cda70c09f7ecd939a351 confirms crates/nautilus-rust-harness/src/learning_release.rs fully satisfies SPEC_WT52 and PLAN_WT52: execute_build_release_binary removes the hardcoded target/release path in favor of Cargo JSON compiler-artifact resolution (parse_cargo_artifact_executable) with post-copy byte-length and FNV-1a-64 parity, replaces single-file main.rs hashing with deterministic full-crate source hashing (compute_harness_source_fnv1a64), and adds two non-vacuous unit tests verifying custom target-dir resolution, non-main module sensitivity, and fail-closed error paths. Zero blocking findings.",
+  "attested_at": "2026-12-15T12:25:00+07:00"
+}
