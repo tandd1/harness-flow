@@ -1059,5 +1059,41 @@
     "preflight_spec_hash": "ec8dcb5164a5af81",
     "owner_signed_tree_hash": "0702f2120fac7ef2818ed760d0cd68ee47648b65",
     "sealed_head_sha": "17f9f100acd813b1558b315e9823ff5c52a55604"
+  },
+  {
+    "wt_id": "WT-53",
+    "worktree_dir_name": "wt53-task",
+    "branch_name": "feat/wt53-task",
+    "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 2,
+    "owner_signature_hash": "ee1adb2aaf16290962947efff577500ea6c790d7c1cf099c091d1897ecb0e62029d0ef3ca1c2f5224b9f93613189a7c06375f542ac71b052e67f61e5e2f11c0f",
+    "merged_main_sha": "3178efc8e5a47ee7d2c317f18367dbd9141fa3ba",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "OPT_IN_LEGACY_V1_MIGRATION_TAG",
+    "spec_path": "docs/specs/SPEC_WT53_OPT_IN_LEGACY_V1_MIGRATION_TAG.md",
+    "plan_path": "docs/plans/PLAN_WT53_OPT_IN_LEGACY_V1_MIGRATION_TAG.md",
+    "trace_path": "docs/traces/TRACE_WT53.md",
+    "rubric_score": 100,
+    "decisions_count": 1,
+    "dbtest_proof": {
+      "tree_digest": "dbafacf74b78c8f11ed11afc1f9468edb6bbbbe6",
+      "head_sha": "ca4befdf1d7dfe10515d33da09559345603710e5",
+      "verified_at": "timestamp-1797313827"
+    },
+    "ci_proof": {
+      "tree_digest": "dbafacf74b78c8f11ed11afc1f9468edb6bbbbe6",
+      "head_sha": "ca4befdf1d7dfe10515d33da09559345603710e5",
+      "verified_at": "timestamp-1797314362"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "dbafacf74b78c8f11ed11afc1f9468edb6bbbbe6",
+    "preflight_spec_hash": "993e654d0699e2cf",
+    "owner_signed_tree_hash": "dbafacf74b78c8f11ed11afc1f9468edb6bbbbe6",
+    "sealed_head_sha": "ca4befdf1d7dfe10515d33da09559345603710e5"
   }
 ]
