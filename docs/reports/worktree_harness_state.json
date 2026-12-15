@@ -951,5 +951,113 @@
     "preflight_spec_hash": "a8ee00de5c221d3d",
     "owner_signed_tree_hash": "28b53b9f5e5a7d7b4ffa6d81640be2e6a45c44f5",
     "sealed_head_sha": "8d8977e1bdfc1a0bb2f7f6fae498965ed615c0f2"
+  },
+  {
+    "wt_id": "WT-50",
+    "worktree_dir_name": "wt50-task",
+    "branch_name": "feat/wt50-task",
+    "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 1,
+    "owner_signature_hash": "a73b9695168e313b547face1d0cbe1fec6fac01eb96b5230c32d744ad9b221a97e9b80fefd81dabb923551ab214af3ed1babde15d77d52ab86a4f0714b3fda04",
+    "merged_main_sha": "cc654cf0b3e0833f078d560c4e8165837ef274a4",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "REMOVE_LEGACY_PYTHON_AND_PURE_RUST_CI",
+    "spec_path": "docs/specs/SPEC_WT50_REMOVE_LEGACY_PYTHON_AND_PURE_RUST_CI.md",
+    "plan_path": "docs/plans/PLAN_WT50_REMOVE_LEGACY_PYTHON_AND_PURE_RUST_CI.md",
+    "trace_path": "docs/traces/TRACE_WT50.md",
+    "rubric_score": 100,
+    "decisions_count": 1,
+    "dbtest_proof": {
+      "tree_digest": "5800e0720e475268465b9e1a5a021eba60ff9eba",
+      "head_sha": "638f53416a4938265487bc7a9937bfc6465dd07e",
+      "verified_at": "timestamp-1797293184"
+    },
+    "ci_proof": {
+      "tree_digest": "5800e0720e475268465b9e1a5a021eba60ff9eba",
+      "head_sha": "638f53416a4938265487bc7a9937bfc6465dd07e",
+      "verified_at": "timestamp-1797293336"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "5800e0720e475268465b9e1a5a021eba60ff9eba",
+    "preflight_spec_hash": "cc93dbd31233bff5",
+    "owner_signed_tree_hash": "5800e0720e475268465b9e1a5a021eba60ff9eba",
+    "sealed_head_sha": "638f53416a4938265487bc7a9937bfc6465dd07e"
+  },
+  {
+    "wt_id": "WT-51",
+    "worktree_dir_name": "wt51-final-legacy-python-and-yaml-purge",
+    "branch_name": "feat/wt51-final-legacy-python-and-yaml-purge",
+    "allowed_crate_prefix": "task_contract.json,harness/__init__.py,harness/engine/**,harness/scripts/**,harness/config/release/**,harness/config/subagents/**,harness/config/workflows/**,harness/config/*.yaml,scripts/**,tests/**,scratch/**,tools/data/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 1,
+    "owner_signature_hash": "777584ab116782a1cc593fb577e468fe554cc09945ca8827d4a68b16fa9a460892c97d5c100dd3a220b785113dadce545dd232b8a0ee1e928950e261516b5002",
+    "merged_main_sha": "c1e2635c5589c235dfc966815711f3b51a1a8b54",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "FINAL_LEGACY_PYTHON_AND_YAML_PURGE",
+    "spec_path": "docs/specs/SPEC_WT51_FINAL_LEGACY_PYTHON_AND_YAML_PURGE.md",
+    "plan_path": "docs/plans/PLAN_WT51_FINAL_LEGACY_PYTHON_AND_YAML_PURGE.md",
+    "trace_path": "docs/traces/TRACE_WT51.md",
+    "rubric_score": 100,
+    "decisions_count": 1,
+    "dbtest_proof": {
+      "tree_digest": "f8451b0da40ce2c37e88f6e3f6eb65b3a70c41ea",
+      "head_sha": "50ddeff5c8ee8c0a3c0773174cd0c6f53d0bead2",
+      "verified_at": "timestamp-1797306865"
+    },
+    "ci_proof": {
+      "tree_digest": "f8451b0da40ce2c37e88f6e3f6eb65b3a70c41ea",
+      "head_sha": "50ddeff5c8ee8c0a3c0773174cd0c6f53d0bead2",
+      "verified_at": "timestamp-1797311459"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "f8451b0da40ce2c37e88f6e3f6eb65b3a70c41ea",
+    "preflight_spec_hash": "ecd788984fcf286b",
+    "owner_signed_tree_hash": "f8451b0da40ce2c37e88f6e3f6eb65b3a70c41ea",
+    "sealed_head_sha": "50ddeff5c8ee8c0a3c0773174cd0c6f53d0bead2"
+  },
+  {
+    "wt_id": "WT-52",
+    "worktree_dir_name": "wt52-task",
+    "branch_name": "feat/wt52-task",
+    "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 3,
+    "owner_signature_hash": "9133fccf7008949fe1c0aa77fb93d93a7ac38c2195637282e22406eafdff8b89602db5dabd94c773b7cfab6b432365ffe93e207021091fb23e88847178198d0f",
+    "merged_main_sha": "c91e92600ac27c3ee32f91afdc9ddd2e32dba184",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "RELEASE_ARTIFACT_TARGET_DIR_PARITY",
+    "spec_path": "docs/specs/SPEC_WT52_RELEASE_ARTIFACT_TARGET_DIR_PARITY.md",
+    "plan_path": "docs/plans/PLAN_WT52_RELEASE_ARTIFACT_TARGET_DIR_PARITY.md",
+    "trace_path": "docs/traces/TRACE_WT52.md",
+    "rubric_score": 100,
+    "decisions_count": 1,
+    "dbtest_proof": {
+      "tree_digest": "0702f2120fac7ef2818ed760d0cd68ee47648b65",
+      "head_sha": "17f9f100acd813b1558b315e9823ff5c52a55604",
+      "verified_at": "timestamp-1797312471"
+    },
+    "ci_proof": {
+      "tree_digest": "0702f2120fac7ef2818ed760d0cd68ee47648b65",
+      "head_sha": "17f9f100acd813b1558b315e9823ff5c52a55604",
+      "verified_at": "timestamp-1797312813"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "0702f2120fac7ef2818ed760d0cd68ee47648b65",
+    "preflight_spec_hash": "ec8dcb5164a5af81",
+    "owner_signed_tree_hash": "0702f2120fac7ef2818ed760d0cd68ee47648b65",
+    "sealed_head_sha": "17f9f100acd813b1558b315e9823ff5c52a55604"
   }
 ]
