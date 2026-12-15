@@ -1,5 +1,0 @@
-artifact_adapters:
-  pyinstaller_binary:
-    adapter_id: PYINSTALLER_V1
-  mock_docker_image:
-    adapter_id: MOCK_ARTIFACT_V1

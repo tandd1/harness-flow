@@ -41,7 +41,7 @@ Qua rà soát toàn bộ `34` scripts trong `tools/harness/`, `3` engines trong 
 
 ### 2.1. Công Thức Toán Học Tính Chỉ Số Ảo Giác / Nhiễm Bẩn Ngữ Cảnh ($C_h \in [0.0, 1.0]$)
 
-Kế thừa chính xác [`contamination_watchdog.py`](file:///D:/harness-flow/harness/engine/contamination_watchdog.py) (`INV-MASTER-9`) và `transcript_watchdog.py`, hệ thống tự động tìm file log phiên làm việc mới nhất tại `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` và tính:
+Kế thừa chính xác `contamination_watchdog.py` (`INV-MASTER-9`) và `transcript_watchdog.py`, hệ thống tự động tìm file log phiên làm việc mới nhất tại `~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript.jsonl` và tính:
 
 $$C_h = 0.35 \cdot S_{\text{loop}} + 0.30 \cdot S_{\text{err}} + 0.20 \cdot S_{\text{churn}} + 0.15 \cdot S_{\text{stag}}$$
 

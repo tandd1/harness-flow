@@ -1,11 +1,11 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 334,
+  "elapsed_ms": 1077,
   "rust_files_scanned": 15,
   "public_symbols_indexed": 300,
   "config_files_count": 1,
   "sql_files_count": 5,
-  "markdown_links_verified": 238,
+  "markdown_links_verified": 236,
   "anchors_auto_healed": 0,
   "tier3_verified_files_count": 14,
   "tier2_ported_files_count": 0,
