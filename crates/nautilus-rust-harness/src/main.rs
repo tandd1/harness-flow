@@ -204,6 +204,11 @@ mod tests {
             "--owner-sign".to_string(),
             "WT-39".to_string()
         ]));
+        assert!(!cli_requires_doct_scan(&[
+            "bin".to_string(),
+            "--freeze-tests".to_string(),
+            "WT-56".to_string()
+        ]));
         assert!(is_cicd_status_passed(REMOTE_CI_PASSED_STATUS));
         assert!(!is_cicd_status_passed(
             "LOCAL_GATES_PASSED_AWAITING_REMOTE_CI"

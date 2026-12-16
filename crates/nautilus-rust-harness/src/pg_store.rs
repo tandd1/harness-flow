@@ -2348,6 +2348,8 @@ pub fn run_command_with_timeout(
                 }
                 break child.wait()?;
             }
+            // Bounded 25ms sync child-process poll inside explicit `deadline` timeout loop (CLI has no tokio runtime).
+            #[allow(clippy::disallowed_methods)]
             None => std::thread::sleep(std::time::Duration::from_millis(25)),
         }
     };
