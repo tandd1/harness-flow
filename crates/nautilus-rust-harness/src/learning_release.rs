@@ -1671,6 +1671,7 @@ pub fn sync_lessons_and_handover_from_trace(
                 let after_code = &trimmed[code_start + 1..];
                 if let Some(code_end) = after_code.find('`') {
                     let lesson_code = after_code[..code_end].trim().to_string();
+                    crate::telemetry_soak_gate::validate_trace_lesson_candidate(&clean_item)?;
                     let scope = if trimmed.contains("[HARNESS_OS]") {
                         "[HARNESS_OS]".to_string()
                     } else if trimmed.contains("[ALL]") {

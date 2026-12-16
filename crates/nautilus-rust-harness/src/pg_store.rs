@@ -510,6 +510,8 @@ impl StateStore {
         for line in out.lines() {
             let parts: Vec<&str> = line.split(" | ").collect();
             if parts.len() >= 6 {
+                crate::telemetry_soak_gate::validate_lesson_title_and_summary(parts[3], parts[4])
+                    .map_err(anyhow::Error::msg)?;
                 md.push_str(&format!(
                     "| **`{}`** | `{}` | `{}` | {} | {} | {} |\n",
                     parts[0].trim(),
