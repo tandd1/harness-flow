@@ -3,8 +3,8 @@
 //! @icd_layers: L1_AST, L2_CONTAINER_ENV, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Pure-Rust ChaCha20 + HKDF-SHA256 / HMAC-SHA256 AK Vault encryption/decryption, atomic v1->v2 migration, and Ed25519 Owner trust-anchor verification
-//! @q2_coupling: Upstream(main.rs, lifecycle.rs, quality_audit.rs, learning_release.rs) -> Downstream(domain.rs, config.rs, vault_root/vault.enc, Ed25519 PEM keys)
-//! @q3_bounds: Strict 12-byte nonce, v2 HKDF-SHA256 (>=16B secret material, zero username fallback) + constant-time HMAC-SHA256 Encrypt-then-MAC, strict v1 read-only compat (no unkeyed tag), 128-hex Ed25519 signature validation; fail-closed on key/PIN/tag mismatch
+//! @q2_coupling: Upstream(main.rs, lifecycle.rs, quality_audit.rs, c3_evaluator.rs, learning_release.rs) -> Downstream(domain.rs, config.rs, vault_root/vault.enc, Ed25519 PEM keys)
+//! @q3_bounds: Strict 12-byte nonce, v2 HKDF-SHA256 (>=16B secret material, zero username fallback) + constant-time HMAC-SHA256 Encrypt-then-MAC & C3 attestation domain (`harness-c3-attestation-v2`), strict v1 read-only compat (no unkeyed tag), 128-hex Ed25519 signature validation; fail-closed on key/PIN/tag mismatch
 //! @q4_test: crates/nautilus-rust-harness/src/vault_crypto.rs::test_vault_encrypt_decrypt_roundtrip
 
 use crate::config::{get_arg_value, resolve_vault_root_dir};
@@ -378,6 +378,53 @@ pub fn derive_vault_v2_keys_from_material(ikm: &[u8]) -> Result<VaultV2Keys> {
 pub fn derive_vault_v2_keys(vault_root: &Path) -> Result<VaultV2Keys> {
     let ikm = load_v2_secret_material(vault_root)?;
     derive_vault_v2_keys_from_material(&ikm)
+}
+
+const C3_ATTESTATION_HKDF_SALT: &[u8] = b"nautilus-harness-c3-attestation-salt-v2";
+const C3_ATTESTATION_HKDF_INFO: &[u8] = b"harness-c3-attestation-v2";
+
+/// Derives the isolated 32-byte HKDF-SHA256 signing key for `ReviewerAttestationReceiptV2` (`WT-55`, `L5_FAIL_CLOSED`).
+pub fn derive_c3_attestation_hmac_key(vault_root: &Path) -> Result<[u8; 32]> {
+    let ikm = load_v2_secret_material(vault_root)?;
+    Ok(hkdf_sha256_derive_32(
+        &ikm,
+        C3_ATTESTATION_HKDF_SALT,
+        C3_ATTESTATION_HKDF_INFO,
+    ))
+}
+
+/// Computes a lowercase 64-hex HMAC-SHA256 signature over canonical C3 attestation JSON bytes using HKDF domain `harness-c3-attestation-v2` (`WT-55`, `L5_FAIL_CLOSED`).
+pub fn sign_c3_attestation_payload(canonical_json: &[u8], vault_root: &Path) -> Result<String> {
+    if canonical_json.is_empty() {
+        anyhow::bail!("[C3_SIGN_EMPTY_PAYLOAD] Canonical C3 attestation payload must not be empty");
+    }
+    let key = derive_c3_attestation_hmac_key(vault_root)?;
+    let mac = compute_hmac_sha256(&key, canonical_json);
+    Ok(encode_hex(&mac))
+}
+
+/// Verifies a 64-hex HMAC-SHA256 signature over canonical C3 attestation JSON bytes in constant time (`WT-55`, `L5_FAIL_CLOSED`).
+pub fn verify_c3_attestation_payload(
+    canonical_json: &[u8],
+    expected_hex: &str,
+    vault_root: &Path,
+) -> Result<bool> {
+    if canonical_json.is_empty() {
+        return Ok(false);
+    }
+    let trimmed = expected_hex.trim();
+    if trimmed.len() != 64 {
+        return Ok(false);
+    }
+    let Ok(provided_bytes) = decode_hex(trimmed) else {
+        return Ok(false);
+    };
+    if provided_bytes.len() != 32 {
+        return Ok(false);
+    }
+    let key = derive_c3_attestation_hmac_key(vault_root)?;
+    let computed = compute_hmac_sha256(&key, canonical_json);
+    Ok(constant_time_eq(&computed, &provided_bytes))
 }
 
 fn derive_vault_master_key_v1(vault_root: &Path) -> Result<[u8; 32]> {
@@ -1833,6 +1880,64 @@ mod tests {
                 .values()
                 .all(|e| e.crypto_version.as_deref() == Some(VAULT_CRYPTO_V2_LABEL))
         );
+
+        if let Err(err) = fs::remove_dir_all(&tmp_dir) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt55_c3_attestation_hmac_sign_verify_and_tamper_fail_closed() -> Result<()> {
+        let tmp_dir =
+            std::env::temp_dir().join(format!("harness_wt55_c3_hmac_test_{}", std::process::id()));
+        if tmp_dir.exists()
+            && let Err(err) = fs::remove_dir_all(&tmp_dir)
+        {
+            eprintln!("cleanup warning: {err}");
+        }
+        fs::create_dir_all(&tmp_dir)?;
+
+        // Missing `.vault.key` (when HARNESS_VAULT_KEY not set) -> fail closed
+        let payload = br#"{"receipt_type":"REVIEWER_ATTESTATION_RECEIPT_V2","wt_id":"WT-55"}"#;
+        if std::env::var("HARNESS_VAULT_KEY")
+            .ok()
+            .is_none_or(|v| v.trim().is_empty())
+        {
+            assert!(sign_c3_attestation_payload(payload, &tmp_dir).is_err());
+        }
+        fs::write(
+            tmp_dir.join(".vault.key"),
+            "wt55-isolated-test-vault-key-material-32bytes!!",
+        )?;
+
+        // Empty payload -> fail closed
+        assert!(sign_c3_attestation_payload(b"", &tmp_dir).is_err());
+
+        let sig = sign_c3_attestation_payload(payload, &tmp_dir)?;
+        assert_eq!(sig.len(), 64);
+        assert!(verify_c3_attestation_payload(payload, &sig, &tmp_dir)?);
+        assert!(!verify_c3_attestation_payload(b"", &sig, &tmp_dir)?);
+
+        // Tampered payload -> false
+        let tampered = br#"{"receipt_type":"REVIEWER_ATTESTATION_RECEIPT_V2","wt_id":"WT-99"}"#;
+        assert!(!verify_c3_attestation_payload(tampered, &sig, &tmp_dir)?);
+
+        // Wrong / malformed signature -> false (never panics)
+        assert!(!verify_c3_attestation_payload(
+            payload, "not-hex", &tmp_dir
+        )?);
+        assert!(!verify_c3_attestation_payload(
+            payload,
+            &"0".repeat(64),
+            &tmp_dir
+        )?);
+
+        // Domain separation: C3 signing key MUST differ from Vault v2 MAC key
+        let vault_keys = derive_vault_v2_keys(&tmp_dir)?;
+        let c3_key = derive_c3_attestation_hmac_key(&tmp_dir)?;
+        assert_ne!(c3_key, vault_keys.mac_key);
+        assert_ne!(c3_key, vault_keys.enc_key);
 
         if let Err(err) = fs::remove_dir_all(&tmp_dir) {
             eprintln!("cleanup warning: {err}");

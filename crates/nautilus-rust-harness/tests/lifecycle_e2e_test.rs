@@ -1,5 +1,10 @@
 use anyhow::{Context, Result};
 use ed25519_dalek::SigningKey;
+use nautilus_rust_harness::c3_evaluator::{
+    AdversarialRubricChecks, REVIEWER_ATTESTATION_V2_RECEIPT_TYPE,
+    REVIEWER_ATTESTATION_V2_SCHEMA_VERSION, ReviewerAttestationReceiptV2, ReviewerVerdict,
+    RubricAxisCheck, sign_reviewer_attestation_v2,
+};
 use nautilus_rust_harness::domain::{
     AttestationProof, CiVerdict, CommitSha, LifecycleState, TreeDigest, WorktreeHarnessCardState,
 };
@@ -52,6 +57,10 @@ impl TempGitWorktreeFixture {
         let pub_path = vault_dir.join("owner_public_key.pem");
         fs::write(&priv_path, priv_pem.as_bytes())?;
         fs::write(&pub_path, pub_pem.as_bytes())?;
+        fs::write(
+            vault_dir.join(".vault.key"),
+            "wt39-e2e-ephemeral-vault-master-key-32bytes!",
+        )?;
         let pin_sha256 = compute_sha256_hex(pub_pem.as_bytes());
 
         // Initialize real Git repository on `main`
@@ -451,7 +460,7 @@ fn test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper() -> Result
     fx.save_cards(&[card.clone()])?;
 
     // Mutate and commit v2 so live tree_v2 != tree_v1
-    let (head_v2, _tree_v2) = fx.commit_in_wt("payload.txt", "post-dbtest tamper\n", "feat: v2")?;
+    let (head_v2, tree_v2) = fx.commit_in_wt("payload.txt", "post-dbtest tamper\n", "feat: v2")?;
     let out_stale_db = fx.run_harness(
         &fx.wt_dir,
         &[
@@ -472,20 +481,42 @@ fn test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper() -> Result
     );
 
     // --- (b) Post-Reviewer Stale HEAD TOCTOU ---
-    let attestation_json = format!(
-        r#"{{
-  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT",
-  "wt_id": "WT-99",
-  "reviewer_role": "C3_ARBITER",
-  "maker_role": "ANTIGRAVITY_MAKER",
-  "reviewer_model": "pro",
-  "reviewed_head_sha": "{}",
-  "verdict": "APPROVED",
-  "findings_summary": "Clean review at head_v2",
-  "attested_at": "2026-12-13T10:05:00Z"
-}}"#,
-        head_v2.as_str()
-    );
+    let ok_axis = |cite: &str| RubricAxisCheck {
+        status: "PASS".to_string(),
+        citations: vec![cite.to_string()],
+    };
+    let mut attestation_v2 = ReviewerAttestationReceiptV2 {
+        schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+        receipt_type: REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
+        wt_id: "WT-99".to_string(),
+        reviewed_head_sha: head_v2.as_str().to_string(),
+        reviewed_tree_sha: tree_v2.as_str().to_string(),
+        maker_model: "gemini-3-pro".to_string(),
+        maker_conversation_id: "maker-e2e-conv-1".to_string(),
+        reviewer_role: "C3_ARBITER".to_string(),
+        reviewer_model: "claude-code-c3".to_string(),
+        reviewer_provider: "claude".to_string(),
+        reviewer_session_id: "c3-e2e-session-2".to_string(),
+        reviewer_transcript_sha256: compute_sha256_hex(b"Clean review at head_v2"),
+        cross_model_family: true,
+        rubric_checks: AdversarialRubricChecks {
+            ssot_cross_layer_parity: ok_axis("payload.txt:1"),
+            zero_synthetic_and_fallback_audit: ok_axis("payload.txt:1"),
+            fail_closed_and_auth_boundary: ok_axis("payload.txt:1"),
+            wiring_and_reachability: ok_axis("payload.txt:1"),
+            test_non_tautology_and_edge_cases: ok_axis("payload.txt:1"),
+            spec_and_scope_fidelity: ok_axis("payload.txt:1"),
+        },
+        paths_checked: Vec::new(),
+        p0_p1_findings: Vec::new(),
+        p2_deferred_backlog: Vec::new(),
+        known_debt_candidates: Vec::new(),
+        verdict: ReviewerVerdict::Approved,
+        issued_at_utc: "2026-12-13T10:05:00Z".to_string(),
+        harness_hmac_sha256: String::new(),
+    };
+    sign_reviewer_attestation_v2(&mut attestation_v2, &fx.vault_dir)?;
+    let attestation_json = serde_json::to_string_pretty(&attestation_v2)?;
     fx.commit_in_wt(
         "docs/reports/reviewer_attestation_wt99.json",
         &attestation_json,
@@ -1320,6 +1351,87 @@ fn test_wt47_gate3_release_and_merge_seal_provenance_fail_closed() -> Result<()>
         err_str.contains("UNSEALED_OR_UNSIGNED_RELEASE_CODE")
             && err_str.contains("crates/demo/src/lib.rs"),
         "Expected Gate 3 error naming unapproved .rs file, got: {err_str}"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_e2e_wt55_forged_c3_v2_hmac_blocked_on_close_prepare() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt55_forged_c3", "wt99-wt55-c3", "feat/wt99-wt55-c3")?;
+    let (head_v1, tree_v1) =
+        fx.commit_in_wt("payload.txt", "v1\n", "feat: initial wt99 payload")?;
+
+    let card = WorktreeHarnessCardState {
+        wt_id: "WT-99".to_string(),
+        project_id: "harness-flow".to_string(),
+        worktree_dir_name: "wt99-wt55-c3".to_string(),
+        branch_name: "feat/wt99-wt55-c3".to_string(),
+        allowed_crate_prefix: "docs/**".to_string(),
+        spec_path: "docs/specs/SPEC_WT99_E2E.md".to_string(),
+        plan_path: "docs/plans/PLAN_WT99_E2E.md".to_string(),
+        lifecycle_state: LifecycleState::PreparedLessonsInjected.as_str().to_string(),
+        requires_db_test: false,
+        ..Default::default()
+    };
+    fx.save_cards(&[card])?;
+
+    let ok_axis = |cite: &str| RubricAxisCheck {
+        status: "PASS".to_string(),
+        citations: vec![cite.to_string()],
+    };
+    let forged = ReviewerAttestationReceiptV2 {
+        schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+        receipt_type: REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
+        wt_id: "WT-99".to_string(),
+        reviewed_head_sha: head_v1.as_str().to_string(),
+        reviewed_tree_sha: tree_v1.as_str().to_string(),
+        maker_model: "gemini-3-pro".to_string(),
+        maker_conversation_id: "maker-forger-1".to_string(),
+        reviewer_role: "C3_ARBITER".to_string(),
+        reviewer_model: "claude-code-c3".to_string(),
+        reviewer_provider: "claude".to_string(),
+        reviewer_session_id: "c3-fake-session-2".to_string(),
+        reviewer_transcript_sha256: compute_sha256_hex(b"forged transcript"),
+        cross_model_family: true,
+        rubric_checks: AdversarialRubricChecks {
+            ssot_cross_layer_parity: ok_axis("payload.txt:1"),
+            zero_synthetic_and_fallback_audit: ok_axis("payload.txt:1"),
+            fail_closed_and_auth_boundary: ok_axis("payload.txt:1"),
+            wiring_and_reachability: ok_axis("payload.txt:1"),
+            test_non_tautology_and_edge_cases: ok_axis("payload.txt:1"),
+            spec_and_scope_fidelity: ok_axis("payload.txt:1"),
+        },
+        paths_checked: Vec::new(),
+        p0_p1_findings: Vec::new(),
+        p2_deferred_backlog: Vec::new(),
+        known_debt_candidates: Vec::new(),
+        verdict: ReviewerVerdict::Approved,
+        issued_at_utc: "2026-12-15T14:00:00Z".to_string(),
+        harness_hmac_sha256: "f".repeat(64),
+    };
+    fx.commit_in_wt(
+        "docs/reports/reviewer_attestation_wt99.json",
+        &serde_json::to_string_pretty(&forged)?,
+        "docs: forged v2 c3 receipt",
+    )?;
+
+    let out = fx.run_harness(
+        &fx.wt_dir,
+        &[
+            "--repo-root",
+            &fx.wt_dir.to_string_lossy(),
+            "--close-prepare",
+            "WT-99",
+        ],
+    )?;
+    let log = combined_output(&out);
+    assert!(
+        !out.status.success(),
+        "Expected --close-prepare to reject forged V2 HMAC receipt, got:\n{log}"
+    );
+    assert!(
+        log.contains("C3_HMAC_INVALID_OR_FORGED"),
+        "Expected C3_HMAC_INVALID_OR_FORGED in output, got:\n{log}"
     );
     Ok(())
 }

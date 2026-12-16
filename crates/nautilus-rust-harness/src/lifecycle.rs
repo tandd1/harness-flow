@@ -3,11 +3,16 @@
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Canonical single-path Harness lifecycle engine unifying --prepare-wt, --close-prepare, --owner-sign, --cicd-verify, --complete-seal, --pipeline, and --reconcile-main
-//! @q2_coupling: Upstream(main.rs CLI dispatcher) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, semantic_gates.rs, universal_gates.rs, learning_release.rs)
+//! @q2_coupling: Upstream(main.rs CLI dispatcher) -> Downstream(c3_evaluator.rs, config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, semantic_gates.rs, universal_gates.rs, learning_release.rs)
 //! @q3_bounds: Clean non-main worktree with HEAD != main required before all sign/audit/CI/seal gates; Ambiguity-Zero EARS preflight lock deletes/withholds receipt on fail; --stop-gate < 300ms; cryptographic Ed25519 re-verification over HEAD^{tree} enforced at seal time; zero shadow worktree state JSON
 //! @q4_test: crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction
 
-use crate::config::{HarnessRuntimeConfig, get_arg_value};
+use crate::c3_evaluator::{
+    C3_SUBPROCESS_TIMEOUT_SECS, C3ReviewOptions, execute_c3_adversarial_review,
+    is_reviewer_gate_status_verified, update_last_verify_receipt_c3_status,
+    validate_reviewer_attestation_receipt_v2,
+};
+use crate::config::{HarnessRuntimeConfig, get_arg_value, resolve_vault_root_dir};
 use crate::doct_scanner::{DoctScanOutcome, RustFileDoctRecord};
 use crate::domain::{
     CiVerdict, DefectRegistryEntry, LifecycleState, WorktreeHarnessCardState,
@@ -1151,6 +1156,7 @@ pub fn run_pre_sign_audit(
 
     audit_trace_honesty_for_worktree(&target_git_dir, wt_id, &mut audit_errors);
 
+    let prev_audit_err_len = audit_errors.len();
     let reviewer_gate_status = audit_reviewer_attestation_gate(
         &target_git_dir,
         wt_id,
@@ -1158,9 +1164,10 @@ pub fn run_pre_sign_audit(
         &mut audit_errors,
     )?;
 
-    let c3_verified = !reviewer_gate_status.contains("BLOCKED")
-        && !reviewer_gate_status.contains("FAIL")
-        && !reviewer_gate_status.contains("MISSING");
+    let c3_verified = is_reviewer_gate_status_verified(
+        &reviewer_gate_status,
+        &audit_errors[prev_audit_err_len..],
+    );
     let receipt_verdict = if audit_errors.is_empty() && quality_pass {
         quality_outcome.terminal_verdict.as_str()
     } else {
@@ -1881,8 +1888,7 @@ pub fn try_handle_fast_cli_command(
             }
             ok = false;
         }
-        let c3_verified =
-            rev_errs.is_empty() && !rev_status.contains("BLOCKED") && !rev_status.contains("FAIL");
+        let c3_verified = is_reviewer_gate_status_verified(&rev_status, &rev_errs);
         let final_verdict = if ok {
             audit_outcome.terminal_verdict.as_str()
         } else {
@@ -1896,6 +1902,148 @@ pub fn try_handle_fast_cli_command(
             );
         }
         if !ok {
+            std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+        }
+        return Ok(true);
+    }
+
+    if let Some(wt_id) = get_arg_value(args, "--run-c3-review") {
+        let cards = match store.load_cards() {
+            Ok(c) => c,
+            Err(err) => {
+                eprintln!(
+                    "⚠️ [C3_STATE_LOAD_WARN] Unable to load worktree cards from StateStore ({err}); using `--repo-root` directly."
+                );
+                Vec::new()
+            }
+        };
+        let wt_dir = cards
+            .iter()
+            .find(|c| c.wt_id.eq_ignore_ascii_case(&wt_id))
+            .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
+            .unwrap_or_else(|| config.repo.repo_root.clone());
+        if wt_dir == config.repo.repo_root {
+            let local_contract = wt_dir.join("task_contract.json");
+            let contract_matches = fs::read_to_string(&local_contract)
+                .ok()
+                .and_then(|r| serde_json::from_str::<serde_json::Value>(&r).ok())
+                .is_some_and(|v| {
+                    ["task_id", "work_package_id", "wt_id"]
+                        .iter()
+                        .filter_map(|k| v.get(*k).and_then(|x| x.as_str()))
+                        .any(|s| s.trim().eq_ignore_ascii_case(wt_id.trim()))
+                });
+            if !contract_matches {
+                anyhow::bail!(
+                    "🛑 [C3_WORKTREE_NOT_FOUND] Could not resolve a worktree directory matching `{wt_id}` (and `{}` lacks a matching task_contract.json).",
+                    wt_dir.display()
+                );
+            }
+        }
+        let requested_provider =
+            get_arg_value(args, "--provider").unwrap_or_else(|| "auto".to_string());
+        let maker_model = get_arg_value(args, "--maker-model")
+            .or_else(|| std::env::var("HARNESS_MAKER_MODEL").ok())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "gemini".to_string());
+        let maker_conversation_id = get_arg_value(args, "--maker-conversation-id")
+            .or_else(|| std::env::var("HARNESS_CONVERSATION_ID").ok())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "maker-unspecified".to_string());
+        let output_override = get_arg_value(args, "--output").map(PathBuf::from);
+        let timeout_secs = match get_arg_value(args, "--timeout-secs") {
+            Some(raw) => {
+                let parsed = raw.trim().parse::<u64>().map_err(|e| {
+                    anyhow::anyhow!(
+                        "[C3_INVALID_TIMEOUT] Invalid `--timeout-secs` value `{raw}`: {e}"
+                    )
+                })?;
+                if parsed == 0 {
+                    anyhow::bail!("[C3_INVALID_TIMEOUT] `--timeout-secs` must be > 0 (got 0).");
+                }
+                parsed
+            }
+            None => C3_SUBPROCESS_TIMEOUT_SECS,
+        };
+        let vault_root = resolve_vault_root_dir();
+
+        let opts = C3ReviewOptions {
+            requested_provider,
+            maker_model,
+            maker_conversation_id,
+            output_override,
+            timeout_secs,
+        };
+        let res = execute_c3_adversarial_review(&wt_dir, &wt_id, &vault_root, &opts)?;
+        let expected_rel = res
+            .receipt_path
+            .strip_prefix(&wt_dir)
+            .unwrap_or(&res.receipt_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let validation = validate_reviewer_attestation_receipt_v2(
+            &res.receipt,
+            &wt_id,
+            &wt_dir,
+            &expected_rel,
+            &vault_root,
+        );
+        let c3_approved = validation.is_ok();
+        if let Err((_, ref val_err)) = validation {
+            eprintln!("🛑 [C3_RECEIPT_VALIDATION_FAIL] {val_err}");
+        }
+        if opts.output_override.is_none()
+            && let Ok((tree_digest, _)) = compute_working_tree_digest(&wt_dir)
+        {
+            let receipt_is_ignored = Command::new("git")
+                .current_dir(&wt_dir)
+                .args(["check-ignore", "-q", ".harness/last_verify_receipt.json"])
+                .status()
+                .is_ok_and(|s| s.success());
+            if receipt_is_ignored
+                && let Err(rec_err) =
+                    update_last_verify_receipt_c3_status(&wt_dir, &wt_id, &tree_digest, c3_approved)
+            {
+                eprintln!(
+                    "⚠️ [STOP_RECEIPT_WARN] Unable to update .harness/last_verify_receipt.json: {rec_err}"
+                );
+            }
+        }
+        println!(
+            "================================================================================"
+        );
+        println!(
+            "🛡️  [C3_ADVERSARIAL_REVIEW] `{wt_id}` Round #{} -> {}",
+            res.round,
+            res.receipt.verdict.as_str()
+        );
+        println!(
+            "• Provider / Model     : {} / {} (cross_model_family={})",
+            res.receipt.reviewer_provider,
+            res.receipt.reviewer_model,
+            res.receipt.cross_model_family
+        );
+        println!(
+            "• Reviewed HEAD / Tree : {} / {}",
+            res.receipt.reviewed_head_sha, res.receipt.reviewed_tree_sha
+        );
+        println!(
+            "• Findings             : P0/P1={} | P2={} | KnownDebt={}",
+            res.receipt.p0_p1_findings.len(),
+            res.receipt.p2_deferred_backlog.len(),
+            res.receipt.known_debt_candidates.len()
+        );
+        println!("• Signed V2 Receipt    : {}", res.receipt_path.display());
+        println!(
+            "• Raw Transcript Log   : {} (sha256={})",
+            res.transcript_path.display(),
+            res.receipt.reviewer_transcript_sha256
+        );
+        println!("• Rounds Ledger        : {}", res.rounds_path.display());
+        println!(
+            "================================================================================"
+        );
+        if !c3_approved {
             std::process::exit(EXIT_AWAITING_OWNER_INPUT);
         }
         return Ok(true);

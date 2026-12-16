@@ -3,10 +3,10 @@
   "repository_root": "D:/harness-flow",
   "ledger_file": "docs/traces/ENGINEERING_LESSONS_LEDGER.md",
   "total_lessons_count": 20,
-  "average_score": 92.75,
-  "tier_a_hardened_count": 20,
-  "open_escalations_or_defects": 0,
-  "loop_status": "EXEMPLARY_SSOT",
+  "average_score": 72.75,
+  "tier_a_hardened_count": 0,
+  "open_escalations_or_defects": 1,
+  "loop_status": "HEALTHY",
   "lessons": [
     {
       "lesson_id": "L-001",
@@ -14,9 +14,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-002",
@@ -24,9 +24,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-003",
@@ -34,9 +34,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-004",
@@ -44,9 +44,9 @@
       "root_cause_score": 25,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-005",
@@ -54,9 +54,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-006",
@@ -64,9 +64,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-007",
@@ -74,9 +74,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-008",
@@ -84,9 +84,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-009",
@@ -94,9 +94,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-010",
@@ -104,9 +104,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-011",
@@ -114,9 +114,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-012",
@@ -124,9 +124,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-013",
@@ -134,9 +134,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-014",
@@ -144,9 +144,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 90,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 70,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-015",
@@ -154,9 +154,9 @@
       "root_cause_score": 20,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-016",
@@ -164,9 +164,9 @@
       "root_cause_score": 25,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-017",
@@ -174,9 +174,9 @@
       "root_cause_score": 25,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-062",
@@ -184,9 +184,9 @@
       "root_cause_score": 25,
       "actionable_guard_score": 20,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 95,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 75,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-063",
@@ -194,9 +194,9 @@
       "root_cause_score": 25,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 100,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 80,
+      "grade_tier": "TIER_B_VERIFIED"
     },
     {
       "lesson_id": "L-064",
@@ -204,9 +204,9 @@
       "root_cause_score": 25,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
-      "recurrence_prevention_score": 25,
-      "total_score": 100,
-      "grade_tier": "TIER_A_HARDENED"
+      "recurrence_prevention_score": 5,
+      "total_score": 80,
+      "grade_tier": "TIER_B_VERIFIED"
     }
   ]
 }
