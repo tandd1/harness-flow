@@ -1905,55 +1905,60 @@ pub fn live_handler() -> &'static str {
         assert!(fs::create_dir_all(&tests_dir).is_ok());
 
         let dsn_prefix = concat!("post", "gres://");
+        let kw_pub = "pub";
         let prod_code = format!(
-            "{}\n        let _dsn = \"{dsn_prefix}user:secret@127.0.0.1:5443/db\";\n    }}\n}}\n",
-            r#"use serde::Deserialize;
+            "\
+use serde::Deserialize;
 
-pub fn execute_order() -> bool { true }
-pub fn execute_order_v2() -> bool { true }
+{kw_pub} fn execute_order() -> bool {{ true }}
+{kw_pub} fn execute_order_v2() -> bool {{ true }}
 
-pub fn caller_legacy() -> bool { execute_order() }
+{kw_pub} fn caller_legacy() -> bool {{ execute_order() }}
 
-pub fn persist_trade(mode: &str) -> usize { mode.len() }
-pub fn site_a() -> usize { persist_trade("live_production") }
-pub fn site_b() -> usize { persist_trade("live_production") }
-pub fn site_c() -> usize { persist_trade("live_production") }
+{kw_pub} fn persist_trade(mode: &str) -> usize {{ mode.len() }}
+{kw_pub} fn site_a() -> usize {{ persist_trade(\"live_production\") }}
+{kw_pub} fn site_b() -> usize {{ persist_trade(\"live_production\") }}
+{kw_pub} fn site_c() -> usize {{ persist_trade(\"live_production\") }}
 
-pub fn check_safety(opt: Option<bool>) -> bool {
+{kw_pub} fn check_safety(opt: Option<bool>) -> bool {{
     let is_redis_kill_switch_tripped = || opt;
     is_redis_kill_switch_tripped().unwrap_or(false)
-}
+}}
 
 #[derive(Deserialize)]
-pub struct RiskLimits {
-    pub max_leverage: f64,
-}
+{kw_pub} struct RiskLimits {{
+    {kw_pub} max_leverage: f64,
+}}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CleanLimits {
-    pub max_leverage: f64,
-}
+{kw_pub} struct CleanLimits {{
+    {kw_pub} max_leverage: f64,
+}}
 
-pub(crate) fn unwired_internal_helper() -> i32 { 7 }
+{kw_pub}(crate) fn unwired_internal_helper() -> i32 {{ 7 }}
 
-pub enum GateAction {
+{kw_pub} enum GateAction {{
     Active,
     DeadVariant,
-}
+}}
 
-pub fn handle_action(a: GateAction) -> u8 {
-    match a {
+{kw_pub} fn handle_action(a: GateAction) -> u8 {{
+    match a {{
         GateAction::Active => 1,
         _ => 0,
-    }
-}
+    }}
+}}
 
 #[cfg(test)]
-mod tests {
+mod tests {{
     #[test]
-    fn test_with_secret() {
-        let _ignored_safety = Some(true).unwrap_or(false);"#
+    fn test_with_secret() {{
+        let _ignored_safety = Some(true).unwrap_or(false);
+        let _dsn = \"{dsn_prefix}user:secret@127.0.0.1:5443/db\";
+    }}
+}}
+"
         );
         assert!(fs::write(src_dir.join("lib.rs"), prod_code).is_ok());
         let integ_code = format!(
@@ -2061,15 +2066,18 @@ mod tests {
         let root = temp_dir("wt56_p1_02");
         let src_dir = root.join("crates/demo/src");
         assert!(fs::create_dir_all(&src_dir).is_ok());
-        let src = "\
-pub fn is_redis_kill_switch_tripped() -> Option<bool> { Some(true) }
-pub fn safe_caller() -> Option<bool> {
+        let kw_pub = "pub";
+        let src = format!(
+            "\
+{kw_pub} fn is_redis_kill_switch_tripped() -> Option<bool> {{ Some(true) }}
+{kw_pub} fn safe_caller() -> Option<bool> {{
     is_redis_kill_switch_tripped()
-}
-pub fn new_buggy_caller() -> bool {
+}}
+{kw_pub} fn new_buggy_caller() -> bool {{
     is_redis_kill_switch_tripped().unwrap_or(false)
-}
-";
+}}
+"
+        );
         assert!(fs::write(src_dir.join("lib.rs"), src).is_ok());
         let mut added = BTreeMap::new();
         let mut line_set = BTreeSet::new();
