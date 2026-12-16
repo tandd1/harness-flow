@@ -15,7 +15,8 @@
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-implementation CodeGraph + Graphify + 4 parallel `research(Model="flash")` subagents surfaced all 16 SSOT locks (`G1..G8` + `H1..H8`) before editing a single file.
 - Batch parallel `read_file` and single-call verification (`cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --cargo-profile nextest`).
-- Slimmed `D:\harness-flow` Always-On rules from `23,262 B` (`5,816` tok) toward `~8,500 B` (`~2,125` tok <= `3,500` target), zero duplicate blocks, zero legacy Python refs.
+- Slimmed `D:\harness-flow` Always-On rules from `23,262 B` (`5,816` tok) to **`2,255` tokens** (`<= 3,500` target / `<= 4,000` hard ceiling, `-61.2%`), `0` duplicate blocks, `0` legacy Python refs (`--audit-rules-entropy` exit 0).
+- Live incremental diff mutation testing (`cargo-mutants --in-diff --test-tool nextest`) achieved **`100.0%` kill rate** (`caught=169, timeout=8, missed=0, unviable=12`, `0` safety-branch missed) and `118/118` nextest PASS (`T7` prod-line ceilings PASS, `0` clippy warnings).
 
 ## [FRICTION_TAGS]
 - `IMMUTABLE_ROOT_BOUNDARY`: Pre-tool hook correctly blocked agent mutation of `AGENTS.md`, `.agents/rules/credential-safety.md`, and `.agents/rules/ssot-and-atlas-governance.md`; halted and delegated those 3 root governance files to Owner via scratch script for review & execution.

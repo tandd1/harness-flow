@@ -2646,12 +2646,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1573,
-    "executable_code_lines": 1406,
-    "safety_guard_count": 29,
+    "total_lines": 1598,
+    "executable_code_lines": 1424,
+    "safety_guard_count": 32,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_soak_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 60,
+    "test_assertion_count": 68,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2724,70 +2724,70 @@
       {
         "kind": "fn",
         "name": "validate_lesson_title_and_summary",
-        "line": 334,
+        "line": 317,
         "doc_summary": "Fail-closed validator rejecting severity literals (`HIGH`, `MEDIUM`, `LOW`, `CRITICAL`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "classify_defect_stage_and_bucket",
-        "line": 365,
+        "line": 348,
         "doc_summary": "Deterministically classifies a `DefectRegistryEntry` into `(detected_stage, root_cause_bucket)`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_known_tech_debt_sql",
-        "line": 416,
+        "line": 385,
         "doc_summary": "Builds an idempotent SQL upsert into `harness.known_tech_debt` (`WT-57` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_debt_inventory_command",
-        "line": 538,
+        "line": 507,
         "doc_summary": "Executes `harness-rust.cmd --debt-inventory` separating `In-WT Defects` from `Known Repo-Wide Tech Debt` (`WT-57` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_active_conversation_id",
-        "line": 631,
+        "line": 597,
         "doc_summary": "Resolves the active session `conversationId` in strict deterministic priority order (`WT-57` R4):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "diff_requires_runtime_soak",
-        "line": 661,
+        "line": 627,
         "doc_summary": "Returns `true` when the changed file set touches a runtime-critical crate or SQL migration",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "SoakGateReport",
-        "line": 692,
+        "line": 658,
         "doc_summary": "Outcome of `execute_bounded_runtime_soak_gate` (`WT-57` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "persist_c3_known_debt_candidates",
-        "line": 1101,
+        "line": 1078,
         "doc_summary": "Persists `known_debt_candidates` from a C3 review receipt into `harness.known_tech_debt` (`WT-57` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "maybe_run_runtime_soak_for_diff",
-        "line": 1129,
+        "line": 1106,
         "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff --name-only main...HEAD`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_bounded_runtime_soak_gate",
-        "line": 1160,
+        "line": 1137,
         "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target runtime repos (`WT-57` R1).",
         "is_associated_item": false
       }
