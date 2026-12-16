@@ -2075,12 +2075,10 @@ pub fn try_handle_fast_cli_command(
                 );
             }
         }
-        if let Err(err) = crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
+        crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
             config,
             &res.receipt.known_debt_candidates,
-        ) {
-            eprintln!("⚠️ [KNOWN_DEBT_SYNC_WARN] {err}");
-        }
+        )?;
         println!(
             "================================================================================"
         );

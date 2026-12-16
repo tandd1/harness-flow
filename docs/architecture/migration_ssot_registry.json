@@ -1409,9 +1409,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2997,
-    "executable_code_lines": 2754,
-    "safety_guard_count": 49,
+    "total_lines": 2995,
+    "executable_code_lines": 2752,
+    "safety_guard_count": 48,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
     "test_assertion_count": 37,
@@ -2646,12 +2646,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 766,
-    "executable_code_lines": 692,
-    "safety_guard_count": 19,
+    "total_lines": 751,
+    "executable_code_lines": 682,
+    "safety_guard_count": 20,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 68,
+    "test_assertion_count": 72,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2659,9 +2659,9 @@
       "@module": "NAUTILUS_RUST_NODE",
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Real `rubric_score`, `known_tech_debt` (`RC-0C`), Always-On budget SSOT & session binding (`GAP-H7`)",
+      "@q1_owner": "Real `rubric_score`, `known_tech_debt`, Always-On budget SSOT & session binding",
       "@q2_coupling": "Upstream(lifecycle,runtime_gates,quality_audit,doct_scanner,learning_release,pg_store) -> Downstream(c3_evaluator,config,domain,pg_store,universal_gates)",
-      "@q3_bounds": "Always-On <= 4000/3500 (`div_ceil(4)`); rubric 0..=100; fail-closed on PG, I/O, corrupt findings/JSONL, or severity-literal lessons",
+      "@q3_bounds": "Always-On <= 4000/3500 (`div_ceil(4)`); rubric 0..=100; fail-closed on PG/I/O/corrupt JSONL/bad lessons",
       "@q4_test": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants"
     },
     "symbols": [
@@ -2683,14 +2683,14 @@
         "kind": "struct",
         "name": "AlwaysOnBudgetSummary",
         "line": 30,
-        "doc_summary": "Canonical Always-On token budget summary.",
+        "doc_summary": "SSOT Always-On budget summary.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_always_on_budget_tokens",
         "line": 40,
-        "doc_summary": "Computes SSOT Always-On token budget (`total_bytes.div_ceil(4)`).",
+        "doc_summary": "Computes Always-On token budget (`total_bytes.div_ceil(4)`).",
         "is_associated_item": false
       },
       {
@@ -2704,7 +2704,7 @@
         "kind": "fn",
         "name": "compute_real_rubric_score",
         "line": 99,
-        "doc_summary": "Deterministic real `rubric_score` in `0..=100`.",
+        "doc_summary": "Deterministic real `rubric_score` (`0..=100`).",
         "is_associated_item": false
       },
       {
@@ -2724,35 +2724,35 @@
       {
         "kind": "fn",
         "name": "record_layer2_4_blocked_if_any",
-        "line": 173,
-        "doc_summary": "Records `layer2_4_blocked` if any non-mutation/non-soak `Blocked` finding exists.",
+        "line": 172,
+        "doc_summary": "Records `layer2_4_blocked` if non-mutation/non-soak `Blocked` exists.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_worktree_real_rubric",
-        "line": 272,
-        "doc_summary": "Evaluates real `rubric_score`; fails closed to `0` on missing/corrupt findings or history.",
+        "line": 269,
+        "doc_summary": "Evaluates real `rubric_score`; fails closed to `0` on missing/corrupt inputs.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_trace_lesson_candidate",
-        "line": 285,
-        "doc_summary": "Validates a `TRACE` `## [LESSON_CANDIDATES]` bullet fail-closed before persistence.",
+        "line": 282,
+        "doc_summary": "Validates a `TRACE` `## [LESSON_CANDIDATES]` bullet fail-closed.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_lesson_title_and_summary",
-        "line": 294,
-        "doc_summary": "Fail-closed validator rejecting severity literals or blank lesson fields.",
+        "line": 295,
+        "doc_summary": "Rejects severity literals or blank lesson fields.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "classify_defect_stage_and_bucket",
-        "line": 312,
+        "line": 313,
         "doc_summary": "Classifies `DefectRegistryEntry` into `(detected_stage, root_cause_bucket)`.",
         "is_associated_item": false
       },
@@ -2760,28 +2760,28 @@
         "kind": "fn",
         "name": "sync_known_tech_debt_sql",
         "line": 351,
-        "doc_summary": "Builds an idempotent SQL upsert into `harness.known_tech_debt`.",
+        "doc_summary": "Builds idempotent SQL upsert into `harness.known_tech_debt`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_debt_inventory_command",
-        "line": 401,
-        "doc_summary": "Executes `--debt-inventory` fail-closed on PG errors (`FileOnly` uses offline notice).",
+        "line": 405,
+        "doc_summary": "Executes `--debt-inventory` fail-closed on PG errors.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_active_conversation_id",
-        "line": 451,
-        "doc_summary": "Resolves active session `conversationId`: env -> wt -> contract -> main.",
+        "line": 455,
+        "doc_summary": "Resolves session `conversationId`: env -> wt -> contract -> main.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "persist_c3_known_debt_candidates",
-        "line": 468,
-        "doc_summary": "Persists `known_debt_candidates` from a C3 receipt into `harness.known_tech_debt`.",
+        "line": 472,
+        "doc_summary": "Persists `known_debt_candidates` into `harness.known_tech_debt`.",
         "is_associated_item": false
       }
     ],
