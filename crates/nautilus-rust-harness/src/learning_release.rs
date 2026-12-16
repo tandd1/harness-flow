@@ -1905,7 +1905,7 @@ pub struct RulesEntropyReport {
     pub total_bytes: usize,
     /// Estimated token count (`total_bytes / 4`).
     pub estimated_tokens: usize,
-    /// True when `estimated_tokens > 6500` (hard bloat ceiling).
+    /// True when `estimated_tokens > 4000` (hard bloat ceiling, `WT-57` R3).
     pub blocked: bool,
     /// Repeated multi-word directive lines appearing across multiple Always-On files.
     pub duplicate_blocks: Vec<String>,

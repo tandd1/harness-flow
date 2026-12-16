@@ -258,62 +258,45 @@ pub fn evaluate_worktree_real_rubric(
     let (mut mutation_gate_ever_failed, mut soak_gate_ever_failed, history_other_blocked) =
         read_gate_history_flags(repo_root, wt_id);
 
-    let mut current_other_blocked = 0u32;
-    let mut remaining_degraded = 0u32;
-
-    if let Some(findings) = findings_opt {
-        for f in findings {
-            let rid = f.rule_id.to_ascii_uppercase();
-            match f.severity {
-                FindingSeverity::Blocked => {
-                    if rid.contains("MUTATION") {
-                        mutation_gate_ever_failed = true;
-                    } else if rid.contains("SOAK") {
-                        soak_gate_ever_failed = true;
-                    } else {
-                        current_other_blocked = current_other_blocked.saturating_add(1);
-                    }
-                }
-                FindingSeverity::Degraded if f.waiver_ticket.is_none() => {
-                    remaining_degraded = remaining_degraded.saturating_add(1);
-                }
-                FindingSeverity::Verified
-                | FindingSeverity::Degraded
-                | FindingSeverity::Unverified => {}
-            }
-        }
-    } else {
+    let loaded_findings: Vec<AuditFinding> = if findings_opt.is_none() {
         let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
         let findings_path = repo_root
             .join("docs")
             .join("reports")
             .join(format!("audit_findings_{wt_slug}.json"));
-        if let Ok(raw) = fs::read_to_string(&findings_path)
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-            && let Some(arr) = val.get("findings").and_then(|v| v.as_array())
-        {
-            for item in arr {
-                let sev = item.get("severity").and_then(|v| v.as_str()).unwrap_or("");
-                let rid = item
-                    .get("rule_id")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_ascii_uppercase();
-                let waived = item
-                    .get("waiver_ticket")
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|w| !w.trim().is_empty());
-                if sev.eq_ignore_ascii_case("Blocked") {
-                    if rid.contains("MUTATION") {
-                        mutation_gate_ever_failed = true;
-                    } else if rid.contains("SOAK") {
-                        soak_gate_ever_failed = true;
-                    } else {
-                        current_other_blocked = current_other_blocked.saturating_add(1);
-                    }
-                } else if sev.eq_ignore_ascii_case("Degraded") && !waived {
-                    remaining_degraded = remaining_degraded.saturating_add(1);
+        fs::read_to_string(&findings_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .and_then(|val| val.get("findings").cloned())
+            .and_then(|arr| serde_json::from_value::<Vec<AuditFinding>>(arr).ok())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let active_findings = findings_opt.unwrap_or(&loaded_findings);
+
+    let mut current_other_blocked = 0u32;
+    let mut remaining_degraded = 0u32;
+    for f in active_findings {
+        let rid = f.rule_id.to_ascii_uppercase();
+        match f.severity {
+            FindingSeverity::Blocked => {
+                if rid.contains("MUTATION") {
+                    mutation_gate_ever_failed = true;
+                } else if rid.contains("SOAK") {
+                    soak_gate_ever_failed = true;
+                } else {
+                    current_other_blocked = current_other_blocked.saturating_add(1);
                 }
+            }
+            FindingSeverity::Degraded
+                if f.waiver_ticket
+                    .as_deref()
+                    .is_none_or(|w| w.trim().is_empty()) =>
+            {
+                remaining_degraded = remaining_degraded.saturating_add(1);
+            }
+            FindingSeverity::Verified | FindingSeverity::Degraded | FindingSeverity::Unverified => {
             }
         }
     }
@@ -365,50 +348,36 @@ pub fn validate_lesson_title_and_summary(
 pub fn classify_defect_stage_and_bucket(
     defect: &DefectRegistryEntry,
 ) -> (&'static str, &'static str) {
+    const STAGE_RULES: &[(&[&str], &str)] = &[
+        (&["soak", "clockdrift"], "RUNTIME_SOAK"),
+        (&["mutation", "mutants"], "MUTATION_GATE"),
+        (&["c3", "arbiter", "reviewer"], "C3_ARBITER"),
+        (&["pre-commit", "pre_commit"], "PRE_COMMIT"),
+        (&["post_seal", "escaped"], "POST_SEAL_ESCAPE"),
+        (&["live_runtime", "production"], "LIVE_RUNTIME"),
+    ];
+    const BUCKET_RULES: &[(&[&str], &str)] = &[
+        (&["synthetic", "mock"], "SYNTHETIC_FALLBACK"),
+        (&["hardcod", "literal"], "HARDCODED_CONST"),
+        (&["fail_open", "fail-open"], "FAIL_OPEN"),
+        (&["unwired", "dead_code"], "UNWIRED_CODE"),
+        (&["weak_test", "vacuous"], "WEAK_TEST"),
+        (&["async", "tokio", "timeout"], "ASYNC_IO"),
+        (&["ssot", "drift", "schema"], "SSOT_DRIFT"),
+    ];
     let combined = format!(
         "{} {} {}",
         defect.symptom, defect.root_cause, defect.fix_applied
     )
     .to_ascii_lowercase();
-    let stage = if combined.contains("soak") || combined.contains("clockdrift") {
-        "RUNTIME_SOAK"
-    } else if combined.contains("mutation") || combined.contains("mutants") {
-        "MUTATION_GATE"
-    } else if combined.contains("c3")
-        || combined.contains("arbiter")
-        || combined.contains("reviewer")
-    {
-        "C3_ARBITER"
-    } else if combined.contains("pre-commit") || combined.contains("pre_commit") {
-        "PRE_COMMIT"
-    } else if combined.contains("post_seal") || combined.contains("escaped") {
-        "POST_SEAL_ESCAPE"
-    } else if combined.contains("live_runtime") || combined.contains("production") {
-        "LIVE_RUNTIME"
-    } else {
-        "LOCAL_AUDIT"
-    };
-    let bucket = if combined.contains("synthetic") || combined.contains("mock") {
-        "SYNTHETIC_FALLBACK"
-    } else if combined.contains("hardcod") || combined.contains("literal") {
-        "HARDCODED_CONST"
-    } else if combined.contains("fail_open") || combined.contains("fail-open") {
-        "FAIL_OPEN"
-    } else if combined.contains("unwired") || combined.contains("dead_code") {
-        "UNWIRED_CODE"
-    } else if combined.contains("weak_test") || combined.contains("vacuous") {
-        "WEAK_TEST"
-    } else if combined.contains("async")
-        || combined.contains("tokio")
-        || combined.contains("timeout")
-    {
-        "ASYNC_IO"
-    } else if combined.contains("ssot") || combined.contains("drift") || combined.contains("schema")
-    {
-        "SSOT_DRIFT"
-    } else {
-        "GOVERNANCE"
-    };
+    let stage = STAGE_RULES
+        .iter()
+        .find(|(keys, _)| keys.iter().any(|k| combined.contains(k)))
+        .map_or("LOCAL_AUDIT", |(_, label)| *label);
+    let bucket = BUCKET_RULES
+        .iter()
+        .find(|(keys, _)| keys.iter().any(|k| combined.contains(k)))
+        .map_or("GOVERNANCE", |(_, label)| *label);
     (stage, bucket)
 }
 
@@ -599,12 +568,9 @@ pub fn run_debt_inventory_command(config: &HarnessRuntimeConfig) -> Result<()> {
 }
 
 fn clean_conversation_id(raw: Option<&str>) -> Option<String> {
+    const SENTINELS: [&str; 3] = ["cli-direct", "maker-unspecified", "unknown"];
     let val = raw?.trim();
-    if val.is_empty()
-        || val.eq_ignore_ascii_case("cli-direct")
-        || val.eq_ignore_ascii_case("maker-unspecified")
-        || val.eq_ignore_ascii_case("unknown")
-    {
+    if val.is_empty() || SENTINELS.iter().any(|s| val.eq_ignore_ascii_case(s)) {
         return None;
     }
     Some(val.to_string())
@@ -950,27 +916,33 @@ impl LiveSoakRunner<'_> {
         env_map
     }
 
-    fn capture_container_logs(&self, since_epoch: u64) -> String {
+    fn capture_container_logs(&self, since_epoch: u64) -> Result<String> {
         let mut logs = String::new();
         let since_arg = format!("{since_epoch}");
         for container in [
             self.pg_cfg.docker_container.as_str(),
             "nautilus-rust-v2-timescale",
         ] {
-            if let Ok(out) = Command::new("docker")
+            let out = Command::new("docker")
                 .args(["logs", "--since", &since_arg, container])
                 .output()
-            {
-                logs.push_str(&String::from_utf8_lossy(&out.stdout));
-                logs.push('\n');
-                logs.push_str(&String::from_utf8_lossy(&out.stderr));
-                logs.push('\n');
+                .with_context(|| {
+                    format!("[RUNTIME_SOAK_DB_CONTAINER_MISSING] Failed invoking docker logs for `{container}`")
+                })?;
+            if !out.status.success() {
+                anyhow::bail!(
+                    "[RUNTIME_SOAK_DB_CONTAINER_MISSING] Required DB container `{container}` unavailable during soak window."
+                );
             }
+            logs.push_str(&String::from_utf8_lossy(&out.stdout));
+            logs.push('\n');
+            logs.push_str(&String::from_utf8_lossy(&out.stderr));
+            logs.push('\n');
         }
-        logs
+        Ok(logs)
     }
 
-    fn query_live_production_drift(&self, window_secs: u64) -> usize {
+    fn query_live_production_drift(&self, window_secs: u64) -> Result<usize> {
         let pg = PgExecutor::new(self.pg_cfg.clone());
         let sql = format!(
             "SELECT (\
@@ -978,13 +950,15 @@ impl LiveSoakRunner<'_> {
                 COALESCE((SELECT COUNT(*) FROM public.strategy_sessions WHERE session_id = 'live_production' AND updated_at >= NOW() - INTERVAL '{window_secs} seconds'), 0)\
             )::text;"
         );
-        pg.exec_sql(&sql)
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .unwrap_or(0)
+        let raw = pg.exec_sql(&sql).context(
+            "[RUNTIME_SOAK_DB_DRIFT_QUERY_FAIL] Failed querying :5442 for session_id drift",
+        )?;
+        raw.trim().parse::<usize>().with_context(|| {
+            format!("[RUNTIME_SOAK_DB_DRIFT_PARSE_FAIL] Unexpected drift count `{raw}`")
+        })
     }
 
-    fn cleanup_soak_rows(&self, session_id: &str) -> usize {
+    fn cleanup_soak_rows(&self, session_id: &str) -> Result<usize> {
         let pg = PgExecutor::new(self.pg_cfg.clone());
         let esc = session_id.replace('\'', "''");
         let sql = format!(
@@ -992,10 +966,12 @@ impl LiveSoakRunner<'_> {
                   d2 AS (DELETE FROM public.strategy_sessions WHERE session_id = '{esc}' RETURNING 1) \
              SELECT ((SELECT COUNT(*) FROM d1) + (SELECT COUNT(*) FROM d2))::text;"
         );
-        pg.exec_sql(&sql)
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .unwrap_or(0)
+        let raw = pg
+            .exec_sql(&sql)
+            .context("[RUNTIME_SOAK_CLEANUP_FAIL] Failed cleaning temporary soak rows on :5442")?;
+        raw.trim().parse::<usize>().with_context(|| {
+            format!("[RUNTIME_SOAK_CLEANUP_PARSE_FAIL] Unexpected cleaned row count `{raw}`")
+        })
     }
 }
 
@@ -1080,9 +1056,10 @@ impl SoakRunner for LiveSoakRunner<'_> {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let db_container_logs = self.capture_container_logs(since_epoch);
-        let live_production_drift_rows = self.query_live_production_drift(cfg.duration_secs + 10);
-        let cleaned_rows = self.cleanup_soak_rows(&cfg.session_id);
+        let db_container_logs = self.capture_container_logs(since_epoch)?;
+        let live_production_drift_rows =
+            self.query_live_production_drift(cfg.duration_secs + 10)?;
+        let cleaned_rows = self.cleanup_soak_rows(&cfg.session_id)?;
 
         Ok(SoakExecutionCapture {
             health_status,
@@ -1557,16 +1534,64 @@ mod tests {
         // Gate history + C3 rounds persistence & rubric evaluation
         record_gate_history_event(&tmp, "WT-57", "mutation_gate", false, "kill rate 70%")
             .expect("record mutation fail");
-        record_gate_history_event(&tmp, "WT-57", "soak_gate", true, "soak pass")
-            .expect("record soak pass");
+        record_gate_history_event(&tmp, "WT-57", "soak_gate", false, "soak drift")
+            .expect("record soak fail");
+        record_gate_history_event(&tmp, "WT-57", "layer2_4_blocked", false, "layer 3 fail")
+            .expect("record layer2_4 fail");
         fs::write(
             tmp.join(".harness").join("c3_rounds_wt57.jsonl"),
             "{\"round\":1,\"verdict\":\"REJECTED_P0_P1\"}\n{\"round\":2,\"verdict\":\"APPROVED\"}\n",
         )
         .expect("write c3 rounds");
-        // 100 - 15 (1 C3 reject) - 20 (mutation fail) = 65
-        assert_eq!(evaluate_worktree_real_rubric(&tmp, "WT-57", true, None), 65);
+        // 100 - 15 (1 C3 reject) - 20 (mutation) - 25 (soak) - 10 (layer2_4) = 30
+        assert_eq!(evaluate_worktree_real_rubric(&tmp, "WT-57", true, None), 30);
         assert_eq!(evaluate_worktree_real_rubric(&tmp, "WT-57", false, None), 0);
+
+        // Findings override with unwaived + waived Degraded
+        let findings = vec![
+            AuditFinding {
+                severity: FindingSeverity::Degraded,
+                rule_id: "WATCHDOG_DEGRADED".to_string(),
+                location: "watchdog".to_string(),
+                message: "unbound".to_string(),
+                waiver_ticket: None,
+            },
+            AuditFinding {
+                severity: FindingSeverity::Degraded,
+                rule_id: "WAIVED_ITEM".to_string(),
+                location: "docs".to_string(),
+                message: "waived".to_string(),
+                waiver_ticket: Some("WT-58".to_string()),
+            },
+        ];
+        // 30 - 5 (1 unwaived degraded) = 25
+        assert_eq!(
+            evaluate_worktree_real_rubric(&tmp, "WT-57", true, Some(&findings)),
+            25
+        );
+
+        // Main-root fallback conversation ID & FileOnly debt inventory / known_debt noop
+        let sub_wt = tmp.join("sub_wt");
+        fs::create_dir_all(&sub_wt).expect("mkdir sub_wt");
+        assert_eq!(
+            resolve_conversation_id_from_files(&sub_wt, &tmp).as_deref(),
+            Some("conv-from-session-999")
+        );
+        assert!(crate::learning_release::find_session_transcript("../escape").is_none());
+        assert!(crate::learning_release::find_session_transcript("cli-direct").is_none());
+        assert!(crate::learning_release::find_session_transcript("").is_none());
+
+        // 6-column lesson scorecard parser rejects corrupted HIGH title/summary
+        let corrupt_row =
+            "| **`HL-001`** | `HARNESS_OS` | `HIGH` | `HIGH` | `HIGH` | Nguyên nhân: rule `x.rs` |";
+        let corrupt_scored = crate::learning_release::score_single_lesson_row(corrupt_row, 0)
+            .expect("6-col corrupt row parses");
+        assert_eq!(corrupt_scored.root_cause_score, 0);
+        let clean_row = "| **`HL-001`** | `HARNESS_OS` | `HIGH` | Clean Title | Nguyên nhân: lỗi đặt file `arch.rs` sai vị trí vượt quy định | Luôn đặt mã nguồn đúng repo `D:\\harness-flow` |";
+        let clean_scored = crate::learning_release::score_single_lesson_row(clean_row, 0)
+            .expect("6-col clean row parses");
+        assert_eq!(clean_scored.root_cause_score, 25);
+        assert_eq!(clean_scored.actionable_guard_score, 25);
 
         fs::remove_dir_all(&tmp).expect("cleanup temp dir");
     }

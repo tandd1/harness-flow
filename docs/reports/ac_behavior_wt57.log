@@ -1,0 +1,165 @@
+AC_ID: AC-BEHAVIOR-WT57
+COMMAND: cargo test --workspace
+EXIT_CODE: 0
+--- STDOUT ---
+
+running 102 tests
+test config::tests::test_detect_project_id_distinguishes_harness_and_nautilus ... ok
+test c3_evaluator::tests::test_wt55_extract_c3_json_from_cli_envelopes_and_fenced_blocks ... ok
+test config::tests::test_wt48_normalize_path_key_strips_windows_verbatim_prefix ... ok
+test config::tests::test_wt49_config_project_slug_vault_root_and_observability_port ... ok
+test doct_scanner::tests::test_allowed_root_dirs_includes_cloud_harness_and_codegraph ... ok
+test doct_scanner::tests::test_direction_a_compact_inventory_under_budget ... ok
+test doct_scanner::tests::test_extract_markdown_links_in_line_balanced ... ok
+test doct_scanner::tests::test_extract_pub_symbol_variants ... ok
+test doct_scanner::tests::test_living_atlas_and_dossiers_file_size_limits ... ok
+test config::tests::test_config_validate_fails_closed_on_invalid_backend_and_zero_port ... ok
+test config::tests::test_runtime_config_backend_and_repo_context ... ok
+test doct_scanner::tests::test_master_atlas_and_dossiers_budget ... ok
+test archify_html_compiler::tests::test_archify_delta_and_html_compiler ... ok
+test doct_scanner::tests::test_wt35_self_audit_placement_and_context_budget ... ok
+test doct_scanner::tests::test_run_doct_sync_and_verify_outcome_metrics ... ok
+test doct_scanner::tests::test_wt38_verify_readonly_report_persistence_and_link_flags ... ok
+test domain::tests::test_domain_lifecycle_state_and_proof_invariants ... ok
+test doct_scanner::tests::test_wt38_sanitize_doct_table_cell_across_inventory_and_parity ... ok
+test doct_scanner::tests::test_worktree_link_normalization_in_verify_and_heal ... ok
+test learning_release::tests::test_build_release_binary_rejects_non_harness_flow_origin ... ok
+test learning_release::tests::test_escalation_inbox_append_count_and_resolve ... ok
+test learning_release::tests::test_learning_loop_scorecard_rubric_evaluation ... ok
+test learning_release::tests::test_lf_sync_idempotence ... ok
+test doct_scanner::tests::test_wt38_bare_worktree_link_and_simultaneous_anchor_heal ... ok
+test learning_release::tests::test_runtime_registry_and_manifest_serialization ... ok
+test learning_release::tests::test_wt47_gate3_release_metadata_allowlist_and_merge_seal_verifier ... ok
+test learning_release::tests::test_sync_lessons_and_handover_file_only_offline ... ok
+test learning_release::tests::test_wt52_compute_harness_source_fnv1a64_detects_non_main_module_edits ... ok
+test learning_release::tests::test_wt52_parse_cargo_artifact_executable_resolves_custom_target_dir ... ok
+test learning_release::tests::test_wt48_additive_ledger_sync_uses_harness_ledger_and_never_clobbers_main ... ok
+test lifecycle::tests::test_lifecycle_prefix_matching_and_metrics_extraction ... ok
+Initialized empty Git repository in C:/Users/daodu/AppData/Local/Temp/nrh_wt54_stop_gate_1797418702718401700/.git/
+[master (root-commit) ef7d9b6] init
+ 1 file changed, 1 insertion(+)
+ create mode 100644 crates/demo/src/lib.rs
+test c3_evaluator::tests::test_wt55_legacy_v1_readonly_closed_vs_active_wt_fail_closed ... ok
+test lifecycle::tests::test_wt54_ac03_ears_ambiguity_zero_lock_blocks_unresolved_markers ... ok
+test mutation_freeze_gate::tests::test_mutation_and_freeze_gate_core_invariants ... ok
+test git_worktree::tests::test_verify_reviewer_head_binding_rejects_amended_diverged_commit ... ok
+test c3_evaluator::tests::test_wt55_negative_main_root_fallback_rubric_verdict_session_and_bundle_budget ... ok
+test pg_store::tests::test_wt48_jsonb_key_removal_valid_ledger_export_and_corrupt_defect_fail_closed ... ok
+test quality_audit::tests::test_audit_execution_contract_ac_verification ... ok
+test pg_store::tests::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence ... ok
+test quality_audit::tests::test_execution_contract_terminal_states ... ok
+test quality_audit::tests::test_no_contract_fallback_and_boilerplate_or_bugfix_blocks ... ok
+test quality_audit::tests::test_opentelemetry_genai_span_attributes ... ok
+test quality_audit::tests::test_auto_defect_registry_records_pending_and_resolves_on_reverify ... ok
+test quality_audit::tests::test_quality_audit_five_layers_execution ... ok
+test quality_audit::tests::test_ratcheted_legacy_degraded_waiver_prevents_unverified_escalation ... ok
+test pg_store::tests::test_pg_store_stale_proof_projects_false_when_head_tree_moves ... ok
+test quality_audit::tests::test_settled_state_card_byte_limit ... ok
+test quality_audit::tests::test_strip_rust_string_literals_line_ignores_string_contents_preserves_calls ... ok
+test c3_evaluator::tests::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants ... ok
+test quality_audit::tests::test_watchdog_token_metrics_and_tail_reader ... ok
+test quality_audit::tests::test_wt48_allowed_path_boundary_rejects_sibling_prefix_collision ... ok
+test git_worktree::tests::test_git_worktree_guards_and_merge_resolution ... ok
+test runtime_gates::tests::test_behavioral_canary_sql_builder_enforces_readonly_and_rollback ... ok
+test runtime_gates::tests::test_bounded_sql_guard_and_rust_ddl_table_scanner ... ok
+test lifecycle::tests::test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop ... ok
+test quality_audit::tests::test_wt54_ac04_real_behavioral_ac_runner_and_worktree_binding_and_empty_allowed ... ok
+test runtime_gates::tests::test_dbtest_and_cicd_receipt_proof_roundtrip ... ok
+test runtime_gates::tests::test_extract_rust_sql_table_references_ignores_floats_filenames_and_prose ... ok
+test runtime_gates::tests::test_runtime_probe_unavailable_maps_to_unverified_not_pass ... ok
+test runtime_gates::tests::test_strip_rust_string_literals_line_ignores_string_contents_preserves_calls ... ok
+test runtime_gates::tests::test_wt33_cicd_status_passed_and_zero_hardcoded_pgpassword ... ok
+test semantic_gates::tests::test_semantic_gates_core_invariants ... ok
+test quality_audit::tests::test_trace_audit_and_candidate_diff_halt_gates ... ok
+test semantic_gates::tests::test_wt47_release_and_git_modules_classified_high_risk ... ok
+test c3_evaluator::tests::test_wt55_pre_tool_guard_root_contract_and_c3_harness_tamper_locks ... ok
+test semantic_gates::tests::test_wt56_syn_ast_semantic_scanners_all_six_rules ... ok
+test telemetry_soak_gate::tests::test_lesson_validation_known_debt_budget_and_conversation_resolution ... ok
+test telemetry_soak_gate::tests::test_soak_role_bounds_http_and_log_scanner_branches ... ok
+test telemetry_soak_gate::tests::test_wt57_soak_rubric_budget_and_watchdog_invariants ... ok
+test semantic_gates::tests::test_wt43_cfg_test_deletions_ignored_and_unbounded_query_skips_prose ... ok
+test universal_gates::tests::test_clippy_json_dead_code_diff_and_unwired_symbol ... ok
+test universal_gates::tests::test_execution_binding_verifier_pure_rust ... ok
+test quality_audit::tests::test_reviewer_attestation_gate_maker_checker_and_head_binding ... ok
+test universal_gates::tests::test_midfile_cfg_test_helper_does_not_hide_production_code_below ... ok
+test universal_gates::tests::test_multi_binary_impact_matrix_blocks_missing_binary_and_passes_complete ... ok
+test universal_gates::tests::test_branch_base_diff_catches_committed_changes_after_git_commit ... ok
+test universal_gates::tests::test_serialized_test_execution_manifest_opt_in ... ok
+test universal_gates::tests::test_system_artifact_exemptions_fail_closed ... ok
+test universal_gates::tests::test_universal_gates_end_to_end_fail_closed ... ok
+test universal_gates::tests::test_universal_invariant_manifest_generic_rules ... ok
+test universal_gates::tests::test_nrh_1_4_10_blast_radius_guard_impact_analysis_gate ... ok
+test lifecycle::tests::test_wt54_ac02_native_hooks_schema_and_powershell_guards ... ok
+test universal_gates::tests::test_zero_python_subprocess_in_rust_harness ... ok
+test vault_crypto::tests::test_owner_ed25519_sign_and_verify_valid ... ok
+test vault_crypto::tests::test_owner_ed25519_tampered_payload_rejected ... ok
+test vault_crypto::tests::test_owner_ed25519_wrong_key_rejected ... ok
+test vault_crypto::tests::test_owner_public_key_pin_mismatch_fails_closed ... ok
+test vault_crypto::tests::test_owner_vault_chacha20_pin_extraction ... ok
+test vault_crypto::tests::test_vault_encrypt_decrypt_roundtrip ... ok
+test vault_crypto::tests::test_vault_mask_secret_hint ... ok
+test vault_crypto::tests::test_vault_nonce_derivation_determinism ... ok
+test vault_crypto::tests::test_wt49_atomic_vault_migrate_v1_to_v2_and_idempotency ... ok
+test vault_crypto::tests::test_wt49_hmac_hkdf_and_v2_encrypt_then_mac_fail_closed ... ok
+test universal_gates::tests::test_word_boundary_unwired_symbol_and_graph_freshness ... ok
+test vault_crypto::tests::test_wt53_opt_in_legacy_v1_ct_tag_migration_keeps_runtime_reads_fail_closed ... ok
+test vault_crypto::tests::test_wt55_c3_attestation_hmac_sign_verify_and_tamper_fail_closed ... ok
+test runtime_gates::tests::test_cicd_verification_rejects_partial_workflow_jobs_symmetrically ... ok
+test quality_audit::tests::test_quality_audit_blocks_committed_failing_test_and_stale_self_evidence ... ok
+test semantic_gates::tests::test_wt56_c3_p1_regressions_diff_scoped_safety_and_zero_self_block ... ok
+Initialized empty Git repository in C:/Users/daodu/AppData/Local/Temp/nrh_wt54_ug_1797418712982018600/.git/
+test universal_gates::tests::test_local_rust_verification_suite_enforces_rustfmt_when_configured ... ok
+[master (root-commit) 2f16dcf] init
+ 3 files changed, 14 insertions(+)
+ create mode 100644 Cargo.lock
+ create mode 100644 Cargo.toml
+ create mode 100644 src/lib.rs
+test universal_gates::tests::test_wt54_ac04_empty_allowed_paths_blocked_and_nested_rustfmt_executed ... ok
+test runtime_gates::tests::test_cicd_verification_bugs_fixed_and_tree_bound_proof ... ok
+
+test result: ok. 102 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.40s
+
+
+running 1 test
+test tests::test_thin_cli_shell_doct_and_cicd_parity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 15 tests
+test test_e2e_complete_seal_unsigned_fails_closed_before_ci ... ok
+test test_e2e_t2_dirty_tree_and_main_head_rejection ... ok
+test test_t7_structural_anti_debt_line_ceilings_and_workspace_lints ... ok
+test test_e2e_wt55_forged_c3_v2_hmac_blocked_on_close_prepare ... ok
+test test_e2e_t5_cicd_fail_closed_and_complete_seal_doct_links ... ok
+test test_wt41_r2_pre_sign_tree_drift_and_pg_jsonb_roundtrip ... ok
+test test_e2e_t6_single_authority_zero_shadow_and_reconcile_main ... ok
+test test_wt41_r7_sql_views_catalogs_and_bidirectional_coverage ... ok
+test test_e2e_wt56_freeze_tests_red_to_green_and_tamper_blocked ... ok
+test test_wt41_r9_rule_graduation_and_rules_entropy ... ok
+test test_e2e_t3_close_prepare_and_pipeline_pass1_parity ... ok
+test test_wt41_r4_worktree_graphify_freshness_modes ... ok
+test test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper ... ok
+test test_wt47_gate3_release_and_merge_seal_provenance_fail_closed ... ok
+test test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.37s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+--- STDERR ---
+   Compiling nautilus-rust-harness v1.3.0 (D:\harness-flow\.worktrees\wt57-runtime-soak-real-rubric-and-rule-slimming\crates\nautilus-rust-harness)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.01s
+     Running unittests src\lib.rs (C:\Users\daodu\AppData\Local\Temp\harness-flow-target\debug\deps\nautilus_rust_harness-f46594619cab5dd1.exe)
+warning: in the working copy of 'crates/demo/src/lib.rs', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Cargo.lock', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'Cargo.toml', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib.rs', LF will be replaced by CRLF the next time Git touches it
+     Running unittests src\main.rs (C:\Users\daodu\AppData\Local\Temp\harness-flow-target\debug\deps\nautilus_rust_harness-b7d3cea1450288b8.exe)
+     Running tests\lifecycle_e2e_test.rs (C:\Users\daodu\AppData\Local\Temp\harness-flow-target\debug\deps\lifecycle_e2e_test-2e9446e8e7cfd0da.exe)
+   Doc-tests nautilus_rust_harness
+
