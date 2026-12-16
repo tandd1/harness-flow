@@ -1,0 +1,11 @@
+{
+    "reviewer_model":  "pro",
+    "maker_role":  "ANTIGRAVITY_MAKER",
+    "verdict":  "APPROVED",
+    "findings_summary":  "C3 Round 2 PASS 0 P0/P1; 115/115 nextest; CI 3/3 GREEN",
+    "receipt_type":  "REVIEWER_ATTESTATION_RECEIPT",
+    "attested_at":  "2026-12-16T04:30:28Z",
+    "wt_id":  "WT-56",
+    "reviewer_role":  "C3_ARBITER",
+    "reviewed_head_sha":  "26fbbf9cb72cc75bb5ffb2f791d7bacb154f3653"
+}
