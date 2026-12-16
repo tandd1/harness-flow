@@ -470,8 +470,7 @@ pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64,
     Ok((h_avg, p_avg))
 }
 
-/// Resolves the exact `transcript.jsonl` bound to `conversation_id` inside Antigravity/Gemini brain folders (`WT-57` R4).
-/// Returns `None` if `conversation_id` is empty/invalid or no matching session transcript exists (never picks an unrelated global latest file).
+/// Resolves `transcript.jsonl` bound strictly to `conversation_id`.
 pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
     let cid = conversation_id.trim();
     if cid.is_empty() || cid.contains(':') || cid.eq_ignore_ascii_case("cli-direct") {
@@ -1904,9 +1903,9 @@ pub struct RulesEntropyReport {
     pub scanned_files: usize,
     /// Total byte size across scanned Always-On governance files.
     pub total_bytes: usize,
-    /// Estimated token count (`total_bytes.div_ceil(4)`).
+    /// Tokens (`div_ceil(4)`).
     pub estimated_tokens: usize,
-    /// True when `estimated_tokens > 4000` (hard bloat ceiling, `WT-57` R3).
+    /// True when `estimated_tokens > 4000`.
     pub blocked: bool,
     /// Repeated multi-word directive lines appearing across multiple Always-On files.
     pub duplicate_blocks: Vec<String>,
@@ -2047,8 +2046,7 @@ fn extract_defect_class_key(symptom: &str, root_cause: &str, sig_hash: &str) -> 
     }
 }
 
-/// Audits Always-On governance rules (`AGENTS.md` + `.agents/AGENTS.md` + `.agents/rules/*.md`)
-/// using the single SSOT `compute_always_on_budget_tokens` formula (`WT-57` R3).
+/// Audits Always-On rules via `compute_always_on_budget_tokens`.
 pub fn audit_always_on_rules_entropy(repo_root: &Path) -> Result<RulesEntropyReport> {
     let budget = crate::telemetry_soak_gate::compute_always_on_budget_tokens(repo_root)?;
     let mut line_owners: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =

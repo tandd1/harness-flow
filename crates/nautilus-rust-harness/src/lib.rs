@@ -33,7 +33,7 @@ pub mod quality_audit;
 pub mod runtime_gates;
 /// Semantic anti-regression scanners, brace-depth cfg(test) tracking, SSOT uniqueness, and surviving sibling literal detection.
 pub mod semantic_gates;
-/// Bounded staging E2E runtime soak gate, real rubric/tech-debt telemetry, SSOT Always-On rule budget, and session transcript resolution.
+/// Real rubric/tech-debt telemetry, Always-On budget SSOT & session binding.
 pub mod telemetry_soak_gate;
 /// Domain-agnostic universal engineering quality gates and local Rust verification suite.
 pub mod universal_gates;

@@ -1007,8 +1007,7 @@ pub fn build_sync_session_handover_sql(
     )
 }
 
-/// Builds an idempotent SQL upsert (`UPDATE` + `INSERT WHERE NOT EXISTS`) into `harness.defect_registry`
-/// scoped by `(project_id, wt_id, failure_signature_hash)` with `detected_stage` & `root_cause_bucket` (`WT-57` R2).
+/// Builds idempotent SQL upsert into `harness.defect_registry`.
 pub fn build_sync_defect_registry_sql(project_id: &str, defect: &DefectRegistryEntry) -> String {
     let esc = |s: &str| s.replace('\'', "''");
     let summary = format!(
