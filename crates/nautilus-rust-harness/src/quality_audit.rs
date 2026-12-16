@@ -2044,20 +2044,10 @@ pub fn execute_quality_audit_detailed(
             }
             let pre_mut_len = findings.len();
             crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, &mut findings)?;
-            let mut_blocked = findings[pre_mut_len..].iter().any(|f| {
-                f.severity == universal_gates::FindingSeverity::Blocked
-                    && f.rule_id.to_ascii_uppercase().contains("MUTATION")
-            });
-            if let Err(err) = crate::telemetry_soak_gate::record_gate_history_event(
+            if let Err(err) = crate::telemetry_soak_gate::record_mutation_gate_outcome(
                 repo_root,
                 wt_id,
-                "mutation_gate",
-                !mut_blocked,
-                if mut_blocked {
-                    "mutation gate blocked"
-                } else {
-                    "mutation gate passed"
-                },
+                &findings[pre_mut_len..],
             ) {
                 findings.push(make_finding(
                     universal_gates::FindingSeverity::Blocked,
@@ -2244,20 +2234,8 @@ pub fn execute_quality_audit_detailed(
 
     // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
     println!("\n[Layer 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
-    let non_mut_soak_blocked = findings.iter().any(|f| {
-        let rid = f.rule_id.to_ascii_uppercase();
-        f.severity == universal_gates::FindingSeverity::Blocked
-            && !rid.contains("MUTATION")
-            && !rid.contains("SOAK")
-    });
-    if non_mut_soak_blocked
-        && let Err(err) = crate::telemetry_soak_gate::record_gate_history_event(
-            repo_root,
-            wt_id,
-            "layer2_4_blocked",
-            false,
-            "quality_audit reported Layer 2..4 BLOCKED findings",
-        )
+    if let Err(err) =
+        crate::telemetry_soak_gate::record_layer2_4_blocked_if_any(repo_root, wt_id, &findings)
     {
         findings.push(make_finding(
             universal_gates::FindingSeverity::Blocked,

@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 459,
+  "elapsed_ms": 434,
   "rust_files_scanned": 18,
-  "public_symbols_indexed": 395,
+  "public_symbols_indexed": 397,
   "config_files_count": 1,
   "sql_files_count": 6,
   "markdown_links_verified": 239,
@@ -2110,8 +2110,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3287,
-      "executable_code_lines": 2948,
+      "total_lines": 3265,
+      "executable_code_lines": 2926,
       "safety_guard_count": 59,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
@@ -2335,7 +2335,7 @@
         {
           "kind": "fn",
           "name": "matches_allowed_path_boundary",
-          "line": 2432,
+          "line": 2410,
           "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
           "is_associated_item": false
         }
@@ -2660,12 +2660,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 685,
-      "executable_code_lines": 616,
-      "safety_guard_count": 17,
+      "total_lines": 766,
+      "executable_code_lines": 692,
+      "safety_guard_count": 19,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 46,
+      "test_assertion_count": 68,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2730,57 +2730,71 @@
         },
         {
           "kind": "fn",
+          "name": "record_mutation_gate_outcome",
+          "line": 162,
+          "doc_summary": "Records mutation-gate outcome (`passed = !blocked`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "record_layer2_4_blocked_if_any",
+          "line": 173,
+          "doc_summary": "Records `layer2_4_blocked` if any non-mutation/non-soak `Blocked` finding exists.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "evaluate_worktree_real_rubric",
-          "line": 249,
+          "line": 272,
           "doc_summary": "Evaluates real `rubric_score`; fails closed to `0` on missing/corrupt findings or history.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trace_lesson_candidate",
-          "line": 262,
+          "line": 285,
           "doc_summary": "Validates a `TRACE` `## [LESSON_CANDIDATES]` bullet fail-closed before persistence.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_lesson_title_and_summary",
-          "line": 271,
+          "line": 294,
           "doc_summary": "Fail-closed validator rejecting severity literals or blank lesson fields.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_defect_stage_and_bucket",
-          "line": 289,
+          "line": 312,
           "doc_summary": "Classifies `DefectRegistryEntry` into `(detected_stage, root_cause_bucket)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_known_tech_debt_sql",
-          "line": 328,
+          "line": 351,
           "doc_summary": "Builds an idempotent SQL upsert into `harness.known_tech_debt`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_debt_inventory_command",
-          "line": 378,
+          "line": 401,
           "doc_summary": "Executes `--debt-inventory` fail-closed on PG errors (`FileOnly` uses offline notice).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_active_conversation_id",
-          "line": 428,
+          "line": 451,
           "doc_summary": "Resolves active session `conversationId`: env -> wt -> contract -> main.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_c3_known_debt_candidates",
-          "line": 445,
+          "line": 468,
           "doc_summary": "Persists `known_debt_candidates` from a C3 receipt into `harness.known_tech_debt`.",
           "is_associated_item": false
         }

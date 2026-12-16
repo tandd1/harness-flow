@@ -158,6 +158,29 @@ pub fn record_gate_history_event(r: &Path, w: &str, g: &str, ok: bool, d: &str) 
     Ok(())
 }
 
+/// Records mutation-gate outcome (`passed = !blocked`).
+pub fn record_mutation_gate_outcome(r: &Path, w: &str, fs_: &[AuditFinding]) -> Result<bool> {
+    let blk = fs_.iter().any(|f| {
+        f.severity == FindingSeverity::Blocked
+            && f.rule_id.to_ascii_uppercase().contains("MUTATION")
+    });
+    let msg = if blk { "mut blocked" } else { "mut passed" };
+    record_gate_history_event(r, w, "mutation_gate", !blk, msg)?;
+    Ok(blk)
+}
+
+/// Records `layer2_4_blocked` if any non-mutation/non-soak `Blocked` finding exists.
+pub fn record_layer2_4_blocked_if_any(r: &Path, w: &str, fs_: &[AuditFinding]) -> Result<bool> {
+    let blk = fs_.iter().any(|f| {
+        let id = f.rule_id.to_ascii_uppercase();
+        f.severity == FindingSeverity::Blocked && !id.contains("MUTATION") && !id.contains("SOAK")
+    });
+    if blk {
+        record_gate_history_event(r, w, "layer2_4_blocked", false, "l2_4 blocked")?;
+    }
+    Ok(blk)
+}
+
 fn read_opt(p: &Path) -> Result<Option<String>> {
     match fs::read_to_string(p) {
         Ok(s) => Ok(Some(s)),
@@ -473,6 +496,8 @@ pub fn persist_c3_known_debt_candidates(
 mod tests {
     use super::*;
     use crate::config::{PgConnectionConfig, RepoContext};
+    use crate::{learning_release as lr, lifecycle as lc, pg_store as ps};
+    use FindingSeverity as F;
 
     fn mk(s: &str, st: Option<&str>, bk: Option<&str>) -> DefectRegistryEntry {
         DefectRegistryEntry {
@@ -488,24 +513,44 @@ mod tests {
         }
     }
 
+    fn af(s: F, id: &str) -> [AuditFinding; 1] {
+        [AuditFinding {
+            severity: s,
+            rule_id: id.into(),
+            location: "x".into(),
+            message: "m".into(),
+            waiver_ticket: None,
+        }]
+    }
+
     #[test]
     fn test_wt57_rubric_budget_and_watchdog_invariants() {
-        use crate::learning_release as lr;
         assert_eq!(ALWAYS_ON_HARD_TOKEN_CEILING, 4000);
         assert_eq!(ALWAYS_ON_TARGET_TOKEN_BUDGET, 3500);
         let s = sync_known_tech_debt_sql;
         let q1 = s("bad", "", "", "KNOWN_DEBT", "O'B", "");
-        for k in [
+        let ks = [
             "'harness-flow'",
             "'repo-wide'",
             "'TECH_DEBT'",
             "'P2'",
             "'O''B'",
-        ] {
+        ];
+        for k in ks {
             assert!(q1.contains(k));
         }
         assert!(s("shared", "f", "C", "P0", " ", "W").contains("'Unspecified debt'"));
         assert!(s("nautilus-rust-v2", "a", "D", "CRITICAL", "F", "W").contains("'P0'"));
+        let ps_ = [
+            ("nautilus-rust-v2", "P1"),
+            ("shared", "HIGH"),
+            ("harness-flow", "MEDIUM"),
+            ("harness-flow", "LOW"),
+        ];
+        for (p, sv) in ps_ {
+            let q = s(p, "f", "C", sv, "d", "W");
+            assert!(q.contains(&format!("'{p}'")) && q.contains(&format!("'{sv}'")));
+        }
         assert!(s("harness-flow", "a", "D", "HIGH", "F", "W").contains("ON CONFLICT"));
 
         let c0 = |x| classify_defect_stage_and_bucket(&mk(x, None, None));
@@ -517,8 +562,8 @@ mod tests {
         assert_eq!(c0("soak synthetic"), ("RUNTIME_SOAK", "SYNTHETIC_FALLBACK"));
         assert_eq!(c0("c3 hardcoded"), ("C3_ARBITER", "HARDCODED_CONST"));
         assert_eq!(c1("ssot drift", "X", "X"), ("LOCAL_AUDIT", "SSOT_DRIFT"));
-        let e1 = c1("x", "POST_SEAL_ESCAPE", "FAIL_OPEN");
-        assert_eq!(e1, ("POST_SEAL_ESCAPE", "FAIL_OPEN"));
+        let pe = ("POST_SEAL_ESCAPE", "FAIL_OPEN");
+        assert_eq!(c1("x", pe.0, pe.1), pe);
 
         let rb = |v, c3, mf, sf, o, dg| {
             compute_real_rubric_score(&RealRubricMetrics {
@@ -537,19 +582,21 @@ mod tests {
         assert_eq!(rb(true, 4, true, true, 4, 4), 0);
 
         let vld = validate_lesson_title_and_summary;
+        let vt = validate_trace_lesson_candidate;
         for b in ["HIGH", "`HIGH`", "**MEDIUM**", "low", "CRITICAL", " "] {
             assert!(vld(b, "Ok").is_err() && vld("Ok", b).is_err());
         }
         assert!(vld("Title", "Summary").is_ok());
-        for bad_l in [
+        let bls = [
             "**`HL-9`**: **HIGH**: HIGH",
             "**`HL-9`**: HIGH:",
             "**`HL-9`**: : HIGH",
             "**`HL-9`**: Title:",
-        ] {
-            assert!(validate_trace_lesson_candidate(bad_l).is_err());
+        ];
+        for bl in bls {
+            assert!(vt(bl).is_err());
         }
-        assert!(validate_trace_lesson_candidate("**Rule (`L-1`)**: Guard DB.").is_ok());
+        assert!(vt("**Rule (`L-1`)**: Guard DB.").is_ok());
         let inv = format_debt_inventory("harness-flow", &["d".into()], &["t".into()]);
         assert!(inv.contains("1. [IN-WT DEFECTS]") && inv.contains("2. [KNOWN REPO"));
 
@@ -558,77 +605,86 @@ mod tests {
             .map_or(1, |d| d.as_nanos());
         let tmp = std::env::temp_dir().join(format!("nrh_wt57_t_{ns}"));
         let wr = |rel: &str, c: &str| fs::write(tmp.join(rel), c).unwrap();
+        let cab = compute_always_on_budget_tokens;
         fs::create_dir_all(tmp.join(".agents")).unwrap();
         wr(".agents/rules", "not-a-dir");
-        assert!(compute_always_on_budget_tokens(&tmp).is_err());
+        assert!(cab(&tmp).is_err());
         fs::remove_file(tmp.join(".agents/rules")).unwrap();
         fs::create_dir_all(tmp.join(".agents/rules")).unwrap();
         wr("AGENTS.md", "12345678");
         wr(".agents/AGENTS.md", "1234");
         wr(".agents/rules/r1.md", "12345");
-        let b = compute_always_on_budget_tokens(&tmp).unwrap();
+        wr(".agents/rules/skip.txt", "1234567890");
+        let b = cab(&tmp).unwrap();
         assert_eq!((b.files.len(), b.total_bytes, b.total_tokens), (3, 17, 5));
+        let bdir = tmp.join("b4k");
+        fs::create_dir_all(&bdir).unwrap();
+        fs::write(bdir.join("AGENTS.md"), "a".repeat(16000)).unwrap();
+        assert!(!lr::audit_always_on_rules_entropy(&bdir).unwrap().blocked);
+        fs::write(bdir.join("AGENTS.md"), "a".repeat(16008)).unwrap();
+        assert!(lr::audit_always_on_rules_entropy(&bdir).unwrap().blocked);
 
         let ev = |v, f| evaluate_worktree_real_rubric(&tmp, "WT-57", v, f);
-        let mkf = |sev| {
-            [AuditFinding {
-                severity: sev,
-                rule_id: "X".into(),
-                location: "x".into(),
-                message: "m".into(),
-                waiver_ticket: None,
-            }]
-        };
-        let blk = mkf(FindingSeverity::Blocked);
-        let unv = mkf(FindingSeverity::Unverified);
+        let (rm, rl) = (record_mutation_gate_outcome, record_layer2_4_blocked_if_any);
+        let (blk, unv) = (af(F::Blocked, "X"), af(F::Unverified, "X"));
+        let (mblk, sblk) = (af(F::Blocked, "MUTATION_F"), af(F::Blocked, "SOAK_F"));
+        let mver = af(F::Verified, "MUTATION_OK");
         assert!(record_gate_history_event(&tmp, "WT-57", "mutation_gate", false, "x").is_err());
         assert_eq!(ev(true, Some(&blk)), 0);
-        assert!(
-            Command::new("git")
-                .current_dir(&tmp)
-                .arg("init")
-                .output()
-                .unwrap()
-                .status
-                .success()
+        let gi = Command::new("git")
+            .current_dir(&tmp)
+            .arg("init")
+            .output()
+            .unwrap();
+        assert!(gi.status.success());
+        let r0 = (
+            ev(true, Some(&blk)),
+            ev(true, Some(&mblk)),
+            ev(true, Some(&sblk)),
         );
-        assert_eq!(
-            (
-                ev(true, Some(&blk)),
-                ev(true, None),
-                ev(true, Some(&[])),
-                ev(true, Some(&unv))
-            ),
-            (90, 0, 0, 0)
-        );
+        let r1 = (ev(true, None), ev(true, Some(&[])), ev(true, Some(&unv)));
+        assert_eq!((r0, r1), ((90, 80, 75), (0, 0, 0)));
+        assert!(!rm(&tmp, "WT-57", &mver).unwrap());
+        assert!(!rm(&tmp, "WT-57", &blk).unwrap());
+        assert_eq!(ev(true, Some(&mver)), 100);
+        assert!(!rl(&tmp, "WT-57", &mblk).unwrap());
+        assert!(!rl(&tmp, "WT-57", &sblk).unwrap());
+        assert_eq!(ev(true, Some(&mver)), 100);
+        assert!(rm(&tmp, "WT-57", &mblk).unwrap());
+        assert!(rl(&tmp, "WT-57", &blk).unwrap());
+        assert_eq!(ev(true, Some(&mver)), 70);
+        let gh = tmp.join(".git/harness_state/gate_history_wt57.jsonl");
+        fs::remove_file(&gh).unwrap();
         fs::create_dir_all(tmp.join("docs/reports")).unwrap();
         fs::create_dir_all(tmp.join(".harness")).unwrap();
         let afp = "docs/reports/audit_findings_wt57.json";
-        for bj in [
+        let uv1 = r#"{"unverified_count":1,"findings":[{"severity":"VERIFIED","rule_id":"A","location":"W","message":"1","waiver_ticket":null}]}"#;
+        let bjs = [
             "{bad",
             "{}",
             r#"{"findings":"bad"}"#,
             r#"{"findings":[]}"#,
-            r#"{"unverified_count":1,"findings":[{"severity":"VERIFIED","rule_id":"A","location":"W","message":"1","waiver_ticket":null}]}"#,
-        ] {
+            uv1,
+        ];
+        for bj in bjs {
             wr(afp, bj);
             assert_eq!(ev(true, None), 0);
         }
-        wr(
-            afp,
-            r#"{"unverified_count":0,"findings":[{"severity":"DEGRADED","rule_id":"A","location":"W","message":"1","waiver_ticket":"W"}]}"#,
-        );
+        let okj = r#"{"unverified_count":0,"findings":[{"severity":"DEGRADED","rule_id":"A","location":"W","message":"1","waiver_ticket":"W"}]}"#;
+        wr(afp, okj);
         for g in ["mutation_gate", "soak_gate", "layer2_4_blocked"] {
             record_gate_history_event(&tmp, "WT-57", g, false, "x").unwrap();
         }
-        let gh = tmp.join(".git/harness_state/gate_history_wt57.jsonl");
         assert!(gh.is_file());
         let c3p = ".harness/c3_rounds_wt57.jsonl";
         wr(c3p, "{\"verdict\":\"REJECTED_P0_P1\"}\n");
         assert_eq!((ev(true, None), ev(false, None)), (25, 0));
         wr(c3p, "{bad\n");
         assert_eq!(ev(true, None), 0);
-        wr(c3p, "{\"verdict\":\"APPROVED\"}\n");
+        fs::remove_file(tmp.join(c3p)).unwrap();
+        fs::create_dir_all(tmp.join(c3p)).unwrap();
+        assert_eq!(ev(true, None), 0);
+        fs::remove_dir(tmp.join(c3p)).unwrap();
         fs::write(&gh, "{bad\n").unwrap();
         assert_eq!(ev(true, None), 0);
 
@@ -643,12 +699,37 @@ mod tests {
             state_backend: b,
             config_errors: vec![],
         };
-        assert!(
-            run_debt_inventory_command(&mkc(rp.clone(), pg.clone(), StateBackend::Postgres))
-                .is_err()
-        );
+        let (rdi, pc) = (run_debt_inventory_command, persist_c3_known_debt_candidates);
+        let pgc = mkc(rp.clone(), pg.clone(), StateBackend::Postgres);
+        assert!(rdi(&pgc).is_err());
         let fo = mkc(rp, pg, StateBackend::FileOnly);
-        assert!(run_debt_inventory_command(&fo).is_ok());
+        assert!(rdi(&fo).is_ok());
+        let st_fo = ps::StateStore::new(&fo);
+        let di = lc::try_handle_fast_cli_command(&fo, &st_fo, &["--debt-inventory".into()]);
+        assert!(di.unwrap());
+        let kd = AdversarialFinding {
+            severity: "P2".into(),
+            file_line: "a.rs:1".into(),
+            axis: "x".into(),
+            summary: "s".into(),
+            remediation: "r".into(),
+        };
+        assert_eq!(pc(&fo, &[]).unwrap(), 0);
+        assert_eq!(pc(&fo, std::slice::from_ref(&kd)).unwrap(), 0);
+        assert_eq!(pc(&pgc, &[]).unwrap(), 0);
+        assert!(pc(&pgc, &[kd]).is_err());
+        let d0 = mk("x", Some(pe.0), Some(pe.1));
+        let dsql = ps::build_sync_defect_registry_sql("harness-flow", &d0);
+        assert!(dsql.contains("UPDATE harness.defect_registry") && dsql.contains(pe.0));
+        let dc = ps::default_worktree_cards();
+        assert!(
+            dc.len() >= 2
+                && dc
+                    .iter()
+                    .all(|c| !c.wt_id.is_empty() && c.rubric_score == 0)
+        );
+        let disc = ps::discover_and_create_worktree_card(&tmp, "WT-57").unwrap();
+        assert!(disc.epoch.starts_with("epoch_") && disc.rubric_score == 0);
 
         let cid = |a: &Path| resolve_cid_from_files(a, &tmp);
         let sp = ".harness/session_verify_state.json";
@@ -662,23 +743,23 @@ mod tests {
         fs::create_dir_all(&sub).unwrap();
         assert_eq!(cid(&tmp).as_deref(), Some("conv-2"));
         assert_eq!(cid(&sub).as_deref(), Some("conv-2"));
+        if std::env::var_os("HARNESS_CONVERSATION_ID").is_none() {
+            let ac = resolve_active_conversation_id(&tmp, &tmp);
+            assert_eq!(ac.as_deref(), Some("conv-2"));
+        }
         for bc in ["", "cli-direct", "../x", "a/b", "C:evil", "."] {
             assert!(lr::find_session_transcript(bc).is_none());
         }
         let br = "| **`HL-001`** | `H` | `HIGH` | `HIGH` | `HIGH` | Nguyên nhân: `x.rs` |";
-        assert_eq!(
-            lr::score_single_lesson_row(br, 0).unwrap().root_cause_score,
-            0
-        );
+        let bl = lr::score_single_lesson_row(br, 0).unwrap();
+        assert_eq!(bl.root_cause_score, 0);
         let gr = "| **`HL-001`** | `H` | `HIGH` | Clean | Nguyên nhân: lỗi đặt file `a.rs` sai vị trí vượt quy định | Luôn đặt mã nguồn đúng repo `D:\\harness-flow` |";
         let gl = lr::score_single_lesson_row(gr, 0).unwrap();
         assert_eq!((gl.root_cause_score, gl.actionable_guard_score), (25, 25));
 
         fs::create_dir_all(tmp.join("docs/traces")).unwrap();
-        wr(
-            "docs/traces/TRACE_WT57.md",
-            "## [LESSON_CANDIDATES]\n- **`HL-999`**: **HIGH**: HIGH\n",
-        );
+        let tr = "## [LESSON_CANDIDATES]\n- **`HL-999`**: **HIGH**: HIGH\n";
+        wr("docs/traces/TRACE_WT57.md", tr);
         assert!(lr::sync_lessons_and_handover_from_trace(&fo, "WT-57", 1, 0, 0.0).is_err());
         fs::remove_dir_all(&tmp).unwrap();
     }
