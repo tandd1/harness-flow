@@ -1370,6 +1370,8 @@ pub fn sync_audit_defects_to_registry(
                 lesson_candidate: format!(
                     "Resolve `{rule_id}` (`{location}`) and document in `TRACE` before `--close-prepare`."
                 ),
+                detected_stage: None,
+                root_cause_bucket: None,
             });
             changed = true;
         }
@@ -2057,7 +2059,12 @@ pub fn execute_quality_audit_detailed(
                     "mutation gate passed"
                 },
             ) {
-                eprintln!("⚠️ [GATE_HISTORY_WARN] Unable to persist mutation gate history: {err}");
+                findings.push(make_finding(
+                    universal_gates::FindingSeverity::Blocked,
+                    "GATE_HISTORY_PERSIST_FAILED",
+                    ".git/harness_state/",
+                    format!("Failed persisting mutation gate history: {err}"),
+                ));
             }
         } else {
             findings.push(make_finding(
@@ -2240,7 +2247,12 @@ pub fn execute_quality_audit_detailed(
             "quality_audit reported Layer 2..4 BLOCKED findings",
         )
     {
-        eprintln!("⚠️ [GATE_HISTORY_WARN] Unable to persist layer2_4 history: {err}");
+        findings.push(make_finding(
+            universal_gates::FindingSeverity::Blocked,
+            "GATE_HISTORY_PERSIST_FAILED",
+            ".git/harness_state/",
+            format!("Failed persisting layer2_4 history: {err}"),
+        ));
     }
     let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
     let _synced_defects = sync_audit_defects_to_registry(

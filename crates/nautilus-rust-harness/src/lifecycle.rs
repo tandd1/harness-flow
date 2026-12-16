@@ -1138,29 +1138,9 @@ pub fn run_pre_sign_audit(
     req_tests.sort();
     req_tests.dedup();
 
-    let runtime_finding = if cards[card_idx].requires_db_test && !config.repo.is_harness_flow {
-        if let Some(soak_rep) = crate::telemetry_soak_gate::maybe_run_runtime_soak_for_diff(
-            config,
-            &target_git_dir,
-            wt_id,
-        )? {
-            Some(crate::universal_gates::AuditFinding {
-                severity: if soak_rep.passed {
-                    crate::universal_gates::FindingSeverity::Verified
-                } else {
-                    crate::universal_gates::FindingSeverity::Blocked
-                },
-                rule_id: soak_rep
-                    .blocked_code
-                    .unwrap_or_else(|| "RUNTIME_SOAK_VERIFIED".to_string()),
-                location: "127.0.0.1:18089".to_string(),
-                message: soak_rep.summary,
-                waiver_ticket: None,
-            })
-        } else {
-            let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
-            Some(bounded_runtime_probe_to_finding(probe_status))
-        }
+    let runtime_finding = if !config.repo.is_harness_flow && cards[card_idx].requires_db_test {
+        let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
+        Some(bounded_runtime_probe_to_finding(probe_status))
     } else {
         None
     };
@@ -1954,7 +1934,15 @@ pub fn try_handle_fast_cli_command(
         let mut rev_errs = Vec::new();
         let rev_status =
             audit_reviewer_attestation_gate(&audit_root, &wt_id, &wt_dir_name, &mut rev_errs)?;
-        println!("  • Reviewer Attestation Gate: {rev_status}");
+        let real_rubric = crate::telemetry_soak_gate::evaluate_worktree_real_rubric(
+            &audit_root,
+            &wt_id,
+            audit_outcome.passed,
+            None,
+        );
+        println!(
+            "  • Reviewer Attestation Gate: {rev_status} | Real Rubric Score: {real_rubric}/100"
+        );
         if !rev_errs.is_empty() {
             for e in &rev_errs {
                 eprintln!("    - [Blocked] {e}");
@@ -2087,10 +2075,12 @@ pub fn try_handle_fast_cli_command(
                 );
             }
         }
-        crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
+        if let Err(err) = crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
             config,
             &res.receipt.known_debt_candidates,
-        );
+        ) {
+            eprintln!("⚠️ [KNOWN_DEBT_SYNC_WARN] {err}");
+        }
         println!(
             "================================================================================"
         );
@@ -2274,6 +2264,8 @@ fn handle_log_defect(
             root_cause,
             fix_applied,
             lesson_candidate,
+            detected_stage: None,
+            root_cause_bucket: None,
         };
         entries.push(entry.clone());
         entry

@@ -1035,7 +1035,7 @@ pub fn build_sync_defect_registry_sql(project_id: &str, defect: &DefectRegistryE
     let sig_safe: String = defect.failure_signature_hash.chars().take(64).collect();
     let attempts = defect.attempt_count.max(1);
     format!(
-        "UPDATE harness.defect_registry SET attempt_count = GREATEST(attempt_count, {attempts}), failure_class = '{f_class}', last_error_summary = '{sum}', resolution_status = '{res_status}', detected_stage = '{detected_stage}', root_cause_bucket = '{root_cause_bucket}', updated_at = NOW() WHERE project_id = '{proj}' AND wt_id = '{wt}' AND failure_signature_hash = '{sig}'; \
+        "UPDATE harness.defect_registry SET attempt_count = GREATEST(attempt_count, {attempts}), failure_class = '{f_class}', last_error_summary = '{sum}', resolution_status = '{res_status}', detected_stage = CASE WHEN harness.defect_registry.detected_stage IN ('POST_SEAL_ESCAPE', 'LIVE_RUNTIME') THEN harness.defect_registry.detected_stage ELSE '{detected_stage}' END, root_cause_bucket = '{root_cause_bucket}', updated_at = NOW() WHERE project_id = '{proj}' AND wt_id = '{wt}' AND failure_signature_hash = '{sig}'; \
          INSERT INTO harness.defect_registry (project_id, wt_id, failure_signature_hash, attempt_count, failure_class, last_error_summary, resolution_status, detected_stage, root_cause_bucket) SELECT wc.project_id, wc.wt_id, '{sig}', {attempts}, '{f_class}', '{sum}', '{res_status}', '{detected_stage}', '{root_cause_bucket}' FROM harness.worktree_cards wc WHERE wc.project_id = '{proj}' AND wc.wt_id = '{wt}' AND NOT EXISTS (SELECT 1 FROM harness.defect_registry dr WHERE dr.project_id = wc.project_id AND dr.wt_id = wc.wt_id AND dr.failure_signature_hash = '{sig}');",
         sig = esc(&sig_safe),
         sum = esc(&summary),

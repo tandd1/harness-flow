@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 384,
+  "elapsed_ms": 519,
   "rust_files_scanned": 18,
-  "public_symbols_indexed": 398,
+  "public_symbols_indexed": 394,
   "config_files_count": 1,
   "sql_files_count": 6,
   "markdown_links_verified": 239,
@@ -790,8 +790,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/domain.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 623,
-      "executable_code_lines": 477,
+      "total_lines": 629,
+      "executable_code_lines": 481,
       "safety_guard_count": 16,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/domain.rs::test_domain_lifecycle_state_and_proof_invariants",
@@ -945,84 +945,84 @@
         {
           "kind": "struct",
           "name": "WorktreeHarnessCardState",
-          "line": 207,
+          "line": 213,
           "doc_summary": "Canonical definition of one Worktree Execution Card (`WT-0` .. `WT-N`) in the Harness Pipeline.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parsed_lifecycle_state",
-          "line": 279,
+          "line": 285,
           "doc_summary": "Parses `self.lifecycle_state` into a strongly-typed `LifecycleState`.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "is_dbtest_valid_for",
-          "line": 285,
+          "line": 291,
           "doc_summary": "Returns `true` iff DBTest is not required OR `dbtest_proof` matches `current_tree` (`L5_FAIL_CLOSED`).",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "is_pre_sign_valid_for",
-          "line": 295,
+          "line": 301,
           "doc_summary": "Returns `true` iff `pre_sign_tree_hash` matches `current_tree` byte-for-byte (`L5_FAIL_CLOSED`).",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "is_owner_signed_for",
-          "line": 300,
+          "line": 306,
           "doc_summary": "Returns `true` iff Owner signed `current_tree` with a well-formed 128-char hex Ed25519 signature.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "is_cicd_valid_for",
-          "line": 307,
+          "line": 313,
           "doc_summary": "Returns `true` iff `ci_proof` matches `current_tree` AND `ci_verdict` is seal-eligible (`L5_FAIL_CLOSED`).",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "refresh_derived_booleans",
-          "line": 319,
+          "line": 325,
           "doc_summary": "Recomputes derived `dbtest_verified` and `cicd_verified` wire booleans strictly from cryptographic proofs.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "canonical_owner_sign_payload",
-          "line": 346,
+          "line": 352,
           "doc_summary": "Builds the canonical Ed25519 Owner approval payload shared by `--owner-sign` and `--complete-seal`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_placeholder_merged_sha",
-          "line": 358,
+          "line": 364,
           "doc_summary": "Returns `true` when `merged_main_sha` is empty or an unresolved merge placeholder.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_pre_sign",
-          "line": 366,
+          "line": 372,
           "doc_summary": "Pure fail-closed gate evaluator for Pre-Sign Audit (`--close-prepare` and `--pipeline` Pass 1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_owner_sign",
-          "line": 395,
+          "line": 401,
           "doc_summary": "Pure fail-closed gate evaluator for Owner Ed25519 signoff (`--owner-sign`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_seal",
-          "line": 435,
+          "line": 441,
           "doc_summary": "Pure fail-closed gate evaluator for final sealing (`--complete-seal` and `--pipeline` Pass 2).",
           "is_associated_item": false
         }
@@ -1423,9 +1423,9 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3005,
-      "executable_code_lines": 2762,
-      "safety_guard_count": 48,
+      "total_lines": 2997,
+      "executable_code_lines": 2754,
+      "safety_guard_count": 49,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
       "test_assertion_count": 37,
@@ -1515,42 +1515,42 @@
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 1301,
+          "line": 1281,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 1361,
+          "line": 1341,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 1406,
+          "line": 1386,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1616,
+          "line": 1596,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1662,
+          "line": 1642,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1701,
+          "line": 1681,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
           "is_associated_item": false
         }
@@ -2110,8 +2110,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3263,
-      "executable_code_lines": 2924,
+      "total_lines": 3275,
+      "executable_code_lines": 2936,
       "safety_guard_count": 58,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
@@ -2286,56 +2286,56 @@
         {
           "kind": "fn",
           "name": "print_wt_defect_lines",
-          "line": 1416,
+          "line": 1418,
           "doc_summary": "Prints formatted per-Worktree defect summary lines to stdout.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_candidate_allowed_paths",
-          "line": 1441,
+          "line": 1443,
           "doc_summary": "Validates candidate modified files against `task_contract.json.allowed_paths` (fail-closed on empty `allowed_paths`, symmetric with `universal_gates.rs:990`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_execution_contract_and_evidence_executing",
-          "line": 1472,
+          "line": 1474,
           "doc_summary": "Audits execution contract and physical AC evidence, optionally executing behavioral AC commands (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit",
-          "line": 1782,
+          "line": 1784,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit_with_options",
-          "line": 1787,
+          "line": 1789,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit_with_scope",
-          "line": 1796,
+          "line": 1798,
           "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_quality_audit_detailed",
-          "line": 1812,
+          "line": 1814,
           "doc_summary": "Executes the 5-Layer Quality Audit and returns the full `QualityAuditOutcome` (terminal verdict + `HEAD^{tree}` OID) for Stop Gate receipt emission (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "matches_allowed_path_boundary",
-          "line": 2408,
+          "line": 2420,
           "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
           "is_associated_item": false
         }
@@ -2361,8 +2361,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/runtime_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2348,
-      "executable_code_lines": 2145,
+      "total_lines": 2330,
+      "executable_code_lines": 2128,
       "safety_guard_count": 40,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_gates.rs::test_cicd_verification_bugs_fixed_and_tree_bound_proof",
@@ -2432,70 +2432,70 @@
         {
           "kind": "fn",
           "name": "execute_cicd_verification",
-          "line": 665,
+          "line": 647,
           "doc_summary": "Executes `--cicd-verify <WT-X>`: verifies workflow jobs, enforces Living Doct parity symmetrically",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_bounded_sql_query",
-          "line": 969,
+          "line": 951,
           "doc_summary": "Anti-Full-Table-Scan guard for Harness DB probes (`L3_NO_FULL_TABLE_SCAN`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_sql_ddl_objects",
-          "line": 1006,
+          "line": 988,
           "doc_summary": "Extracts defined SQL `TABLE` and `VIEW`/`MATERIALIZED VIEW` identifiers from combined DDL text (`R7.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_sql_to_rust_bidirectional_coverage",
-          "line": 1078,
+          "line": 1060,
           "doc_summary": "Audits SQL -> Rust bidirectional coverage using optional `configs/gates/sql_table_classification.json`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_table_references",
-          "line": 1167,
+          "line": 1149,
           "doc_summary": "Extracts literal SQL table/view references (`INSERT INTO`, `UPDATE`, `DELETE FROM`, `FROM`, `JOIN`)",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "bounded_runtime_probe_to_finding",
-          "line": 1292,
+          "line": 1274,
           "doc_summary": "Converts a `RuntimeProbeStatus` into a deterministic 4-state `AuditFinding`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_verification",
-          "line": 1323,
+          "line": 1305,
           "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "probe_bounded_runtime_status",
-          "line": 1332,
+          "line": 1314,
           "doc_summary": "Executes bounded live container, PostgreSQL `:5442`, TimescaleDB `:5443`, and HTTP `:8089` freshness probes (`[150ms..2000ms]` timeouts).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "send_bounded_http_request",
-          "line": 1612,
+          "line": 1594,
           "doc_summary": "Sends a bounded HTTP/1.1 request to `127.0.0.1:<port>` reading up to 64 KB and returning `(status_code, decoded_body)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "strip_rust_string_literals_line",
-          "line": 1681,
+          "line": 1663,
           "doc_summary": "Strips string/char literals and line comments from a single Rust source line so static scanners",
           "is_associated_item": false
         }
@@ -2660,12 +2660,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1598,
-      "executable_code_lines": 1424,
-      "safety_guard_count": 32,
+      "total_lines": 618,
+      "executable_code_lines": 552,
+      "safety_guard_count": 9,
       "stub_violation_count": 0,
-      "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_soak_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 68,
+      "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
+      "test_assertion_count": 46,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2673,143 +2673,113 @@
         "@module": "NAUTILUS_RUST_NODE",
         "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
         "@python_origin": "(Pure-Rust)",
-        "@q1_owner": "Bounded staging E2E runtime soak gate (`RC-0B`), deterministic real `rubric_score` & `known_tech_debt` telemetry (`RC-0C`), SSOT Always-On rule token budget (`GAP-H7`), and session `conversationId` resolution",
-        "@q2_coupling": "Upstream(lifecycle.rs, runtime_gates.rs, quality_audit.rs, doct_scanner.rs, learning_release.rs, pg_store.rs) -> Downstream(config.rs, pg_store.rs, runtime_gates.rs, universal_gates.rs, vault_crypto.rs)",
-        "@q3_bounds": "Soak duration strictly 15..=20s on loopback ephemeral port (default 18089) with RESEARCH_SHADOW_WORKER + NAUTILUS_LIVE_ORDERS_ENABLED=false + TELEGRAM_BROADCAST_ENABLED=false; Always-On hard ceiling <= 4000 tokens (target <= 3500); rubric_score strictly in 0..=100; fail-closed on live collision, ClockDrift, live_production drift, DASHBOARD_UI_DISABLED false-403, or severity-literal lesson titles",
-        "@q4_test": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_soak_rubric_budget_and_watchdog_invariants"
+        "@q1_owner": "Real `rubric_score` & `known_tech_debt` (`RC-0C`), Always-On budget SSOT (`GAP-H7`), session `conversationId` binding (`R1` soak -> `WT-58`)",
+        "@q2_coupling": "Upstream(lifecycle, runtime_gates, quality_audit, doct_scanner, learning_release, pg_store) -> Downstream(c3_evaluator, config, domain, pg_store, universal_gates)",
+        "@q3_bounds": "Always-On <= 4000 hard / <= 3500 target (`total_bytes.div_ceil(4)`); `rubric_score` in `0..=100`; fail-closed on missing/corrupt findings, I/O error, or severity-literal lessons",
+        "@q4_test": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants"
       },
       "symbols": [
         {
           "kind": "const",
           "name": "ALWAYS_ON_HARD_TOKEN_CEILING",
-          "line": 27,
-          "doc_summary": "Hard Always-On context token ceiling enforced across Doct and Quality Audit (`WT-57` R3).",
+          "line": 24,
+          "doc_summary": "Hard Always-On context token ceiling (`WT-57` R3).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "ALWAYS_ON_TARGET_TOKEN_BUDGET",
-          "line": 30,
-          "doc_summary": "Operational target Always-On token budget (`<= 14,000 B`, `WT-57` R5).",
+          "line": 26,
+          "doc_summary": "Target Always-On token budget (`WT-57` R5).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "AlwaysOnBudgetSummary",
-          "line": 39,
-          "doc_summary": "Canonical single-source Always-On token budget measurement (`AGENTS.md`, `.agents/AGENTS.md`, `.agents/rules/*.md`).",
+          "line": 30,
+          "doc_summary": "Canonical Always-On token budget summary.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_always_on_budget_tokens",
-          "line": 50,
-          "doc_summary": "Computes the canonical SSOT Always-On token budget (`total_bytes.div_ceil(4)`) across",
+          "line": 40,
+          "doc_summary": "Computes canonical SSOT Always-On token budget (`total_bytes.div_ceil(4)`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RealRubricMetrics",
-          "line": 100,
-          "doc_summary": "Deterministic input metrics for computing real worktree `rubric_score` (`WT-57` R2).",
+          "line": 75,
+          "doc_summary": "Deterministic inputs for real `rubric_score` (`WT-57` R2).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_real_rubric_score",
-          "line": 117,
-          "doc_summary": "Computes the deterministic, non-overlapping real `rubric_score` bounded in `0..=100` (`WT-57` R2).",
+          "line": 91,
+          "doc_summary": "Deterministic, non-overlapping real `rubric_score` in `0..=100`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_gate_history_event",
-          "line": 151,
-          "doc_summary": "Appends a single gate execution outcome (`mutation_gate`, `soak_gate`, `layer2_4_audit`) to",
+          "line": 134,
+          "doc_summary": "Appends one gate outcome to `<git-dir>/harness_state/gate_history_<wt>.jsonl`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_worktree_real_rubric",
-          "line": 248,
-          "doc_summary": "Evaluates the authoritative real `rubric_score` for a worktree from `.harness/c3_rounds_<wt>.jsonl`,",
+          "line": 192,
+          "doc_summary": "Evaluates real `rubric_score`; fails closed to `0` on missing/corrupt findings.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_lesson_title_and_summary",
-          "line": 317,
-          "doc_summary": "Fail-closed validator rejecting severity literals (`HIGH`, `MEDIUM`, `LOW`, `CRITICAL`)",
+          "line": 260,
+          "doc_summary": "Fail-closed validator rejecting severity literals or blank lesson fields.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_defect_stage_and_bucket",
-          "line": 348,
-          "doc_summary": "Deterministically classifies a `DefectRegistryEntry` into `(detected_stage, root_cause_bucket)`",
+          "line": 282,
+          "doc_summary": "Classifies `DefectRegistryEntry` into `(detected_stage, root_cause_bucket)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_known_tech_debt_sql",
-          "line": 385,
-          "doc_summary": "Builds an idempotent SQL upsert into `harness.known_tech_debt` (`WT-57` R2).",
+          "line": 328,
+          "doc_summary": "Builds an idempotent SQL upsert into `harness.known_tech_debt`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_debt_inventory_command",
-          "line": 507,
-          "doc_summary": "Executes `harness-rust.cmd --debt-inventory` separating `In-WT Defects` from `Known Repo-Wide Tech Debt` (`WT-57` R2).",
+          "line": 379,
+          "doc_summary": "Executes `--debt-inventory` separating `In-WT Defects` vs `Known Repo-Wide Tech Debt`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_active_conversation_id",
-          "line": 597,
-          "doc_summary": "Resolves the active session `conversationId` in strict deterministic priority order (`WT-57` R4):",
-          "is_associated_item": false
-        },
-        {
-          "kind": "fn",
-          "name": "diff_requires_runtime_soak",
-          "line": 627,
-          "doc_summary": "Returns `true` when the changed file set touches a runtime-critical crate or SQL migration",
-          "is_associated_item": false
-        },
-        {
-          "kind": "struct",
-          "name": "SoakGateReport",
-          "line": 658,
-          "doc_summary": "Outcome of `execute_bounded_runtime_soak_gate` (`WT-57` R1).",
+          "line": 426,
+          "doc_summary": "Resolves active session `conversationId`: env -> wt session -> contract -> main session.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_c3_known_debt_candidates",
-          "line": 1078,
-          "doc_summary": "Persists `known_debt_candidates` from a C3 review receipt into `harness.known_tech_debt` (`WT-57` R2).",
-          "is_associated_item": false
-        },
-        {
-          "kind": "fn",
-          "name": "maybe_run_runtime_soak_for_diff",
-          "line": 1106,
-          "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff --name-only main...HEAD`",
-          "is_associated_item": false
-        },
-        {
-          "kind": "fn",
-          "name": "execute_bounded_runtime_soak_gate",
-          "line": 1137,
-          "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target runtime repos (`WT-57` R1).",
+          "line": 446,
+          "doc_summary": "Persists `known_debt_candidates` from a C3 receipt into `harness.known_tech_debt`.",
           "is_associated_item": false
         }
       ],
       "unit_tests": [
-        "test_wt57_soak_rubric_budget_and_watchdog_invariants",
-        "test_soak_role_bounds_http_and_log_scanner_branches",
-        "test_lesson_validation_known_debt_budget_and_conversation_resolution"
+        "test_wt57_rubric_budget_and_watchdog_invariants"
       ]
     },
     {

@@ -474,13 +474,13 @@ pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64,
 /// Returns `None` if `conversation_id` is empty/invalid or no matching session transcript exists (never picks an unrelated global latest file).
 pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
     let cid = conversation_id.trim();
-    if cid.is_empty()
-        || cid.contains('/')
-        || cid.contains('\\')
-        || cid.contains("..")
-        || cid.eq_ignore_ascii_case("cli-direct")
-    {
+    if cid.is_empty() || cid.contains(':') || cid.eq_ignore_ascii_case("cli-direct") {
         return None;
+    }
+    let mut comps = Path::new(cid).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(_)), None) => {}
+        _ => return None,
     }
     let mut bases = Vec::new();
     if let Ok(userprofile) = std::env::var("USERPROFILE") {
@@ -1903,7 +1903,7 @@ pub struct RulesEntropyReport {
     pub scanned_files: usize,
     /// Total byte size across scanned Always-On governance files.
     pub total_bytes: usize,
-    /// Estimated token count (`total_bytes / 4`).
+    /// Estimated token count (`total_bytes.div_ceil(4)`).
     pub estimated_tokens: usize,
     /// True when `estimated_tokens > 4000` (hard bloat ceiling, `WT-57` R3).
     pub blocked: bool,

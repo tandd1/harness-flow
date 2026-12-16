@@ -200,6 +200,12 @@ pub struct DefectRegistryEntry {
     pub fix_applied: String,
     /// Lesson extracted for future agents.
     pub lesson_candidate: String,
+    /// Pipeline stage where the defect was detected (`WT-57` R2; matches SQL CHECK allowlist).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_stage: Option<String>,
+    /// Root-cause taxonomy bucket (`WT-57` R2; matches SQL CHECK allowlist).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_cause_bucket: Option<String>,
 }
 
 /// Canonical definition of one Worktree Execution Card (`WT-0` .. `WT-N`) in the Harness Pipeline.
@@ -245,7 +251,7 @@ pub struct WorktreeHarnessCardState {
     /// Repository-relative path to `docs/traces/TRACE_WT<X>.md`.
     #[serde(default)]
     pub trace_path: String,
-    /// Trace rubric quality score bounded in `[0, 100]` (defaults to `100`).
+    /// Trace rubric quality score bounded in `[0, 100]` (defaults to `0` until verified).
     #[serde(default)]
     pub rubric_score: u32,
     /// Number of architecture decisions counted in `## [DECISIONS]` of `TRACE_WT<X>.md`.

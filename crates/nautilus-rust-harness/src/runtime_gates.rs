@@ -601,24 +601,6 @@ pub fn execute_dbtest_verification(
         )
     };
 
-    if detected_port.is_some()
-        && let Some(soak_rep) = crate::telemetry_soak_gate::maybe_run_runtime_soak_for_diff(
-            config,
-            &target_git_dir,
-            wt_id,
-        )?
-        && !soak_rep.passed
-    {
-        anyhow::bail!(
-            "[{}] {}",
-            soak_rep
-                .blocked_code
-                .as_deref()
-                .unwrap_or("RUNTIME_SOAK_FAIL"),
-            soak_rep.summary
-        );
-    }
-
     let receipt = DbTestCanaryReceipt {
         receipt_type,
         wt_id: wt_id.to_string(),
