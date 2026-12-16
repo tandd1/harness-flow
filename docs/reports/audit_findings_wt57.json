@@ -1,6 +1,6 @@
 {
   "wt_id": "WT-57",
-  "head_tree_oid": "a7cf72d8dce284c6cfb3f0998d8f32c73b7ba5e3",
+  "head_tree_oid": "b40d02f0f9a8815b9fac98a954a248ff51441eb1",
   "terminal_verdict": "ACCEPTED_WITH_DEFERRED_FINDINGS",
   "blocked_count": 0,
   "unverified_count": 0,
@@ -52,8 +52,8 @@
     {
       "severity": "VERIFIED",
       "rule_id": "DIFF_MUTATION_GATE_PASSED",
-      "location": "crates/ (8 touched .rs)",
-      "message": "Diff mutation gate PASSED: kill_rate=100.0% >= 85% (caught=169, timeout=8, missed=0, unviable=12).",
+      "location": "crates/ (9 touched .rs)",
+      "message": "Diff mutation gate PASSED: kill_rate=100.0% >= 85% (caught=120, timeout=13, missed=0, unviable=8).",
       "waiver_ticket": null
     },
     {
@@ -66,15 +66,15 @@
     {
       "severity": "DEGRADED",
       "rule_id": "ATOMIC_SCOPE_ADVISORY",
-      "location": "WT-57 (12 code/config/sql files)",
-      "message": "[ATOMIC_SCOPE_ADVISORY] Worktree `WT-57` touches 12 code/config/sql files (advisory > 10, hard cap = 15).",
+      "location": "WT-57 (15 code/config/sql files)",
+      "message": "[ATOMIC_SCOPE_ADVISORY] Worktree `WT-57` touches 15 code/config/sql files (advisory > 10, hard cap = 15).",
       "waiver_ticket": "ATOMIC_SCOPE_ADVISORY_WITHIN_HARD_CAP"
     },
     {
       "severity": "VERIFIED",
       "rule_id": "PURE_RUST_SCOPE_AND_BLAST_RADIUS_OK",
       "location": "task_contract.json",
-      "message": "All 28 dirty paths contained in allowed_paths; touched_rs_sources=8.",
+      "message": "All 34 dirty paths contained in allowed_paths; touched_rs_sources=9.",
       "waiver_ticket": null
     },
     {
