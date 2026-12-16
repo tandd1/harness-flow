@@ -1859,6 +1859,41 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if let Some(wt_id) = get_arg_value(args, "--freeze-tests") {
+        let cards = store.load_cards()?;
+        let freeze_root = cards
+            .iter()
+            .find(|c| c.wt_id == wt_id)
+            .map(|card| resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name))
+            .unwrap_or_else(|| config.repo.repo_root.clone());
+        let files: Vec<String> = get_arg_value(args, "--files")
+            .map(|raw| {
+                raw.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let must_fail = get_arg_value(args, "--must-fail-before-impl").and_then(|v| {
+            match v.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" => Some(true),
+                "false" | "0" | "no" => Some(false),
+                _ => None,
+            }
+        });
+        let entries = crate::mutation_freeze_gate::run_freeze_tests_command(
+            &freeze_root,
+            &wt_id,
+            &files,
+            must_fail,
+        )?;
+        println!(
+            "🧊 [TESTS_FROZEN] `{wt_id}` locked {} acceptance test(s) into task_contract.json.",
+            entries.len()
+        );
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--audit-quality") {
         let cards = store.load_cards()?;
         let card_opt = cards.iter().find(|c| c.wt_id == wt_id);

@@ -53,6 +53,7 @@ pub enum ReviewerVerdict {
 
 impl ReviewerVerdict {
     /// Returns the canonical wire token for this verdict.
+    #[deny(clippy::wildcard_enum_match_arm)]
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Approved => "APPROVED",
@@ -1504,6 +1505,8 @@ fn execute_provider_subprocess_stdin(
             }
             break;
         }
+        // Bounded 50ms sync child-process poll inside explicit `deadline` timeout loop (CLI has no tokio runtime).
+        #[allow(clippy::disallowed_methods)]
         std::thread::sleep(Duration::from_millis(50));
     }
 

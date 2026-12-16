@@ -1435,3 +1435,186 @@ fn test_e2e_wt55_forged_c3_v2_hmac_blocked_on_close_prepare() -> Result<()> {
     );
     Ok(())
 }
+
+/// WT-56 E2E: `--freeze-tests` verifies RED before freezing, locks SHA-256 with `"path"` wire key,
+/// blocks 1-byte tamper (`FROZEN_TEST_TAMPERED`), and passes once fixed (`RED -> GREEN`) (`AC-WT56-03`).
+#[test]
+fn test_e2e_wt56_freeze_tests_red_to_green_and_tamper_blocked() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt56_freeze", "wt56-freeze", "feat/wt56-freeze")?;
+    let wt_dir = &fx.wt_dir;
+
+    fx.commit_in_wt(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/price-guard\"]\n",
+        "chore: add mini workspace manifest",
+    )?;
+    fx.commit_in_wt(
+        "crates/price-guard/Cargo.toml",
+        "[package]\nname = \"price-guard\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        "chore: add price-guard crate",
+    )?;
+    fx.commit_in_wt(
+        "crates/price-guard/src/lib.rs",
+        "pub fn check_price(price: f64) -> Result<f64, &'static str> {\n    Ok(price)\n}\n",
+        "feat: buggy baseline missing <= 0.0 check",
+    )?;
+    let original_test = "use price_guard::check_price;\n\n#[test]\nfn test_rejects_non_positive() {\n    assert!(check_price(0.0).is_err());\n    assert!(check_price(-1.0).is_err());\n    assert_eq!(check_price(100.0), Ok(100.0));\n}\n";
+    fx.commit_in_wt(
+        "crates/price-guard/tests/accept_price.rs",
+        original_test,
+        "test: add failing acceptance test before fix",
+    )?;
+    fx.commit_in_wt(
+        "task_contract.json",
+        r#"{"task_id":"WT-56","wt_kind":"bugfix","allowed_paths":["crates/**","Cargo.toml","task_contract.json"]}"#,
+        "chore: add task_contract",
+    )?;
+
+    // 1. Freeze acceptance test with must_fail_before_impl=true -> proves RED and writes hash
+    let entries = nautilus_rust_harness::mutation_freeze_gate::run_freeze_tests_command(
+        wt_dir,
+        "WT-56",
+        &["crates/price-guard/tests/accept_price.rs".to_string()],
+        Some(true),
+    )?;
+    assert_eq!(entries.len(), 1);
+    assert!(entries[0].red_proof_verified);
+    assert_eq!(entries[0].path, "crates/price-guard/tests/accept_price.rs");
+
+    // 2. While bug is unfixed, G-5 audit must block with FROZEN_TEST_STILL_RED
+    let mut red_findings = Vec::new();
+    nautilus_rust_harness::mutation_freeze_gate::audit_frozen_acceptance_tests(
+        wt_dir,
+        "WT-56",
+        true,
+        &mut red_findings,
+    )?;
+    assert!(
+        red_findings
+            .iter()
+            .any(|f| f.rule_id == "FROZEN_TEST_STILL_RED"),
+        "Expected FROZEN_TEST_STILL_RED before fix, got {red_findings:?}"
+    );
+
+    // 3. Tamper 1 byte in frozen test -> must block with FROZEN_TEST_TAMPERED
+    fs::write(
+        wt_dir.join("crates/price-guard/tests/accept_price.rs"),
+        original_test.replace("100.0", "101.0"),
+    )?;
+    let mut tamper_findings = Vec::new();
+    nautilus_rust_harness::mutation_freeze_gate::audit_frozen_acceptance_tests(
+        wt_dir,
+        "WT-56",
+        false,
+        &mut tamper_findings,
+    )?;
+    assert!(
+        tamper_findings
+            .iter()
+            .any(|f| f.rule_id == "FROZEN_TEST_TAMPERED"),
+        "Expected FROZEN_TEST_TAMPERED on 1-byte mutation, got {tamper_findings:?}"
+    );
+
+    // 4. Restore original frozen test and implement the real fix -> RED -> GREEN PASS
+    fs::write(
+        wt_dir.join("crates/price-guard/tests/accept_price.rs"),
+        original_test,
+    )?;
+    fs::write(
+        wt_dir.join("crates/price-guard/src/lib.rs"),
+        "pub fn check_price(price: f64) -> Result<f64, &'static str> {\n    if !price.is_finite() || price <= 0.0 {\n        return Err(\"L5_FAIL_CLOSED\");\n    }\n    Ok(price)\n}\n",
+    )?;
+    let mut green_findings = Vec::new();
+    nautilus_rust_harness::mutation_freeze_gate::audit_frozen_acceptance_tests(
+        wt_dir,
+        "WT-56",
+        true,
+        &mut green_findings,
+    )?;
+    assert!(
+        green_findings
+            .iter()
+            .any(|f| f.rule_id == "FROZEN_ACCEPTANCE_TESTS_VERIFIED"),
+        "Expected FROZEN_ACCEPTANCE_TESTS_VERIFIED after real fix, got {green_findings:?}"
+    );
+    Ok(())
+}
+
+/// WT-56 E2E (`AC-WT56-01`): Verifies fail-closed `MUTATION_TOOL_MISSING` (with pinned nextest 0.9.150)
+/// and live `cargo-mutants --in-diff --test-tool nextest` blocking weak tests and passing boundary tests.
+#[test]
+fn test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked() -> Result<()> {
+    let fx = TempGitWorktreeFixture::create("wt56_mutants", "wt56-mutants", "feat/wt56-mutants")?;
+    let wt_dir = &fx.wt_dir;
+
+    fx.commit_in_wt(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"crates/price-guard\"]\n\n[profile.nextest]\ninherits = \"test\"\ndebug = false\n",
+        "chore: workspace with nextest profile",
+    )?;
+    fx.commit_in_wt(
+        "crates/price-guard/Cargo.toml",
+        "[package]\nname = \"price-guard\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        "chore: crate manifest",
+    )?;
+    fx.commit_in_wt(
+        "crates/price-guard/src/lib.rs",
+        "pub fn check_price(price: f64) -> Result<(), &'static str> {\n    if price <= 0.0 {\n        return Err(\"L5_FAIL_CLOSED\");\n    }\n    Ok(())\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn test_happy_only() {\n        assert!(check_price(100.0).is_ok());\n    }\n}\n",
+        "feat: add check_price with happy-path only test",
+    )?;
+
+    // 1. Missing mutation tools must fail-closed with MUTATION_TOOL_MISSING & pinned 0.9.150 install hint
+    let mut missing_findings = Vec::new();
+    nautilus_rust_harness::mutation_freeze_gate::run_diff_mutation_gate_with_programs(
+        wt_dir,
+        "WT-56",
+        "nonexistent_nextest_binary_wt56",
+        "nonexistent_mutants_binary_wt56",
+        &mut missing_findings,
+    )?;
+    assert!(
+        missing_findings
+            .iter()
+            .any(|f| f.rule_id == "MUTATION_TOOL_MISSING" && f.message.contains("0.9.150")),
+        "Expected MUTATION_TOOL_MISSING with 0.9.150 pin, got {missing_findings:?}"
+    );
+
+    // 2. Live execution when cargo-nextest + cargo-mutants are installed on host (`AC-WT56-01`)
+    if nautilus_rust_harness::mutation_freeze_gate::check_mutation_tools_available("cargo", "cargo")
+        .is_ok()
+    {
+        let mut weak_findings = Vec::new();
+        nautilus_rust_harness::mutation_freeze_gate::run_diff_mutation_gate(
+            wt_dir,
+            "WT-56",
+            &mut weak_findings,
+        )?;
+        assert!(
+            weak_findings.iter().any(|f| {
+                f.rule_id == "MUTATION_SAFETY_BRANCH_MISSED"
+                    || f.rule_id == "MUTATION_KILL_RATE_BELOW_THRESHOLD"
+            }),
+            "Happy-path-only test must be BLOCKED by live cargo-mutants, got {weak_findings:?}"
+        );
+
+        // Add boundary tests price == 0.0 and price == -1.0 -> must reach 100% PASS
+        fx.commit_in_wt(
+            "crates/price-guard/src/lib.rs",
+            "pub fn check_price(price: f64) -> Result<(), &'static str> {\n    if price <= 0.0 {\n        return Err(\"L5_FAIL_CLOSED\");\n    }\n    Ok(())\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn test_boundaries_and_happy() {\n        assert!(check_price(100.0).is_ok());\n        assert!(check_price(0.0).is_err());\n        assert!(check_price(-1.0).is_err());\n    }\n}\n",
+            "test: add boundary assertions for <= 0.0 fail-closed branch",
+        )?;
+        let mut strong_findings = Vec::new();
+        nautilus_rust_harness::mutation_freeze_gate::run_diff_mutation_gate(
+            wt_dir,
+            "WT-56",
+            &mut strong_findings,
+        )?;
+        assert!(
+            strong_findings
+                .iter()
+                .any(|f| f.rule_id == "DIFF_MUTATION_GATE_PASSED"),
+            "Boundary tests must PASS live cargo-mutants, got {strong_findings:?}"
+        );
+    }
+    Ok(())
+}

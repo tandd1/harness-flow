@@ -855,7 +855,11 @@ pub fn path_matches_glob(path: &str, pattern: &str) -> bool {
     false
 }
 
-fn is_permitted_system_artifact(repo_root: &Path, rel: &str, allowed: &[String]) -> bool {
+pub(crate) fn is_permitted_system_artifact(
+    repo_root: &Path,
+    rel: &str,
+    allowed: &[String],
+) -> bool {
     if rel == "docs/architecture/migration_ssot_registry.json" {
         let docs_allowed = allowed.iter().any(|pat| path_matches_glob(rel, pat));
         if !docs_allowed {
@@ -1052,6 +1056,10 @@ pub fn run_pure_rust_scope_and_blast_guard(
             });
         }
     }
+
+    scope_violations += crate::mutation_freeze_gate::evaluate_atomic_scope_cap(
+        repo_root, wt_id, &dirty, &allowed, &val, findings,
+    );
 
     if scope_violations == 0 {
         findings.push(AuditFinding {

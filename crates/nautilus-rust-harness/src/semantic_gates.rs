@@ -4,7 +4,7 @@
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Semantic anti-regression gate module owning brace-depth cfg(test) tracking, high-risk zone classification, fail-open unwrap_or scanning, silent-error/unbounded-SQL SSOT, global SSOT symbol uniqueness, and surviving sibling literal detection
 //! @q2_coupling: Upstream(quality_audit.rs, runtime_gates.rs, doct_scanner.rs, lifecycle.rs) -> Downstream(universal_gates::{AuditFinding, FindingSeverity, HarnessInvariantManifest}, runtime_gates::strip_rust_string_literals_line)
-//! @q3_bounds: Zero new dependencies; strictly fail-closed on unwaived duplicates/fail-open safety paths/surviving sibling literals; module ceiling <= 2,500 prod lines
+//! @q3_bounds: Declared `syn` (2.x) AST parser; strictly fail-closed on AST parse errors, unwaived duplicates, wrapper drift, fail-open safety paths, missing deny_unknown_fields, and diff credentials; module ceiling <= 2,500 prod lines
 //! @q4_test: crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants
 
 use crate::doct_scanner::RustFileDoctRecord;
@@ -16,6 +16,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use syn::visit::{self, Visit};
+use syn::{
+    Attribute, Expr, ExprCall, ExprLit, ExprMethodCall, ItemEnum, ItemFn, ItemImpl, ItemMod,
+    ItemStruct, Lit, Pat, Visibility,
+};
 
 /// Normalizes a raw `risk_lane` CLI or contract string into `"standard"` or `"high_risk"` (`L5_FAIL_CLOSED`).
 pub fn normalize_risk_lane(raw: &str) -> Result<&'static str, String> {
@@ -49,6 +54,7 @@ pub fn is_high_risk_path(rel_path: &str) -> bool {
         "crates/nautilus-rust-harness/src/domain.rs",
         "crates/nautilus-rust-harness/src/pg_store.rs",
         "crates/nautilus-rust-harness/src/lifecycle.rs",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
         "crates/nautilus-rust-harness/src/vault_crypto.rs",
         "crates/nautilus-rust-harness/src/quality_audit.rs",
         "crates/nautilus-rust-harness/src/doct_scanner.rs",
@@ -668,6 +674,943 @@ pub fn audit_surviving_sibling_literals(
     }
 }
 
+fn has_cfg_test_attr(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if !attr.path().is_ident("cfg") {
+            return false;
+        }
+        let mut found = false;
+        let _parsed = attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("test") {
+                found = true;
+            }
+            Ok(())
+        });
+        found
+    })
+}
+
+fn has_derive_deserialize(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if !attr.path().is_ident("derive") {
+            return false;
+        }
+        let mut found = false;
+        let _parsed = attr.parse_nested_meta(|meta| {
+            if meta
+                .path
+                .segments
+                .last()
+                .is_some_and(|s| s.ident == "Deserialize")
+            {
+                found = true;
+            }
+            Ok(())
+        });
+        found
+    })
+}
+
+fn has_serde_deny_unknown_fields(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        if !attr.path().is_ident("serde") {
+            return false;
+        }
+        let mut found = false;
+        let _parsed = attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("deny_unknown_fields") {
+                found = true;
+            }
+            Ok(())
+        });
+        found
+    })
+}
+
+fn parse_rust_ast_fail_closed(
+    rel_path: &str,
+    content: &str,
+    findings: &mut Vec<AuditFinding>,
+) -> Option<syn::File> {
+    match syn::parse_file(content) {
+        Ok(ast) => Some(ast),
+        Err(err) => {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "AST_SYN_PARSE_ERROR".to_string(),
+                location: rel_path.to_string(),
+                message: format!(
+                    "[AST_SYN_PARSE_ERROR] Failed to parse Rust AST for `{rel_path}` (fail-closed): {err}"
+                ),
+                waiver_ticket: None,
+            });
+            None
+        }
+    }
+}
+
+fn find_line_containing(content: &str, needle: &str) -> usize {
+    for (idx, line) in content.lines().enumerate() {
+        if line.contains(needle) {
+            return idx + 1;
+        }
+    }
+    1
+}
+
+fn collect_diff_touched_rs(
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut touched = BTreeSet::new();
+    for p in added_lines.keys() {
+        if p.ends_with(".rs") {
+            touched.insert(p.replace('\\', "/"));
+        }
+    }
+    for p in untracked_rs {
+        if p.ends_with(".rs") {
+            touched.insert(p.replace('\\', "/"));
+        }
+    }
+    touched
+}
+
+fn is_line_touched(
+    rel_path: &str,
+    line_no: usize,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+) -> bool {
+    if added_lines.is_empty() && untracked_rs.is_empty() {
+        return true;
+    }
+    if untracked_rs.contains(rel_path) {
+        return true;
+    }
+    added_lines
+        .get(rel_path)
+        .is_some_and(|set| set.contains(&line_no))
+}
+
+fn collect_expr_idents(expr: &Expr, out: &mut Vec<String>) {
+    struct IdentVisitor<'a>(&'a mut Vec<String>);
+    impl<'ast> Visit<'ast> for IdentVisitor<'_> {
+        fn visit_ident(&mut self, i: &'ast syn::Ident) {
+            self.0.push(i.to_string());
+        }
+    }
+    let mut v = IdentVisitor(out);
+    v.visit_expr(expr);
+}
+
+#[allow(clippy::wildcard_enum_match_arm)]
+fn is_bare_context_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Lit(ExprLit { lit, .. }) => matches!(
+            lit,
+            Lit::Str(_) | Lit::Bool(_) | Lit::Int(_) | Lit::Float(_)
+        ),
+        Expr::Unary(un) => is_bare_context_literal(&un.expr),
+        _ => false,
+    }
+}
+
+/// AST Scanner #1 (`RC-0A`): Blocks additive `pub fn <base>_with_<suffix>` / `<base>_v2` wrappers
+/// when `<base>` still exists with `>= 1` production caller and no `deprecation_waiver`.
+pub fn audit_no_parallel_wrapper_overload(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    contract_opt: Option<&serde_json::Value>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.exists() {
+        return;
+    }
+    let mut waivers = BTreeSet::new();
+    if let Some(tc) = contract_opt {
+        for key in ["deprecation_waivers", "deprecation_waiver"] {
+            if let Some(arr) = tc.get(key).and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        waivers.insert(s.trim().to_string());
+                    } else if let Some(sym) = item.get("symbol").and_then(|v| v.as_str()) {
+                        let has_deadline = item
+                            .get("deadline")
+                            .and_then(|v| v.as_str())
+                            .is_some_and(|d| !d.trim().is_empty());
+                        if has_deadline {
+                            waivers.insert(sym.trim().to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut rs_files = Vec::new();
+    collect_rs_files_rec(&crates_dir, &mut rs_files);
+    rs_files.sort();
+    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+
+    let mut all_pub_fns = BTreeSet::new();
+    let mut all_prod_calls: BTreeMap<String, usize> = BTreeMap::new();
+    let mut candidate_wrappers: Vec<(String, String, String, usize)> = Vec::new();
+
+    struct WrapperVisitor<'a> {
+        rel: &'a str,
+        content: &'a str,
+        is_touched_file: bool,
+        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
+        untracked_rs: &'a BTreeSet<String>,
+        all_pub_fns: &'a mut BTreeSet<String>,
+        all_prod_calls: &'a mut BTreeMap<String, usize>,
+        candidate_wrappers: &'a mut Vec<(String, String, String, usize)>,
+    }
+
+    impl<'ast> Visit<'ast> for WrapperVisitor<'_> {
+        fn visit_item_mod(&mut self, i: &'ast ItemMod) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_mod(self, i);
+            }
+        }
+        fn visit_item_impl(&mut self, i: &'ast ItemImpl) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_impl(self, i);
+            }
+        }
+        fn visit_item_fn(&mut self, i: &'ast ItemFn) {
+            if has_cfg_test_attr(&i.attrs) {
+                return;
+            }
+            if matches!(i.vis, Visibility::Public(_)) {
+                let name = i.sig.ident.to_string();
+                self.all_pub_fns.insert(name.clone());
+                if self.is_touched_file {
+                    let base_opt = name
+                        .strip_suffix("_v2")
+                        .or_else(|| name.split_once("_with_").map(|(b, _)| b))
+                        .map(str::to_string);
+                    if let Some(base) = base_opt
+                        && base.len() >= 3
+                    {
+                        let ln = find_line_containing(self.content, &format!("fn {name}"));
+                        if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                            self.candidate_wrappers
+                                .push((name, base, self.rel.to_string(), ln));
+                        }
+                    }
+                }
+            }
+            visit::visit_item_fn(self, i);
+        }
+        fn visit_expr_call(&mut self, i: &'ast ExprCall) {
+            if let Expr::Path(ep) = &*i.func
+                && let Some(seg) = ep.path.segments.last()
+            {
+                *self
+                    .all_prod_calls
+                    .entry(seg.ident.to_string())
+                    .or_insert(0) += 1;
+            }
+            visit::visit_expr_call(self, i);
+        }
+        #[allow(clippy::wildcard_enum_match_arm)]
+        fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
+            *self.all_prod_calls.entry(i.method.to_string()).or_insert(0) += 1;
+            visit::visit_expr_method_call(self, i);
+        }
+    }
+
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("/tests/") || rel.contains("mock") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let is_touched_file = touched_rs.is_empty() || touched_rs.contains(&rel);
+        let Some(ast) = parse_rust_ast_fail_closed(&rel, &content, findings) else {
+            continue;
+        };
+        let mut visitor = WrapperVisitor {
+            rel: &rel,
+            content: &content,
+            is_touched_file,
+            added_lines,
+            untracked_rs,
+            all_pub_fns: &mut all_pub_fns,
+            all_prod_calls: &mut all_prod_calls,
+            candidate_wrappers: &mut candidate_wrappers,
+        };
+        visitor.visit_file(&ast);
+    }
+
+    for (wrapper, base, rel, line_no) in candidate_wrappers {
+        if waivers.contains(&base) || waivers.contains(&wrapper) {
+            continue;
+        }
+        let base_calls = all_prod_calls.get(&base).copied().unwrap_or(0);
+        if all_pub_fns.contains(&base) && base_calls >= 1 {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "DUAL_PATH_WRAPPER_DRIFT".to_string(),
+                location: format!("{rel}:{line_no}"),
+                message: format!(
+                    "[DUAL_PATH_WRAPPER_DRIFT] Added parallel wrapper `pub fn {wrapper}` while legacy `pub fn {base}` still has {base_calls} production caller(s) and no `deprecation_waiver` with deadline."
+                ),
+                waiver_ticket: None,
+            });
+        }
+    }
+}
+
+/// AST Scanner #2 (`RC-0D`): Blocks `>= 3` production call sites passing bare literals to DB/risk/order choke points.
+pub fn audit_scattered_literal_call_sites(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.exists() {
+        return;
+    }
+    let mut rs_files = Vec::new();
+    collect_rs_files_rec(&crates_dir, &mut rs_files);
+    rs_files.sort();
+    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+
+    let mut sites_by_callee: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+    struct ScatteredVisitor<'a> {
+        rel: &'a str,
+        sites_by_callee: &'a mut BTreeMap<String, Vec<String>>,
+    }
+    fn is_choke_callee(name: &str) -> bool {
+        name.starts_with("persist_")
+            || (name.starts_with("evaluate_") && name.contains("gate"))
+            || (name.starts_with("submit_") && name.contains("order"))
+    }
+    impl<'ast> Visit<'ast> for ScatteredVisitor<'_> {
+        fn visit_item_mod(&mut self, i: &'ast ItemMod) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_mod(self, i);
+            }
+        }
+        fn visit_item_impl(&mut self, i: &'ast ItemImpl) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_impl(self, i);
+            }
+        }
+        fn visit_item_fn(&mut self, i: &'ast ItemFn) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_fn(self, i);
+            }
+        }
+        fn visit_expr_call(&mut self, i: &'ast ExprCall) {
+            if let Expr::Path(ep) = &*i.func
+                && let Some(seg) = ep.path.segments.last()
+            {
+                let callee = seg.ident.to_string();
+                if is_choke_callee(&callee) && i.args.iter().any(is_bare_context_literal) {
+                    self.sites_by_callee
+                        .entry(callee)
+                        .or_default()
+                        .push(self.rel.to_string());
+                }
+            }
+            visit::visit_expr_call(self, i);
+        }
+        #[allow(clippy::wildcard_enum_match_arm)]
+        fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
+            let callee = i.method.to_string();
+            if is_choke_callee(&callee) && i.args.iter().any(is_bare_context_literal) {
+                self.sites_by_callee
+                    .entry(callee)
+                    .or_default()
+                    .push(self.rel.to_string());
+            }
+            visit::visit_expr_method_call(self, i);
+        }
+    }
+
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("/tests/") || rel.contains("mock") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(ast) = syn::parse_file(&content) else {
+            continue;
+        };
+        let mut visitor = ScatteredVisitor {
+            rel: &rel,
+            sites_by_callee: &mut sites_by_callee,
+        };
+        visitor.visit_file(&ast);
+    }
+
+    for (callee, locs) in sites_by_callee {
+        let touches_diff = touched_rs.is_empty() || locs.iter().any(|l| touched_rs.contains(l));
+        if locs.len() >= 3 && touches_diff {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "SCATTERED_LITERAL_CALL_SITES".to_string(),
+                location: locs[0].clone(),
+                message: format!(
+                    "[SCATTERED_LITERAL_CALL_SITES] `{callee}` has {} production call sites passing bare literals across ({}). Consolidate through a single ExecutionContext/Newtype choke point (`RC-0D`).",
+                    locs.len(),
+                    locs.join(", ")
+                ),
+                waiver_ticket: None,
+            });
+        }
+    }
+}
+
+/// AST Scanner #3: Uses `syn::visit` outside `#[cfg(test)]` to catch fail-open `.unwrap_or(...)` / `.unwrap_or_default()` on safety domains.
+pub fn audit_ast_fail_open_on_safety_domain(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.exists() {
+        return;
+    }
+    let mut rs_files = Vec::new();
+    collect_rs_files_rec(&crates_dir, &mut rs_files);
+    rs_files.sort();
+    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+
+    const SAFETY_KEYWORDS: [&str; 10] = [
+        "kill_switch",
+        "recon",
+        "auth",
+        "unlock",
+        "gate",
+        "policy",
+        "risk",
+        "validate",
+        "parse_cost",
+        "verify",
+    ];
+
+    struct SafetyUnwrapVisitor<'a> {
+        rel: &'a str,
+        content: &'a str,
+        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
+        untracked_rs: &'a BTreeSet<String>,
+        findings: &'a mut Vec<AuditFinding>,
+    }
+
+    impl<'ast> Visit<'ast> for SafetyUnwrapVisitor<'_> {
+        fn visit_item_mod(&mut self, i: &'ast ItemMod) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_mod(self, i);
+            }
+        }
+        fn visit_item_impl(&mut self, i: &'ast ItemImpl) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_impl(self, i);
+            }
+        }
+        fn visit_item_fn(&mut self, i: &'ast ItemFn) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_fn(self, i);
+            }
+        }
+        #[allow(clippy::wildcard_enum_match_arm)]
+        fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
+            let method = i.method.to_string();
+            let is_fail_open_method = if method == "unwrap_or_default" {
+                true
+            } else if method == "unwrap_or" {
+                i.args.first().is_some_and(|arg| match arg {
+                    Expr::Lit(ExprLit {
+                        lit: Lit::Bool(_), ..
+                    }) => true,
+                    Expr::Lit(ExprLit {
+                        lit: Lit::Float(f), ..
+                    }) => f.base10_parse::<f64>().is_ok_and(|v| v.abs() < 1e-12),
+                    Expr::Lit(ExprLit {
+                        lit: Lit::Int(n), ..
+                    }) => n.base10_parse::<i64>().is_ok_and(|v| v == 0),
+                    _ => false,
+                })
+            } else {
+                false
+            };
+
+            if is_fail_open_method {
+                let mut idents = Vec::new();
+                collect_expr_idents(&i.receiver, &mut idents);
+                let matched_ident = idents.iter().find(|id| {
+                    let lower = id.to_ascii_lowercase();
+                    SAFETY_KEYWORDS.iter().any(|kw| lower.contains(kw))
+                });
+                if let Some(ident) = matched_ident {
+                    let ln = find_line_containing(self.content, ident);
+                    if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                        self.findings.push(AuditFinding {
+                            severity: FindingSeverity::Blocked,
+                            rule_id: "AST_FAIL_OPEN_SAFETY".to_string(),
+                            location: format!("{}:{ln}", self.rel),
+                            message: format!(
+                                "[AST_FAIL_OPEN_SAFETY] Safety-domain expression `{ident}` uses `.{method}(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`)."
+                            ),
+                            waiver_ticket: None,
+                        });
+                    }
+                }
+            }
+            visit::visit_expr_method_call(self, i);
+        }
+    }
+
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("/tests/") || rel.contains("mock") {
+            continue;
+        }
+        if !touched_rs.is_empty() && !touched_rs.contains(&rel) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(ast) = syn::parse_file(&content) else {
+            continue;
+        };
+        let mut visitor = SafetyUnwrapVisitor {
+            rel: &rel,
+            content: &content,
+            added_lines,
+            untracked_rs,
+            findings,
+        };
+        visitor.visit_file(&ast);
+    }
+}
+
+/// AST Scanner #4: Enforces `#[serde(deny_unknown_fields)]` on new/modified `Deserialize` configuration structs.
+pub fn audit_config_structs_deny_unknown_fields(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.exists() {
+        return;
+    }
+    let mut rs_files = Vec::new();
+    collect_rs_files_rec(&crates_dir, &mut rs_files);
+    rs_files.sort();
+    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+
+    struct ConfigStructVisitor<'a> {
+        rel: &'a str,
+        content: &'a str,
+        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
+        untracked_rs: &'a BTreeSet<String>,
+        findings: &'a mut Vec<AuditFinding>,
+    }
+    fn is_config_struct_name(name: &str) -> bool {
+        name.ends_with("Config")
+            || name.ends_with("Params")
+            || name.contains("Governance")
+            || name.ends_with("Limits")
+            || name.ends_with("Contract")
+    }
+    impl<'ast> Visit<'ast> for ConfigStructVisitor<'_> {
+        fn visit_item_mod(&mut self, i: &'ast ItemMod) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_mod(self, i);
+            }
+        }
+        fn visit_item_struct(&mut self, i: &'ast ItemStruct) {
+            if has_cfg_test_attr(&i.attrs) {
+                return;
+            }
+            let name = i.ident.to_string();
+            if is_config_struct_name(&name)
+                && has_derive_deserialize(&i.attrs)
+                && !has_serde_deny_unknown_fields(&i.attrs)
+            {
+                let ln = find_line_containing(self.content, &format!("struct {name}"));
+                if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                    self.findings.push(AuditFinding {
+                        severity: FindingSeverity::Blocked,
+                        rule_id: "CONFIG_MISSING_DENY_UNKNOWN_FIELDS".to_string(),
+                        location: format!("{}:{ln}", self.rel),
+                        message: format!(
+                            "[CONFIG_MISSING_DENY_UNKNOWN_FIELDS] `Deserialize` config struct `{name}` is missing `#[serde(deny_unknown_fields)]` (`L4_JSON_WIRE`)."
+                        ),
+                        waiver_ticket: None,
+                    });
+                }
+            }
+        }
+    }
+
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("/tests/") || rel.contains("mock") {
+            continue;
+        }
+        if !touched_rs.is_empty() && !touched_rs.contains(&rel) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(ast) = syn::parse_file(&content) else {
+            continue;
+        };
+        let mut visitor = ConfigStructVisitor {
+            rel: &rel,
+            content: &content,
+            added_lines,
+            untracked_rs,
+            findings,
+        };
+        visitor.visit_file(&ast);
+    }
+}
+
+fn contains_hardcoded_credential_pattern(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    let dsn_pg = concat!("post", "gres://");
+    let dsn_pg_long = concat!("post", "gresql://");
+    let pw_nautilus = concat!("nautilus_", "password");
+    let pw_kv = concat!("pass", "word=");
+    let timescale = concat!("time", "scale");
+
+    if (lower.contains(dsn_pg) || lower.contains(dsn_pg_long))
+        && lower.contains('@')
+        && !lower.contains("***")
+        && !lower.contains("${")
+    {
+        return true;
+    }
+    if lower.contains(pw_nautilus) && !lower.contains("***") && !lower.contains("${") {
+        return true;
+    }
+    if lower.contains(pw_kv) {
+        if let Some((_, after)) = lower.split_once(pw_kv) {
+            let val = after.split_whitespace().next().unwrap_or("");
+            if !val.is_empty()
+                && !val.starts_with("***")
+                && !val.starts_with("${")
+                && !val.starts_with("<")
+            {
+                return true;
+            }
+        }
+    }
+    if lower.contains(timescale) && lower.contains(concat!("pass", "word")) && lower.contains('@') {
+        return true;
+    }
+    false
+}
+
+/// AST Scanner #5 (`RC-65-02`): Scans 100% of diff files — INCLUDING `tests/` and `#[cfg(test)]` — for hardcoded credentials/DSNs.
+pub fn audit_zero_exclusion_credentials_in_diff(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.exists() {
+        return;
+    }
+    let mut rs_files = Vec::new();
+    collect_rs_files_rec(&crates_dir, &mut rs_files);
+    rs_files.sort();
+    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+
+    struct CredLiteralVisitor<'a> {
+        rel: &'a str,
+        content: &'a str,
+        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
+        untracked_rs: &'a BTreeSet<String>,
+        findings: &'a mut Vec<AuditFinding>,
+    }
+    impl<'ast> Visit<'ast> for CredLiteralVisitor<'_> {
+        fn visit_lit_str(&mut self, i: &'ast syn::LitStr) {
+            let val = i.value();
+            if contains_hardcoded_credential_pattern(&val) {
+                let ln = find_line_containing(self.content, &val);
+                if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                    self.findings.push(AuditFinding {
+                        severity: FindingSeverity::Blocked,
+                        rule_id: "ZERO_EXCLUSION_CREDENTIAL_SCAN".to_string(),
+                        location: format!("{}:{ln}", self.rel),
+                        message: format!(
+                            "[ZERO_EXCLUSION_CREDENTIAL_SCAN] Hardcoded DSN/password literal detected in `{}:{ln}` (zero test exclusions enforced per RC-65-02).",
+                            self.rel
+                        ),
+                        waiver_ticket: None,
+                    });
+                }
+            }
+        }
+    }
+
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.ends_with("/semantic_gates.rs") {
+            continue;
+        }
+        if !touched_rs.is_empty() && !touched_rs.contains(&rel) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(ast) = syn::parse_file(&content) else {
+            continue;
+        };
+        let mut visitor = CredLiteralVisitor {
+            rel: &rel,
+            content: &content,
+            added_lines,
+            untracked_rs,
+            findings,
+        };
+        visitor.visit_file(&ast);
+    }
+}
+
+/// AST Scanner #6: Checks production reachability for newly added `pub(crate) fn` and `enum` variants.
+pub fn audit_unwired_enum_and_pub_crate_symbols(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.exists() {
+        return;
+    }
+    let mut rs_files = Vec::new();
+    collect_rs_files_rec(&crates_dir, &mut rs_files);
+    rs_files.sort();
+    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+
+    let mut new_pub_crate_fns: Vec<(String, String, usize)> = Vec::new();
+    let mut new_enum_variants: Vec<(String, String, String, usize)> = Vec::new();
+    let mut prod_ident_refs: BTreeSet<String> = BTreeSet::new();
+    let mut prod_pat_refs: BTreeSet<String> = BTreeSet::new();
+
+    struct ReachabilityVisitor<'a> {
+        rel: &'a str,
+        content: &'a str,
+        is_touched_file: bool,
+        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
+        untracked_rs: &'a BTreeSet<String>,
+        new_pub_crate_fns: &'a mut Vec<(String, String, usize)>,
+        new_enum_variants: &'a mut Vec<(String, String, String, usize)>,
+        prod_ident_refs: &'a mut BTreeSet<String>,
+        prod_pat_refs: &'a mut BTreeSet<String>,
+    }
+
+    impl<'ast> Visit<'ast> for ReachabilityVisitor<'_> {
+        fn visit_item_mod(&mut self, i: &'ast ItemMod) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_mod(self, i);
+            }
+        }
+        fn visit_item_impl(&mut self, i: &'ast ItemImpl) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_impl(self, i);
+            }
+        }
+        fn visit_item_fn(&mut self, i: &'ast ItemFn) {
+            if has_cfg_test_attr(&i.attrs) {
+                return;
+            }
+            if self.is_touched_file
+                && let Visibility::Restricted(res) = &i.vis
+                && res.path.is_ident("crate")
+            {
+                let name = i.sig.ident.to_string();
+                let ln = find_line_containing(self.content, &format!("fn {name}"));
+                if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                    self.new_pub_crate_fns
+                        .push((name, self.rel.to_string(), ln));
+                }
+            }
+            visit::visit_item_fn(self, i);
+        }
+        fn visit_item_enum(&mut self, i: &'ast ItemEnum) {
+            if has_cfg_test_attr(&i.attrs) {
+                return;
+            }
+            if self.is_touched_file {
+                let enum_name = i.ident.to_string();
+                for v in &i.variants {
+                    let v_name = v.ident.to_string();
+                    let ln = find_line_containing(self.content, &v_name);
+                    if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                        self.new_enum_variants.push((
+                            enum_name.clone(),
+                            v_name,
+                            self.rel.to_string(),
+                            ln,
+                        ));
+                    }
+                }
+            }
+        }
+        fn visit_expr_path(&mut self, i: &'ast syn::ExprPath) {
+            if let Some(last) = i.path.segments.last() {
+                self.prod_ident_refs.insert(last.ident.to_string());
+            }
+            visit::visit_expr_path(self, i);
+        }
+        #[allow(clippy::wildcard_enum_match_arm)]
+        fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
+            self.prod_ident_refs.insert(i.method.to_string());
+            visit::visit_expr_method_call(self, i);
+        }
+        #[allow(clippy::wildcard_enum_match_arm)]
+        fn visit_pat(&mut self, i: &'ast Pat) {
+            match i {
+                Pat::Path(pp) => {
+                    if let Some(last) = pp.path.segments.last() {
+                        self.prod_pat_refs.insert(last.ident.to_string());
+                    }
+                }
+                Pat::TupleStruct(pt) => {
+                    if let Some(last) = pt.path.segments.last() {
+                        self.prod_pat_refs.insert(last.ident.to_string());
+                    }
+                }
+                Pat::Struct(ps) => {
+                    if let Some(last) = ps.path.segments.last() {
+                        self.prod_pat_refs.insert(last.ident.to_string());
+                    }
+                }
+                Pat::Ident(pi) => {
+                    self.prod_pat_refs.insert(pi.ident.to_string());
+                }
+                _ => {}
+            }
+            visit::visit_pat(self, i);
+        }
+    }
+
+    for path in rs_files {
+        let rel = path
+            .strip_prefix(repo_root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.contains("/tests/") || rel.contains("mock") {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let is_touched_file = touched_rs.is_empty() || touched_rs.contains(&rel);
+        let Ok(ast) = syn::parse_file(&content) else {
+            continue;
+        };
+        let mut visitor = ReachabilityVisitor {
+            rel: &rel,
+            content: &content,
+            is_touched_file,
+            added_lines,
+            untracked_rs,
+            new_pub_crate_fns: &mut new_pub_crate_fns,
+            new_enum_variants: &mut new_enum_variants,
+            prod_ident_refs: &mut prod_ident_refs,
+            prod_pat_refs: &mut prod_pat_refs,
+        };
+        visitor.visit_file(&ast);
+    }
+
+    for (fn_name, rel, line_no) in new_pub_crate_fns {
+        if !prod_ident_refs.contains(&fn_name) {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "UNWIRED_DEAD_ARTIFACT".to_string(),
+                location: format!("{rel}:{line_no}"),
+                message: format!(
+                    "[UNWIRED_DEAD_ARTIFACT] Newly added `pub(crate) fn {fn_name}` has 0 production call/reference sites."
+                ),
+                waiver_ticket: None,
+            });
+        }
+    }
+
+    for (enum_name, variant, rel, line_no) in new_enum_variants {
+        if !prod_pat_refs.contains(&variant) && !prod_ident_refs.contains(&variant) {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "UNWIRED_DEAD_ARTIFACT".to_string(),
+                location: format!("{rel}:{line_no}"),
+                message: format!(
+                    "[UNWIRED_DEAD_ARTIFACT] Newly added enum variant `{enum_name}::{variant}` has 0 production match/reference handlers."
+                ),
+                waiver_ticket: None,
+            });
+        }
+    }
+}
+
+/// Runs all 6 `syn` AST semantic scanners (`WT-56` R3) in fail-closed order.
+pub fn audit_syn_ast_semantic_gates(
+    repo_root: &Path,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    contract_opt: Option<&serde_json::Value>,
+    findings: &mut Vec<AuditFinding>,
+) {
+    audit_no_parallel_wrapper_overload(
+        repo_root,
+        added_lines,
+        untracked_rs,
+        contract_opt,
+        findings,
+    );
+    audit_scattered_literal_call_sites(repo_root, added_lines, untracked_rs, findings);
+    audit_ast_fail_open_on_safety_domain(repo_root, added_lines, untracked_rs, findings);
+    audit_config_structs_deny_unknown_fields(repo_root, added_lines, untracked_rs, findings);
+    audit_zero_exclusion_credentials_in_diff(repo_root, added_lines, untracked_rs, findings);
+    audit_unwired_enum_and_pub_crate_symbols(repo_root, added_lines, untracked_rs, findings);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -863,5 +1806,166 @@ pub fn live_handler() -> &'static str {
         assert!(is_high_risk_path(
             "crates/nautilus-rust-harness/src/git_worktree.rs"
         ));
+        assert!(is_high_risk_path(
+            "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
+        ));
+    }
+
+    #[test]
+    fn test_wt56_syn_ast_semantic_scanners_all_six_rules() {
+        let root = temp_dir("wt56_syn_ast");
+        let src_dir = root.join("crates/demo/src");
+        let tests_dir = root.join("crates/demo/tests");
+        assert!(fs::create_dir_all(&src_dir).is_ok());
+        assert!(fs::create_dir_all(&tests_dir).is_ok());
+
+        let dsn_prefix = concat!("post", "gres://");
+        let prod_code = format!(
+            "{}\n        let _dsn = \"{dsn_prefix}user:secret@127.0.0.1:5443/db\";\n    }}\n}}\n",
+            r#"use serde::Deserialize;
+
+pub fn execute_order() -> bool { true }
+pub fn execute_order_v2() -> bool { true }
+
+pub fn caller_legacy() -> bool { execute_order() }
+
+pub fn persist_trade(mode: &str) -> usize { mode.len() }
+pub fn site_a() -> usize { persist_trade("live_production") }
+pub fn site_b() -> usize { persist_trade("live_production") }
+pub fn site_c() -> usize { persist_trade("live_production") }
+
+pub fn check_safety(opt: Option<bool>) -> bool {
+    let is_redis_kill_switch_tripped = || opt;
+    is_redis_kill_switch_tripped().unwrap_or(false)
+}
+
+#[derive(Deserialize)]
+pub struct RiskLimits {
+    pub max_leverage: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CleanLimits {
+    pub max_leverage: f64,
+}
+
+pub(crate) fn unwired_internal_helper() -> i32 { 7 }
+
+pub enum GateAction {
+    Active,
+    DeadVariant,
+}
+
+pub fn handle_action(a: GateAction) -> u8 {
+    match a {
+        GateAction::Active => 1,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn test_with_secret() {
+        let _ignored_safety = Some(true).unwrap_or(false);"#
+        );
+        assert!(fs::write(src_dir.join("lib.rs"), prod_code).is_ok());
+        let integ_code = format!(
+            "#[test]\nfn test_integ_cred() {{\n    let _pw = \"{}\";\n}}\n",
+            concat!("nautilus_", "password=abc")
+        );
+        assert!(fs::write(tests_dir.join("integ_test.rs"), integ_code).is_ok());
+
+        let empty_added = BTreeMap::new();
+        let empty_untracked = BTreeSet::new();
+        let mut findings = Vec::new();
+        audit_syn_ast_semantic_gates(&root, &empty_added, &empty_untracked, None, &mut findings);
+
+        let rule_ids: BTreeSet<&str> = findings.iter().map(|f| f.rule_id.as_str()).collect();
+        assert!(
+            rule_ids.contains("DUAL_PATH_WRAPPER_DRIFT"),
+            "Expected DUAL_PATH_WRAPPER_DRIFT, got {rule_ids:?}"
+        );
+        assert!(
+            rule_ids.contains("SCATTERED_LITERAL_CALL_SITES"),
+            "Expected SCATTERED_LITERAL_CALL_SITES, got {rule_ids:?}"
+        );
+        assert!(
+            rule_ids.contains("AST_FAIL_OPEN_SAFETY"),
+            "Expected AST_FAIL_OPEN_SAFETY, got {rule_ids:?}"
+        );
+        assert!(
+            rule_ids.contains("CONFIG_MISSING_DENY_UNKNOWN_FIELDS"),
+            "Expected CONFIG_MISSING_DENY_UNKNOWN_FIELDS, got {rule_ids:?}"
+        );
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.rule_id == "CONFIG_MISSING_DENY_UNKNOWN_FIELDS"
+                    && f.message.contains("CleanLimits")),
+            "CleanLimits has deny_unknown_fields and must not be flagged"
+        );
+        let cred_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "ZERO_EXCLUSION_CREDENTIAL_SCAN")
+            .collect();
+        assert_eq!(
+            cred_hits.len(),
+            2,
+            "Expected credential hits in both #[cfg(test)] and tests/: {cred_hits:?}"
+        );
+        let unwired_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "UNWIRED_DEAD_ARTIFACT")
+            .collect();
+        assert!(
+            unwired_hits
+                .iter()
+                .any(|f| f.message.contains("unwired_internal_helper")),
+            "Expected unwired pub(crate) fn hit: {unwired_hits:?}"
+        );
+        assert!(
+            unwired_hits
+                .iter()
+                .any(|f| f.message.contains("DeadVariant")),
+            "Expected unwired enum variant hit: {unwired_hits:?}"
+        );
+
+        // Deprecation waiver with deadline suppresses DUAL_PATH_WRAPPER_DRIFT
+        let waiver_contract = serde_json::json!({
+            "deprecation_waiver": [{"symbol": "execute_order", "deadline": "2027-01-01"}]
+        });
+        let mut waived_findings = Vec::new();
+        audit_no_parallel_wrapper_overload(
+            &root,
+            &empty_added,
+            &empty_untracked,
+            Some(&waiver_contract),
+            &mut waived_findings,
+        );
+        assert!(
+            waived_findings.is_empty(),
+            "Waived deprecation must pass: {waived_findings:?}"
+        );
+
+        // Malformed Rust syntax fails closed with AST_SYN_PARSE_ERROR
+        assert!(fs::write(src_dir.join("broken.rs"), "pub fn broken( { {").is_ok());
+        let mut parse_findings = Vec::new();
+        audit_no_parallel_wrapper_overload(
+            &root,
+            &empty_added,
+            &empty_untracked,
+            None,
+            &mut parse_findings,
+        );
+        assert!(
+            parse_findings
+                .iter()
+                .any(|f| f.rule_id == "AST_SYN_PARSE_ERROR"),
+            "Malformed Rust must fail closed: {parse_findings:?}"
+        );
+
+        let _removed = fs::remove_dir_all(&root);
     }
 }

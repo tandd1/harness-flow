@@ -1995,6 +1995,13 @@ pub fn execute_quality_audit_detailed(
         }
     }
 
+    crate::mutation_freeze_gate::audit_frozen_acceptance_tests(
+        repo_root,
+        wt_id,
+        execute_real_behavioral,
+        &mut findings,
+    )?;
+
     // Layer 3: Pure-Rust Dead Code Clippy JSON AST, Unwired Artifacts & Universal Repo Invariant Manifest
     println!(
         "\n[Layer 3/5] Pure-Rust Clippy JSON AST, Unwired Symbols & Universal Invariant Manifest..."
@@ -2009,6 +2016,16 @@ pub fn execute_quality_audit_detailed(
                 &mut findings,
             )?;
             universal_gates::audit_unwired_new_pub_symbols(repo_root, &added_lines, &mut findings);
+            let contract_val_opt = fs::read_to_string(repo_root.join("task_contract.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+            crate::semantic_gates::audit_syn_ast_semantic_gates(
+                repo_root,
+                &added_lines,
+                &untracked_rs,
+                contract_val_opt.as_ref(),
+                &mut findings,
+            );
             let local_suite_ok = universal_gates::execute_local_rust_verification_suite(
                 repo_root,
                 required_test_names,
@@ -2017,6 +2034,7 @@ pub fn execute_quality_audit_detailed(
             if !local_suite_ok {
                 println!("  ❌ Local Rust verification suite reported blocking findings.");
             }
+            crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, &mut findings)?;
         } else {
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Unverified,

@@ -30,7 +30,7 @@ pub const REQUIRED_FILE_TAGS: [&str; 8] = [
 ];
 
 /// Allowed top-level directories at the root of `nautilus-rust-v2`.
-pub const ALLOWED_ROOT_DIRS: [&str; 16] = [
+pub const ALLOWED_ROOT_DIRS: [&str; 17] = [
     "crates",
     "configs",
     "sql",
@@ -43,6 +43,7 @@ pub const ALLOWED_ROOT_DIRS: [&str; 16] = [
     ".codegraph",
     ".cloud-harness",
     ".agents",
+    ".harness",
     ".nautilus-engineering",
     ".worktrees",
     "graphify-out",

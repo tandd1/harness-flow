@@ -25,3 +25,4 @@ serde_json.workspace = true
 ed25519-dalek.workspace = true
 sha2.workspace = true
 pkcs8.workspace = true
+syn.workspace = true

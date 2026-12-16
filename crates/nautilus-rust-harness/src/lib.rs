@@ -23,6 +23,8 @@ pub mod git_worktree;
 pub mod learning_release;
 /// Canonical single-path Harness lifecycle state engine (`prepare`, `close-prepare`, `owner-sign`, `cicd`, `seal`, `pipeline`, `reconcile`).
 pub mod lifecycle;
+/// Frozen acceptance tests (`--freeze-tests`), incremental diff mutation gate (`cargo-mutants` + `nextest`), and atomic scope cap.
+pub mod mutation_freeze_gate;
 /// Single-authority PostgreSQL/FileOnly StateStore, unified PgExecutor, and card provisioning.
 pub mod pg_store;
 /// Quality audit, execution contract binding, cognitive watchdog, and C3 reviewer attestation gates.
