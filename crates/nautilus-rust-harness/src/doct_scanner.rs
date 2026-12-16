@@ -1996,7 +1996,8 @@ fn audit_context_and_skill_taxonomy(
     repo_ctx: &RepoContext,
     directives: &mut Vec<String>,
 ) -> Result<(usize, usize, usize, String)> {
-    const MAX_ALWAYS_ON_TOKENS: usize = 6500;
+    const MAX_ALWAYS_ON_TOKENS: usize = crate::telemetry_soak_gate::ALWAYS_ON_HARD_TOKEN_CEILING;
+    let target_always_on_tokens = crate::telemetry_soak_gate::ALWAYS_ON_TARGET_TOKEN_BUDGET;
     const MAX_CRATE_RULE_BYTES: usize = 4000;
     const MAX_SKILL_LINES: usize = 150;
 
@@ -2009,33 +2010,9 @@ fn audit_context_and_skill_taxonomy(
     out.push_str("| Tầng Kích Hoạt (`4-Tier Pyramid`) | File Quy Tắc / Kỹ Năng (Click để mở) | Cơ Chế Nạp Của Antigravity | Số Dòng (`LOC`) | Dung Lượng (`Bytes`) | Token Ước Tính (`~Bytes/4`) | Trạng Thái Kiểm Toán |\n");
     out.push_str("| :--- | :--- | :--- | :-: | :-: | :-: | :--- |\n");
 
-    let mut tier0_files: Vec<PathBuf> = Vec::new();
-    let root_agents = repo_root.join("AGENTS.md");
-    if root_agents.exists() {
-        tier0_files.push(root_agents);
-    }
-    let dot_agents = repo_root.join(".agents").join("AGENTS.md");
-    if dot_agents.exists() {
-        tier0_files.push(dot_agents);
-    }
-    let rules_dir = repo_root.join(".agents").join("rules");
-    if rules_dir.exists() {
-        collect_files_with_ext(&rules_dir, "md", &mut tier0_files)?;
-    }
-
-    let mut always_on_tokens = 0usize;
-    for path in &tier0_files {
-        let rel = path
-            .strip_prefix(repo_root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
-        let text = fs::read_to_string(path).unwrap_or_default();
-        let loc = text.lines().count();
-        let bytes = text.len();
-        let est_tokens = bytes.div_ceil(4);
-        always_on_tokens += est_tokens;
-
+    let budget = crate::telemetry_soak_gate::compute_always_on_budget_tokens(repo_root)?;
+    let always_on_tokens = budget.total_tokens;
+    for (_, rel, loc, bytes, est_tokens) in &budget.files {
         out.push_str(&format!(
             "| **Tầng 0 (`Always-On`)** | [`{rel}`](file:///{repo_url}/{rel}) | Nạp cố định mọi phiên (`Global System Prompt`) | `{loc}` | `{bytes}` B | `~{est_tokens}` | ✅ `PASS` |\n"
         ));
@@ -2043,7 +2020,7 @@ fn audit_context_and_skill_taxonomy(
 
     if always_on_tokens > MAX_ALWAYS_ON_TOKENS {
         directives.push(format!(
-            "[CONTEXT_BUDGET_EXCEEDED] Tier-0 Always-On rules consume `~{always_on_tokens}` tokens (limit: `{MAX_ALWAYS_ON_TOKENS}` tokens).\n  \
+            "[CONTEXT_BUDGET_EXCEEDED] Tier-0 Always-On rules consume `~{always_on_tokens}` tokens (hard ceiling: `{MAX_ALWAYS_ON_TOKENS}`, target: `{target_always_on_tokens}`).\n  \
              👉 AGENT ACTION: Offload module-specific rules to `crates/<crate>/AGENTS.md` (Tier 1) or workflows to `.agents/skills/<name>/SKILL.md` (Tier 2)."
         ));
     }

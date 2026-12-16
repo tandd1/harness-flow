@@ -439,9 +439,21 @@ pub fn execute_dbtest_verification(
             .join(", ");
         let canary_schema = if is_harness_flow { "harness" } else { "public" };
         let expected_table_cnt = table_checks.len();
+        let has_v2_escape_sql = is_harness_flow
+            && target_git_dir
+                .join("sql")
+                .join("06_harness_v2_escape_telemetry.sql")
+                .is_file();
+        let v2_escape_guard = if has_v2_escape_sql {
+            " IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'harness' AND table_name = 'known_tech_debt') THEN RAISE EXCEPTION 'DBTEST_MISSING_KNOWN_TECH_DEBT'; END IF; \
+              IF (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'harness' AND table_name = 'defect_registry' AND column_name IN ('detected_stage', 'root_cause_bucket')) < 2 THEN RAISE EXCEPTION 'DBTEST_MISSING_DEFECT_ESCAPE_COLUMNS'; END IF; \
+              PERFORM * FROM harness.v_defect_escape_scorecard LIMIT 1;"
+        } else {
+            ""
+        };
         let canary_sql = if expected_table_cnt > 0 {
             format!(
-                "BEGIN; DO $$ DECLARE found_cnt INT; BEGIN SELECT COUNT(*) INTO found_cnt FROM information_schema.tables WHERE table_schema = '{canary_schema}' AND table_name IN ({in_clause}); IF found_cnt < {expected_table_cnt} THEN RAISE EXCEPTION 'DBTEST_MISSING_LIVE_TABLES: expected {expected_table_cnt}, found %', found_cnt; END IF; END $$; ROLLBACK;"
+                "BEGIN; DO $$ DECLARE found_cnt INT; BEGIN SELECT COUNT(*) INTO found_cnt FROM information_schema.tables WHERE table_schema = '{canary_schema}' AND table_name IN ({in_clause}); IF found_cnt < {expected_table_cnt} THEN RAISE EXCEPTION 'DBTEST_MISSING_LIVE_TABLES: expected {expected_table_cnt}, found %', found_cnt; END IF;{v2_escape_guard} END $$; ROLLBACK;"
             )
         } else {
             "BEGIN; SELECT 1; ROLLBACK;".to_string()
@@ -588,6 +600,24 @@ pub fn execute_dbtest_verification(
             )],
         )
     };
+
+    if detected_port.is_some()
+        && let Some(soak_rep) = crate::telemetry_soak_gate::maybe_run_runtime_soak_for_diff(
+            config,
+            &target_git_dir,
+            wt_id,
+        )?
+        && !soak_rep.passed
+    {
+        anyhow::bail!(
+            "[{}] {}",
+            soak_rep
+                .blocked_code
+                .as_deref()
+                .unwrap_or("RUNTIME_SOAK_FAIL"),
+            soak_rep.summary
+        );
+    }
 
     let receipt = DbTestCanaryReceipt {
         receipt_type,

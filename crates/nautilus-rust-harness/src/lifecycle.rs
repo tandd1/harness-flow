@@ -1139,8 +1139,28 @@ pub fn run_pre_sign_audit(
     req_tests.dedup();
 
     let runtime_finding = if cards[card_idx].requires_db_test && !config.repo.is_harness_flow {
-        let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
-        Some(bounded_runtime_probe_to_finding(probe_status))
+        if let Some(soak_rep) = crate::telemetry_soak_gate::maybe_run_runtime_soak_for_diff(
+            config,
+            &target_git_dir,
+            wt_id,
+        )? {
+            Some(crate::universal_gates::AuditFinding {
+                severity: if soak_rep.passed {
+                    crate::universal_gates::FindingSeverity::Verified
+                } else {
+                    crate::universal_gates::FindingSeverity::Blocked
+                },
+                rule_id: soak_rep
+                    .blocked_code
+                    .unwrap_or_else(|| "RUNTIME_SOAK_VERIFIED".to_string()),
+                location: "127.0.0.1:18089".to_string(),
+                message: soak_rep.summary,
+                waiver_ticket: None,
+            })
+        } else {
+            let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
+            Some(bounded_runtime_probe_to_finding(probe_status))
+        }
     } else {
         None
     };
@@ -1256,6 +1276,12 @@ pub fn run_pre_sign_audit(
     }
 
     cards[card_idx].defects_logged = wt_defects.len();
+    cards[card_idx].rubric_score = crate::telemetry_soak_gate::evaluate_worktree_real_rubric(
+        &target_git_dir,
+        wt_id,
+        true,
+        None,
+    );
     cards[card_idx].pre_sign_tree_hash = Some(tree_digest.clone());
     cards[card_idx].lifecycle_state = LifecycleState::ReadyForOwnerSign.as_str().to_string();
     cards[card_idx].refresh_derived_booleans(Some(&tree_digest));
@@ -1514,6 +1540,13 @@ pub fn run_complete_seal(
         .filter(|d| d.wt_id == wt_id)
         .collect();
 
+    cards[card_idx].defects_logged = wt_defects.len();
+    cards[card_idx].rubric_score = crate::telemetry_soak_gate::evaluate_worktree_real_rubric(
+        &target_git_dir,
+        wt_id,
+        true,
+        None,
+    );
     store.upsert_card(&cards[card_idx])?;
     store.sync_closed_worktree_ledgers(
         &cards[card_idx],
@@ -1859,6 +1892,11 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if args.iter().any(|a| a == "--debt-inventory") {
+        crate::telemetry_soak_gate::run_debt_inventory_command(config)?;
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--freeze-tests") {
         let cards = store.load_cards()?;
         let freeze_root = cards
@@ -1982,8 +2020,13 @@ pub fn try_handle_fast_cli_command(
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "gemini".to_string());
         let maker_conversation_id = get_arg_value(args, "--maker-conversation-id")
-            .or_else(|| std::env::var("HARNESS_CONVERSATION_ID").ok())
             .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                crate::telemetry_soak_gate::resolve_active_conversation_id(
+                    &wt_dir,
+                    &config.repo.main_root,
+                )
+            })
             .unwrap_or_else(|| "maker-unspecified".to_string());
         let output_override = get_arg_value(args, "--output").map(PathBuf::from);
         let timeout_secs = match get_arg_value(args, "--timeout-secs") {
@@ -2044,6 +2087,10 @@ pub fn try_handle_fast_cli_command(
                 );
             }
         }
+        crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
+            config,
+            &res.receipt.known_debt_candidates,
+        );
         println!(
             "================================================================================"
         );

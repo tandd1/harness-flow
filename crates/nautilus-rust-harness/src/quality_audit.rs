@@ -589,7 +589,7 @@ fn parse_iso_seconds(s: &str) -> Option<i64> {
     Some(h * 3600 + m * 60 + sec)
 }
 
-pub use crate::learning_release::find_latest_transcript;
+pub use crate::learning_release::find_session_transcript;
 
 /// Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line.
 pub fn read_transcript_tail(path: &Path, max_bytes: usize) -> Result<String> {
@@ -720,7 +720,11 @@ pub fn execute_watchdog_check(
     verified_tier3_files: usize,
 ) -> Result<WatchdogCognitiveReport> {
     let config = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
-    let transcript_opt = find_latest_transcript();
+    let conv_id_opt = crate::telemetry_soak_gate::resolve_active_conversation_id(
+        repo_root,
+        &config.repo.main_root,
+    );
+    let transcript_opt = conv_id_opt.as_deref().and_then(find_session_transcript);
     let transcript_path_str = transcript_opt
         .as_ref()
         .map(|p| p.to_string_lossy().to_string())
@@ -897,7 +901,9 @@ pub fn execute_watchdog_check(
         .map(|(f, count)| format!("{f} ({count}x)"))
         .collect();
 
-    let verdict = if c_h >= 0.75 {
+    let verdict = if transcript_opt.is_none() {
+        "DEGRADED: TRANSCRIPT_UNBOUND"
+    } else if c_h >= 0.75 {
         "RED: CIRCUIT_BREAKER_TRIPPED"
     } else if c_h >= 0.45 || session_steps >= 120 {
         "YELLOW: COMPACT_RECOMMENDED"
@@ -2034,7 +2040,25 @@ pub fn execute_quality_audit_detailed(
             if !local_suite_ok {
                 println!("  ❌ Local Rust verification suite reported blocking findings.");
             }
+            let pre_mut_len = findings.len();
             crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, &mut findings)?;
+            let mut_blocked = findings[pre_mut_len..].iter().any(|f| {
+                f.severity == universal_gates::FindingSeverity::Blocked
+                    && f.rule_id.to_ascii_uppercase().contains("MUTATION")
+            });
+            if let Err(err) = crate::telemetry_soak_gate::record_gate_history_event(
+                repo_root,
+                wt_id,
+                "mutation_gate",
+                !mut_blocked,
+                if mut_blocked {
+                    "mutation gate blocked"
+                } else {
+                    "mutation gate passed"
+                },
+            ) {
+                eprintln!("⚠️ [GATE_HISTORY_WARN] Unable to persist mutation gate history: {err}");
+            }
         } else {
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Unverified,
@@ -2075,32 +2099,31 @@ pub fn execute_quality_audit_detailed(
     }
 
     if let Ok(entropy_rep) = crate::learning_release::audit_always_on_rules_entropy(repo_root) {
+        let hard_ceiling = crate::telemetry_soak_gate::ALWAYS_ON_HARD_TOKEN_CEILING;
         if entropy_rep.blocked {
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Blocked,
                 "RULES_ENTROPY_CEILING_EXCEEDED",
                 ".agents/rules/",
                 format!(
-                    "Always-On rules estimated tokens ({}) exceeded hard ceiling (6500).",
+                    "Always-On rules estimated tokens ({}) exceeded hard ceiling ({hard_ceiling}).",
                     entropy_rep.estimated_tokens
                 ),
             ));
         } else if !entropy_rep.legacy_python_refs.is_empty()
             || !entropy_rep.duplicate_blocks.is_empty()
         {
-            let mut entropy_finding = make_finding(
-                universal_gates::FindingSeverity::Degraded,
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Blocked,
                 "RULES_ENTROPY_DRIFT",
                 ".agents/rules/",
                 format!(
-                    "Always-On rules ({} est. tokens): {} legacy Python ref(s), {} duplicate block(s).",
+                    "Always-On rules ({} est. tokens): {} legacy Python ref(s), {} duplicate block(s) — auto-waiver removed in WT-57.",
                     entropy_rep.estimated_tokens,
                     entropy_rep.legacy_python_refs.len(),
                     entropy_rep.duplicate_blocks.len()
                 ),
-            );
-            entropy_finding.waiver_ticket = Some("LEGACY_RULES_ENTROPY_OUTSIDE_WT".to_string());
-            findings.push(entropy_finding);
+            ));
         }
     }
 
@@ -2202,6 +2225,23 @@ pub fn execute_quality_audit_detailed(
 
     // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
     println!("\n[Layer 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
+    let non_mut_soak_blocked = findings.iter().any(|f| {
+        let rid = f.rule_id.to_ascii_uppercase();
+        f.severity == universal_gates::FindingSeverity::Blocked
+            && !rid.contains("MUTATION")
+            && !rid.contains("SOAK")
+    });
+    if non_mut_soak_blocked
+        && let Err(err) = crate::telemetry_soak_gate::record_gate_history_event(
+            repo_root,
+            wt_id,
+            "layer2_4_blocked",
+            false,
+            "quality_audit reported Layer 2..4 BLOCKED findings",
+        )
+    {
+        eprintln!("⚠️ [GATE_HISTORY_WARN] Unable to persist layer2_4 history: {err}");
+    }
     let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
     let _synced_defects = sync_audit_defects_to_registry(
         repo_root,

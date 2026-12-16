@@ -151,10 +151,18 @@ pub fn score_single_lesson_row(
     }
     let lesson_id = col0.trim().to_string();
     let scope = cols[1].replace('`', "").trim().to_string();
-    let cause_col = cols[2];
-    let guard_col = cols[3];
+    let (cause_col, guard_col, title_invalid) = if cols.len() >= 6 {
+        let invalid =
+            crate::telemetry_soak_gate::validate_lesson_title_and_summary(cols[3], cols[4])
+                .is_err();
+        (cols[4], cols[5], invalid)
+    } else {
+        (cols[2], cols[3], false)
+    };
 
-    let root_cause_score = if cause_col.len() >= 45
+    let root_cause_score = if title_invalid {
+        0
+    } else if cause_col.len() >= 45
         && (cause_col.contains("Nguyên nhân")
             || cause_col.contains("lỗi")
             || cause_col.contains("Do ")
@@ -462,11 +470,21 @@ pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64,
     Ok((h_avg, p_avg))
 }
 
-/// Auto-detects the newest `transcript.jsonl` from Antigravity/Gemini brain folders.
-pub fn find_latest_transcript() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
+/// Resolves the exact `transcript.jsonl` bound to `conversation_id` inside Antigravity/Gemini brain folders (`WT-57` R4).
+/// Returns `None` if `conversation_id` is empty/invalid or no matching session transcript exists (never picks an unrelated global latest file).
+pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
+    let cid = conversation_id.trim();
+    if cid.is_empty()
+        || cid.contains('/')
+        || cid.contains('\\')
+        || cid.contains("..")
+        || cid.eq_ignore_ascii_case("cli-direct")
+    {
+        return None;
+    }
+    let mut bases = Vec::new();
     if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        candidates.push(
+        bases.push(
             PathBuf::from(userprofile)
                 .join(".gemini")
                 .join("antigravity-cli")
@@ -474,32 +492,19 @@ pub fn find_latest_transcript() -> Option<PathBuf> {
         );
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
-        candidates.push(PathBuf::from(appdata).join("antigravity-cli").join("brain"));
+        bases.push(PathBuf::from(appdata).join("antigravity-cli").join("brain"));
     }
-
-    let mut found = Vec::new();
-    for base in candidates {
-        if !base.exists() {
-            continue;
-        }
-        if let Ok(entries) = fs::read_dir(&base) {
-            for entry in entries.flatten() {
-                let p = entry
-                    .path()
-                    .join(".system_generated")
-                    .join("logs")
-                    .join("transcript.jsonl");
-                if p.exists()
-                    && let Ok(meta) = p.metadata()
-                    && let Ok(mtime) = meta.modified()
-                {
-                    found.push((p, mtime));
-                }
-            }
+    for base in bases {
+        let p = base
+            .join(cid)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        if p.is_file() {
+            return Some(p);
         }
     }
-    found.sort_by(|a, b| b.1.cmp(&a.1));
-    found.into_iter().next().map(|(p, _)| p)
+    None
 }
 
 /// Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization.
@@ -2041,28 +2046,10 @@ fn extract_defect_class_key(symptom: &str, root_cause: &str, sig_hash: &str) -> 
     }
 }
 
-/// Audits Always-On governance rules (`AGENTS.md` + `.agents/rules/*.md`) for token ceiling, cross-file duplication,
-/// and obsolete Python tool references (`R9.3`).
+/// Audits Always-On governance rules (`AGENTS.md` + `.agents/AGENTS.md` + `.agents/rules/*.md`)
+/// using the single SSOT `compute_always_on_budget_tokens` formula (`WT-57` R3).
 pub fn audit_always_on_rules_entropy(repo_root: &Path) -> Result<RulesEntropyReport> {
-    let mut files_to_scan = Vec::new();
-    let root_agents = repo_root.join("AGENTS.md");
-    if root_agents.is_file() {
-        files_to_scan.push(root_agents);
-    }
-    let rules_dir = repo_root.join(".agents").join("rules");
-    if rules_dir.is_dir()
-        && let Ok(entries) = fs::read_dir(&rules_dir)
-    {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()) == Some("md") {
-                files_to_scan.push(p);
-            }
-        }
-    }
-    files_to_scan.sort();
-
-    let mut total_bytes = 0usize;
+    let budget = crate::telemetry_soak_gate::compute_always_on_budget_tokens(repo_root)?;
     let mut line_owners: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
         std::collections::BTreeMap::new();
     let mut legacy_python_refs = Vec::new();
@@ -2073,16 +2060,10 @@ pub fn audit_always_on_rules_entropy(repo_root: &Path) -> Result<RulesEntropyRep
         concat!("harness-", "cli "),
     ];
 
-    for path in &files_to_scan {
-        let rel = path
-            .strip_prefix(repo_root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .replace('\\', "/");
+    for (path, rel, _, _, _) in &budget.files {
         let Ok(content) = fs::read_to_string(path) else {
             continue;
         };
-        total_bytes += content.len();
         for (idx, line) in content.lines().enumerate() {
             let norm = line.trim();
             if norm.len() >= 55 && !norm.starts_with('#') && !norm.starts_with('|') {
@@ -2112,12 +2093,11 @@ pub fn audit_always_on_rules_entropy(repo_root: &Path) -> Result<RulesEntropyRep
         })
         .collect();
 
-    let estimated_tokens = total_bytes / 4;
     Ok(RulesEntropyReport {
-        scanned_files: files_to_scan.len(),
-        total_bytes,
-        estimated_tokens,
-        blocked: estimated_tokens > 6500,
+        scanned_files: budget.files.len(),
+        total_bytes: budget.total_bytes,
+        estimated_tokens: budget.total_tokens,
+        blocked: budget.total_tokens > crate::telemetry_soak_gate::ALWAYS_ON_HARD_TOKEN_CEILING,
         duplicate_blocks,
         legacy_python_refs,
     })

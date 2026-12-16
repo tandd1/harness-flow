@@ -811,11 +811,7 @@ pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
     } else {
         card.epoch.trim().to_string()
     };
-    let rubric = if card.rubric_score == 0 {
-        100
-    } else {
-        card.rubric_score.min(100)
-    };
+    let rubric = card.rubric_score.min(100);
     let topic: String = card.topic.trim().chars().take(128).collect();
 
     let mut settled_patch = serde_json::Map::new();
@@ -1009,7 +1005,8 @@ pub fn build_sync_session_handover_sql(
     )
 }
 
-/// Builds an idempotent SQL insert into `harness.defect_registry` scoped by `(project_id, wt_id)`.
+/// Builds an idempotent SQL upsert (`UPDATE` + `INSERT WHERE NOT EXISTS`) into `harness.defect_registry`
+/// scoped by `(project_id, wt_id, failure_signature_hash)` with `detected_stage` & `root_cause_bucket` (`WT-57` R2).
 pub fn build_sync_defect_registry_sql(project_id: &str, defect: &DefectRegistryEntry) -> String {
     let esc = |s: &str| s.replace('\'', "''");
     let summary = format!(
@@ -1033,17 +1030,17 @@ pub fn build_sync_defect_registry_sql(project_id: &str, defect: &DefectRegistryE
     } else {
         "REPAIRED"
     };
+    let (detected_stage, root_cause_bucket) =
+        crate::telemetry_soak_gate::classify_defect_stage_and_bucket(defect);
     let sig_safe: String = defect.failure_signature_hash.chars().take(64).collect();
+    let attempts = defect.attempt_count.max(1);
     format!(
-        "INSERT INTO harness.defect_registry (project_id, wt_id, failure_signature_hash, attempt_count, failure_class, last_error_summary, resolution_status) SELECT wc.project_id, wc.wt_id, '{}', {}, '{}', '{}', '{}' FROM harness.worktree_cards wc WHERE wc.project_id = '{}' AND wc.wt_id = '{}' AND NOT EXISTS (SELECT 1 FROM harness.defect_registry dr WHERE dr.project_id = wc.project_id AND dr.wt_id = wc.wt_id AND dr.failure_signature_hash = '{}');",
-        esc(&sig_safe),
-        defect.attempt_count.max(1),
-        f_class,
-        esc(&summary),
-        res_status,
-        esc(project_id),
-        esc(&defect.wt_id),
-        esc(&sig_safe),
+        "UPDATE harness.defect_registry SET attempt_count = GREATEST(attempt_count, {attempts}), failure_class = '{f_class}', last_error_summary = '{sum}', resolution_status = '{res_status}', detected_stage = '{detected_stage}', root_cause_bucket = '{root_cause_bucket}', updated_at = NOW() WHERE project_id = '{proj}' AND wt_id = '{wt}' AND failure_signature_hash = '{sig}'; \
+         INSERT INTO harness.defect_registry (project_id, wt_id, failure_signature_hash, attempt_count, failure_class, last_error_summary, resolution_status, detected_stage, root_cause_bucket) SELECT wc.project_id, wc.wt_id, '{sig}', {attempts}, '{f_class}', '{sum}', '{res_status}', '{detected_stage}', '{root_cause_bucket}' FROM harness.worktree_cards wc WHERE wc.project_id = '{proj}' AND wc.wt_id = '{wt}' AND NOT EXISTS (SELECT 1 FROM harness.defect_registry dr WHERE dr.project_id = wc.project_id AND dr.wt_id = wc.wt_id AND dr.failure_signature_hash = '{sig}');",
+        sig = esc(&sig_safe),
+        sum = esc(&summary),
+        proj = esc(project_id),
+        wt = esc(&defect.wt_id),
     )
 }
 
@@ -1303,9 +1300,7 @@ pub fn hydrate_worktree_card_metadata(repo_root: &Path, card: &mut WorktreeHarne
         }
     }
 
-    if card.rubric_score == 0 || card.rubric_score > 100 {
-        card.rubric_score = 100;
-    }
+    card.rubric_score = card.rubric_score.min(100);
 }
 
 /// Returns the default 6 legacy Worktree cards (`WT-1` .. `WT-6`) for `nautilus-rust-v2`.
@@ -1324,7 +1319,7 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
             epoch: "epoch_01_wt01_wt20".to_string(),
-            rubric_score: 100,
+            rubric_score: 0,
             ..Default::default()
         },
         WorktreeHarnessCardState {
@@ -1340,7 +1335,7 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
             epoch: "epoch_01_wt01_wt20".to_string(),
-            rubric_score: 100,
+            rubric_score: 0,
             ..Default::default()
         },
         WorktreeHarnessCardState {
@@ -1356,7 +1351,7 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
             epoch: "epoch_01_wt01_wt20".to_string(),
-            rubric_score: 100,
+            rubric_score: 0,
             ..Default::default()
         },
         WorktreeHarnessCardState {
@@ -1372,7 +1367,7 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
             epoch: "epoch_01_wt01_wt20".to_string(),
-            rubric_score: 100,
+            rubric_score: 0,
             ..Default::default()
         },
         WorktreeHarnessCardState {
@@ -1388,7 +1383,7 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
             epoch: "epoch_01_wt01_wt20".to_string(),
-            rubric_score: 100,
+            rubric_score: 0,
             ..Default::default()
         },
         WorktreeHarnessCardState {
@@ -1405,7 +1400,7 @@ pub fn default_worktree_cards() -> Vec<WorktreeHarnessCardState> {
             owner_signature_hash: String::new(),
             merged_main_sha: String::new(),
             epoch: "epoch_01_wt01_wt20".to_string(),
-            rubric_score: 100,
+            rubric_score: 0,
             ..Default::default()
         },
     ]
@@ -2026,7 +2021,7 @@ pub fn discover_and_create_worktree_card(
         merged_main_sha: String::new(),
         project_id: detect_project_id(&main_root).to_string(),
         epoch: derive_epoch_for_wt_id(wt_id),
-        rubric_score: 100,
+        rubric_score: 0,
         ..Default::default()
     };
     hydrate_worktree_card_metadata(&main_root, &mut card);
