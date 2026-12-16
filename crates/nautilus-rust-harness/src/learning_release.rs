@@ -2062,9 +2062,8 @@ pub fn audit_always_on_rules_entropy(repo_root: &Path) -> Result<RulesEntropyRep
     ];
 
     for (path, rel, _, _, _) in &budget.files {
-        let Ok(content) = fs::read_to_string(path) else {
-            continue;
-        };
+        let content =
+            fs::read_to_string(path).with_context(|| format!("Read Always-On rule `{rel}`"))?;
         for (idx, line) in content.lines().enumerate() {
             let norm = line.trim();
             if norm.len() >= 55 && !norm.starts_with('#') && !norm.starts_with('|') {

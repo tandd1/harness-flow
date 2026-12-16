@@ -28,7 +28,7 @@ CONSTRAINT uq_known_tech_debt_identity UNIQUE (project_id,file_path,category,des
 CREATE INDEX IF NOT EXISTS idx_known_tech_debt_project_status ON harness.known_tech_debt (project_id,status);
 CREATE OR REPLACE VIEW harness.v_defect_escape_scorecard AS
 WITH ranked_wts AS (
-SELECT wc.project_id,wc.wt_id,wc.rubric_score,ROW_NUMBER() OVER (PARTITION BY wc.project_id ORDER BY NULLIF(regexp_replace(wc.wt_id,'[^0-9]','','g'),'')::INT DESC NULLS LAST,wc.wt_id DESC) AS wt_rank
+SELECT wc.project_id,wc.wt_id,wc.rubric_score,ROW_NUMBER() OVER (PARTITION BY wc.project_id ORDER BY NULLIF(regexp_replace(wc.wt_id,'[^0-9]','','g'),'')::BIGINT DESC NULLS LAST,wc.wt_id DESC) AS wt_rank
 FROM harness.worktree_cards wc WHERE wc.lifecycle_state='CLOSED_WITH_EVIDENCE'
 ),
 rolling_10 AS (SELECT project_id,wt_id,rubric_score FROM ranked_wts WHERE wt_rank<=10),
@@ -44,8 +44,8 @@ ROUND(COALESCE((ds.escaped_defects_10wt::NUMERIC*100.0)/NULLIF(ds.total_defects_
 FROM rolling_10 r LEFT JOIN defect_stats ds ON ds.project_id=r.project_id GROUP BY r.project_id,ds.total_defects_10wt,ds.caught_pre_seal_10wt,ds.escaped_defects_10wt;
 WITH bad AS (
 SELECT lesson_id,
-UPPER(TRIM(BOTH '`' FROM TRIM(title))) IN ('HIGH','MEDIUM','LOW','CRITICAL') OR ((length(title)-length(replace(title,'`','')))%2=1 AND lesson_id LIKE 'HL-%') AS bt,
-UPPER(TRIM(BOTH '`' FROM TRIM(summary))) IN ('HIGH','MEDIUM','LOW','CRITICAL') AS bs
+UPPER(TRIM(BOTH '`*' FROM TRIM(title))) IN ('HIGH','MEDIUM','LOW','CRITICAL') OR ((length(title)-length(replace(title,'`','')))%2=1 AND lesson_id LIKE 'HL-%') AS bt,
+UPPER(TRIM(BOTH '`*' FROM TRIM(summary))) IN ('HIGH','MEDIUM','LOW','CRITICAL') AS bs
 FROM harness.lessons_learned
 )
 UPDATE harness.lessons_learned l

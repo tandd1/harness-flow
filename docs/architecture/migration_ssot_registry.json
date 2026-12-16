@@ -1146,8 +1146,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2538,
-    "executable_code_lines": 2235,
+    "total_lines": 2537,
+    "executable_code_lines": 2234,
     "safety_guard_count": 39,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation",
@@ -1364,7 +1364,7 @@
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 2108,
+        "line": 2107,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -2096,9 +2096,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3275,
-    "executable_code_lines": 2936,
-    "safety_guard_count": 58,
+    "total_lines": 3287,
+    "executable_code_lines": 2948,
+    "safety_guard_count": 59,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
     "test_assertion_count": 80,
@@ -2321,7 +2321,7 @@
       {
         "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2420,
+        "line": 2432,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -2646,12 +2646,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 633,
-    "executable_code_lines": 564,
-    "safety_guard_count": 15,
+    "total_lines": 685,
+    "executable_code_lines": 616,
+    "safety_guard_count": 17,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 40,
+    "test_assertion_count": 46,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2696,77 +2696,77 @@
       {
         "kind": "struct",
         "name": "RealRubricMetrics",
-        "line": 76,
+        "line": 83,
         "doc_summary": "Inputs for real `rubric_score`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_real_rubric_score",
-        "line": 92,
+        "line": 99,
         "doc_summary": "Deterministic real `rubric_score` in `0..=100`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "record_gate_history_event",
-        "line": 137,
+        "line": 141,
         "doc_summary": "Appends gate outcome to `<git-dir>/harness_state/gate_history_<wt>.jsonl`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_worktree_real_rubric",
-        "line": 236,
+        "line": 249,
         "doc_summary": "Evaluates real `rubric_score`; fails closed to `0` on missing/corrupt findings or history.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_trace_lesson_candidate",
-        "line": 249,
+        "line": 262,
         "doc_summary": "Validates a `TRACE` `## [LESSON_CANDIDATES]` bullet fail-closed before persistence.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_lesson_title_and_summary",
-        "line": 263,
+        "line": 271,
         "doc_summary": "Fail-closed validator rejecting severity literals or blank lesson fields.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "classify_defect_stage_and_bucket",
-        "line": 281,
+        "line": 289,
         "doc_summary": "Classifies `DefectRegistryEntry` into `(detected_stage, root_cause_bucket)`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_known_tech_debt_sql",
-        "line": 320,
+        "line": 328,
         "doc_summary": "Builds an idempotent SQL upsert into `harness.known_tech_debt`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_debt_inventory_command",
-        "line": 370,
+        "line": 378,
         "doc_summary": "Executes `--debt-inventory` fail-closed on PG errors (`FileOnly` uses offline notice).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_active_conversation_id",
-        "line": 420,
+        "line": 428,
         "doc_summary": "Resolves active session `conversationId`: env -> wt -> contract -> main.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "persist_c3_known_debt_candidates",
-        "line": 437,
+        "line": 445,
         "doc_summary": "Persists `known_debt_candidates` from a C3 receipt into `harness.known_tech_debt`.",
         "is_associated_item": false
       }

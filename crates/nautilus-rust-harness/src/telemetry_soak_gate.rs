@@ -43,13 +43,20 @@ pub fn compute_always_on_budget_tokens(root: &Path) -> Result<AlwaysOnBudgetSumm
         .map(|r| root.join(r))
         .filter(|p| p.is_file())
         .collect();
-    if let Ok(rd) = fs::read_dir(root.join(".agents/rules")) {
-        let mut r: Vec<PathBuf> = rd
-            .filter_map(|e| e.ok().map(|x| x.path()))
-            .filter(|p| p.is_file() && p.extension().is_some_and(|s| s == "md"))
-            .collect();
-        r.sort();
-        ps.extend(r);
+    match fs::read_dir(root.join(".agents/rules")) {
+        Ok(rd) => {
+            let mut r = Vec::new();
+            for e in rd {
+                let p = e.context("Read `.agents/rules` entry")?.path();
+                if p.is_file() && p.extension().is_some_and(|s| s == "md") {
+                    r.push(p);
+                }
+            }
+            r.sort();
+            ps.extend(r);
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {}
+        Err(e) => return Err(e).context("Read `.agents/rules`"),
     }
     let (mut files, mut total_bytes) = (Vec::with_capacity(ps.len()), 0usize);
     for p in ps {
@@ -118,9 +125,6 @@ fn slug(w: &str) -> String {
 
 fn history_path(r: &Path, w: &str) -> Result<PathBuf> {
     let f = format!("gate_history_{}.jsonl", slug(w));
-    if !r.join(".git").exists() {
-        return Ok(r.join(".harness").join(f));
-    }
     let o = Command::new("git")
         .current_dir(r)
         .args(["rev-parse", "--git-dir"])
@@ -206,10 +210,18 @@ fn eval_rubric_inner(r: &Path, w: &str, f_opt: Option<&[AuditFinding]>) -> Resul
         None => {
             let p = r.join(format!("docs/reports/audit_findings_{sl}.json"));
             let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(p)?)?;
+            if let Some(uv) = v.get("unverified_count")
+                && uv.as_u64().is_none_or(|n| n > 0)
+            {
+                return Ok(0);
+            }
             loaded = serde_json::from_value(v.get("findings").cloned().context("no findings")?)?;
             &loaded
         }
     };
+    if fs_.is_empty() {
+        return Ok(0);
+    }
     let (c3, (mut mf, mut sf, ho)) = (read_c3_rej(r, &sl)?, read_gate_flags(r, w)?);
     let (mut co, mut dg) = (0u32, 0u32);
     for f in fs_ {
@@ -219,7 +231,8 @@ fn eval_rubric_inner(r: &Path, w: &str, f_opt: Option<&[AuditFinding]>) -> Resul
             FindingSeverity::Blocked if id.contains("SOAK") => sf = true,
             FindingSeverity::Blocked => co = co.saturating_add(1),
             FindingSeverity::Degraded => dg = dg.saturating_add(1),
-            FindingSeverity::Verified | FindingSeverity::Unverified => {}
+            FindingSeverity::Unverified => return Ok(0),
+            FindingSeverity::Verified => {}
         }
     }
     Ok(compute_real_rubric_score(&RealRubricMetrics {
@@ -249,12 +262,7 @@ pub fn evaluate_worktree_real_rubric(
 pub fn validate_trace_lesson_candidate(item: &str) -> Result<()> {
     let rest = item.split_once(':').map_or(item, |(_, b)| b).trim();
     let (t, s) = rest.split_once(':').map_or((rest, rest), |(a, b)| {
-        let (a, b) = (a.trim().trim_matches('*').trim(), b.trim());
-        if a.is_empty() || b.is_empty() {
-            (rest, rest)
-        } else {
-            (a, b)
-        }
+        (a.trim().trim_matches('*').trim(), b.trim())
     });
     validate_lesson_title_and_summary(t, s).map_err(anyhow::Error::msg)
 }
@@ -325,7 +333,7 @@ pub fn sync_known_tech_debt_sql(p: &str, f: &str, c: &str, sv: &str, d: &str, wt
         _ => "harness-flow",
     };
     let sv = match sv.trim().to_ascii_uppercase().as_str() {
-        "P0" => "P0",
+        "P0" | "CRITICAL" => "P0",
         "P1" => "P1",
         "HIGH" => "HIGH",
         "MEDIUM" => "MEDIUM",
@@ -497,6 +505,7 @@ mod tests {
             assert!(q1.contains(k));
         }
         assert!(s("shared", "f", "C", "P0", " ", "W").contains("'Unspecified debt'"));
+        assert!(s("nautilus-rust-v2", "a", "D", "CRITICAL", "F", "W").contains("'P0'"));
         assert!(s("harness-flow", "a", "D", "HIGH", "F", "W").contains("ON CONFLICT"));
 
         let c0 = |x| classify_defect_stage_and_bucket(&mk(x, None, None));
@@ -532,7 +541,14 @@ mod tests {
             assert!(vld(b, "Ok").is_err() && vld("Ok", b).is_err());
         }
         assert!(vld("Title", "Summary").is_ok());
-        assert!(validate_trace_lesson_candidate("**`HL-9`**: **HIGH**: HIGH").is_err());
+        for bad_l in [
+            "**`HL-9`**: **HIGH**: HIGH",
+            "**`HL-9`**: HIGH:",
+            "**`HL-9`**: : HIGH",
+            "**`HL-9`**: Title:",
+        ] {
+            assert!(validate_trace_lesson_candidate(bad_l).is_err());
+        }
         assert!(validate_trace_lesson_candidate("**Rule (`L-1`)**: Guard DB.").is_ok());
         let inv = format_debt_inventory("harness-flow", &["d".into()], &["t".into()]);
         assert!(inv.contains("1. [IN-WT DEFECTS]") && inv.contains("2. [KNOWN REPO"));
@@ -542,6 +558,10 @@ mod tests {
             .map_or(1, |d| d.as_nanos());
         let tmp = std::env::temp_dir().join(format!("nrh_wt57_t_{ns}"));
         let wr = |rel: &str, c: &str| fs::write(tmp.join(rel), c).unwrap();
+        fs::create_dir_all(tmp.join(".agents")).unwrap();
+        wr(".agents/rules", "not-a-dir");
+        assert!(compute_always_on_budget_tokens(&tmp).is_err());
+        fs::remove_file(tmp.join(".agents/rules")).unwrap();
         fs::create_dir_all(tmp.join(".agents/rules")).unwrap();
         wr("AGENTS.md", "12345678");
         wr(".agents/AGENTS.md", "1234");
@@ -550,34 +570,66 @@ mod tests {
         assert_eq!((b.files.len(), b.total_bytes, b.total_tokens), (3, 17, 5));
 
         let ev = |v, f| evaluate_worktree_real_rubric(&tmp, "WT-57", v, f);
-        let blk = [AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: "X".into(),
-            location: "x".into(),
-            message: "m".into(),
-            waiver_ticket: None,
-        }];
-        assert_eq!((ev(true, Some(&blk)), ev(true, None)), (90, 0));
+        let mkf = |sev| {
+            [AuditFinding {
+                severity: sev,
+                rule_id: "X".into(),
+                location: "x".into(),
+                message: "m".into(),
+                waiver_ticket: None,
+            }]
+        };
+        let blk = mkf(FindingSeverity::Blocked);
+        let unv = mkf(FindingSeverity::Unverified);
+        assert!(record_gate_history_event(&tmp, "WT-57", "mutation_gate", false, "x").is_err());
+        assert_eq!(ev(true, Some(&blk)), 0);
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .arg("init")
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        assert_eq!(
+            (
+                ev(true, Some(&blk)),
+                ev(true, None),
+                ev(true, Some(&[])),
+                ev(true, Some(&unv))
+            ),
+            (90, 0, 0, 0)
+        );
         fs::create_dir_all(tmp.join("docs/reports")).unwrap();
+        fs::create_dir_all(tmp.join(".harness")).unwrap();
         let afp = "docs/reports/audit_findings_wt57.json";
-        for bj in ["{bad", "{}", r#"{"findings":"bad"}"#] {
+        for bj in [
+            "{bad",
+            "{}",
+            r#"{"findings":"bad"}"#,
+            r#"{"findings":[]}"#,
+            r#"{"unverified_count":1,"findings":[{"severity":"VERIFIED","rule_id":"A","location":"W","message":"1","waiver_ticket":null}]}"#,
+        ] {
             wr(afp, bj);
             assert_eq!(ev(true, None), 0);
         }
         wr(
             afp,
-            r#"{"findings":[{"severity":"DEGRADED","rule_id":"A","location":"W","message":"1","waiver_ticket":"W"}]}"#,
+            r#"{"unverified_count":0,"findings":[{"severity":"DEGRADED","rule_id":"A","location":"W","message":"1","waiver_ticket":"W"}]}"#,
         );
         for g in ["mutation_gate", "soak_gate", "layer2_4_blocked"] {
             record_gate_history_event(&tmp, "WT-57", g, false, "x").unwrap();
         }
+        let gh = tmp.join(".git/harness_state/gate_history_wt57.jsonl");
+        assert!(gh.is_file());
         let c3p = ".harness/c3_rounds_wt57.jsonl";
         wr(c3p, "{\"verdict\":\"REJECTED_P0_P1\"}\n");
         assert_eq!((ev(true, None), ev(false, None)), (25, 0));
         wr(c3p, "{bad\n");
         assert_eq!(ev(true, None), 0);
         wr(c3p, "{\"verdict\":\"APPROVED\"}\n");
-        wr(".harness/gate_history_wt57.jsonl", "{bad\n");
+        fs::write(&gh, "{bad\n").unwrap();
         assert_eq!(ev(true, None), 0);
 
         let mut pg = PgConnectionConfig::from_env();

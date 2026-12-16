@@ -2105,7 +2105,19 @@ pub fn execute_quality_audit_detailed(
         ));
     }
 
-    if let Ok(entropy_rep) = crate::learning_release::audit_always_on_rules_entropy(repo_root) {
+    let entropy_rep_opt = match crate::learning_release::audit_always_on_rules_entropy(repo_root) {
+        Ok(rep) => Some(rep),
+        Err(err) => {
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "RULES_ENTROPY_READ_FAILED",
+                ".agents/rules/",
+                format!("[RULES_ENTROPY_READ_FAILED] {err}"),
+            ));
+            None
+        }
+    };
+    if let Some(entropy_rep) = entropy_rep_opt {
         let hard_ceiling = crate::telemetry_soak_gate::ALWAYS_ON_HARD_TOKEN_CEILING;
         if entropy_rep.blocked {
             findings.push(make_finding(
