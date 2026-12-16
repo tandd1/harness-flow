@@ -60,7 +60,7 @@ target_files:
     ```text
     cargo mutants --in-diff .harness/wt_diff.patch --test-tool nextest --timeout 60 --output .harness/mutants_out
     ```
-    (kèm truyền `CARGO_TARGET_DIR` an toàn nếu đang chạy trên repo không dùng chung target dir và bật `--test-tool-args=--cargo-profile=nextest` khi `Cargo.toml` có `[profile.nextest]`).
+    (kèm truyền `CARGO_TARGET_DIR` an toàn nếu đang chạy trên repo không dùng chung target dir và bật `--profile nextest` khi `Cargo.toml` có `[profile.nextest]`).
   - Đọc `.harness/mutants_out/outcomes.json`, tính `kill_rate = caught / (caught + missed)` (loại trừ `unviable`; `timeout` được tính là `caught` chỉ khi không vượt ngưỡng fail-closed theo schema `outcomes.json` chuẩn của `cargo-mutants`).
   - **IF** workspace không có `Cargo.toml` $\to$ skip hợp lệ với `NOT_APPLICABLE_NO_CARGO_WORKSPACE` (bảo toàn bất biến Red Line #2 cho fixture non-Cargo cũ `T1..T6`).
   - **IF** diff không có dòng code `.rs` production trong `crates/` (chỉ sửa docs/SQL/tests/config) $\to$ skip hợp lệ với `NOT_APPLICABLE_NO_RUST_DIFF`.

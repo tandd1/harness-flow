@@ -11,11 +11,14 @@
 - **Pre-Implementation Audit Prevented `T7` Ceiling Breach**: Detected `universal_gates.rs` at `2,481/2,500` prod lines before editing and isolated new gates in `mutation_freeze_gate.rs`.
 - **Pre-Implementation `cargo-mutants` Output Path Parity**: Verified `cargo-mutants 27.1.0` writes `<output>/mutants.out/outcomes.json` and supported both nested and direct `outcomes.json` lookup cleanly.
 - **Live Mutation Fixture Calibration (`AC-WT56-01`)**: Verified live `cargo-mutants --in-diff --test-tool nextest` blocks happy-path-only `Result<(), &'static str>` `price <= 0.0` guard and passes `100%` once `0.0` and `-1.0` boundary tests are added.
+- **C3 Round #1 Adversarial P1 Fixes (`P1-WT56-01`, `P1-WT56-02`)**:
+  - `P1-WT56-01`: Renamed `run_diff_mutation_gate_with_programs` -> `run_diff_mutation_gate_using_programs` so `WT-56` never self-blocks on `DUAL_PATH_WRAPPER_DRIFT`, backed by regression test `test_wt56_c3_p1_regressions_diff_scoped_safety_and_zero_self_block`.
+  - `P1-WT56-02`: Replaced single-first-hit `find_line_containing` with diff-aware `find_touched_line_matching` across all `syn` AST scanners (`semantic_gates.rs`), hardened `parse_rust_ast_fail_closed` + raw macro-line credential scanning on `tests/*.rs`, restricted `Pat::Ident` to PascalCase enum variants, added fail-closed `Baseline` / malformed `frozen_acceptance_tests` / unknown summary handling in `mutation_freeze_gate.rs`, and registered `mutation_freeze_gate.rs` in `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed cleanly (`Spec Hash: 7699ce42e950b579`, Graphify `303f5ad1` matches HEAD, `0` duplicate SSOT symbols).
 - `target_files` scope: `14` code/config files (`<= 15` Atomic Scope Cap — zero mega-WT waiver needed).
-- Verification suite: `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets -- -D warnings` PASS (`0` warnings), `cargo nextest run --workspace --cargo-profile nextest` (`114/114` PASS), `--sync --verify` PASS (`17` Rust files, `380` pub symbols, `16` Tier-3 Verified, `237` links, `0` broken).
+- Verification suite: `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets -- -D warnings` PASS (`0` warnings), `cargo nextest run --workspace --cargo-profile nextest` (`115/115` PASS), `--sync --verify` PASS (`17` Rust files, `380` pub symbols, `16` Tier-3 Verified, `238` links, `0` broken).
 
 ## [FRICTION_TAGS]
 - `PREFLIGHT_HEADING_EXACT_MATCH`: `PLAN_WT56` initially used `## 1. Impact Analysis` instead of `## Impact Analysis`; aligned both main and worktree plans cleanly before preflight pass.

@@ -1565,7 +1565,7 @@ fn test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked() -> Result<()
 
     // 1. Missing mutation tools must fail-closed with MUTATION_TOOL_MISSING & pinned 0.9.150 install hint
     let mut missing_findings = Vec::new();
-    nautilus_rust_harness::mutation_freeze_gate::run_diff_mutation_gate_with_programs(
+    nautilus_rust_harness::mutation_freeze_gate::run_diff_mutation_gate_using_programs(
         wt_dir,
         "WT-56",
         "nonexistent_nextest_binary_wt56",

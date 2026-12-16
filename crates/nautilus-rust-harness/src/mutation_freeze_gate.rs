@@ -145,7 +145,7 @@ fn build_cargo_test_command_for_file(repo_root: &Path, rel_path: &str) -> Comman
     if parts.len() >= 3 && parts[0] == "crates" {
         cmd.arg("-p").arg(parts[1]);
     }
-    if rel_path.contains("/tests/") && !stem.is_empty() {
+    if (rel_path.starts_with("tests/") || rel_path.contains("/tests/")) && !stem.is_empty() {
         cmd.arg("--test").arg(stem);
     } else if !stem.is_empty() {
         cmd.arg("--lib").arg(stem);
@@ -203,10 +203,13 @@ pub fn run_freeze_tests_command(
     let must_fail_default = matches!(wt_kind.as_str(), "bugfix" | "parity");
     let must_fail = must_fail_override.unwrap_or(must_fail_default);
 
-    let mut existing_entries: Vec<FrozenAcceptanceTestEntry> = contract_val
-        .get("frozen_acceptance_tests")
-        .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .unwrap_or_default();
+    let mut existing_entries: Vec<FrozenAcceptanceTestEntry> =
+        match contract_val.get("frozen_acceptance_tests") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(v) => serde_json::from_value(v.clone()).context(
+                "[FREEZE_TEST_SCHEMA_INVALID] Existing `frozen_acceptance_tests` in task_contract.json is malformed.",
+            )?,
+        };
 
     let mut frozen_now = Vec::new();
     let stamp = current_utc_rfc3339_stamp();
@@ -486,8 +489,23 @@ pub fn parse_and_evaluate_mutants_outcomes(
     let mut safety_branch_missed = Vec::new();
 
     for entry in outcomes_arr {
+        if entry
+            .get("scenario")
+            .and_then(|s| s.as_str())
+            .is_some_and(|s| s == "Baseline")
+        {
+            let base_summary = entry
+                .get("summary")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if base_summary != "Success" {
+                anyhow::bail!(
+                    "[MUTATION_BASELINE_FAILED] Baseline test suite failed in cargo-mutants (`summary={base_summary}`)."
+                );
+            }
+            continue;
+        }
         let Some(mutant) = entry.get("scenario").and_then(|s| s.get("Mutant")) else {
-            // Skip baseline scenario entry
             continue;
         };
         let pkg = mutant
@@ -535,7 +553,11 @@ pub fn parse_and_evaluate_mutants_outcomes(
                 }
                 missed_details.push(desc);
             }
-            _ => {}
+            other => {
+                anyhow::bail!(
+                    "[MUTATION_UNKNOWN_OUTCOME_SUMMARY] Unsupported cargo-mutants outcome summary `{other}` for `{file}:{line}`."
+                );
+            }
         }
     }
 
@@ -670,11 +692,11 @@ pub fn run_diff_mutation_gate(
     wt_id: &str,
     findings: &mut Vec<AuditFinding>,
 ) -> Result<()> {
-    run_diff_mutation_gate_with_programs(repo_root, wt_id, "cargo", "cargo", findings)
+    run_diff_mutation_gate_using_programs(repo_root, wt_id, "cargo", "cargo", findings)
 }
 
 /// Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool tests.
-pub fn run_diff_mutation_gate_with_programs(
+pub fn run_diff_mutation_gate_using_programs(
     repo_root: &Path,
     wt_id: &str,
     nextest_program: &str,

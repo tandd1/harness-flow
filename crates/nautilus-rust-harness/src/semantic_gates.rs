@@ -749,13 +749,25 @@ fn parse_rust_ast_fail_closed(
     }
 }
 
-fn find_line_containing(content: &str, needle: &str) -> usize {
-    for (idx, line) in content.lines().enumerate() {
-        if line.contains(needle) {
-            return idx + 1;
+fn find_touched_line_matching<F>(
+    rel_path: &str,
+    content: &str,
+    added_lines: &BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    predicate: F,
+) -> Option<usize>
+where
+    F: Fn(usize, &str, &[&str]) -> bool,
+{
+    let lines: Vec<&str> = content.lines().collect();
+    for (idx, line) in lines.iter().enumerate() {
+        let ln = idx + 1;
+        if predicate(idx, line, &lines) && is_line_touched(rel_path, ln, added_lines, untracked_rs)
+        {
+            return Some(ln);
         }
     }
-    1
+    None
 }
 
 fn collect_diff_touched_rs(
@@ -896,8 +908,14 @@ pub fn audit_no_parallel_wrapper_overload(
                     if let Some(base) = base_opt
                         && base.len() >= 3
                     {
-                        let ln = find_line_containing(self.content, &format!("fn {name}"));
-                        if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                        let needle = format!("fn {name}");
+                        if let Some(ln) = find_touched_line_matching(
+                            self.rel,
+                            self.content,
+                            self.added_lines,
+                            self.untracked_rs,
+                            |_, line, _| line.contains(&needle),
+                        ) {
                             self.candidate_wrappers
                                 .push((name, base, self.rel.to_string(), ln));
                         }
@@ -1165,8 +1183,22 @@ pub fn audit_ast_fail_open_on_safety_domain(
                     SAFETY_KEYWORDS.iter().any(|kw| lower.contains(kw))
                 });
                 if let Some(ident) = matched_ident {
-                    let ln = find_line_containing(self.content, ident);
-                    if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                    let method_pat = format!(".{method}(");
+                    if let Some(ln) = find_touched_line_matching(
+                        self.rel,
+                        self.content,
+                        self.added_lines,
+                        self.untracked_rs,
+                        |idx, line, lines| {
+                            if !line.contains(&method_pat) {
+                                return false;
+                            }
+                            let start = idx.saturating_sub(2);
+                            lines[start..=idx]
+                                .iter()
+                                .any(|w| w.contains(ident.as_str()))
+                        },
+                    ) {
                         self.findings.push(AuditFinding {
                             severity: FindingSeverity::Blocked,
                             rule_id: "AST_FAIL_OPEN_SAFETY".to_string(),
@@ -1257,8 +1289,14 @@ pub fn audit_config_structs_deny_unknown_fields(
                 && has_derive_deserialize(&i.attrs)
                 && !has_serde_deny_unknown_fields(&i.attrs)
             {
-                let ln = find_line_containing(self.content, &format!("struct {name}"));
-                if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                let needle = format!("struct {name}");
+                if let Some(ln) = find_touched_line_matching(
+                    self.rel,
+                    self.content,
+                    self.added_lines,
+                    self.untracked_rs,
+                    |_, line, _| line.contains(&needle),
+                ) {
                     self.findings.push(AuditFinding {
                         severity: FindingSeverity::Blocked,
                         rule_id: "CONFIG_MISSING_DENY_UNKNOWN_FIELDS".to_string(),
@@ -1365,8 +1403,13 @@ pub fn audit_zero_exclusion_credentials_in_diff(
         fn visit_lit_str(&mut self, i: &'ast syn::LitStr) {
             let val = i.value();
             if contains_hardcoded_credential_pattern(&val) {
-                let ln = find_line_containing(self.content, &val);
-                if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                if let Some(ln) = find_touched_line_matching(
+                    self.rel,
+                    self.content,
+                    self.added_lines,
+                    self.untracked_rs,
+                    |_, line, _| line.contains(&val),
+                ) {
                     self.findings.push(AuditFinding {
                         severity: FindingSeverity::Blocked,
                         rule_id: "ZERO_EXCLUSION_CREDENTIAL_SCAN".to_string(),
@@ -1397,9 +1440,10 @@ pub fn audit_zero_exclusion_credentials_in_diff(
         let Ok(content) = fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(ast) = syn::parse_file(&content) else {
+        let Some(ast) = parse_rust_ast_fail_closed(&rel, &content, findings) else {
             continue;
         };
+        let before_count = findings.len();
         let mut visitor = CredLiteralVisitor {
             rel: &rel,
             content: &content,
@@ -1408,6 +1452,25 @@ pub fn audit_zero_exclusion_credentials_in_diff(
             findings,
         };
         visitor.visit_file(&ast);
+        // Also inspect raw touched lines to catch macro token streams (`format!`, `vec!`, `println!`)
+        if findings.len() == before_count {
+            for (idx, line) in content.lines().enumerate() {
+                let ln = idx + 1;
+                if is_line_touched(&rel, ln, added_lines, untracked_rs)
+                    && contains_hardcoded_credential_pattern(line)
+                {
+                    findings.push(AuditFinding {
+                        severity: FindingSeverity::Blocked,
+                        rule_id: "ZERO_EXCLUSION_CREDENTIAL_SCAN".to_string(),
+                        location: format!("{rel}:{ln}"),
+                        message: format!(
+                            "[ZERO_EXCLUSION_CREDENTIAL_SCAN] Hardcoded DSN/password pattern detected in `{rel}:{ln}` (zero test exclusions enforced per RC-65-02)."
+                        ),
+                        waiver_ticket: None,
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -1464,8 +1527,14 @@ pub fn audit_unwired_enum_and_pub_crate_symbols(
                 && res.path.is_ident("crate")
             {
                 let name = i.sig.ident.to_string();
-                let ln = find_line_containing(self.content, &format!("fn {name}"));
-                if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                let needle = format!("fn {name}");
+                if let Some(ln) = find_touched_line_matching(
+                    self.rel,
+                    self.content,
+                    self.added_lines,
+                    self.untracked_rs,
+                    |_, line, _| line.contains(&needle),
+                ) {
                     self.new_pub_crate_fns
                         .push((name, self.rel.to_string(), ln));
                 }
@@ -1478,10 +1547,23 @@ pub fn audit_unwired_enum_and_pub_crate_symbols(
             }
             if self.is_touched_file {
                 let enum_name = i.ident.to_string();
+                let enum_header = format!("enum {enum_name}");
+                let enum_start_idx = self
+                    .content
+                    .lines()
+                    .position(|l| l.contains(&enum_header))
+                    .unwrap_or(0);
                 for v in &i.variants {
                     let v_name = v.ident.to_string();
-                    let ln = find_line_containing(self.content, &v_name);
-                    if is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs) {
+                    if let Some(ln) = find_touched_line_matching(
+                        self.rel,
+                        self.content,
+                        self.added_lines,
+                        self.untracked_rs,
+                        |idx, line, _| {
+                            idx >= enum_start_idx && line.trim_start().starts_with(&v_name)
+                        },
+                    ) {
                         self.new_enum_variants.push((
                             enum_name.clone(),
                             v_name,
@@ -1522,7 +1604,10 @@ pub fn audit_unwired_enum_and_pub_crate_symbols(
                     }
                 }
                 Pat::Ident(pi) => {
-                    self.prod_pat_refs.insert(pi.ident.to_string());
+                    let ident = pi.ident.to_string();
+                    if ident.chars().next().is_some_and(|c| c.is_ascii_uppercase()) {
+                        self.prod_pat_refs.insert(ident);
+                    }
                 }
                 _ => {}
             }
@@ -1967,5 +2052,67 @@ mod tests {
         );
 
         let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt56_c3_p1_regressions_diff_scoped_safety_and_zero_self_block() {
+        // P1-WT56-02 regression: existing file defines `is_redis_kill_switch_tripped` on untouched line 1,
+        // diff adds `.unwrap_or(false)` on line 6 -> MUST still emit AST_FAIL_OPEN_SAFETY.
+        let root = temp_dir("wt56_p1_02");
+        let src_dir = root.join("crates/demo/src");
+        assert!(fs::create_dir_all(&src_dir).is_ok());
+        let src = "\
+pub fn is_redis_kill_switch_tripped() -> Option<bool> { Some(true) }
+pub fn safe_caller() -> Option<bool> {
+    is_redis_kill_switch_tripped()
+}
+pub fn new_buggy_caller() -> bool {
+    is_redis_kill_switch_tripped().unwrap_or(false)
+}
+";
+        assert!(fs::write(src_dir.join("lib.rs"), src).is_ok());
+        let mut added = BTreeMap::new();
+        let mut line_set = BTreeSet::new();
+        line_set.insert(6usize);
+        added.insert("crates/demo/src/lib.rs".to_string(), line_set);
+        let untracked = BTreeSet::new();
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &untracked, &mut findings);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.rule_id == "AST_FAIL_OPEN_SAFETY"
+                    && f.location == "crates/demo/src/lib.rs:6"),
+            "Diff-scoped AST_FAIL_OPEN_SAFETY must catch line 6 even when ident exists on untouched line 1: {findings:?}"
+        );
+        let _removed = fs::remove_dir_all(&root);
+
+        // P1-WT56-01 regression: running all 6 syn AST gates against WT-56's own workspace crates
+        // with populated added_lines on mutation_freeze_gate.rs must produce 0 DUAL_PATH_WRAPPER_DRIFT.
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let workspace_root = manifest_dir
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root");
+        let mut self_added = BTreeMap::new();
+        let all_lines: BTreeSet<usize> = (1..=1200).collect();
+        self_added.insert(
+            "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs".to_string(),
+            all_lines,
+        );
+        let mut self_findings = Vec::new();
+        audit_syn_ast_semantic_gates(
+            workspace_root,
+            &self_added,
+            &BTreeSet::new(),
+            None,
+            &mut self_findings,
+        );
+        assert!(
+            !self_findings
+                .iter()
+                .any(|f| f.rule_id == "DUAL_PATH_WRAPPER_DRIFT"),
+            "WT-56 must not self-block on DUAL_PATH_WRAPPER_DRIFT: {self_findings:?}"
+        );
     }
 }

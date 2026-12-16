@@ -1592,8 +1592,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1110,
-    "executable_code_lines": 988,
+    "total_lines": 1132,
+    "executable_code_lines": 1011,
     "safety_guard_count": 17,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
@@ -1677,42 +1677,42 @@
       {
         "kind": "fn",
         "name": "audit_frozen_acceptance_tests",
-        "line": 261,
+        "line": 264,
         "doc_summary": "Audits `task_contract.json.frozen_acceptance_tests` during G-5 `--audit-quality`:",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_and_evaluate_mutants_outcomes",
-        "line": 459,
+        "line": 462,
         "doc_summary": "Parses `cargo-mutants` `outcomes.json` and computes deterministic kill-rate & safety-branch metrics.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "check_mutation_tools_available",
-        "line": 573,
+        "line": 595,
         "doc_summary": "Verifies whether `cargo-nextest` and `cargo-mutants` binaries are runnable on the host.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate",
-        "line": 668,
+        "line": 690,
         "doc_summary": "Runs Layer 3B Incremental Diff Mutation Testing (`cargo mutants --in-diff --test-tool nextest`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "run_diff_mutation_gate_with_programs",
-        "line": 677,
+        "name": "run_diff_mutation_gate_using_programs",
+        "line": 699,
         "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool tests.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_atomic_scope_cap",
-        "line": 869,
+        "line": 891,
         "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
         "is_associated_item": false
       }
@@ -2501,12 +2501,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1971,
-    "executable_code_lines": 1818,
+    "total_lines": 2118,
+    "executable_code_lines": 1958,
     "safety_guard_count": 6,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
-    "test_assertion_count": 53,
+    "test_assertion_count": 57,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2586,49 +2586,49 @@
       {
         "kind": "fn",
         "name": "audit_no_parallel_wrapper_overload",
-        "line": 821,
+        "line": 833,
         "doc_summary": "AST Scanner #1 (`RC-0A`): Blocks additive `pub fn <base>_with_<suffix>` / `<base>_v2` wrappers",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_scattered_literal_call_sites",
-        "line": 976,
+        "line": 994,
         "doc_summary": "AST Scanner #2 (`RC-0D`): Blocks `>= 3` production call sites passing bare literals to DB/risk/order choke points.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_ast_fail_open_on_safety_domain",
-        "line": 1086,
+        "line": 1104,
         "doc_summary": "AST Scanner #3: Uses `syn::visit` outside `#[cfg(test)]` to catch fail-open `.unwrap_or(...)` / `.unwrap_or_default()` on safety domains.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_config_structs_deny_unknown_fields",
-        "line": 1216,
+        "line": 1248,
         "doc_summary": "AST Scanner #4: Enforces `#[serde(deny_unknown_fields)]` on new/modified `Deserialize` configuration structs.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_zero_exclusion_credentials_in_diff",
-        "line": 1342,
+        "line": 1380,
         "doc_summary": "AST Scanner #5 (`RC-65-02`): Scans 100% of diff files — INCLUDING `tests/` and `#[cfg(test)]` — for hardcoded credentials/DSNs.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_unwired_enum_and_pub_crate_symbols",
-        "line": 1415,
+        "line": 1478,
         "doc_summary": "AST Scanner #6: Checks production reachability for newly added `pub(crate) fn` and `enum` variants.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_syn_ast_semantic_gates",
-        "line": 1593,
+        "line": 1678,
         "doc_summary": "Runs all 6 `syn` AST semantic scanners (`WT-56` R3) in fail-closed order.",
         "is_associated_item": false
       }
@@ -2639,7 +2639,8 @@
       "test_wt43_cfg_test_deletions_ignored_and_unbounded_query_skips_prose",
       "test_wt47_release_and_git_modules_classified_high_risk",
       "test_wt56_syn_ast_semantic_scanners_all_six_rules",
-      "test_with_secret"
+      "test_with_secret",
+      "test_wt56_c3_p1_regressions_diff_scoped_safety_and_zero_self_block"
     ]
   },
   {
