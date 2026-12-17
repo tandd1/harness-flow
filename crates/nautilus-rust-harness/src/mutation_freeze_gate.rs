@@ -780,20 +780,38 @@ pub fn build_cargo_mutants_invocation(
     (args, out_dir.join("target"))
 }
 
+fn update_hasher_tagged_field(hasher: &mut Sha256, tag: &[u8], payload: &[u8]) {
+    hasher.update((tag.len() as u64).to_le_bytes());
+    hasher.update(tag);
+    hasher.update((payload.len() as u64).to_le_bytes());
+    hasher.update(payload);
+}
+
 /// Computes a deterministic SHA-256 cache digest over mutation thresholds, sorted `touched_rs`,
 /// `diff_patch`, root build/toolchain/nextest manifests, `.cargo/*`, and all files under `crates/`
-/// (skipping `target/` directories) (`SPEC_WT59` R4.1).
+/// (skipping `target/` directories) using canonical tagged length-prefixed framing (`SPEC_WT59` R4.1).
 pub fn compute_mutation_cache_key_sha256(
     repo_root: &Path,
     touched_rs: &[String],
     diff_patch: &str,
 ) -> Result<String> {
     let mut hasher = Sha256::new();
-    hasher.update(b"MUTATION_CACHE_KEY_V1\0");
-    hasher.update(MUTATION_CACHE_SCHEMA_VERSION.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(CORE_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes());
-    hasher.update(STANDARD_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes());
+    update_hasher_tagged_field(&mut hasher, b"MAGIC", b"MUTATION_CACHE_KEY_V1");
+    update_hasher_tagged_field(
+        &mut hasher,
+        b"SCHEMA",
+        MUTATION_CACHE_SCHEMA_VERSION.as_bytes(),
+    );
+    update_hasher_tagged_field(
+        &mut hasher,
+        b"CORE_THRESH",
+        &CORE_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
+    );
+    update_hasher_tagged_field(
+        &mut hasher,
+        b"STD_THRESH",
+        &STANDARD_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
+    );
 
     let mut sorted_touched: Vec<String> = touched_rs
         .iter()
@@ -801,14 +819,16 @@ pub fn compute_mutation_cache_key_sha256(
         .collect();
     sorted_touched.sort();
     sorted_touched.dedup();
-    hasher.update((sorted_touched.len() as u64).to_le_bytes());
+    update_hasher_tagged_field(
+        &mut hasher,
+        b"TOUCHED_COUNT",
+        &(sorted_touched.len() as u64).to_le_bytes(),
+    );
     for rel in &sorted_touched {
-        hasher.update((rel.len() as u64).to_le_bytes());
-        hasher.update(rel.as_bytes());
+        update_hasher_tagged_field(&mut hasher, b"TOUCHED_PATH", rel.as_bytes());
     }
 
-    hasher.update((diff_patch.len() as u64).to_le_bytes());
-    hasher.update(diff_patch.as_bytes());
+    update_hasher_tagged_field(&mut hasher, b"DIFF_PATCH", diff_patch.as_bytes());
 
     for root_rel in [
         "Cargo.toml",
@@ -816,8 +836,7 @@ pub fn compute_mutation_cache_key_sha256(
         "rust-toolchain.toml",
         ".config/nextest.toml",
     ] {
-        hasher.update((root_rel.len() as u64).to_le_bytes());
-        hasher.update(root_rel.as_bytes());
+        update_hasher_tagged_field(&mut hasher, b"ROOT_PATH", root_rel.as_bytes());
         let abs = repo_root.join(root_rel);
         if abs.is_file() {
             let bytes = fs::read(&abs).with_context(|| {
@@ -826,11 +845,9 @@ pub fn compute_mutation_cache_key_sha256(
                     abs.display()
                 )
             })?;
-            hasher.update(b"PRESENT\0");
-            hasher.update((bytes.len() as u64).to_le_bytes());
-            hasher.update(&bytes);
+            update_hasher_tagged_field(&mut hasher, b"ROOT_PRESENT", &bytes);
         } else {
-            hasher.update(b"ABSENT\0");
+            update_hasher_tagged_field(&mut hasher, b"ROOT_ABSENT", b"");
         }
     }
 
@@ -843,14 +860,16 @@ pub fn compute_mutation_cache_key_sha256(
     if crates_dir.is_dir() {
         collect_sorted_regular_files_under(repo_root, &crates_dir, true, &mut walked_files)?;
     }
-    hasher.update((walked_files.len() as u64).to_le_bytes());
+    update_hasher_tagged_field(
+        &mut hasher,
+        b"WALKED_COUNT",
+        &(walked_files.len() as u64).to_le_bytes(),
+    );
     for rel in &walked_files {
         let bytes = fs::read(repo_root.join(rel))
             .with_context(|| format!("Failed reading `{rel}` for mutation cache digest"))?;
-        hasher.update((rel.len() as u64).to_le_bytes());
-        hasher.update(rel.as_bytes());
-        hasher.update((bytes.len() as u64).to_le_bytes());
-        hasher.update(&bytes);
+        update_hasher_tagged_field(&mut hasher, b"FILE_PATH", rel.as_bytes());
+        update_hasher_tagged_field(&mut hasher, b"FILE_BYTES", &bytes);
     }
 
     let digest = hasher.finalize();
@@ -1089,8 +1108,15 @@ fn clear_mutation_cache(cache_path: Option<&Path>) {
 
 fn nextest_list_stdout_has_tests(stdout: &str) -> bool {
     stdout.lines().any(|line| {
+        if !(line.starts_with(' ') || line.starts_with('\t')) {
+            return false;
+        }
         let trimmed = line.trim();
-        !trimmed.is_empty() && !trimmed.ends_with(':')
+        !trimmed.is_empty()
+            && !trimmed.ends_with(':')
+            && trimmed
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
     })
 }
 
@@ -1382,8 +1408,14 @@ pub fn run_diff_mutation_gate_using_programs(
         &touched_rs,
     );
 
-    let scoped_needs_full_fallback = active_scoped.is_some()
-        && !matches!(&first_attempt, Ok(Ok(eval)) if is_mutation_eval_passing(eval));
+    let scoped_needs_full_fallback = if active_scoped.is_some() {
+        match &first_attempt {
+            Ok(Ok(eval)) => !is_mutation_eval_passing(eval),
+            Ok(Err(_)) | Err(_) => true,
+        }
+    } else {
+        false
+    };
     let final_attempt = if scoped_needs_full_fallback {
         execute_cargo_mutants_once(
             repo_root,
@@ -1413,6 +1445,17 @@ pub fn run_diff_mutation_gate_using_programs(
     };
 
     let mut blocked = false;
+    if !eval.baseline_ok {
+        blocked = true;
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "MUTATION_BASELINE_MISSING".to_string(),
+            location: format!("crates/ ({} touched .rs)", touched_rs.len()),
+            message: "[MUTATION_BASELINE_MISSING] cargo-mutants outcomes.json did not record a passing `Baseline` scenario (`L5_FAIL_CLOSED`)."
+                .to_string(),
+            waiver_ticket: None,
+        });
+    }
     if !eval.safety_branch_missed.is_empty() {
         blocked = true;
         findings.push(AuditFinding {
@@ -1446,12 +1489,10 @@ pub fn run_diff_mutation_gate_using_programs(
             waiver_ticket: None,
         });
     }
-    if blocked {
+    if blocked || !is_mutation_eval_passing(&eval) {
         clear_mutation_cache(cache_path.as_deref());
     } else {
-        if eval.baseline_ok
-            && let Some(ref cp) = cache_path
-        {
+        if let Some(ref cp) = cache_path {
             let receipt = MutationGateCacheReceipt {
                 schema_version: MUTATION_CACHE_SCHEMA_VERSION.to_string(),
                 wt_id: wt_id.to_string(),
@@ -1470,8 +1511,6 @@ pub fn run_diff_mutation_gate_using_programs(
                 recorded_at: current_utc_rfc3339_stamp(),
             };
             save_verified_mutation_cache(cp, &receipt)?;
-        } else {
-            clear_mutation_cache(cache_path.as_deref());
         }
         findings.push(AuditFinding {
             severity: FindingSeverity::Verified,
@@ -2067,6 +2106,10 @@ mod tests {
         assert!(!nextest_list_stdout_has_tests(""));
         assert!(!nextest_list_stdout_has_tests("   \n\n"));
         assert!(!nextest_list_stdout_has_tests("nautilus-rust-harness:\n"));
+        assert!(!nextest_list_stdout_has_tests("warning: unused variable\n"));
+        assert!(!nextest_list_stdout_has_tests(
+            "    warning: zero tests matched\n"
+        ));
         assert!(nextest_list_stdout_has_tests(
             "nautilus-rust-harness:\n    c3_evaluator::tests::test_wt59\n"
         ));
@@ -2269,6 +2312,14 @@ mod tests {
             f3.iter()
                 .any(|f| f.rule_id == "MUTATION_KILL_RATE_BELOW_THRESHOLD"),
             "Expected blocked finding on MissedMutant, got: {f3:?}"
+        );
+        assert!(
+            f3.iter().any(|f| f.rule_id == "MUTATION_BASELINE_MISSING"),
+            "Missing Baseline scenario in outcomes.json must block with MUTATION_BASELINE_MISSING, got: {f3:?}"
+        );
+        assert!(
+            !f3.iter().any(|f| f.rule_id == "DIFF_MUTATION_GATE_PASSED"),
+            "Missing Baseline scenario must never emit DIFF_MUTATION_GATE_PASSED"
         );
         assert!(
             !cache_path.exists(),
