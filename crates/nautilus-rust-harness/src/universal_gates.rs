@@ -860,15 +860,20 @@ pub(crate) fn is_permitted_system_artifact(
     rel: &str,
     allowed: &[String],
 ) -> bool {
-    if rel == "docs/architecture/migration_ssot_registry.json" {
-        let docs_allowed = allowed.iter().any(|pat| path_matches_glob(rel, pat));
-        if !docs_allowed {
+    let is_reg = rel == "docs/architecture/migration_ssot_registry.json";
+    if is_reg || crate::telemetry_soak_gate::is_auto_generated_governance_receipt_json(rel) {
+        if !allowed.iter().any(|pat| path_matches_glob(rel, pat)) {
             return false;
         }
         return fs::read_to_string(repo_root.join(rel))
             .ok()
-            .and_then(|raw| serde_json::from_str::<Vec<serde_json::Value>>(&raw).ok())
-            .is_some();
+            .is_some_and(|raw| {
+                if is_reg {
+                    serde_json::from_str::<Vec<serde_json::Value>>(&raw).is_ok()
+                } else {
+                    serde_json::from_str::<serde_json::Value>(&raw).is_ok()
+                }
+            });
     }
 
     if rel == "Cargo.lock" {
@@ -3404,6 +3409,79 @@ mod tests {
             }),
             "Empty allowed_paths must be BLOCKED: {scope_findings:?}"
         );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wt58_six_auto_generated_receipt_jsons_fail_closed() {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt58_receipts_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(58)
+        ));
+        fs::create_dir_all(tmp.join("docs/reports/sub")).unwrap();
+        fs::create_dir_all(tmp.join("docs/architecture")).unwrap();
+
+        let six_paths = [
+            "docs/reports/reviewer_attestation_wt58.json",
+            "docs/reports/audit_findings_wt58.json",
+            "docs/reports/defect_and_bug_registry.json",
+            "docs/architecture/living_atlas_status.json",
+            "docs/reports/living_architecture_snapshot_prev.json",
+            "docs/reports/migration_audit_summary.json",
+        ];
+        for rel in six_paths {
+            fs::write(tmp.join(rel), "{\"ok\":true}").unwrap();
+        }
+        fs::write(
+            tmp.join("docs/reports/sub/reviewer_attestation_wt58.json"),
+            "{}",
+        )
+        .unwrap();
+        fs::write(tmp.join("docs/reports/other.json"), "{}").unwrap();
+
+        let docs_allowed = vec!["docs/**".to_string()];
+        let src_only = vec!["crates/**".to_string()];
+        for rel in six_paths {
+            assert!(
+                is_permitted_system_artifact(&tmp, rel, &docs_allowed),
+                "expected exempt valid receipt: {rel}"
+            );
+            assert!(
+                !is_permitted_system_artifact(&tmp, rel, &src_only),
+                "must fail closed without docs/** allowed: {rel}"
+            );
+        }
+        assert!(!is_permitted_system_artifact(
+            &tmp,
+            "docs/reports/sub/reviewer_attestation_wt58.json",
+            &docs_allowed
+        ));
+        assert!(!is_permitted_system_artifact(
+            &tmp,
+            "docs/reports/reviewer_attestation_..wt58.json",
+            &docs_allowed
+        ));
+        assert!(!is_permitted_system_artifact(
+            &tmp,
+            "docs/reports/other.json",
+            &docs_allowed
+        ));
+
+        // Corrupt JSON must fail closed
+        fs::write(
+            tmp.join("docs/reports/audit_findings_wt58.json"),
+            "{not_valid_json",
+        )
+        .unwrap();
+        assert!(!is_permitted_system_artifact(
+            &tmp,
+            "docs/reports/audit_findings_wt58.json",
+            &docs_allowed
+        ));
 
         let _ = fs::remove_dir_all(&tmp);
     }

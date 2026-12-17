@@ -1600,6 +1600,12 @@ pub fn execute_build_release_binary(
     Ok(())
 }
 
+/// Returns `true` only when a `[HARNESS_OS]` lesson candidate should auto-escalate into
+/// `docs/traces/HARNESS_INBOX_ESCALATIONS.md` (downstream repos only; skipped for self-repo `harness-flow`, `SPEC_WT58` R4).
+pub fn should_auto_escalate_harness_lesson(clean_item: &str, is_harness_flow: bool) -> bool {
+    !is_harness_flow && clean_item.contains("[HARNESS_OS]")
+}
+
 /// Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md`,
 /// appends new `L-XXX` entries to `ENGINEERING_LESSONS_LEDGER.md` and `NEXT_AGENT_HANDOVER_BRIEF.md` across intra-project targets,
 /// and syncs session handover state to PostgreSQL `:5442` via `StateStore` when `StateBackend::Postgres` is active.
@@ -1662,7 +1668,7 @@ pub fn sync_lessons_and_handover_from_trace(
                 .trim_start_matches("- ")
                 .trim_start_matches("* ")
                 .replace('|', "\\|");
-            if clean_item.contains("[HARNESS_OS]") {
+            if should_auto_escalate_harness_lesson(&clean_item, config.repo.is_harness_flow) {
                 harness_escalations.push(clean_item.clone());
             }
             directives_summary.push(clean_item.clone());
@@ -2531,5 +2537,21 @@ mod tests {
             eprintln!("cleanup warning: {rm_err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt58_self_repo_harness_lesson_no_auto_escalation() {
+        assert!(!should_auto_escalate_harness_lesson(
+            "**`HL-010`** `[HARNESS_OS]` self-repo lesson",
+            true
+        ));
+        assert!(should_auto_escalate_harness_lesson(
+            "**`HL-010`** `[HARNESS_OS]` downstream repo lesson",
+            false
+        ));
+        assert!(!should_auto_escalate_harness_lesson(
+            "**`L-010`** `[ALL]` ordinary lesson",
+            false
+        ));
     }
 }

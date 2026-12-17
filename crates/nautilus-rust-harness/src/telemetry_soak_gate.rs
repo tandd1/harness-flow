@@ -468,6 +468,43 @@ fn resolve_cid_from_files(r: &Path, m: &Path) -> Option<String> {
         .or_else(|| (m != r).then(|| read_json_cid(&m.join(sv))).flatten())
 }
 
+/// Returns `true` for the 6 auto-generated governance/receipt JSON artifacts (`SPEC_WT58` R3).
+pub fn is_auto_generated_governance_receipt_json(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/");
+    if matches!(
+        norm.as_str(),
+        "docs/reports/defect_and_bug_registry.json"
+            | "docs/architecture/living_atlas_status.json"
+            | "docs/reports/living_architecture_snapshot_prev.json"
+            | "docs/reports/migration_audit_summary.json"
+    ) {
+        return true;
+    }
+    norm.strip_prefix("docs/reports/").is_some_and(|rest| {
+        !rest.contains('/')
+            && !rest.contains("..")
+            && rest.ends_with(".json")
+            && (rest.starts_with("reviewer_attestation_") || rest.starts_with("audit_findings_"))
+    })
+}
+
+/// Clears `.harness/session_verify_state.json` after verified audit PASS or clean main reconcile (`SPEC_WT58` R4).
+pub fn clear_session_verify_state(repo_root: &Path) -> Result<bool> {
+    let p = repo_root.join(".harness").join("session_verify_state.json");
+    match fs::remove_file(&p) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e).with_context(|| format!("clear {}", p.display())),
+    }
+}
+
+/// Best-effort wrapper around [`clear_session_verify_state`] logging stderr warnings on I/O errors.
+pub fn clear_session_verify_state_best_effort(repo_root: &Path) {
+    if let Err(err) = clear_session_verify_state(repo_root) {
+        eprintln!("⚠️ [SESSION_STATE_CLEAR_WARN] {err}");
+    }
+}
+
 /// Persists `known_debt_candidates` to PG.
 pub fn persist_c3_known_debt_candidates(
     cfg: &HarnessRuntimeConfig,
@@ -743,6 +780,74 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
         "## [LESSON_CANDIDATES]\n- **`HL-999`**: **HIGH**: HIGH\n",
     )?;
     assert!(lr::sync_lessons_and_handover_from_trace(&fo, w, 1, 0, 0.0).is_err());
+    // WT-58 R4: clear_session_verify_state removes stale state cleanly, returns false when absent, and fails closed on non-NotFound I/O error
+    let sdir = p(".harness");
+    fs::create_dir_all(&sdir)?;
+    let sfile = sdir.join("session_verify_state.json");
+    fs::write(&sfile, "{}")?;
+    assert!(clear_session_verify_state(&tmp)?);
+    assert!(!sfile.exists());
+    assert!(!clear_session_verify_state(&tmp)?);
+    fs::write(&sfile, "{}")?;
+    clear_session_verify_state_best_effort(&tmp);
+    assert!(!sfile.exists());
+    fs::create_dir_all(&sfile)?;
+    assert!(clear_session_verify_state(&tmp).is_err());
+    fs::remove_dir_all(&sfile)?;
+    // WT-58 AC-WT58-03: verify post_tool_lint.ps1 ignores out-of-repo paths while recording in-repo paths
+    #[cfg(windows)]
+    {
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .context("workspace root")?
+            .to_path_buf();
+        let hook_ps1 = repo_root.join(".agents/hooks/post_tool_lint.ps1");
+        if hook_ps1.is_file() {
+            let fake_repo = tmp.join("fake_repo");
+            fs::create_dir_all(fake_repo.join(".git"))?;
+            let outside_file = tmp.join("outside_tmp.ps1");
+            fs::write(&outside_file, "Write-Output 'ok'\n")?;
+            let inside_file = fake_repo.join("inside.ps1");
+            fs::write(&inside_file, "Write-Output 'ok'\n")?;
+            let run_hook = |target: &Path| -> Result<()> {
+                let payload = serde_json::json!({
+                    "conversationId": "wt58-hook-test",
+                    "cwd": fake_repo.to_string_lossy(),
+                    "toolCall": { "name": "write_file", "args": { "Path": target.to_string_lossy() } }
+                });
+                let mut child = Command::new("powershell")
+                    .args([
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        hook_ps1.to_str().context("hook path")?,
+                        "-AntigravityJson",
+                    ])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()?;
+                if let Some(mut sin) = child.stdin.take() {
+                    sin.write_all(payload.to_string().as_bytes())?;
+                }
+                let out = child.wait_with_output()?;
+                assert!(out.status.success(), "hook failed: {:?}", out.stderr);
+                Ok(())
+            };
+            run_hook(&outside_file)?;
+            assert!(
+                !fake_repo
+                    .join(".harness/session_verify_state.json")
+                    .exists()
+            );
+            run_hook(&inside_file)?;
+            let state_raw =
+                fs::read_to_string(fake_repo.join(".harness/session_verify_state.json"))?;
+            assert!(state_raw.contains("inside.ps1"));
+        }
+    }
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }

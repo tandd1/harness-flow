@@ -147,6 +147,10 @@ pub struct C3RawEvaluationOutput {
     pub verdict: ReviewerVerdict,
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 /// Tamper-proof HKDF/HMAC-SHA256 signed V2 C3 Reviewer Attestation Receipt (`SPEC_WT55` R2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -177,6 +181,9 @@ pub struct ReviewerAttestationReceiptV2 {
     pub reviewer_transcript_sha256: String,
     /// Whether reviewer provider belongs to a different model family than Maker.
     pub cross_model_family: bool,
+    /// Explicit CLI/Owner approval allowing same-family fallback on `high_risk` (`SPEC_WT58` R2).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub same_family_fallback_approved: bool,
     /// 6-axis adversarial rubric evaluation.
     pub rubric_checks: AdversarialRubricChecks,
     /// Repo-relative diff paths audited by the reviewer (100% coverage required).
@@ -260,7 +267,19 @@ impl C3Provider {
                 &["-p", "--output-format", "json", "--permission-mode", "plan"],
                 "claude-code-c3",
             ),
-            Self::Codex => ("codex", &["exec", "-s", "read-only", "-"], "codex-c3"),
+            Self::Codex => (
+                "codex",
+                &[
+                    "exec",
+                    "--ignore-user-config",
+                    "--ephemeral",
+                    "--json",
+                    "-s",
+                    "read-only",
+                    "-",
+                ],
+                "codex-c3",
+            ),
             Self::AgyPro => (
                 "agy",
                 &["--mode", "plan", "--output-format", "json"],
@@ -296,6 +315,8 @@ pub struct C3ReviewOptions {
     pub output_override: Option<PathBuf>,
     /// Optional explicit timeout in seconds (clamped to `[10, 300]`, default `180`).
     pub timeout_secs: u64,
+    /// Explicit approval allowing same-family fallback on `high_risk` (`--allow-same-family-fallback`).
+    pub allow_same_family_fallback: bool,
 }
 
 /// Summary returned after `--run-c3-review <WT-X>` completes and signs `ReviewerAttestationReceiptV2`.
@@ -330,6 +351,8 @@ struct SignableReceiptV2<'a> {
     reviewer_session_id: &'a str,
     reviewer_transcript_sha256: &'a str,
     cross_model_family: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    same_family_fallback_approved: bool,
     rubric_checks: &'a AdversarialRubricChecks,
     paths_checked: &'a [String],
     p0_p1_findings: &'a [AdversarialFinding],
@@ -357,6 +380,7 @@ pub fn canonical_c3_receipt_signing_bytes(
         reviewer_session_id: &receipt.reviewer_session_id,
         reviewer_transcript_sha256: &receipt.reviewer_transcript_sha256,
         cross_model_family: receipt.cross_model_family,
+        same_family_fallback_approved: receipt.same_family_fallback_approved,
         rubric_checks: &receipt.rubric_checks,
         paths_checked: &receipt.paths_checked,
         p0_p1_findings: &receipt.p0_p1_findings,
@@ -471,7 +495,7 @@ fn is_required_c3_diff_path(rel_path: &str) -> bool {
         return false;
     }
     let lower = norm.to_ascii_lowercase();
-    [".rs", ".sql", ".json", ".toml"]
+    [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"]
         .iter()
         .any(|ext| lower.ends_with(ext))
 }
@@ -803,6 +827,21 @@ pub fn validate_reviewer_attestation_receipt_v2(
     Ok(())
 }
 
+/// Enforces cross-model independence on `high_risk` worktrees (`SPEC_WT58` R2).
+pub fn check_high_risk_cross_model_policy(
+    requires_reviewer: bool,
+    cross_model_family: bool,
+    same_family_fallback_approved: bool,
+) -> std::result::Result<(), (String, String)> {
+    if requires_reviewer && !cross_model_family && !same_family_fallback_approved {
+        return Err((
+            "INVALID".to_string(),
+            "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_SAME_FAMILY_FORBIDDEN_ON_HIGH_RISK] high_risk worktree requires cross_model_family=true unless explicitly approved via `--allow-same-family-fallback`.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn contract_matches_wt_id_local(contract_val: &serde_json::Value, wt_id: &str) -> bool {
     let target = wt_id.trim();
     ["task_id", "work_package_id", "wt_id"]
@@ -1044,6 +1083,14 @@ pub fn audit_reviewer_attestation_gate_with_vault_root(
         audit_errors.push(format!("`{}`: {err_msg}", receipt_path.display()));
         return Ok(status);
     }
+    if let Err((status, err_msg)) = check_high_risk_cross_model_policy(
+        requires_reviewer,
+        receipt.cross_model_family,
+        receipt.same_family_fallback_approved,
+    ) {
+        audit_errors.push(format!("`{}`: {err_msg}", receipt_path.display()));
+        return Ok(status);
+    }
 
     Ok(format!(
         "VERIFIED ({} / {} / {})",
@@ -1096,6 +1143,78 @@ fn truncate_utf8_to_bytes(s: &str, max_bytes: usize) -> (&str, bool) {
     (&s[..end], true)
 }
 
+fn classify_c3_diff_priority_tier(rel_path: &str) -> u8 {
+    let lower = rel_path.trim().replace('\\', "/").to_ascii_lowercase();
+    if lower.starts_with("docs/") {
+        6
+    } else if lower.ends_with(".rs") && !lower.contains("/tests/") && !lower.starts_with("tests/") {
+        0
+    } else if lower.ends_with(".rs") {
+        1
+    } else if lower.ends_with(".sql") {
+        2
+    } else if lower.ends_with(".json") || lower.ends_with(".toml") {
+        3
+    } else if lower.ends_with(".md") {
+        5
+    } else {
+        4
+    }
+}
+
+/// Priority-weighted water-fill allocator (`SPEC_WT58` R1): allocates fair water-fill across
+/// all code/SQL/config/hook tiers (`0..=4`) FIRST so large `.rs` files never starve small hooks
+/// and Markdown tiers (`5..=6`: `.agents/**/*.md`, `AGENTS.md`, `docs/`) only consume surplus budget.
+pub fn allocate_priority_tiered_diff_budgets(
+    entries: &[(u8, usize)],
+    total_budget: usize,
+) -> Vec<usize> {
+    let mut allocs = vec![0usize; entries.len()];
+    let mut remaining = total_budget;
+    for is_markdown_group in [false, true] {
+        if remaining == 0 {
+            break;
+        }
+        let mut active: Vec<usize> = entries
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, (t, need))| {
+                let in_group = if is_markdown_group { *t >= 5 } else { *t <= 4 };
+                (in_group && *need > 0).then_some(idx)
+            })
+            .collect();
+        while !active.is_empty() && remaining > 0 {
+            let share = (remaining / active.len()).max(1);
+            let mut next_active = Vec::new();
+            let mut settled_any = false;
+            for idx in active {
+                let need = entries[idx].1;
+                if need <= share && need <= remaining {
+                    allocs[idx] = need;
+                    remaining = remaining.saturating_sub(need);
+                    settled_any = true;
+                } else {
+                    next_active.push(idx);
+                }
+            }
+            if !settled_any {
+                let final_share = remaining / next_active.len();
+                if final_share == 0 {
+                    remaining = 0;
+                    break;
+                }
+                for idx in next_active {
+                    allocs[idx] = final_share;
+                    remaining = remaining.saturating_sub(final_share);
+                }
+                break;
+            }
+            active = next_active;
+        }
+    }
+    allocs
+}
+
 /// Builds a Clean Context Bundle (`<= 120 KB`, `0` bytes from Maker `transcript.jsonl`) for isolated C3 evaluation (`SPEC_WT55` R1).
 pub fn build_clean_c3_context_bundle(
     wt_dir: &Path,
@@ -1114,24 +1233,8 @@ pub fn build_clean_c3_context_bundle(
         .context("Failed collecting required diff paths for Clean Context Bundle")?;
     let mut priority_paths = collect_all_reviewable_diff_paths(wt_dir, &head_sha)
         .context("Failed collecting all reviewable diff paths for Clean Context Bundle")?;
-    // Priority: non-test .rs > tests/*.rs > .sql > .json/.toml > .ps1/.sh/.yml/.yaml/other non-docs > docs/
-    priority_paths.sort_by_key(|p| {
-        let lower = p.to_ascii_lowercase();
-        let rank = if lower.starts_with("docs/") {
-            5u8
-        } else if lower.ends_with(".rs") && !lower.contains("/tests/") {
-            0u8
-        } else if lower.ends_with(".rs") {
-            1u8
-        } else if lower.ends_with(".sql") {
-            2u8
-        } else if lower.ends_with(".json") || lower.ends_with(".toml") {
-            3u8
-        } else {
-            4u8
-        };
-        (rank, p.clone())
-    });
+    // Priority: non-test .rs > tests/*.rs > .sql > .json/.toml > .ps1/.yml/.yaml > .agents/**/*.md & AGENTS.md > docs/
+    priority_paths.sort_by_key(|p| (classify_c3_diff_priority_tier(p), p.clone()));
 
     // Reserve fixed context sections FIRST so a large single-file diff can NEVER evict SPEC, contract, SSOT, or machine reports
     let mut fixed_sections: Vec<(String, String)> = Vec::new();
@@ -1204,8 +1307,13 @@ pub fn build_clean_c3_context_bundle(
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            ssot_block.push_str(&format!("--- SSOT: {rel} ---\n"));
-            let (slice, _) = truncate_utf8_to_bytes(&text, 4 * 1024);
+            let entry_hdr = format!("--- SSOT: {rel} ---\n");
+            let (slice, file_truncated) = truncate_utf8_to_bytes(&text, 4 * 1024);
+            let fits_ssot_block = ssot_block.len() + entry_hdr.len() + slice.len() < 10 * 1024;
+            if !file_truncated && fits_ssot_block {
+                already_inlined_rel.insert(rel.clone());
+            }
+            ssot_block.push_str(&entry_hdr);
             ssot_block.push_str(slice);
             ssot_block.push('\n');
         }
@@ -1285,42 +1393,13 @@ pub fn build_clean_c3_context_bundle(
             }
         }
 
-        // Compute per-file allocation: guarantee small files fit completely, then distribute surplus to oversized files
+        // Compute per-file allocation: priority-weighted tier water-fill (`.rs`/`.sql`/`.toml` before `.md`)
         let avail_for_code = hard_cap.saturating_sub(payload.len()).saturating_sub(512);
-        let total_needed: usize = fetched_chunks.iter().map(|(_, c)| c.len() + 1).sum();
-        let mut allocs: Vec<usize> = vec![0; fetched_chunks.len()];
-        if total_needed <= avail_for_code {
-            for (i, (_, c)) in fetched_chunks.iter().enumerate() {
-                allocs[i] = c.len() + 1;
-            }
-        } else {
-            // Water-filling allocation: smaller files get 100% first, remaining budget split evenly among files exceeding the water level
-            let mut remaining = avail_for_code;
-            let mut active: Vec<usize> = (0..fetched_chunks.len()).collect();
-            while !active.is_empty() && remaining > 0 {
-                let share = (remaining / active.len()).max(1);
-                let mut next_active = Vec::new();
-                let mut settled_any = false;
-                for idx in active {
-                    let need = fetched_chunks[idx].1.len() + 1;
-                    if need <= share {
-                        allocs[idx] = need;
-                        remaining = remaining.saturating_sub(need);
-                        settled_any = true;
-                    } else {
-                        next_active.push(idx);
-                    }
-                }
-                if !settled_any {
-                    let final_share = (remaining / next_active.len()).max(1);
-                    for idx in next_active {
-                        allocs[idx] = final_share;
-                    }
-                    break;
-                }
-                active = next_active;
-            }
-        }
+        let tier_needs: Vec<(u8, usize)> = fetched_chunks
+            .iter()
+            .map(|(rel, c)| (classify_c3_diff_priority_tier(rel), c.len() + 1))
+            .collect();
+        let allocs = allocate_priority_tiered_diff_budgets(&tier_needs, avail_for_code);
 
         for ((rel, chunk), cap) in fetched_chunks.into_iter().zip(allocs.into_iter()) {
             let remaining_budget = hard_cap.saturating_sub(payload.len());
@@ -1384,18 +1463,61 @@ pub fn extract_c3_json_from_provider_output(raw_stdout: &str) -> Result<C3RawEva
     }
 
     // 2. Provider CLI JSON envelope (e.g. `claude --output-format json` / `agy --output-format json`)
-    if let Ok(envelope) = serde_json::from_str::<serde_json::Value>(trimmed) {
-        for field in ["result", "response", "content", "output", "text"] {
-            if let Some(inner_str) = envelope.get(field).and_then(|v| v.as_str())
-                && let Ok(parsed) = parse_c3_json_from_text_block(inner_str)
-            {
-                return Ok(parsed);
-            }
+    if let Ok(envelope) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && let Some(parsed) = extract_c3_json_from_value(&envelope)
+    {
+        return Ok(parsed);
+    }
+
+    // 2b. Codex `--json` JSONL event stream: scan lines in reverse so the final assistant message wins (`SPEC_WT58` R1)
+    for line in trimmed.lines().rev() {
+        let l = line.trim();
+        if !l.starts_with('{') {
+            continue;
+        }
+        if let Ok(event) = serde_json::from_str::<serde_json::Value>(l)
+            && let Some(parsed) = extract_c3_json_from_value(&event)
+        {
+            return Ok(parsed);
         }
     }
 
     // 3. Fenced markdown or outermost JSON object inside raw stdout
     parse_c3_json_from_text_block(trimmed)
+}
+
+fn extract_c3_json_from_value(val: &serde_json::Value) -> Option<C3RawEvaluationOutput> {
+    if let Ok(direct) = serde_json::from_value::<C3RawEvaluationOutput>(val.clone()) {
+        return Some(direct);
+    }
+    for field in ["result", "response", "content", "output", "text"] {
+        if let Some(inner_str) = val.get(field).and_then(|v| v.as_str())
+            && let Ok(parsed) = parse_c3_json_from_text_block(inner_str)
+        {
+            return Some(parsed);
+        }
+    }
+    for nested_key in ["item", "message", "msg", "data"] {
+        if let Some(nested) = val.get(nested_key) {
+            if nested_key == "item"
+                && let Some(item_type) = nested.get("type").and_then(|v| v.as_str())
+                && !matches!(item_type, "agent_message" | "message" | "assistant")
+            {
+                continue;
+            }
+            if let Some(parsed) = extract_c3_json_from_value(nested) {
+                return Some(parsed);
+            }
+            if let Some(arr) = nested.get("content").and_then(|v| v.as_array()) {
+                for part in arr.iter().rev() {
+                    if let Some(parsed) = extract_c3_json_from_value(part) {
+                        return Some(parsed);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 fn parse_c3_json_from_text_block(text: &str) -> Result<C3RawEvaluationOutput> {
@@ -1521,14 +1643,42 @@ fn execute_provider_subprocess_stdin(
     Ok((exit_code, stdout_str, stderr_str))
 }
 
-fn extract_provider_session_id(raw_stdout: &str) -> Option<String> {
-    let val = serde_json::from_str::<serde_json::Value>(raw_stdout.trim()).ok()?;
-    for key in ["conversation_id", "session_id"] {
+fn extract_session_id_from_value(val: &serde_json::Value) -> Option<String> {
+    for key in ["conversation_id", "session_id", "thread_id"] {
         if let Some(s) = val.get(key).and_then(|v| v.as_str()) {
             let trimmed = s.trim();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_string());
             }
+        }
+    }
+    if let Some(id) = val
+        .get("thread")
+        .and_then(|t| t.get("id"))
+        .and_then(|v| v.as_str())
+    {
+        let trimmed = id.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    None
+}
+
+fn extract_provider_session_id(raw_stdout: &str) -> Option<String> {
+    let trimmed = raw_stdout.trim();
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && let Some(sid) = extract_session_id_from_value(&val)
+    {
+        return Some(sid);
+    }
+    for line in trimmed.lines() {
+        let l = line.trim();
+        if l.starts_with('{')
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(l)
+            && let Some(sid) = extract_session_id_from_value(&val)
+        {
+            return Some(sid);
         }
     }
     None
@@ -1805,6 +1955,7 @@ pub fn execute_c3_adversarial_review(
         reviewer_session_id,
         reviewer_transcript_sha256: transcript_sha256,
         cross_model_family: is_cross_model_family(&options.maker_model, provider),
+        same_family_fallback_approved: options.allow_same_family_fallback,
         rubric_checks: parsed.rubric_checks,
         paths_checked: parsed.paths_checked,
         p0_p1_findings: parsed.p0_p1_findings,
@@ -1916,6 +2067,7 @@ mod tests {
             reviewer_session_id: "c3-claude-session-999".to_string(),
             reviewer_transcript_sha256: compute_sha256_hex(b"raw adversarial transcript"),
             cross_model_family: true,
+            same_family_fallback_approved: false,
             rubric_checks: passing_rubric(),
             paths_checked: paths,
             p0_p1_findings: Vec::new(),
@@ -2492,11 +2644,13 @@ mod tests {
         let tree_sha = git_ok(&wt_repo, &["rev-parse", "HEAD^{tree}"]);
 
         // 1. main_root fallback removed: receipt planted ONLY in main_repo/docs/reports MUST NOT satisfy wt_repo!
+        // Owner-approved RC-0A (`WT-58` R1.4): include `.agents/hooks/pre_tool_guard.ps1` in fixture `paths_checked`.
         let valid_for_main = make_signed_v2_receipt(
             "WT-99",
             &head_sha,
             &tree_sha,
             vec![
+                ".agents/hooks/pre_tool_guard.ps1".to_string(),
                 "configs/gates/harness_invariants.json".to_string(),
                 "src/a_big.rs".to_string(),
                 "src/z_small.rs".to_string(),
@@ -2611,6 +2765,187 @@ mod tests {
         assert_eq!(updated_val["c3_verified"], false);
         assert_eq!(updated_val["overall_verdict"], "BLOCKED");
 
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt58_codex_jsonl_priority_waterfill_and_cross_model_enforcement() -> Result<()> {
+        // 1. Codex isolated command_spec flags (plus Claude/AgyPro parity)
+        let (bin, args, label) = C3Provider::Codex.command_spec();
+        assert_eq!(bin, "codex");
+        assert_eq!(label, "codex-c3");
+        assert_eq!(
+            args,
+            &[
+                "exec",
+                "--ignore-user-config",
+                "--ephemeral",
+                "--json",
+                "-s",
+                "read-only",
+                "-"
+            ]
+        );
+        assert_eq!(C3Provider::Claude.command_spec().0, "claude");
+        assert_eq!(C3Provider::AgyPro.command_spec().0, "agy");
+
+        // 2. Codex JSONL event stream parsing + thread_id / nested thread.id extraction
+        let raw_eval = serde_json::json!({
+            "rubric_checks": passing_rubric(),
+            "paths_checked": ["crates/a/src/lib.rs", ".agents/hooks/post_tool_lint.ps1"],
+            "p0_p1_findings": [],
+            "p2_deferred_backlog": [],
+            "known_debt_candidates": [],
+            "verdict": "APPROVED"
+        });
+        let inner_text = format!("```json\n{}\n```", serde_json::to_string(&raw_eval)?);
+        let jsonl = format!(
+            "{}\n{}\n{}\n",
+            serde_json::json!({"type": "thread.started", "thread_id": "codex-thread-abc123"}),
+            serde_json::json!({"type": "item.completed", "item": {"type": "agent_message", "text": inner_text}}),
+            serde_json::json!({"type": "turn.completed", "usage": {"output_tokens": 90}})
+        );
+        let parsed = extract_c3_json_from_provider_output(&jsonl)?;
+        assert_eq!(parsed.verdict, ReviewerVerdict::Approved);
+        assert_eq!(parsed.paths_checked.len(), 2);
+        assert_eq!(
+            extract_provider_session_id(&jsonl).as_deref(),
+            Some("codex-thread-abc123")
+        );
+        let nested_jsonl = format!(
+            "{}\n{}\n",
+            serde_json::json!({"thread": {"id": "nested-thread-7"}}),
+            serde_json::json!({"message": {"content": [{"text": serde_json::to_string(&raw_eval)?}]}})
+        );
+        assert_eq!(
+            extract_provider_session_id(&nested_jsonl).as_deref(),
+            Some("nested-thread-7")
+        );
+        assert_eq!(
+            extract_c3_json_from_provider_output(&nested_jsonl)?.verdict,
+            ReviewerVerdict::Approved
+        );
+        assert!(
+            resolve_fresh_reviewer_session_id(
+                &jsonl,
+                C3Provider::Codex,
+                "codex-thread-abc123",
+                100,
+                &"a".repeat(64)
+            )
+            .is_err()
+        );
+        let bad_jsonl = "{\"type\":\"thread.started\"}\n{\"type\":\"turn.completed\"}\n";
+        assert!(extract_c3_json_from_provider_output(bad_jsonl).is_err());
+
+        // 3. `.ps1`, `.yml`, `.yaml` required C3 diff coverage + prompt extension SSOT parity
+        assert!(is_required_c3_diff_path(".agents/hooks/post_tool_lint.ps1"));
+        assert!(is_required_c3_diff_path(".github/workflows/ci.yml"));
+        assert!(is_required_c3_diff_path("configs/deploy.yaml"));
+        assert!(!is_required_c3_diff_path("docs/specs/SPEC_WT58.md"));
+        assert!(!is_required_c3_diff_path(
+            ".harness/last_verify_receipt.json"
+        ));
+        for ext in [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"] {
+            assert!(
+                EMBEDDED_C3_ADVERSARIAL_PROMPT.contains(ext),
+                "C3 prompt template missing required extension `{ext}`"
+            );
+        }
+
+        // 4. Priority-weighted water-fill protects `.rs` (tier 0) before `.md` (tier 5) & enforces sum <= budget
+        assert_eq!(classify_c3_diff_priority_tier("crates/x/src/lib.rs"), 0);
+        assert_eq!(classify_c3_diff_priority_tier("tests/integration.rs"), 1);
+        assert_eq!(classify_c3_diff_priority_tier("crates/x/tests/e2e.rs"), 1);
+        assert_eq!(classify_c3_diff_priority_tier("sql/06.sql"), 2);
+        assert_eq!(classify_c3_diff_priority_tier("Cargo.toml"), 3);
+        assert_eq!(
+            classify_c3_diff_priority_tier(".agents/hooks/post_tool_lint.ps1"),
+            4
+        );
+        assert_eq!(classify_c3_diff_priority_tier("AGENTS.md"), 5);
+        assert_eq!(classify_c3_diff_priority_tier(".agents/rules/a.md"), 5);
+        let allocs = allocate_priority_tiered_diff_budgets(&[(0, 800), (5, 100)], 850);
+        assert_eq!(allocs, vec![800, 50]);
+        let tight = allocate_priority_tiered_diff_budgets(&[(0, 1), (0, 1), (0, 1)], 2);
+        assert!(tight.iter().sum::<usize>() <= 2);
+
+        // 4b. Reasoning items skipped in Codex JSONL; untruncated SSOT deduplicated while >4KB SSOT keeps GIT_DIFF
+        let reasoning_only = format!(
+            "{}\n",
+            serde_json::json!({"type": "item.completed", "item": {"type": "reasoning", "text": serde_json::to_string(&raw_eval)?}})
+        );
+        assert!(extract_c3_json_from_provider_output(&reasoning_only).is_err());
+
+        let ssot_root = unique_tmp("wt58_ssot_dedupe");
+        fs::create_dir_all(ssot_root.join("configs/gates"))?;
+        git_ok(&ssot_root, &["init", "-b", "main"]);
+        git_ok(&ssot_root, &["config", "user.email", "wt58@local.test"]);
+        git_ok(&ssot_root, &["config", "user.name", "WT58 Tester"]);
+        fs::write(ssot_root.join("README.md"), "# init\n")?;
+        git_ok(&ssot_root, &["add", "."]);
+        git_ok(&ssot_root, &["commit", "-m", "base"]);
+        git_ok(&ssot_root, &["checkout", "-b", "feat/wt58-ssot"]);
+        fs::write(
+            ssot_root.join("configs/gates/harness_invariants.json"),
+            r#"{"small":"SMALL_SSOT_WT58"}"#,
+        )?;
+        let big_ssot = format!(
+            "{{\"pad\":\"{}\",\"tail\":\"BIG_SSOT_TAIL_WT58\"}}",
+            "x".repeat(4500)
+        );
+        fs::write(ssot_root.join("configs/big_ssot.json"), &big_ssot)?;
+        git_ok(&ssot_root, &["add", "."]);
+        git_ok(&ssot_root, &["commit", "-m", "feat: ssot small and big"]);
+        let b_ssot = build_clean_c3_context_bundle(&ssot_root, "WT-58", Some("main"))?;
+        assert!(b_ssot.payload.contains("SMALL_SSOT_WT58"));
+        assert!(
+            !b_ssot
+                .payload
+                .contains("diff --git a/configs/gates/harness_invariants.json")
+        );
+        assert!(
+            b_ssot
+                .payload
+                .contains("diff --git a/configs/big_ssot.json")
+        );
+        assert!(b_ssot.payload.contains("BIG_SSOT_TAIL_WT58"));
+        if let Err(err) = fs::remove_dir_all(&ssot_root) {
+            eprintln!("cleanup warning: {err}");
+        }
+
+        // 5. Cross-model enforcement on high_risk + backward-compatible V2 HMAC canonical bytes
+        let err_blk = check_high_risk_cross_model_policy(true, false, false).unwrap_err();
+        assert_eq!(err_blk.0, "INVALID");
+        assert!(err_blk.1.contains("C3_SAME_FAMILY_FORBIDDEN_ON_HIGH_RISK"));
+        assert!(check_high_risk_cross_model_policy(true, false, true).is_ok());
+        assert!(check_high_risk_cross_model_policy(true, true, false).is_ok());
+        assert!(check_high_risk_cross_model_policy(false, false, false).is_ok());
+
+        let root = unique_tmp("wt58_hmac_compat");
+        let vault = root.join("vault");
+        fs::create_dir_all(&vault)?;
+        fs::write(vault.join(".vault.key"), "wt58-test-master-key-32bytes!!")?;
+        let mut r_default = make_signed_v2_receipt(
+            "WT-58",
+            &"1".repeat(40),
+            &"2".repeat(40),
+            vec!["src/lib.rs".to_string()],
+            &vault,
+        );
+        let bytes_default = String::from_utf8(canonical_c3_receipt_signing_bytes(&r_default)?)?;
+        assert!(!bytes_default.contains("same_family_fallback_approved"));
+        r_default.same_family_fallback_approved = true;
+        let bytes_approved = String::from_utf8(canonical_c3_receipt_signing_bytes(&r_default)?)?;
+        assert!(bytes_approved.contains("\"same_family_fallback_approved\":true"));
+        assert!(!verify_c3_attestation_payload(
+            bytes_approved.as_bytes(),
+            &r_default.harness_hmac_sha256,
+            &vault
+        )?);
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
         }

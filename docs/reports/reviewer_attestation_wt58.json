@@ -1,0 +1,123 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-58",
+  "reviewed_head_sha": "c1696d4e5aafe18ca43716478ff5d69b2e0f8f82",
+  "reviewed_tree_sha": "104a58f7280729c3e29cbf01224ba76654d6c679",
+  "maker_model": "gemini",
+  "maker_conversation_id": "maker-unspecified",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "b961ee43-6955-4c60-a797-3c956dcce290",
+  "reviewer_transcript_sha256": "abe46affbb9b6578593fcfe28122612cfb9aef123c3051ea79d8636b1053aa3d",
+  "cross_model_family": false,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:185",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:270",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:354",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:498",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:472",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2045"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:492",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:502",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:732",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1471"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:831",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1086",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1489",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:864",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1966",
+        ".agents/hooks/post_tool_lint.ps1:61"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1721",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1972",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2045",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1086",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1398",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1958",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:813",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1671",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:864"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:2774",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2543",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1162",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:784",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:3416"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md:29",
+        "task_contract.json:21",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1168",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:699",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:864",
+        ".agents/hooks/post_tool_lint.ps1:61"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/hooks/post_tool_lint.ps1",
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "crates/nautilus-rust-harness/src/universal_gates.rs",
+    "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:707",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "build_cargo_mutants_invocation preserves pre-existing .to_str().unwrap_or(...) path stringification for patch_path and out_dir instead of propagating OsString or a Result error on non-UTF-8 paths.",
+      "remediation": "Return (Vec<OsString>, PathBuf) or Result<(Vec<String>, PathBuf)> from build_cargo_mutants_invocation so non-UTF-8 paths never fall back to relative literals."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/c3_evaluator.rs:1086",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "Cross-model enforcement on high_risk is unit-tested via check_high_risk_cross_model_policy directly, without an end-to-end test invoking audit_reviewer_attestation_gate_with_vault_root on a signed same-family V2 receipt with same_family_fallback_approved toggled false vs true.",
+      "remediation": "Add a gate-level test calling audit_reviewer_attestation_gate_with_vault_root with a signed cross_model_family=false receipt to verify INVALID without approval and VERIFIED with HMAC-bound same_family_fallback_approved=true."
+    },
+    {
+      "severity": "P2",
+      "file_line": ".agents/hooks/post_tool_lint.ps1:61",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Record-SessionDirtyState checks $normTarget.StartsWith(\"$normRoot/\") without canonicalizing relative .. segments inside $MutatedFullPath or $RepoRoot.",
+      "remediation": "Normalize both $RepoRoot and $MutatedFullPath with [System.IO.Path]::GetFullPath(...) before replacing backslashes and performing the prefix check."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797483706",
+  "harness_hmac_sha256": "eb7d8d890cd35d5f4f6f83334450fb03b5ce403e2577d70b81db1c728227d9ed"
+}

@@ -1,452 +1,506 @@
 [
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "c0d2c38f6af0cf07",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `.agents/hooks/pre_tool_guard.ps1` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `.agents/hooks/pre_tool_guard.ps1`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`.agents/hooks/pre_tool_guard.ps1`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "0243ab0fb45b570a",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `.cloud-harness/hooks.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `.cloud-harness/hooks.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`.cloud-harness/hooks.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "9e38a5529618ae0d",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `Cargo.toml` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `Cargo.toml`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "0dc3e2b1596613f4",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/nautilus-rust-harness.exe`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "885590b1fe029943",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "b751ac08e51c25a1",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/runtime_manifest.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "b01d2acfd888bb77",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/nautilus-rust-harness.exe`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "4115631410e1595a",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "3c3d44e3bda69cde",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/runtime_manifest.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "de73db0077de536e",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/nautilus-rust-harness.exe`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "8c1550146fa4cc31",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "f984ae11f0677fab",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/runtime_manifest.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "c4c6c096288aee79",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/nautilus-rust-harness.exe`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "73219897ff33e308",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "ec089f32bbb23868",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/runtime_manifest.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "dbfe14c76ce6fb38",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/nautilus-rust-harness.exe`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "202fe59219111307",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "a318ad3426e87965",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/runtime_manifest.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "979775b9cb058fab",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/nautilus-rust-harness.exe`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "349e56087f76efee",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "45c446cbc6632f62",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/runtime_manifest.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "c6e403c8b53d5cfc",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `clippy.toml` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `clippy.toml`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`clippy.toml`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-33",
-    "failure_signature_hash": "5eb2411756caa7ee",
-    "attempt_count": 1,
-    "symptom": "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `harness/config/rust_runtime_registry.json` is outside `task_contract.json.allowed_paths`.",
-    "root_cause": "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `harness/config/rust_runtime_registry.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
-    "lesson_candidate": "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`harness/config/rust_runtime_registry.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-34",
-    "failure_signature_hash": "2fbf4884efa658e4",
-    "attempt_count": 1,
-    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT34.md` documents 3 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
-    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-34`)",
-    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-34",
-    "failure_signature_hash": "c2c9a17664debc68",
-    "attempt_count": 1,
-    "symptom": "provision_worktree_contract_and_git_dir emitted nautilus-rust-v2 tables for harness-flow",
-    "root_cause": "Hardcoded utif_trade_snapshot and canonical_position_state regardless of project_id",
-    "fix_applied": "Branch required_sql_objects by auto_detect_project_id in provision_worktree_contract_and_git_dir and refresh contract",
-    "lesson_candidate": "Always scope provisioned contract SQL objects by auto_detect_project_id"
-  },
-  {
-    "wt_id": "WT-34",
-    "failure_signature_hash": "b4da742cc9dbd1ed",
-    "attempt_count": 1,
-    "symptom": "Compile E0425/E0502 and clippy::if-same-then-else during WT-34 closure helper extraction",
-    "root_cause": "Helper nested inside handle_harness_lifecycle_commands and identical if/else branches",
-    "fix_applied": "Moved finalize_worktree_closure_persistence to module scope and merged duplicate rubric_score clamp condition",
-    "lesson_candidate": "Keep shared helpers at module scope and merge identical clamp branches for clippy -D warnings"
-  },
-  {
-    "wt_id": "WT-34",
-    "failure_signature_hash": "fa588f71e20033ae",
-    "attempt_count": 1,
-    "symptom": "Cross-repo DB card overwrites and empty SPEC_16 metadata in Postgres :5442",
-    "root_cause": "worktree_cards lacked project_id in PK and NRH only upserted 12 legacy columns",
-    "fix_applied": "Migrated worktree_cards + 3 FKs to composite (project_id, wt_id) and wired 7-column + ledger + TRACE_REGISTRY sync into NRH",
-    "lesson_candidate": "Scope shared governance tables by (project_id, wt_id) and bind all sync steps inside existing NRH entrypoints"
-  },
-  {
-    "wt_id": "WT-35",
-    "failure_signature_hash": "1f400d417a3dff4f",
-    "attempt_count": 1,
-    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT35.md` documents 4 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
-    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-35`)",
-    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-35",
-    "failure_signature_hash": "0fe793c9e29179e6",
-    "attempt_count": 1,
-    "symptom": "harness-flow bypassed Living Doct & Always-On self-audit and hardcoded nautilus-rust-v2 links",
-    "root_cause": "audit_context_and_skill_taxonomy hardcoded D:/nautilus-rust-v2 paths and main() skipped self-audit",
-    "fix_applied": "Parameterized repo_root links and project-aware crate discovery in crates/nautilus-rust-harness/src/main.rs",
-    "lesson_candidate": "Parameterize repo-specific invariants instead of bypassing self-audit"
-  },
-  {
-    "wt_id": "WT-35",
-    "failure_signature_hash": "3b1292b3239a827d",
-    "attempt_count": 1,
-    "symptom": "save_worktree_states spawned N sequential docker exec psql calls taking ~115s",
-    "root_cause": "Per-row psql subprocess loop inside save_worktree_states",
-    "fix_applied": "Batched all worktree card upserts into one atomic BEGIN..COMMIT stdin pipe SQL transaction",
-    "lesson_candidate": "Batch multi-row PostgreSQL SSOT syncs over a single stdin transaction"
-  },
-  {
-    "wt_id": "WT-35",
-    "failure_signature_hash": "517bdcb79c8d9853",
-    "attempt_count": 1,
-    "symptom": "pre_tool_guard.ps1 triggered false-positive ZERO_SECRETS_LEAK on edit_file(Edits=[...])",
-    "root_cause": "Hook only extracted ReplacementChunks and ignored Edits[].Replacement, falling back to full-file scan",
-    "fix_applied": "Added Edits[].Replacement extraction in .agents/hooks/pre_tool_guard.ps1 and verified with smoke test",
-    "lesson_candidate": "Always parse every edit tool schema field before falling back to whole-file secret scanning"
-  },
-  {
-    "wt_id": "WT-35",
-    "failure_signature_hash": "f5f69a166c4100b3",
-    "attempt_count": 1,
-    "symptom": "test_living_atlas_and_dossiers_file_size_limits failed on sibling repo MODULE_A_DATA_PLANE_DOSSIER.md (50836 > 45000 bytes)",
-    "root_cause": "Unit test inside harness-flow hardcoded absolute path D:/nautilus-rust-v2",
-    "fix_applied": "With Owner approval (Red Line #2), isolated test to check current repo Path::new(.) only; 55/55 tests PASS",
-    "lesson_candidate": "Never hardcode sibling repository absolute paths inside harness-flow unit tests"
-  },
-  {
-    "wt_id": "WT-38",
-    "failure_signature_hash": "9a549c5302e2f49f",
-    "attempt_count": 1,
-    "symptom": "[HARNESS-PASS2-CICD-PARITY] Pipeline Pass 2 and CI attestation must share is_cicd_status_passed supporting REMOTE_CI_PASSED",
-    "root_cause": "Quality gate `HARNESS-PASS2-CICD-PARITY` failed at `crates/nautilus-rust-harness/src/main.rs`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-38`)",
-    "lesson_candidate": "Resolve `HARNESS-PASS2-CICD-PARITY` (`crates/nautilus-rust-harness/src/main.rs`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-36",
-    "failure_signature_hash": "b6714685907433e6",
-    "attempt_count": 1,
-    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT36.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
-    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-36`)",
-    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-37",
-    "failure_signature_hash": "45f054a049e5baf9",
-    "attempt_count": 1,
-    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT37.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
-    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-37`)",
-    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "34cb5da65ae05132",
-    "attempt_count": 1,
-    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: MISSING_EVIDENCE] AC `AC-SQL-CANARY-WT39` thiếu file bằng chứng tại `docs/reports/dbtest_canary_receipt_wt39.json`!",
-    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-39/execution_contract.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-39/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "2a4f7e3056017884",
-    "attempt_count": 1,
-    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `evaluate_bounded` has 0 production call-sites/references across `crates/*/src`.",
-    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:2871`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/doct_scanner.rs:2871`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "e4d44187b633a6b0",
-    "attempt_count": 1,
-    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `can_transition_to` has 0 production call-sites/references across `crates/*/src`.",
-    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/domain.rs:122`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/domain.rs:122`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "6ef677c39cb23d36",
-    "attempt_count": 1,
-    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `parse_live_tree_digest` has 0 production call-sites/references across `crates/*/src`.",
-    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/lifecycle.rs:1222`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/lifecycle.rs:1222`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "277e5c1264830728",
-    "attempt_count": 1,
-    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `save_cards` has 0 production call-sites/references across `crates/*/src`.",
-    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/pg_store.rs:349`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/pg_store.rs:349`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "9c674f53003de542",
-    "attempt_count": 1,
-    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `validate_execution_contract_terminal_state` has 0 production call-sites/references across `crates/*/src`.",
-    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:415`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/quality_audit.rs:415`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "b540423127a83113",
-    "attempt_count": 1,
-    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `audit_execution_contract_and_evidence` has 0 production call-sites/references across `crates/*/src`.",
-    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:1499`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/quality_audit.rs:1499`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "caa34893e2c7b32f",
-    "attempt_count": 1,
-    "symptom": "[BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS] Diff touches 13 Rust source files (> 7 threshold) without `## Impact Analysis` in active PLAN.",
-    "root_cause": "Quality gate `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` failed at `crates/ (13 .rs files)`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
-    "lesson_candidate": "Resolve `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` (`crates/ (13 .rs files)`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "934eb958cfc3fd5c",
-    "attempt_count": 1,
-    "symptom": "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `crates/nautilus-rust-harness/src/config.rs` is `TIER_1_SKELETON_BASELINE` (exec_lines=262, guards=0, asserts=9).",
-    "root_cause": "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
-    "fix_applied": "PENDING_FIX",
-    "lesson_candidate": "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-39",
-    "failure_signature_hash": "b86361686d3b4de2",
-    "attempt_count": 1,
-    "symptom": "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT39.md` footer must declare `RISKS`.",
-    "root_cause": "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
-    "fix_applied": "PENDING_FIX",
-    "lesson_candidate": "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
-  },
-  {
-    "wt_id": "WT-50",
-    "failure_signature_hash": "636592291aea995e",
-    "attempt_count": 1,
-    "symptom": "Initial --prepare-wt WT-50 ran prior to SPEC_WT50 target_files and 9 historical Markdown links pointed to deleted Python scripts",
-    "root_cause": "SPEC_WT50 did not exist on main before --prepare-wt; legacy docs SPEC_02/SPEC_03/PLAN_14 had file:/// links to tools/harness and scripts/guards",
-    "fix_applied": "Re-provisioned contract via --prepare-wt --force-contract from SPEC_WT50 YAML target_files and converted 9 historical dead file:/// links to inline code spans; --sync --verify passed with 0 broken links",
-    "lesson_candidate": "Always write SPEC YAML target_files before --prepare-wt and run --sync --verify right after deleting retired scripts"
-  },
-  {
-    "wt_id": "WT-51",
-    "failure_signature_hash": "040cd57ce10901a9",
-    "attempt_count": 1,
-    "symptom": "Zero-defect HL-050 preflight audit & 2 historical dead file:/// links (SPEC_03 contamination_watchdog.py, SPEC_12 sync_spec_worktree.py)",
-    "root_cause": "Historical specs retained file:/// links to retired Python scripts deleted in WT-51",
-    "fix_applied": "Converted both historical links to inline code spans and verified 0 tracked .py files, strictly 2 active files in harness/config, 0 broken links, and 95/95 tests PASS",
-    "lesson_candidate": "Author SPEC YAML target_files before --prepare-wt and write exact - NONE under HARNESS_ESCALATION when 0 Rust changes"
-  },
-  {
-    "wt_id": "WT-54",
-    "failure_signature_hash": "f9e09118c6d07312",
-    "attempt_count": 1,
-    "symptom": "T7 line ceiling exceeded on quality_audit.rs (2785 > 2500)",
-    "root_cause": "Unspecified root cause",
-    "fix_applied": "Extracted helpers into pg_store.rs (zero new cycles) reducing quality_audit.rs below 2500 lines",
-    "lesson_candidate": "Document root cause in TRACE_WT*.md"
-  },
-  {
-    "wt_id": "WT-54",
-    "failure_signature_hash": "3578b0b563487084",
-    "attempt_count": 1,
-    "symptom": "T3/T4 E2E dirty worktree from unignored .harness/last_verify_receipt.json",
-    "root_cause": "Unspecified root cause",
-    "fix_applied": "Guarded --close-prepare receipt write with git check-ignore -q",
-    "lesson_candidate": "Document root cause in TRACE_WT*.md"
-  },
-  {
-    "wt_id": "WT-55",
-    "failure_signature_hash": "b5244b377b526753",
-    "attempt_count": 3,
-    "symptom": "Unspecified symptom",
-    "root_cause": "Unspecified root cause",
-    "fix_applied": "Pending fix",
-    "lesson_candidate": "Document root cause in TRACE_WT*.md"
-  }
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "c0d2c38f6af0cf07",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `.agents/hooks/pre_tool_guard.ps1` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `.agents/hooks/pre_tool_guard.ps1`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`.agents/hooks/pre_tool_guard.ps1`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "0243ab0fb45b570a",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `.cloud-harness/hooks.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `.cloud-harness/hooks.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`.cloud-harness/hooks.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "9e38a5529618ae0d",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `Cargo.toml` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `Cargo.toml`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "0dc3e2b1596613f4",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/nautilus-rust-harness.exe`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "885590b1fe029943",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "b751ac08e51c25a1",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.0/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.0/runtime_manifest.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.0/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "b01d2acfd888bb77",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/nautilus-rust-harness.exe`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "4115631410e1595a",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "3c3d44e3bda69cde",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.1/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.1/runtime_manifest.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.1/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "de73db0077de536e",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/nautilus-rust-harness.exe`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "8c1550146fa4cc31",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "f984ae11f0677fab",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.2/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.2/runtime_manifest.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.2/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "c4c6c096288aee79",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/nautilus-rust-harness.exe`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "73219897ff33e308",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "ec089f32bbb23868",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.3/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.3/runtime_manifest.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.3/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "dbfe14c76ce6fb38",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/nautilus-rust-harness.exe`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "202fe59219111307",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "a318ad3426e87965",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.4/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.4/runtime_manifest.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.4/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "979775b9cb058fab",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/nautilus-rust-harness.exe` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/nautilus-rust-harness.exe`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/nautilus-rust-harness.exe`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "349e56087f76efee",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/runtime_manifest.fnv1a64`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "45c446cbc6632f62",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `bin/releases/NRH-1.4.5/runtime_manifest.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `bin/releases/NRH-1.4.5/runtime_manifest.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`bin/releases/NRH-1.4.5/runtime_manifest.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "c6e403c8b53d5cfc",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `clippy.toml` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `clippy.toml`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`clippy.toml`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-33",
+        "failure_signature_hash":  "5eb2411756caa7ee",
+        "attempt_count":  1,
+        "symptom":  "[SCOPE_EXPANSION_OUTSIDE_CONTRACT] Dirty path `harness/config/rust_runtime_registry.json` is outside `task_contract.json.allowed_paths`.",
+        "root_cause":  "Quality gate `SCOPE_EXPANSION_OUTSIDE_CONTRACT` failed at `harness/config/rust_runtime_registry.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-33`)",
+        "lesson_candidate":  "Resolve `SCOPE_EXPANSION_OUTSIDE_CONTRACT` (`harness/config/rust_runtime_registry.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-34",
+        "failure_signature_hash":  "2fbf4884efa658e4",
+        "attempt_count":  1,
+        "symptom":  "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT34.md` documents 3 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect \u003cWT_ID\u003e --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+        "root_cause":  "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-34`)",
+        "lesson_candidate":  "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-34",
+        "failure_signature_hash":  "c2c9a17664debc68",
+        "attempt_count":  1,
+        "symptom":  "provision_worktree_contract_and_git_dir emitted nautilus-rust-v2 tables for harness-flow",
+        "root_cause":  "Hardcoded utif_trade_snapshot and canonical_position_state regardless of project_id",
+        "fix_applied":  "Branch required_sql_objects by auto_detect_project_id in provision_worktree_contract_and_git_dir and refresh contract",
+        "lesson_candidate":  "Always scope provisioned contract SQL objects by auto_detect_project_id"
+    },
+    {
+        "wt_id":  "WT-34",
+        "failure_signature_hash":  "b4da742cc9dbd1ed",
+        "attempt_count":  1,
+        "symptom":  "Compile E0425/E0502 and clippy::if-same-then-else during WT-34 closure helper extraction",
+        "root_cause":  "Helper nested inside handle_harness_lifecycle_commands and identical if/else branches",
+        "fix_applied":  "Moved finalize_worktree_closure_persistence to module scope and merged duplicate rubric_score clamp condition",
+        "lesson_candidate":  "Keep shared helpers at module scope and merge identical clamp branches for clippy -D warnings"
+    },
+    {
+        "wt_id":  "WT-34",
+        "failure_signature_hash":  "fa588f71e20033ae",
+        "attempt_count":  1,
+        "symptom":  "Cross-repo DB card overwrites and empty SPEC_16 metadata in Postgres :5442",
+        "root_cause":  "worktree_cards lacked project_id in PK and NRH only upserted 12 legacy columns",
+        "fix_applied":  "Migrated worktree_cards + 3 FKs to composite (project_id, wt_id) and wired 7-column + ledger + TRACE_REGISTRY sync into NRH",
+        "lesson_candidate":  "Scope shared governance tables by (project_id, wt_id) and bind all sync steps inside existing NRH entrypoints"
+    },
+    {
+        "wt_id":  "WT-35",
+        "failure_signature_hash":  "1f400d417a3dff4f",
+        "attempt_count":  1,
+        "symptom":  "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT35.md` documents 4 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect \u003cWT_ID\u003e --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+        "root_cause":  "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-35`)",
+        "lesson_candidate":  "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-35",
+        "failure_signature_hash":  "0fe793c9e29179e6",
+        "attempt_count":  1,
+        "symptom":  "harness-flow bypassed Living Doct \u0026 Always-On self-audit and hardcoded nautilus-rust-v2 links",
+        "root_cause":  "audit_context_and_skill_taxonomy hardcoded D:/nautilus-rust-v2 paths and main() skipped self-audit",
+        "fix_applied":  "Parameterized repo_root links and project-aware crate discovery in crates/nautilus-rust-harness/src/main.rs",
+        "lesson_candidate":  "Parameterize repo-specific invariants instead of bypassing self-audit"
+    },
+    {
+        "wt_id":  "WT-35",
+        "failure_signature_hash":  "3b1292b3239a827d",
+        "attempt_count":  1,
+        "symptom":  "save_worktree_states spawned N sequential docker exec psql calls taking ~115s",
+        "root_cause":  "Per-row psql subprocess loop inside save_worktree_states",
+        "fix_applied":  "Batched all worktree card upserts into one atomic BEGIN..COMMIT stdin pipe SQL transaction",
+        "lesson_candidate":  "Batch multi-row PostgreSQL SSOT syncs over a single stdin transaction"
+    },
+    {
+        "wt_id":  "WT-35",
+        "failure_signature_hash":  "517bdcb79c8d9853",
+        "attempt_count":  1,
+        "symptom":  "pre_tool_guard.ps1 triggered false-positive ZERO_SECRETS_LEAK on edit_file(Edits=[...])",
+        "root_cause":  "Hook only extracted ReplacementChunks and ignored Edits[].Replacement, falling back to full-file scan",
+        "fix_applied":  "Added Edits[].Replacement extraction in .agents/hooks/pre_tool_guard.ps1 and verified with smoke test",
+        "lesson_candidate":  "Always parse every edit tool schema field before falling back to whole-file secret scanning"
+    },
+    {
+        "wt_id":  "WT-35",
+        "failure_signature_hash":  "f5f69a166c4100b3",
+        "attempt_count":  1,
+        "symptom":  "test_living_atlas_and_dossiers_file_size_limits failed on sibling repo MODULE_A_DATA_PLANE_DOSSIER.md (50836 \u003e 45000 bytes)",
+        "root_cause":  "Unit test inside harness-flow hardcoded absolute path D:/nautilus-rust-v2",
+        "fix_applied":  "With Owner approval (Red Line #2), isolated test to check current repo Path::new(.) only; 55/55 tests PASS",
+        "lesson_candidate":  "Never hardcode sibling repository absolute paths inside harness-flow unit tests"
+    },
+    {
+        "wt_id":  "WT-38",
+        "failure_signature_hash":  "9a549c5302e2f49f",
+        "attempt_count":  1,
+        "symptom":  "[HARNESS-PASS2-CICD-PARITY] Pipeline Pass 2 and CI attestation must share is_cicd_status_passed supporting REMOTE_CI_PASSED",
+        "root_cause":  "Quality gate `HARNESS-PASS2-CICD-PARITY` failed at `crates/nautilus-rust-harness/src/main.rs`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-38`)",
+        "lesson_candidate":  "Resolve `HARNESS-PASS2-CICD-PARITY` (`crates/nautilus-rust-harness/src/main.rs`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-36",
+        "failure_signature_hash":  "b6714685907433e6",
+        "attempt_count":  1,
+        "symptom":  "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT36.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect \u003cWT_ID\u003e --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+        "root_cause":  "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-36`)",
+        "lesson_candidate":  "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-37",
+        "failure_signature_hash":  "45f054a049e5baf9",
+        "attempt_count":  1,
+        "symptom":  "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT37.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect \u003cWT_ID\u003e --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+        "root_cause":  "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-37`)",
+        "lesson_candidate":  "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "34cb5da65ae05132",
+        "attempt_count":  1,
+        "symptom":  "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: MISSING_EVIDENCE] AC `AC-SQL-CANARY-WT39` thiếu file bằng chứng tại `docs/reports/dbtest_canary_receipt_wt39.json`!",
+        "root_cause":  "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-39/execution_contract.json`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-39/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "2a4f7e3056017884",
+        "attempt_count":  1,
+        "symptom":  "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `evaluate_bounded` has 0 production call-sites/references across `crates/*/src`.",
+        "root_cause":  "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:2871`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/doct_scanner.rs:2871`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "e4d44187b633a6b0",
+        "attempt_count":  1,
+        "symptom":  "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `can_transition_to` has 0 production call-sites/references across `crates/*/src`.",
+        "root_cause":  "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/domain.rs:122`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/domain.rs:122`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "6ef677c39cb23d36",
+        "attempt_count":  1,
+        "symptom":  "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `parse_live_tree_digest` has 0 production call-sites/references across `crates/*/src`.",
+        "root_cause":  "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/lifecycle.rs:1222`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/lifecycle.rs:1222`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "277e5c1264830728",
+        "attempt_count":  1,
+        "symptom":  "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `save_cards` has 0 production call-sites/references across `crates/*/src`.",
+        "root_cause":  "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/pg_store.rs:349`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/pg_store.rs:349`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "9c674f53003de542",
+        "attempt_count":  1,
+        "symptom":  "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `validate_execution_contract_terminal_state` has 0 production call-sites/references across `crates/*/src`.",
+        "root_cause":  "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:415`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/quality_audit.rs:415`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "b540423127a83113",
+        "attempt_count":  1,
+        "symptom":  "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `audit_execution_contract_and_evidence` has 0 production call-sites/references across `crates/*/src`.",
+        "root_cause":  "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:1499`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/quality_audit.rs:1499`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "caa34893e2c7b32f",
+        "attempt_count":  1,
+        "symptom":  "[BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS] Diff touches 13 Rust source files (\u003e 7 threshold) without `## Impact Analysis` in active PLAN.",
+        "root_cause":  "Quality gate `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` failed at `crates/ (13 .rs files)`.",
+        "fix_applied":  "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-39`)",
+        "lesson_candidate":  "Resolve `BLAST_RADIUS_EXCEEDED_NO_IMPACT_ANALYSIS` (`crates/ (13 .rs files)`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "934eb958cfc3fd5c",
+        "attempt_count":  1,
+        "symptom":  "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `crates/nautilus-rust-harness/src/config.rs` is `TIER_1_SKELETON_BASELINE` (exec_lines=262, guards=0, asserts=9).",
+        "root_cause":  "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
+        "fix_applied":  "PENDING_FIX",
+        "lesson_candidate":  "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-39",
+        "failure_signature_hash":  "b86361686d3b4de2",
+        "attempt_count":  1,
+        "symptom":  "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT39.md` footer must declare `RISKS`.",
+        "root_cause":  "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
+        "fix_applied":  "PENDING_FIX",
+        "lesson_candidate":  "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-50",
+        "failure_signature_hash":  "636592291aea995e",
+        "attempt_count":  1,
+        "symptom":  "Initial --prepare-wt WT-50 ran prior to SPEC_WT50 target_files and 9 historical Markdown links pointed to deleted Python scripts",
+        "root_cause":  "SPEC_WT50 did not exist on main before --prepare-wt; legacy docs SPEC_02/SPEC_03/PLAN_14 had file:/// links to tools/harness and scripts/guards",
+        "fix_applied":  "Re-provisioned contract via --prepare-wt --force-contract from SPEC_WT50 YAML target_files and converted 9 historical dead file:/// links to inline code spans; --sync --verify passed with 0 broken links",
+        "lesson_candidate":  "Always write SPEC YAML target_files before --prepare-wt and run --sync --verify right after deleting retired scripts"
+    },
+    {
+        "wt_id":  "WT-51",
+        "failure_signature_hash":  "040cd57ce10901a9",
+        "attempt_count":  1,
+        "symptom":  "Zero-defect HL-050 preflight audit \u0026 2 historical dead file:/// links (SPEC_03 contamination_watchdog.py, SPEC_12 sync_spec_worktree.py)",
+        "root_cause":  "Historical specs retained file:/// links to retired Python scripts deleted in WT-51",
+        "fix_applied":  "Converted both historical links to inline code spans and verified 0 tracked .py files, strictly 2 active files in harness/config, 0 broken links, and 95/95 tests PASS",
+        "lesson_candidate":  "Author SPEC YAML target_files before --prepare-wt and write exact - NONE under HARNESS_ESCALATION when 0 Rust changes"
+    },
+    {
+        "wt_id":  "WT-54",
+        "failure_signature_hash":  "f9e09118c6d07312",
+        "attempt_count":  1,
+        "symptom":  "T7 line ceiling exceeded on quality_audit.rs (2785 \u003e 2500)",
+        "root_cause":  "Unspecified root cause",
+        "fix_applied":  "Extracted helpers into pg_store.rs (zero new cycles) reducing quality_audit.rs below 2500 lines",
+        "lesson_candidate":  "Document root cause in TRACE_WT*.md"
+    },
+    {
+        "wt_id":  "WT-54",
+        "failure_signature_hash":  "3578b0b563487084",
+        "attempt_count":  1,
+        "symptom":  "T3/T4 E2E dirty worktree from unignored .harness/last_verify_receipt.json",
+        "root_cause":  "Unspecified root cause",
+        "fix_applied":  "Guarded --close-prepare receipt write with git check-ignore -q",
+        "lesson_candidate":  "Document root cause in TRACE_WT*.md"
+    },
+    {
+        "wt_id":  "WT-55",
+        "failure_signature_hash":  "b5244b377b526753",
+        "attempt_count":  3,
+        "symptom":  "Unspecified symptom",
+        "root_cause":  "Unspecified root cause",
+        "fix_applied":  "Pending fix",
+        "lesson_candidate":  "Document root cause in TRACE_WT*.md"
+    },
+    {
+        "wt_id":  "WT-58",
+        "failure_signature_hash":  "fcc12a5b1f028b0f",
+        "attempt_count":  1,
+        "symptom":  "[C3_R1_P1_PROMPT_PARITY] c3_adversarial_prompt.md omitted .ps1/.yml/.yaml",
+        "root_cause":  "Identified during WT-58 C3 Round 1 adversarial review.",
+        "fix_applied":  "Resolved and verified in WT-58 commit (Drop guard test + RISKS footer + refreshed preflight + C3 prompt/SSOT/hook fixes).",
+        "lesson_candidate":  "Document root cause in TRACE_WT*.md"
+    },
+    {
+        "wt_id":  "WT-58",
+        "failure_signature_hash":  "877e8015f41cb51a",
+        "attempt_count":  1,
+        "symptom":  "[C3_R1_P1_SSOT_TRUNC] SSOT_CONTEXT \u003e4KB files unconditionally omitted from GIT_DIFF",
+        "root_cause":  "Identified during WT-58 C3 Round 1 adversarial review.",
+        "fix_applied":  "Resolved and verified in WT-58 commit (Drop guard test + RISKS footer + refreshed preflight + C3 prompt/SSOT/hook fixes).",
+        "lesson_candidate":  "Document root cause in TRACE_WT*.md"
+    },
+    {
+        "wt_id":  "WT-58",
+        "failure_signature_hash":  "22801e49730d015d",
+        "attempt_count":  1,
+        "symptom":  "[C3_R1_P1_HOOK_TEST] post_tool_lint.ps1 out-of-repo filter lacked automated Rust test",
+        "root_cause":  "Identified during WT-58 C3 Round 1 adversarial review.",
+        "fix_applied":  "Resolved and verified in WT-58 commit (Drop guard test + RISKS footer + refreshed preflight + C3 prompt/SSOT/hook fixes).",
+        "lesson_candidate":  "Document root cause in TRACE_WT*.md"
+    },
+    {
+        "wt_id":  "WT-58",
+        "failure_signature_hash":  "be3219a74069b492",
+        "attempt_count":  1,
+        "symptom":  "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:734: replace `\u003cimpl Drop for IsolatedTargetCleanupGuard\u003e::drop` -\u003e `()`",
+        "root_cause":  "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
+        "fix_applied":  "Resolved and verified in WT-58 commit (Drop guard test + RISKS footer + refreshed preflight + C3 prompt/SSOT/hook fixes).",
+        "lesson_candidate":  "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-58",
+        "failure_signature_hash":  "885a4deea5675063",
+        "attempt_count":  1,
+        "symptom":  "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt=d40cfc91f845f6b7, current=671558a68486ea25); re-run `--preflight-wt WT-58`.",
+        "root_cause":  "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed at `close-prepare`.",
+        "fix_applied":  "Resolved and verified in WT-58 commit (Drop guard test + RISKS footer + refreshed preflight + C3 prompt/SSOT/hook fixes).",
+        "lesson_candidate":  "Resolve `PREFLIGHT_SPEC_HASH_DRIFT` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    },
+    {
+        "wt_id":  "WT-58",
+        "failure_signature_hash":  "3d5bc4eace9aa63b",
+        "attempt_count":  1,
+        "symptom":  "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT58.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+        "root_cause":  "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
+        "fix_applied":  "Resolved and verified in WT-58 commit (Drop guard test + RISKS footer + refreshed preflight + C3 prompt/SSOT/hook fixes).",
+        "lesson_candidate":  "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+    }
 ]
