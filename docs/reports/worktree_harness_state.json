@@ -1255,5 +1255,41 @@
     "preflight_spec_hash": "671558a68486ea25",
     "owner_signed_tree_hash": "8860ea24aaefc07dac5856115368c1ffa4900b5c",
     "sealed_head_sha": "febf444e6b9f897bf42b8f44bea06f3bd44a809b"
+  },
+  {
+    "wt_id": "WT-58B",
+    "worktree_dir_name": "wt58B-staging-e2e-runtime-soak-gate",
+    "branch_name": "feat/wt58B-staging-e2e-runtime-soak-gate",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 4,
+    "owner_signature_hash": "029cdeaf0a8192af482385964088b2ecfd514b7821cbee62eaf211babcb029c3c2ed00cc1b87db653b77e8f01cd538a2d64ba7b9d0d621884aceb251f3e35a06",
+    "merged_main_sha": "8e8ba26ddebc869ec273e1fedea8834c923ad17f",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "STAGING_E2E_RUNTIME_SOAK_GATE",
+    "spec_path": "docs/specs/SPEC_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md",
+    "plan_path": "docs/plans/PLAN_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md",
+    "trace_path": "docs/traces/TRACE_WT58B.md",
+    "rubric_score": 0,
+    "decisions_count": 4,
+    "dbtest_proof": {
+      "tree_digest": "d95259510ba02d391f5c725428fda6ce277855b0",
+      "head_sha": "918115635dcc5ef78af6c41dff1875e94a049a17",
+      "verified_at": "timestamp-1797508273"
+    },
+    "ci_proof": {
+      "tree_digest": "d95259510ba02d391f5c725428fda6ce277855b0",
+      "head_sha": "918115635dcc5ef78af6c41dff1875e94a049a17",
+      "verified_at": "timestamp-1797512132"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "d95259510ba02d391f5c725428fda6ce277855b0",
+    "preflight_spec_hash": "5e0139d816b937d0",
+    "owner_signed_tree_hash": "d95259510ba02d391f5c725428fda6ce277855b0",
+    "sealed_head_sha": "918115635dcc5ef78af6c41dff1875e94a049a17"
   }
 ]
