@@ -1,0 +1,127 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-58",
+  "reviewed_head_sha": "de77ae48825015ef97c534f5f5268cac842a8282",
+  "reviewed_tree_sha": "5630dd74b975a9b4bcc91b8b16f65b094ba134d7",
+  "maker_model": "gemini",
+  "maker_conversation_id": "maker-unspecified",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "107d17a5-68e5-4d19-9658-9461f0eadd0b",
+  "reviewer_transcript_sha256": "e20e8c027671c86a18e2afa743896e304f6c8df718845bd2e73c85005f546838",
+  "cross_model_family": false,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:185",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:354",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:498",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2046",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:472"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1473",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:729",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:492",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:502"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:831",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1086",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:864",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1966",
+        ".agents/hooks/post_tool_lint.ps1:61"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:270",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1958",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1721",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1972",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:813",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1671",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:864"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:2774",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1162",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:3416",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2542",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:783"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md:28",
+        "task_contract.json:21",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1168",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:699",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1605",
+        ".agents/hooks/post_tool_lint.ps1:61"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "crates/nautilus-rust-harness/src/universal_gates.rs",
+    "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
+    "task_contract.json",
+    ".agents/hooks/post_tool_lint.ps1"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:806",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "Windows subprocess test for `.agents/hooks/post_tool_lint.ps1` guards execution with `if hook_ps1.is_file()`, which would silently skip rather than fail if the hook path were relocated.",
+      "remediation": "Replace `if hook_ps1.is_file()` with `assert!(hook_ps1.is_file(), \"missing post_tool_lint.ps1 hook\")` so missing hook files fail loudly."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/c3_evaluator.rs:1500",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "`extract_c3_json_from_value` filters non-assistant `item.type` values but does not reject nested `item`/`message` objects whose `role` is `\"user\"` or `\"system\"` if a future provider stream echoes prompts.",
+      "remediation": "Skip nested objects in `extract_c3_json_from_value` when `nested.get(\"role\").and_then(|v| v.as_str())` is `Some(\"user\" | \"system\")`."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:729",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "`IsolatedTargetCleanupGuard` drop cleanup and `build_cargo_mutants_invocation` non-UTF-8 path handling (relocated pre-existing `to_str().unwrap_or(...)`) lack dedicated unit test coverage.",
+      "remediation": "Add a unit test verifying `IsolatedTargetCleanupGuard` removes `out_dir/target` on drop, and return `Vec<OsString>` from `build_cargo_mutants_invocation` to avoid lossy `to_str().unwrap_or(...)` fallbacks."
+    }
+  ],
+  "known_debt_candidates": [
+    {
+      "severity": "KNOWN_DEBT",
+      "file_line": "crates/nautilus-rust-harness/src/c3_evaluator.rs:1307",
+      "axis": "ssot_cross_layer_parity",
+      "summary": "Pre-existing `build_clean_c3_context_bundle` marks `crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md` as already inlined and omits it from `GIT_DIFF`, even though `ADVERSARIAL_PROMPT` is emitted from the already-compiled runtime binary rather than the worktree's modified template file.",
+      "remediation": "Only add `templates/c3_adversarial_prompt.md` to `already_inlined_rel` when the worktree file bytes equal `EMBEDDED_C3_ADVERSARIAL_PROMPT`."
+    }
+  ],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797480572",
+  "harness_hmac_sha256": "d3ee399583524aff7ef95a39a0a9c90cd5ba0d64f391e6cf2c10e679b08b8421"
+}
