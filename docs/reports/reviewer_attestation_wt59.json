@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-59",
-  "reviewed_head_sha": "8c5793651a7b6f9ee03da8e96c25c138cb8ecbc9",
-  "reviewed_tree_sha": "ca0a4c38d74d650cf8d5300cd7dfe17bbb0a09d5",
+  "reviewed_head_sha": "f8bcbe966485ed23fd94862c6095bcd244d33d66",
+  "reviewed_tree_sha": "d414589d19178925a6aa804d00d64c358533768a",
   "maker_model": "gemini",
   "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "agy-plan-default",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "1300bbe7-cc40-4149-a0cc-4082a1703d27",
-  "reviewer_transcript_sha256": "9138b8f5e61b3b7d11768e54c11ed2de75a3a747090bd3eb047d097ee2c6a6a4",
+  "reviewer_session_id": "98c0b660-5f63-4e68-aad7-03e5d75c6eea",
+  "reviewer_transcript_sha256": "1834ed36baf3c39ecb7d65ae1325f0885c75434386f9c134b1f16e6e6cf006e3",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -19,21 +19,21 @@
       "citations": [
         "rust-toolchain.toml:2",
         ".config/nextest.toml:1",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:43",
         "deny.toml:1",
         "crates/nautilus-rust-harness/Cargo.toml:8",
         "Cargo.lock:387",
-        ".github/workflows/harness_flow_ci.yml:38",
-        ".github/workflows/harness_flow_ci.yml:72",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1355"
+        ".github/workflows/harness_flow_ci.yml:36",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:43",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1327",
+        "crates/nautilus-rust-harness/src/learning_release.rs:977",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:24"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1022",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1157",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1469",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1175",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1474",
         "crates/nautilus-rust-harness/src/c3_evaluator.rs:1271"
       ]
     },
@@ -41,25 +41,22 @@
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/learning_release.rs:977",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:86",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:927",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1426",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1545",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1272"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1022",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1428",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1528"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1272",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1391",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1393",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1399",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1445",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1480",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1591",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1352",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:33",
-        "crates/nautilus-rust-harness/src/learning_release.rs:977",
-        ".github/workflows/harness_flow_ci.yml:54"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1485",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1489",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1507",
+        ".github/workflows/harness_flow_ci.yml:71"
       ]
     },
     "test_non_tautology_and_edge_cases": {
@@ -68,7 +65,7 @@
         "crates/nautilus-rust-harness/src/c3_evaluator.rs:2988",
         "crates/nautilus-rust-harness/src/doct_scanner.rs:3072",
         "crates/nautilus-rust-harness/src/learning_release.rs:2559",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1858",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1863",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1900",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2198",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2365"
@@ -78,26 +75,25 @@
       "status": "PASS",
       "citations": [
         "task_contract.json:20",
-        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:39",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1326",
-        "crates/nautilus-rust-harness/src/learning_release.rs:977",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:744"
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:37",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1409",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:742",
+        ".github/workflows/harness_flow_ci.yml:102"
       ]
     }
   },
   "paths_checked": [
+    ".config/nextest.toml",
+    ".github/workflows/harness_flow_ci.yml",
+    "Cargo.lock",
+    "crates/nautilus-rust-harness/Cargo.toml",
     "crates/nautilus-rust-harness/src/c3_evaluator.rs",
     "crates/nautilus-rust-harness/src/doct_scanner.rs",
     "crates/nautilus-rust-harness/src/learning_release.rs",
     "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
-    ".config/nextest.toml",
-    "crates/nautilus-rust-harness/Cargo.toml",
     "deny.toml",
     "rust-toolchain.toml",
-    ".github/workflows/harness_flow_ci.yml",
-    "task_contract.json",
-    "Cargo.lock",
-    "crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md"
+    "task_contract.json"
   ],
   "p0_p1_findings": [],
   "p2_deferred_backlog": [
@@ -105,26 +101,19 @@
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:971",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "validate_mutation_cache_receipt checks caught + timeout + missed == total_viable and kill_rate >= effective_threshold, but does not cross-check kill_rate against (caught + timeout) as f64 / total_viable as f64 when total_viable > 0.",
-      "remediation": "When receipt.total_viable > 0, assert ((receipt.caught.saturating_add(receipt.timeout) as f64 / receipt.total_viable as f64) - receipt.kill_rate).abs() < 1e-9 in validate_mutation_cache_receipt."
+      "summary": "validate_mutation_cache_receipt verifies count sums (caught + timeout + missed == total_viable) and threshold bounds, but does not cross-check that kill_rate matches (caught + timeout) as f64 / total_viable as f64 when total_viable > 0, and save_verified_mutation_cache writes directly rather than via temp-file + rename.",
+      "remediation": "When receipt.total_viable > 0, assert (receipt.kill_rate - ((receipt.caught + receipt.timeout) as f64 / receipt.total_viable as f64)).abs() < 1e-9, and write via sibling temp file + fs::rename for crash-atomic cache persistence."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1147",
-      "axis": "fail_closed_and_auth_boundary",
-      "summary": "save_verified_mutation_cache writes directly via fs::write rather than atomic write-temp-and-rename (already fail-closed on corrupt read, but atomic rename avoids partial files on crash).",
-      "remediation": "Write serialized JSON to a sibling temporary file in the same directory and rename into place."
-    },
-    {
-      "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2363",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2364",
       "axis": "test_non_tautology_and_edge_cases",
-      "summary": "test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e is gated with #[cfg(windows)], so Linux CI (ubuntu-latest) does not exercise the end-to-end cache-hit and scoped-to-full fallback path.",
-      "remediation": "Add a #[cfg(unix)] POSIX sh fake-cargo script variant (chmod +x) inside the same E2E test so both Windows and Linux CI execute it."
+      "summary": "test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e is gated with #[cfg(windows)] using a .cmd shim, so Linux CI (ubuntu-latest) does not execute the E2E cache-hit and scoped-fallback integration test.",
+      "remediation": "Add a #[cfg(unix)] executable POSIX sh fake-cargo shim variant so ubuntu-latest CI also exercises the end-to-end cache-hit, scoped-fallback, and stale-cache invalidation paths."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797539841",
-  "harness_hmac_sha256": "0363dd08dcc92e4533e20d7fdda5b03359f9d068db09c16f9b134801211a9b72"
+  "issued_at_utc": "epoch:1797550406",
+  "harness_hmac_sha256": "8bce7f93475c1a7437b54831527d010e9ded5fcb968a8788c3114d5733b8e736"
 }
