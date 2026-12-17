@@ -32,6 +32,11 @@
   2. Replaced `SystemTime` `.unwrap_or(0|1)` with fail-closed `epoch_secs_from_time` (`[RUNTIME_SOAK_SYSTEM_CLOCK_ERROR]`).
   3. Made `apply_soak_outcome_to_audit_errors` propagate gate-history write errors fail-closed (`[RUNTIME_SOAK_HISTORY_WRITE_FAIL]`) and verified real `gate_history_wt58b.jsonl` persistence in a git temp repo test.
   4. Added OS-level PID liveness check (`tasklist`/`kill -0`), pre-drop `try_wait().is_none()`, and explicit `finish_and_collect()` verification in `test_soak_child_guard_drop_kills_and_reaps_process`.
+- Resolved all real hardening findings from C3 Round #2 (`codex / codex-c3`):
+  1. Enforced constant `SOAK_NODE_ROLE = "RESEARCH_SHADOW_WORKER"` in both `validate_soak_bounds` (on shared DB) and `build_soak_child_env`.
+  2. Replaced `CARGO_TARGET_DIR` binary guessing with authoritative `cargo build --bin nautilus-rust-node --message-format=json-render-diagnostics` + `learning_release::parse_cargo_artifact_executable`.
+  3. Captured and surfaced `health_transport_err` / `cf_transport_err` in `SoakCapture` and `evaluate_soak_with_runner` rather than swallowing transport errors.
+  4. Added explicit pre-drop `assert!(is_pid_alive(pid))` alongside `try_wait().is_none()` in `test_soak_child_guard_drop_kills_and_reaps_process`.
 
 ## [LESSON_CANDIDATES]
 - `[HARNESS_OS]` **Direct Child Spawn for RAII Drop Tests on Windows**: Spawning `cmd /c <subcmd>` in a Drop termination test leaves grandchild processes holding inherited stdout pipes even after killing `cmd.exe`. Always spawn the target sleeper executable (`ping -n 7 127.0.0.1` on Windows, `sleep 6` on Unix) directly so `SoakChildGuard::drop` pipe-closure assertions are 100% deterministic.

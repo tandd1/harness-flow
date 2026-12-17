@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 553,
+  "elapsed_ms": 479,
   "rust_files_scanned": 19,
-  "public_symbols_indexed": 427,
+  "public_symbols_indexed": 428,
   "config_files_count": 1,
   "sql_files_count": 6,
   "markdown_links_verified": 239,
@@ -2546,12 +2546,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1287,
-      "executable_code_lines": 1160,
-      "safety_guard_count": 47,
+      "total_lines": 1336,
+      "executable_code_lines": 1208,
+      "safety_guard_count": 49,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants",
-      "test_assertion_count": 68,
+      "test_assertion_count": 73,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2568,161 +2568,168 @@
         {
           "kind": "const",
           "name": "DEFAULT_SOAK_PORT",
-          "line": 24,
+          "line": 25,
           "doc_summary": "Default isolated HTTP port for Staging E2E runtime soak (never collides with live `:8089`).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "DEFAULT_LIVE_OBSERVABILITY_PORT",
-          "line": 26,
+          "line": 27,
           "doc_summary": "Default live observability HTTP port reserved for production node.",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "DEFAULT_TIMESCALE_CONTAINER",
-          "line": 28,
+          "line": 29,
           "doc_summary": "Default Docker container name for TimescaleDB log inspection.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "const",
+          "name": "SOAK_NODE_ROLE",
+          "line": 31,
+          "doc_summary": "Mandatory non-live execution role enforced on all Staging E2E soak runs.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "diff_requires_runtime_soak",
-          "line": 31,
+          "line": 34,
           "doc_summary": "Returns `true` when changed paths touch soak-critical trading runtime crates or SQL migrations.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_valid_soak_session_id",
-          "line": 47,
+          "line": 50,
           "doc_summary": "Validates that `session_id` has the `harness_soak_` prefix and strictly safe ASCII `[a-z0-9_]` characters.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "SoakGateConfig",
-          "line": 60,
+          "line": 63,
           "doc_summary": "Configuration parameters for a bounded Staging E2E Runtime Soak run.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "SoakGateReport",
-          "line": 87,
+          "line": 90,
           "doc_summary": "Outcome of `execute_bounded_runtime_soak_gate` (`WT-58B` R1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "soak_report_to_finding",
-          "line": 99,
+          "line": 102,
           "doc_summary": "Converts a `SoakGateReport` into a fail-closed `AuditFinding` bound to `127.0.0.1:{port}`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_soak_bounds",
-          "line": 136,
+          "line": 141,
           "doc_summary": "Enforces all 7 fail-closed safety bounds before spawning a soak process.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "scan_soak_logs",
-          "line": 188,
+          "line": 196,
           "doc_summary": "Scans combined soak process and database logs for fatal runtime/auth/clock anomalies.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_soak_http",
-          "line": 211,
+          "line": 219,
           "doc_summary": "Validates L4 HTTP health JSON (`status == \"OK\"`) and unauthenticated `/api/cash_flow` auth discrimination.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_soak_drift_sql",
-          "line": 270,
+          "line": 278,
           "doc_summary": "Builds bounded L3 SQL checking `live_production` session drift inside a `2000ms` transaction timeout.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_soak_cleanup_sql",
-          "line": 286,
+          "line": 294,
           "doc_summary": "Builds bounded L3 SQL cleaning temporary `harness_soak_*` rows inside a `2000ms` transaction timeout.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_soak_count_sql_output",
-          "line": 302,
+          "line": 310,
           "doc_summary": "Parses exact single numeric row from `psql -t -A` output after filtering `BEGIN`/`SET`/`COMMIT` tags.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_soak_vault_envs",
-          "line": 324,
+          "line": 332,
           "doc_summary": "Fail-closed Vault loader decrypting `vault_root/vault.enc` for soak child process injection.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_soak_child_env",
-          "line": 350,
+          "line": 358,
           "doc_summary": "Builds the authoritative environment map for the `nautilus-rust-node` soak child process.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "SoakChildGuard",
-          "line": 379,
+          "line": 387,
           "doc_summary": "RAII child process guard guaranteeing termination and OS reaping on early return or panic (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "new",
-          "line": 385,
+          "line": 393,
           "doc_summary": "Wraps a spawned child process for guaranteed Drop termination.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "try_wait",
-          "line": 390,
+          "line": 398,
           "doc_summary": "Non-blocking check whether the child has already exited.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "finish_and_collect",
-          "line": 398,
+          "line": 406,
           "doc_summary": "Explicitly terminates the child, collects its stdout/stderr, and disarms the `Drop` guard.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_soak_gate",
-          "line": 648,
+          "line": 678,
           "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target downstream repos.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "maybe_run_runtime_soak_for_diff",
-          "line": 696,
+          "line": 726,
           "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enforce_soak_gate_for_audit",
-          "line": 771,
+          "line": 801,
           "doc_summary": "Thin fail-closed adapter invoked by `lifecycle::run_pre_sign_audit`.",
           "is_associated_item": false
         }

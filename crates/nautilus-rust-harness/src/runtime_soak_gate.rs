@@ -8,6 +8,7 @@
 //! @q4_test: crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants
 
 use crate::config::{HarnessRuntimeConfig, PgConnectionConfig};
+use crate::learning_release::parse_cargo_artifact_executable;
 use crate::pg_store::PgExecutor;
 use crate::runtime_gates::{send_bounded_http_request, validate_bounded_sql_query};
 use crate::telemetry_soak_gate::record_gate_history_event;
@@ -26,6 +27,8 @@ pub const DEFAULT_SOAK_PORT: u16 = 18089;
 pub const DEFAULT_LIVE_OBSERVABILITY_PORT: u16 = 8089;
 /// Default Docker container name for TimescaleDB log inspection.
 pub const DEFAULT_TIMESCALE_CONTAINER: &str = "nautilus-rust-v2-timescale";
+/// Mandatory non-live execution role enforced on all Staging E2E soak runs.
+pub const SOAK_NODE_ROLE: &str = "RESEARCH_SHADOW_WORKER";
 
 /// Returns `true` when changed paths touch soak-critical trading runtime crates or SQL migrations.
 pub fn diff_requires_runtime_soak(changed: &[String]) -> bool {
@@ -120,8 +123,10 @@ pub fn soak_report_to_finding(r: SoakGateReport, port: u16) -> AuditFinding {
 struct SoakCapture {
     health_status: u16,
     health_body: String,
+    health_transport_err: Option<String>,
     cf_status: u16,
     cf_body: String,
+    cf_transport_err: Option<String>,
     proc_logs: String,
     db_logs: String,
     live_prod_drift: usize,
@@ -163,10 +168,13 @@ pub fn validate_soak_bounds(
             "TELEGRAM_BROADCAST_ENABLED must be false.".into(),
         ));
     }
-    if cfg.shared_live_db && cfg.node_role.eq_ignore_ascii_case("LIVE_UNIFIED_HOT_PATH") {
+    if cfg.shared_live_db && !cfg.node_role.eq_ignore_ascii_case(SOAK_NODE_ROLE) {
         return Err((
             "RUNTIME_SOAK_LIVE_ROLE_COLLISION",
-            "Refusing LIVE_UNIFIED_HOT_PATH on shared DB.".into(),
+            format!(
+                "Refusing non-soak role `{}` on shared DB (must be `{SOAK_NODE_ROLE}`).",
+                cfg.node_role
+            ),
         ));
     }
     if !is_valid_soak_session_id(&cfg.session_id) {
@@ -355,7 +363,7 @@ pub fn build_soak_child_env(
     let overrides = [
         ("NAUTILUS_EXECUTION_MODE", "DAEMON".to_string()),
         ("NAUTILUS_NODE_ID", cfg.session_id.clone()),
-        ("NAUTILUS_NODE_ROLE", cfg.node_role.clone()),
+        ("NAUTILUS_NODE_ROLE", SOAK_NODE_ROLE.to_string()),
         ("NAUTILUS_OBSERVABILITY_PORT", cfg.port.to_string()),
         ("NAUTILUS_DASHBOARD_ENABLED", "true".to_string()),
         ("NAUTILUS_DASHBOARD_UI_ENABLED", "true".to_string()),
@@ -442,12 +450,21 @@ fn evaluate_soak_with_runner(
         return Ok(fail_soak(code, summary, 0));
     }
     let cap = runner.execute_soak(cfg)?;
-    if let Err((code, summary)) = validate_soak_http(
+    if let Err((code, mut summary)) = validate_soak_http(
         cap.health_status,
         &cap.health_body,
         cap.cf_status,
         &cap.cf_body,
     ) {
+        if code == "RUNTIME_SOAK_HEALTH_TRANSPORT_ERROR"
+            && let Some(err) = cap.health_transport_err.as_deref()
+        {
+            summary.push_str(&format!(" last_err={err}"));
+        } else if code == "RUNTIME_SOAK_AUTH_TRANSPORT_ERROR"
+            && let Some(err) = cap.cf_transport_err.as_deref()
+        {
+            summary.push_str(&format!(" last_err={err}"));
+        }
         return Ok(fail_soak(code, summary, cap.cleaned_rows));
     }
     if let Some(anomaly) = scan_soak_logs(&format!("{}\n{}", cap.proc_logs, cap.db_logs)) {
@@ -538,7 +555,12 @@ impl SoakRunner for LiveSoakRunner<'_> {
     fn execute_soak(&self, cfg: &SoakGateConfig) -> Result<SoakCapture> {
         let out = Command::new("cargo")
             .current_dir(self.wt_dir)
-            .args(["build", "--bin", "nautilus-rust-node"])
+            .args([
+                "build",
+                "--bin",
+                "nautilus-rust-node",
+                "--message-format=json-render-diagnostics",
+            ])
             .output()
             .context("[RUNTIME_SOAK_BUILD_SPAWN_FAIL] Failed spawning cargo build")?;
         if !out.status.success() {
@@ -550,16 +572,10 @@ impl SoakRunner for LiveSoakRunner<'_> {
                     .collect::<String>()
             );
         }
-        let base = std::env::var("CARGO_TARGET_DIR")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.wt_dir.join("target"));
-        let bin = base.join("debug").join(if cfg!(windows) {
-            "nautilus-rust-node.exe"
-        } else {
-            "nautilus-rust-node"
-        });
+        let build_stdout = String::from_utf8(out.stdout)
+            .context("[RUNTIME_SOAK_BUILD_FAIL] cargo build emitted non-UTF-8 JSON diagnostics")?;
+        let bin = parse_cargo_artifact_executable(&build_stdout, "nautilus-rust-node")
+            .context("[RUNTIME_SOAK_BINARY_MISSING] Failed resolving Cargo artifact executable")?;
         if !bin.is_file() {
             anyhow::bail!("[RUNTIME_SOAK_BINARY_MISSING] `{}`", bin.display());
         }
@@ -578,6 +594,7 @@ impl SoakRunner for LiveSoakRunner<'_> {
 
         let (started, limit) = (Instant::now(), Duration::from_secs(cfg.duration_secs));
         let (mut hc, mut hb, mut cfc, mut cfb) = (0u16, String::new(), 0u16, String::new());
+        let (mut last_health_err, mut last_cf_err): (Option<String>, Option<String>) = (None, None);
         let h_req = format!(
             "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port_s}\r\nConnection: close\r\n\r\n"
         );
@@ -590,16 +607,27 @@ impl SoakRunner for LiveSoakRunner<'_> {
             if matches!(guard.try_wait(), Ok(Some(_))) {
                 break;
             }
-            if hc != 200
-                && let Ok((c, b)) = send_bounded_http_request(cfg.port, h_req.as_bytes())
-            {
-                (hc, hb) = (c, b);
+            if hc != 200 {
+                match send_bounded_http_request(cfg.port, h_req.as_bytes()) {
+                    Ok((c, b)) => {
+                        (hc, hb) = (c, b);
+                        last_health_err = None;
+                    }
+                    Err(err) => {
+                        last_health_err = Some(err.to_string());
+                    }
+                }
             }
-            if hc == 200
-                && cfc == 0
-                && let Ok((c, b)) = send_bounded_http_request(cfg.port, cf_req.as_bytes())
-            {
-                (cfc, cfb) = (c, b);
+            if hc == 200 && cfc == 0 {
+                match send_bounded_http_request(cfg.port, cf_req.as_bytes()) {
+                    Ok((c, b)) => {
+                        (cfc, cfb) = (c, b);
+                        last_cf_err = None;
+                    }
+                    Err(err) => {
+                        last_cf_err = Some(err.to_string());
+                    }
+                }
             }
             // Bounded poll interval inside explicit 15..=20s deadline loop.
             #[allow(clippy::disallowed_methods)]
@@ -630,8 +658,10 @@ impl SoakRunner for LiveSoakRunner<'_> {
         Ok(SoakCapture {
             health_status: hc,
             health_body: hb,
+            health_transport_err: last_health_err,
             cf_status: cfc,
             cf_body: cfb,
+            cf_transport_err: last_cf_err,
             proc_logs: format!(
                 "{}\n{}",
                 String::from_utf8_lossy(&child_out.stdout),
@@ -830,8 +860,10 @@ mod tests {
         SoakCapture {
             health_status: 200,
             health_body: r#"{"status":"OK","node_id":"harness_soak_wt70"}"#.into(),
+            health_transport_err: None,
             cf_status: 403,
             cf_body: r#"{"error":"UNAUTHORIZED"}"#.into(),
+            cf_transport_err: None,
             proc_logs: "INFO ready".into(),
             db_logs: "LOG ready".into(),
             live_prod_drift: 0,
@@ -927,11 +959,16 @@ mod tests {
         isolated_live.node_role = "LIVE_UNIFIED_HOT_PATH".into();
         assert!(validate_soak_bounds(&isolated_live).is_ok());
 
-        // 3. L4 HTTP health JSON & transport vs auth discrimination
-        assert_cap_blocked(
-            |c| c.health_status = 0,
-            "RUNTIME_SOAK_HEALTH_TRANSPORT_ERROR",
+        // 3. L4 HTTP health JSON & transport vs auth discrimination (including transport error detail)
+        let mut h_tr_cap = clean_cap();
+        h_tr_cap.health_status = 0;
+        h_tr_cap.health_transport_err = Some("connection refused".into());
+        let h_tr_rep = evaluate_soak_with_runner(&base_cfg(), &MockRunner(h_tr_cap)).unwrap();
+        assert_eq!(
+            h_tr_rep.blocked_code.as_deref(),
+            Some("RUNTIME_SOAK_HEALTH_TRANSPORT_ERROR")
         );
+        assert!(h_tr_rep.summary.contains("connection refused"));
         assert_cap_blocked(|c| c.health_status = 503, "RUNTIME_SOAK_HEALTH_FAIL");
         assert_cap_blocked(
             |c| c.health_body = "not-json".into(),
@@ -945,7 +982,15 @@ mod tests {
             |c| c.health_body = r#"{"node_id":"x"}"#.into(),
             "RUNTIME_SOAK_HEALTH_PAYLOAD_INVALID",
         );
-        assert_cap_blocked(|c| c.cf_status = 0, "RUNTIME_SOAK_AUTH_TRANSPORT_ERROR");
+        let mut cf_tr_cap = clean_cap();
+        cf_tr_cap.cf_status = 0;
+        cf_tr_cap.cf_transport_err = Some("timed out".into());
+        let cf_tr_rep = evaluate_soak_with_runner(&base_cfg(), &MockRunner(cf_tr_cap)).unwrap();
+        assert_eq!(
+            cf_tr_rep.blocked_code.as_deref(),
+            Some("RUNTIME_SOAK_AUTH_TRANSPORT_ERROR")
+        );
+        assert!(cf_tr_rep.summary.contains("timed out"));
         assert_cap_blocked(|c| c.cf_status = 200, "RUNTIME_SOAK_AUTH_FAIL_OPEN");
         assert_cap_blocked(|c| c.cf_status = 500, "RUNTIME_SOAK_AUTH_FAIL_OPEN");
         assert_cap_blocked(
@@ -1255,6 +1300,10 @@ mod tests {
         let started = Instant::now();
         {
             let mut guard = SoakChildGuard::new(child);
+            assert!(
+                is_pid_alive(pid),
+                "child pid {pid} must be alive in OS process table before Drop"
+            );
             assert!(
                 guard.try_wait().unwrap().is_none(),
                 "child pid {pid} must still be running before Drop"
