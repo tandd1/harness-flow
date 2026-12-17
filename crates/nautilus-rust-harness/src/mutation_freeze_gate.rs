@@ -1549,7 +1549,7 @@ pub fn run_diff_mutation_gate_using_programs(
             waiver_ticket: None,
         });
     }
-    if eval.total_viable > 0 && eval.kill_rate < eval.required_threshold {
+    if eval.kill_rate < eval.required_threshold {
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
             rule_id: "MUTATION_KILL_RATE_BELOW_THRESHOLD".to_string(),
@@ -2415,7 +2415,7 @@ mod tests {
                if not errorlevel 1 (\r\n\
                  >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
                ) else (\r\n\
-                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}}]}}\r\n\
+                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"1\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"2\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"3\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
                )\r\n\
                exit /b 0\r\n\
              )\r\n\
@@ -2431,6 +2431,10 @@ mod tests {
         assert!(
             f1.iter().any(|f| f.rule_id == "DIFF_MUTATION_GATE_PASSED"),
             "Expected fallback full-suite pass, got: {f1:?}"
+        );
+        assert!(
+            !f1.iter().any(|f| f.severity == FindingSeverity::Blocked),
+            "Passing run at exact threshold must emit ZERO Blocked findings, got: {f1:?}"
         );
         let calls = fs::read_to_string(&log_file)?;
         assert!(
