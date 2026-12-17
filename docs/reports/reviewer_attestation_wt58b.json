@@ -2,34 +2,32 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-58B",
-  "reviewed_head_sha": "3113742b4c17b456338664eee35677693b5b42c8",
-  "reviewed_tree_sha": "0c9c094f64722b1a59dd1f47455dea2c3f98f311",
+  "reviewed_head_sha": "8ff61418ba034abdcfd93f7deb8df805fc2e0c17",
+  "reviewed_tree_sha": "39c1fcec4f72eea28402029e653e3016a2a009c7",
   "maker_model": "gemini",
   "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "agy-plan-default",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "47a80449-9631-4ed2-a15c-d0ddcb625399",
-  "reviewer_transcript_sha256": "10b2da49a5a16c77ec8a59d40ef5efc91c98859b81a27f1f8dace438a15fac40",
+  "reviewer_session_id": "296eb776-2ddb-4495-8f68-af3f35e42f94",
+  "reviewer_transcript_sha256": "41d71228722070ef0369177d93bf5f90b17c26b50757d928d273e3bbb32b74fa",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:224",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:283",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:363",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:843"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:878"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:315",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:337",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:581",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:627"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:571",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:892"
       ]
     },
     "fail_closed_and_auth_boundary": {
@@ -37,8 +35,7 @@
       "citations": [
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:146",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:224",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:337",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:479"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:475"
       ]
     },
     "wiring_and_reachability": {
@@ -46,23 +43,21 @@
       "citations": [
         "crates/nautilus-rust-harness/src/lib.rs:35",
         "crates/nautilus-rust-harness/src/lifecycle.rs:48",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1154",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:936"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1157"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1024",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1471"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1042",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1677"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
         "docs/specs/SPEC_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md:21",
-        "task_contract.json:28",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1141"
+        "task_contract.json:28"
       ]
     }
   },
@@ -78,26 +73,26 @@
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:6",
       "axis": "ssot_cross_layer_parity",
-      "summary": "Header @q2_coupling downstream module list omits learning_release.rs even though parse_cargo_artifact_executable is imported on line 11.",
-      "remediation": "Add learning_release.rs to the Downstream(...) list in the @q2_coupling doc comment on line 6."
+      "summary": "@q2_coupling Downstream list omits learning_release.rs even though parse_cargo_artifact_executable is imported from crate::learning_release at line 11.",
+      "remediation": "Add learning_release.rs to the @q2_coupling Downstream list in runtime_soak_gate.rs."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:717",
+      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:643",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "Poll loop ignores Err from guard.try_wait() via `if let Ok(Some(status))` and does not re-check guard.try_wait() once after the final 500ms sleep before finish_and_collect kills the child.",
-      "remediation": "Propagate guard.try_wait()? inside the poll loop and perform one final guard.try_wait()? check immediately after the loop before calling guard.finish_and_collect()."
+      "summary": "run_soak_poll_loop checks try_wait_fn() before sleeping poll_interval, so a child crashing during the final 500ms sleep just before limit expiry is not flagged via child_exited_early.",
+      "remediation": "Invoke try_wait_fn() once more after the while loop exits when child_exited_early is still None."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:830",
-      "axis": "ssot_cross_layer_parity",
-      "summary": "execute_bounded_runtime_soak_gate initializes SoakGateConfig.node_role with a duplicate string literal instead of reusing SOAK_NODE_ROLE.",
-      "remediation": "Replace \"RESEARCH_SHADOW_WORKER\".to_string() with SOAK_NODE_ROLE.to_string() on line 830."
+      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:785",
+      "axis": "wiring_and_reachability",
+      "summary": "If pg_cfg.docker_container and cfg.timescale_container resolve to the same container name, docker logs is invoked twice against the same container.",
+      "remediation": "Deduplicate the container list before iterating docker logs."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797496431",
-  "harness_hmac_sha256": "482942c35096b45cdfeeb0116b3fd15dad2686bf366f27f3c5d1a30f1e1c317d"
+  "issued_at_utc": "epoch:1797500922",
+  "harness_hmac_sha256": "d022a36086f42c7a7ed4073128ce4ff35c5a302adccb812158ee65388511258f"
 }
