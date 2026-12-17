@@ -1615,12 +1615,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1186,
-    "executable_code_lines": 1059,
+    "total_lines": 1200,
+    "executable_code_lines": 1071,
     "safety_guard_count": 18,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-    "test_assertion_count": 25,
+    "test_assertion_count": 27,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

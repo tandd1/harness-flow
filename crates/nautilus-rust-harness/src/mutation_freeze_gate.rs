@@ -1182,5 +1182,19 @@ mod tests {
             &args_no_profile[args_no_profile.len() - 2..],
             &["--".to_string(), "--lib".to_string()]
         );
+
+        // Verify RAII Drop guard cleans up isolated target directory on scope exit
+        let guard_tmp = std::env::temp_dir().join(format!(
+            "harness_wt58_drop_guard_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(guard_tmp.join("nested")).unwrap();
+        assert!(guard_tmp.is_dir());
+        {
+            let _guard = IsolatedTargetCleanupGuard(guard_tmp.clone());
+        }
+        assert!(!guard_tmp.exists());
     }
 }

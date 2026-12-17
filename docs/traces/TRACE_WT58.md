@@ -29,3 +29,4 @@
 - Worktree: WT-58 (`feat/wt58-core-gates-c3-mutation-and-hook-hardening`)
 - SKIPPED: `G-10` R1 Staging E2E Runtime Soak Gate (explicitly split to `WT-58B` per Owner Option A); `NRH-2.0.0` release binary packaging (deferred until after `WT-59` per Owner approval).
 - UNCHECKED: None
+- RISKS: Low — `WT-58` hardens C3/mutation/scope/hook guards while preserving backward-compatible V2 HMAC canonical bytes (`skip_serializing_if = "is_false"`); new fast `-- --lib` mutation speedup takes effect once `NRH-2.0.0` is packaged after `WT-59`.
