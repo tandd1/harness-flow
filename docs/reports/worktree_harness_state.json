@@ -1224,5 +1224,36 @@
     "preflight_spec_hash": "63849f2fc7f47ef7",
     "owner_signed_tree_hash": "eb892b200742ae38018b7a50da3ebeed38ef2571",
     "sealed_head_sha": "73cb9f72cf3d57cf7d30cd491a24a0f65ec6ac3b"
+  },
+  {
+    "wt_id": "WT-58",
+    "worktree_dir_name": "wt58-core-gates-c3-mutation-and-hook-hardening",
+    "branch_name": "feat/wt58-core-gates-c3-mutation-and-hook-hardening",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,.agents/hooks/post_tool_lint.ps1,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 6,
+    "owner_signature_hash": "ba8e2faea9ade1334e823d5ff67641b1f094ddc7830dc84aa153f2be8320c45f4a7ec8f48443733522c3100abc877be69b755c34003ac677748e19a621f9610d",
+    "merged_main_sha": "bed7d678372997af162a0caa2fa2910a73cf6cb8",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING",
+    "spec_path": "docs/specs/SPEC_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md",
+    "plan_path": "docs/plans/PLAN_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md",
+    "trace_path": "docs/traces/TRACE_WT58.md",
+    "rubric_score": 100,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "8860ea24aaefc07dac5856115368c1ffa4900b5c",
+      "head_sha": "febf444e6b9f897bf42b8f44bea06f3bd44a809b",
+      "verified_at": "timestamp-1797492431"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "8860ea24aaefc07dac5856115368c1ffa4900b5c",
+    "preflight_spec_hash": "671558a68486ea25",
+    "owner_signed_tree_hash": "8860ea24aaefc07dac5856115368c1ffa4900b5c",
+    "sealed_head_sha": "febf444e6b9f897bf42b8f44bea06f3bd44a809b"
   }
 ]
