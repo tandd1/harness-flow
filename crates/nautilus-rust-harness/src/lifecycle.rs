@@ -3,7 +3,7 @@
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Canonical single-path Harness lifecycle engine unifying --prepare-wt, --close-prepare, --owner-sign, --cicd-verify, --complete-seal, --pipeline, and --reconcile-main
-//! @q2_coupling: Upstream(main.rs CLI dispatcher) -> Downstream(c3_evaluator.rs, config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, semantic_gates.rs, universal_gates.rs, learning_release.rs)
+//! @q2_coupling: Upstream(main.rs CLI dispatcher) -> Downstream(c3_evaluator.rs, config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, doct_scanner.rs, quality_audit.rs, runtime_gates.rs, runtime_soak_gate.rs, semantic_gates.rs, universal_gates.rs, learning_release.rs)
 //! @q3_bounds: Clean non-main worktree with HEAD != main required before all sign/audit/CI/seal gates; Ambiguity-Zero EARS preflight lock deletes/withholds receipt on fail; --stop-gate < 300ms; cryptographic Ed25519 re-verification over HEAD^{tree} enforced at seal time; zero shadow worktree state JSON
 //! @q4_test: crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction
 
@@ -45,6 +45,7 @@ use crate::runtime_gates::{
     CiCdAttestationReceipt, bounded_runtime_probe_to_finding, execute_bounded_runtime_verification,
     execute_cicd_verification, execute_dbtest_verification, probe_bounded_runtime_status,
 };
+use crate::runtime_soak_gate::enforce_soak_gate_for_audit;
 use crate::semantic_gates::{
     any_high_risk_path, audit_global_ssot_symbol_uniqueness, normalize_risk_lane,
 };
@@ -1137,14 +1138,11 @@ pub fn run_pre_sign_audit(
         .collect();
     req_tests.sort();
     req_tests.dedup();
-
-    let runtime_finding = if !config.repo.is_harness_flow && cards[card_idx].requires_db_test {
-        let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
-        Some(bounded_runtime_probe_to_finding(probe_status))
-    } else {
-        None
-    };
-
+    let runtime_finding = (!config.repo.is_harness_flow && cards[card_idx].requires_db_test)
+        .then(|| {
+            probe_bounded_runtime_status(config, wt_id, false).map(bounded_runtime_probe_to_finding)
+        })
+        .transpose()?;
     let quality_outcome =
         execute_quality_audit_detailed(&target_git_dir, wt_id, &req_tests, runtime_finding)?;
     let quality_pass = quality_outcome.passed;
@@ -1153,9 +1151,8 @@ pub fn run_pre_sign_audit(
             "[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed 5-Layer Quality & Local CI Audit!"
         ));
     }
-
+    enforce_soak_gate_for_audit(config, &target_git_dir, wt_id, &mut audit_errors)?;
     audit_trace_honesty_for_worktree(&target_git_dir, wt_id, &mut audit_errors);
-
     let prev_audit_err_len = audit_errors.len();
     let reviewer_gate_status = audit_reviewer_attestation_gate(
         &target_git_dir,

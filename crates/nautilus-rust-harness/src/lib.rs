@@ -31,6 +31,8 @@ pub mod pg_store;
 pub mod quality_audit;
 /// Runtime DBTest canary, CI/CD verification, and bounded SQL/runtime hygiene probes.
 pub mod runtime_gates;
+/// R1 Staging E2E bounded runtime soak gate (`15..=20s`) for downstream trading repositories.
+pub mod runtime_soak_gate;
 /// Semantic anti-regression scanners, brace-depth cfg(test) tracking, SSOT uniqueness, and surviving sibling literal detection.
 pub mod semantic_gates;
 /// Real rubric/tech-debt telemetry, Always-On budget SSOT & session binding.

@@ -1,26 +1,33 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT58",
-      "description": "Maintain DO-178C 6-section execution trace for WT-58",
-      "evidence_path": "docs/traces/TRACE_WT58.md",
+      "ac_id": "AC-TRACE-WT58B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-58B",
+      "evidence_path": "docs/traces/TRACE_WT58B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT58.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-58"
+      "target_file": "docs/traces/TRACE_WT58B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-58B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT58",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-58",
+      "ac_id": "AC-DOCT-SSOT-WT58B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-58B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT58B",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-58B",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt58b.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-58B"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
     "crates/nautilus-rust-harness/**",
-    ".agents/hooks/post_tool_lint.ps1",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -28,45 +35,52 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT58",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-58",
-      "evidence_path": "docs/reports/ac_behavior_wt58.log",
+      "ac_id": "AC-BEHAVIOR-WT58B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-58B",
+      "evidence_path": "docs/reports/ac_behavior_wt58b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt58-core-gates-c3-mutation-and-hook-hardening",
-  "created_epoch_secs": 1797478656,
+  "branch_name": "feat/wt58B-staging-e2e-runtime-soak-gate",
+  "created_epoch_secs": 1797493393,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-58 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-58B SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md",
+  "plan_path": "docs/plans/PLAN_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797478656,
+    "epoch_secs": 1797493393,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md",
+  "spec_path": "docs/specs/SPEC_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-58",
-  "work_package_id": "WT-58",
-  "worktree": "wt58-core-gates-c3-mutation-and-hook-hardening",
+  "task_id": "WT-58B",
+  "work_package_id": "WT-58B",
+  "worktree": "wt58B-staging-e2e-runtime-soak-gate",
   "worktree_binding": {
-    "base_commit_sha": "aefa8ec84e3ec945bbcda1926055d7243fd0f6ed",
-    "branch_name": "feat/wt58-core-gates-c3-mutation-and-hook-hardening",
-    "worktree_root": "D:/harness-flow/.worktrees/wt58-core-gates-c3-mutation-and-hook-hardening"
+    "base_commit_sha": "065dca9b65c4e9fa3b106c1a15a020d66d9ee117",
+    "branch_name": "feat/wt58B-staging-e2e-runtime-soak-gate",
+    "worktree_root": "D:/harness-flow/.worktrees/wt58B-staging-e2e-runtime-soak-gate"
   },
   "wt_kind": "feature"
 }

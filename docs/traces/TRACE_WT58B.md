@@ -1,0 +1,37 @@
+# TRACE_WT58B — R1 Staging E2E Bounded Runtime Soak Gate (`runtime_soak_gate.rs`)
+
+## [TASK_HEADER]
+- **WT-ID**: `WT-58B`
+- **Branch**: `feat/wt58B-staging-e2e-runtime-soak-gate`
+- **Risk Lane**: `high_risk` (`requires_independent_reviewer = true`, `requires_db_test = true`)
+- **SPEC / PLAN**: [`SPEC_WT58B`](../specs/SPEC_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md) | [`PLAN_WT58B`](../plans/PLAN_WT58B_STAGING_E2E_RUNTIME_SOAK_GATE.md)
+- **Active Harness Runtime**: `NRH-1.5.12` (`bb8faafa5d954f01`)
+
+## [IMPLEMENTATION_LOG]
+- Created dedicated P5 module [`runtime_soak_gate.rs`](../../crates/nautilus-rust-harness/src/runtime_soak_gate.rs) (8-tag `@doct`, `TIER_3_PRODUCTION_VERIFIED`, zero new dependencies) implementing all 6 cross-repo ICD fixes:
+  1. `diff_requires_runtime_soak` & fail-closed `maybe_run_runtime_soak_for_diff` (`Err([RUNTIME_SOAK_GIT_DIFF_FAIL])` on git error; immediate `Ok(None)` skip on `is_harness_flow == true`).
+  2. 7 fail-closed safety bounds in `validate_soak_bounds` (duration `15..=20s`, parameterized port vs live port, `NAUTILUS_LIVE_ORDERS_ENABLED=false`, `TELEGRAM_BROADCAST_ENABLED=false`, shared DB role collision, strict ASCII `[a-z0-9_]` `harness_soak_*` session ID, non-empty `operator_unlock_token`).
+  3. Cross-repo env wiring in `build_soak_child_env` matching `nautilus-rust-node` (`NAUTILUS_NODE_ID`, `NAUTILUS_OPERATOR_UNLOCK_TOKEN`, `NAUTILUS_STAGING_SOAK=1`, safety overrides always win over Vault values) + fail-closed `load_soak_vault_envs` via `read_all_vault_secrets_with_root` + RAII `SoakChildGuard` (`Drop` kills & reaps child process).
+  4. L4 HTTP validation in `validate_soak_http` parsing `/api/health` JSON (`status == "OK"`) and discriminating transport errors (`status == 0`) vs HTTP fail-open (`200`/`500`) vs expected `401`/`403` (not `DASHBOARD_UI_DISABLED`).
+  5. L3 bounded SQL builders (`build_soak_drift_sql`, `build_soak_cleanup_sql`) wrapped in `BEGIN; SET LOCAL statement_timeout = '2000ms'; ...; COMMIT;` with explicit `WHERE` + `LIMIT` validated via `runtime_gates::validate_bounded_sql_query` + strict `parse_soak_count_sql_output`.
+  6. Exposed `pub mod runtime_soak_gate;` in [`lib.rs`](../../crates/nautilus-rust-harness/src/lib.rs) and wired 2-line `enforce_soak_gate_for_audit` delegation into [`lifecycle.rs`](../../crates/nautilus-rust-harness/src/lifecycle.rs) (`<= 2,496 / 2,500` prod lines).
+
+## [VERIFICATION_EVIDENCE]
+- `cargo fmt --all -- --check`: **PASS** (`exit=0`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** (`0` warnings, `7.08s`).
+- `cargo nextest run --workspace`: **122/122 PASS** (`0` failed, `0` skipped, `50.12s`), including `test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants`, `test_soak_child_guard_drop_kills_and_reaps_process`, and `test_t7_structural_anti_debt_line_ceilings_and_workspace_lints`.
+- `D:\harness-flow\harness-rust.cmd --sync --verify`: **PASS** (`19` Rust files, `18 Tier-3 Verified`, `427` public symbols, `239` links verified, `0` broken).
+- `D:\harness-flow\harness-rust.cmd --dbtest-verify WT-58B`: Verified on live PostgreSQL `:5442` (`dbtest_canary_receipt_wt58b.json`).
+- Independent Cross-Model C3 Review + Remote GitHub Actions CI + `--close-prepare WT-58B` (`cargo-mutants -- --lib` under `NRH-1.5.12`).
+
+## [DEFECTS_AND_FIXES]
+- Avoided grandchild process pipe-retention pitfall on Windows in `test_soak_child_guard_drop_kills_and_reaps_process` by spawning `ping` directly instead of `cmd /c ping`, ensuring deterministic Drop termination verification.
+- Verified live PostgreSQL `:5442` `-t -A -c "SET statement_timeout ...; SELECT ..."` emits `SET\n0`, motivating strict `parse_soak_count_sql_output` command-tag filtering.
+
+## [LESSON_CANDIDATES]
+- `[HARNESS_OS]` **Direct Child Spawn for RAII Drop Tests on Windows**: Spawning `cmd /c <subcmd>` in a Drop termination test leaves grandchild processes holding inherited stdout pipes even after killing `cmd.exe`. Always spawn the target sleeper executable (`ping -n 7 127.0.0.1` on Windows, `sleep 6` on Unix) directly so `SoakChildGuard::drop` pipe-closure assertions are 100% deterministic.
+
+## [ACCOUNTABILITY_FOOTER]
+- **SKIPPED**: Live `nautilus-rust-node` child process spawn against `D:\nautilus-rust-v2` was skipped inside `harness-flow` unit tests by design (`is_harness_flow == true` short-circuits live soak; all pure validation, SQL, Vault decryption, env override, and RAII child Drop paths are executed with real filesystem/Vault/process primitives).
+- **UNCHECKED**: End-to-end live soak execution against a real `D:\nautilus-rust-v2` worktree diff will be exercised on the first downstream `nautilus-rust-v2` worktree after `NRH-2.0.0` release packaging.
+- **RISKS**: `lifecycle.rs` is at `2,496 / 2,500` production lines (4 lines below the T7 2,500-line ceiling); any future feature needing > 4 lines in `lifecycle.rs` must extract a helper module first.

@@ -1,0 +1,1153 @@
+//! @module: NAUTILUS_RUST_NODE
+//! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
+//! @icd_layers: L1_AST, L2_CONTAINER_ENV, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
+//! @python_origin: (Pure-Rust)
+//! @q1_owner: R1 Staging E2E bounded runtime soak gate (15..=20s) for downstream trading worktrees
+//! @q2_coupling: Upstream(lifecycle.rs::run_pre_sign_audit) -> Downstream(config.rs, pg_store.rs, runtime_gates.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs)
+//! @q3_bounds: Duration 15..=20s; isolated soak port != live port; NAUTILUS_LIVE_ORDERS_ENABLED=false; TELEGRAM_BROADCAST_ENABLED=false; SQL statement_timeout=2000ms + LIMIT; fail-closed Vault/git/HTTP/DB; RAII ChildGuard Drop cleanup
+//! @q4_test: crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants
+
+use crate::config::{HarnessRuntimeConfig, PgConnectionConfig};
+use crate::pg_store::PgExecutor;
+use crate::runtime_gates::{send_bounded_http_request, validate_bounded_sql_query};
+use crate::telemetry_soak_gate::record_gate_history_event;
+use crate::universal_gates::{AuditFinding, FindingSeverity};
+use crate::vault_crypto::read_all_vault_secrets_with_root;
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Output, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Default isolated HTTP port for Staging E2E runtime soak (never collides with live `:8089`).
+pub const DEFAULT_SOAK_PORT: u16 = 18089;
+/// Default live observability HTTP port reserved for production node.
+pub const DEFAULT_LIVE_OBSERVABILITY_PORT: u16 = 8089;
+/// Default Docker container name for TimescaleDB log inspection.
+pub const DEFAULT_TIMESCALE_CONTAINER: &str = "nautilus-rust-v2-timescale";
+
+/// Returns `true` when changed paths touch soak-critical trading runtime crates or SQL migrations.
+pub fn diff_requires_runtime_soak(changed: &[String]) -> bool {
+    const PREFIXES: [&str; 5] = [
+        "crates/nautilus-rust-node/",
+        "crates/module-a-data-plane/",
+        "crates/module-d-telemetry/",
+        "crates/module-e-risk-recon/",
+        "sql/",
+    ];
+    changed.iter().any(|p| {
+        let normalized = p.trim().replace('\\', "/");
+        let stripped = normalized.trim_start_matches("./");
+        PREFIXES.iter().any(|pre| stripped.starts_with(pre))
+    })
+}
+
+/// Validates that `session_id` has the `harness_soak_` prefix and strictly safe ASCII `[a-z0-9_]` characters.
+pub fn is_valid_soak_session_id(session_id: &str) -> bool {
+    let Some(suffix) = session_id.strip_prefix("harness_soak_") else {
+        return false;
+    };
+    !suffix.is_empty()
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Configuration parameters for a bounded Staging E2E Runtime Soak run.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoakGateConfig {
+    /// Worktree identifier (`WT-X`).
+    pub wt_id: String,
+    /// Isolated soak session and node identifier (`harness_soak_<slug>`).
+    pub session_id: String,
+    /// Isolated HTTP observability port for the soak node (default `18089`).
+    pub port: u16,
+    /// Reserved live observability port that soak must never collide with (default `8089`).
+    pub live_port: u16,
+    /// Bounded soak execution duration in seconds (`15..=20`).
+    pub duration_secs: u64,
+    /// Node execution role (`RESEARCH_SHADOW_WORKER`, never `LIVE_UNIFIED_HOT_PATH` on shared DB).
+    pub node_role: String,
+    /// Must always be `false` during soak.
+    pub live_orders_enabled: bool,
+    /// Must always be `false` during soak.
+    pub telegram_broadcast_enabled: bool,
+    /// Whether the soak shares the live PostgreSQL instance (`:5442`).
+    pub shared_live_db: bool,
+    /// Parameterized TimescaleDB Docker container name for log inspection.
+    pub timescale_container: String,
+    /// Non-empty ephemeral operator unlock token arming `/api/cash_flow` authentication.
+    pub operator_unlock_token: String,
+}
+
+/// Outcome of `execute_bounded_runtime_soak_gate` (`WT-58B` R1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SoakGateReport {
+    /// True iff build, HTTP health JSON, auth probe, log scan, DB drift check, and cleanup passed.
+    pub passed: bool,
+    /// Fail-closed machine-readable block code when `!passed`.
+    pub blocked_code: Option<String>,
+    /// Concise diagnostic summary.
+    pub summary: String,
+    /// Count of temporary soak rows cleaned from `:5442`.
+    pub cleaned_rows: usize,
+}
+
+/// Converts a `SoakGateReport` into a fail-closed `AuditFinding` bound to `127.0.0.1:{port}`.
+pub fn soak_report_to_finding(r: SoakGateReport, port: u16) -> AuditFinding {
+    let sev = if r.passed {
+        FindingSeverity::Verified
+    } else {
+        FindingSeverity::Blocked
+    };
+    let default_id = if r.passed {
+        "RUNTIME_SOAK_VERIFIED"
+    } else {
+        "RUNTIME_SOAK_ANOMALY_DETECTED"
+    };
+    AuditFinding {
+        severity: sev,
+        rule_id: r.blocked_code.unwrap_or_else(|| default_id.to_string()),
+        location: format!("127.0.0.1:{port}"),
+        message: r.summary,
+        waiver_ticket: None,
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SoakCapture {
+    health_status: u16,
+    health_body: String,
+    cf_status: u16,
+    cf_body: String,
+    proc_logs: String,
+    db_logs: String,
+    live_prod_drift: usize,
+    cleaned_rows: usize,
+}
+
+trait SoakRunner {
+    fn execute_soak(&self, cfg: &SoakGateConfig) -> Result<SoakCapture>;
+}
+
+/// Enforces all 7 fail-closed safety bounds before spawning a soak process.
+pub fn validate_soak_bounds(
+    cfg: &SoakGateConfig,
+) -> std::result::Result<(), (&'static str, String)> {
+    if !(15..=20).contains(&cfg.duration_secs) {
+        return Err((
+            "RUNTIME_SOAK_INVALID_BOUNDS",
+            format!("Duration {}s outside 15..=20s.", cfg.duration_secs),
+        ));
+    }
+    if cfg.port == 0 || cfg.port == cfg.live_port {
+        return Err((
+            "RUNTIME_SOAK_LIVE_PORT_COLLISION",
+            format!(
+                "Invalid soak port {} (reserved live port {}).",
+                cfg.port, cfg.live_port
+            ),
+        ));
+    }
+    if cfg.live_orders_enabled {
+        return Err((
+            "RUNTIME_SOAK_LIVE_ORDERS_FORBIDDEN",
+            "NAUTILUS_LIVE_ORDERS_ENABLED must be false.".into(),
+        ));
+    }
+    if cfg.telegram_broadcast_enabled {
+        return Err((
+            "RUNTIME_SOAK_TELEGRAM_FORBIDDEN",
+            "TELEGRAM_BROADCAST_ENABLED must be false.".into(),
+        ));
+    }
+    if cfg.shared_live_db && cfg.node_role.eq_ignore_ascii_case("LIVE_UNIFIED_HOT_PATH") {
+        return Err((
+            "RUNTIME_SOAK_LIVE_ROLE_COLLISION",
+            "Refusing LIVE_UNIFIED_HOT_PATH on shared DB.".into(),
+        ));
+    }
+    if !is_valid_soak_session_id(&cfg.session_id) {
+        return Err((
+            "RUNTIME_SOAK_INVALID_SESSION_ID",
+            format!("Invalid soak session_id `{}`.", cfg.session_id),
+        ));
+    }
+    if cfg.operator_unlock_token.trim().is_empty() {
+        return Err((
+            "RUNTIME_SOAK_INVALID_UNLOCK_TOKEN",
+            "NAUTILUS_OPERATOR_UNLOCK_TOKEN must be non-empty during soak.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Scans combined soak process and database logs for fatal runtime/auth/clock anomalies.
+pub fn scan_soak_logs(logs: &str) -> Option<String> {
+    const BAD: [&str; 7] = [
+        "ClockDrift",
+        "password authentication failed",
+        "639.90",
+        "90005.0",
+        "FATAL",
+        " ERROR ",
+        "ERROR:",
+    ];
+    for line in logs.lines() {
+        let trimmed = line.trim();
+        if let Some(needle) = BAD.iter().find(|n| trimmed.contains(**n)) {
+            return Some(format!(
+                "Soak anomaly `{needle}`: {}",
+                trimmed.chars().take(120).collect::<String>()
+            ));
+        }
+    }
+    None
+}
+
+/// Validates L4 HTTP health JSON (`status == "OK"`) and unauthenticated `/api/cash_flow` auth discrimination.
+pub fn validate_soak_http(
+    health_status: u16,
+    health_body: &str,
+    cf_status: u16,
+    cf_body: &str,
+) -> std::result::Result<(), (&'static str, String)> {
+    if health_status == 0 {
+        return Err((
+            "RUNTIME_SOAK_HEALTH_TRANSPORT_ERROR",
+            "GET /api/health failed to connect or read HTTP response (status=0).".into(),
+        ));
+    }
+    if health_status != 200 {
+        return Err((
+            "RUNTIME_SOAK_HEALTH_FAIL",
+            format!("GET /api/health returned HTTP {health_status}."),
+        ));
+    }
+    let parsed: serde_json::Value = serde_json::from_str(health_body).map_err(|err| {
+        (
+            "RUNTIME_SOAK_HEALTH_PAYLOAD_INVALID",
+            format!("GET /api/health returned invalid JSON: {err}"),
+        )
+    })?;
+    let status_ok = parsed
+        .get("status")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case("OK"));
+    if !status_ok {
+        return Err((
+            "RUNTIME_SOAK_HEALTH_PAYLOAD_INVALID",
+            format!(
+                "GET /api/health JSON missing status=\"OK\": {}",
+                health_body.chars().take(120).collect::<String>()
+            ),
+        ));
+    }
+    if cf_status == 0 {
+        return Err((
+            "RUNTIME_SOAK_AUTH_TRANSPORT_ERROR",
+            "POST /api/cash_flow failed to connect or read HTTP response (status=0).".into(),
+        ));
+    }
+    if !matches!(cf_status, 401 | 403) {
+        return Err((
+            "RUNTIME_SOAK_AUTH_FAIL_OPEN",
+            format!("POST /api/cash_flow unauthenticated returned HTTP {cf_status}."),
+        ));
+    }
+    if cf_body.contains("DASHBOARD_UI_DISABLED") {
+        return Err((
+            "RUNTIME_SOAK_UI_DISABLED_FALSE_403",
+            "403 caused by DASHBOARD_UI_DISABLED rather than auth enforcement.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Builds bounded L3 SQL checking `live_production` session drift inside a `2000ms` transaction timeout.
+pub fn build_soak_drift_sql(window_secs: u64) -> Result<String> {
+    if window_secs == 0 || window_secs > 300 {
+        anyhow::bail!(
+            "[RUNTIME_SOAK_INVALID_SQL_WINDOW] Drift window `{window_secs}`s outside 1..=300s."
+        );
+    }
+    let sql = format!(
+        "BEGIN; SET LOCAL statement_timeout = '2000ms'; SELECT (COALESCE((SELECT COUNT(*) FROM (SELECT 1 FROM public.rejected_signals WHERE session_id='live_production' AND created_at>=NOW()-INTERVAL '{window_secs} seconds' LIMIT 1000) s1),0)+COALESCE((SELECT COUNT(*) FROM (SELECT 1 FROM public.strategy_sessions WHERE session_id='live_production' AND updated_at>=NOW()-INTERVAL '{window_secs} seconds' LIMIT 1000) s2),0))::text; COMMIT;"
+    );
+    if let Err(err) = validate_bounded_sql_query(&sql) {
+        anyhow::bail!("{err}");
+    }
+    Ok(sql)
+}
+
+/// Builds bounded L3 SQL cleaning temporary `harness_soak_*` rows inside a `2000ms` transaction timeout.
+pub fn build_soak_cleanup_sql(session_id: &str) -> Result<String> {
+    if !is_valid_soak_session_id(session_id) {
+        anyhow::bail!(
+            "[RUNTIME_SOAK_INVALID_SESSION_ID] Refusing cleanup SQL for invalid session_id `{session_id}`."
+        );
+    }
+    let sql = format!(
+        "BEGIN; SET LOCAL statement_timeout = '2000ms'; WITH d1 AS (DELETE FROM public.rejected_signals WHERE ctid IN (SELECT ctid FROM public.rejected_signals WHERE session_id='{session_id}' LIMIT 10000) RETURNING 1), d2 AS (DELETE FROM public.strategy_sessions WHERE ctid IN (SELECT ctid FROM public.strategy_sessions WHERE session_id='{session_id}' LIMIT 10000) RETURNING 1) SELECT ((SELECT COUNT(*) FROM d1)+(SELECT COUNT(*) FROM d2))::text; COMMIT;"
+    );
+    if let Err(err) = validate_bounded_sql_query(&sql) {
+        anyhow::bail!("{err}");
+    }
+    Ok(sql)
+}
+
+/// Parses exact single numeric row from `psql -t -A` output after filtering `BEGIN`/`SET`/`COMMIT` tags.
+pub fn parse_soak_count_sql_output(raw: &str) -> Result<usize> {
+    let data_lines: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !matches!(*line, "BEGIN" | "SET" | "COMMIT"))
+        .collect();
+    if data_lines.len() != 1 {
+        anyhow::bail!(
+            "[RUNTIME_SOAK_SQL_OUTPUT_INVALID] Expected exactly 1 numeric row, got {} line(s): `{}`",
+            data_lines.len(),
+            raw.trim()
+        );
+    }
+    data_lines[0].parse::<usize>().with_context(|| {
+        format!(
+            "[RUNTIME_SOAK_SQL_OUTPUT_INVALID] Non-numeric SQL count `{}`",
+            data_lines[0]
+        )
+    })
+}
+
+/// Fail-closed Vault loader decrypting `vault_root/vault.enc` for soak child process injection.
+pub fn load_soak_vault_envs(vault_root: &Path) -> Result<BTreeMap<String, String>> {
+    let vault_file = vault_root.join("vault.enc");
+    if !vault_file.is_file() {
+        anyhow::bail!(
+            "[RUNTIME_SOAK_VAULT_MISSING] Required Vault file not found at `{}`.",
+            vault_file.display()
+        );
+    }
+    let mut envs =
+        read_all_vault_secrets_with_root(&vault_file, vault_root).with_context(|| {
+            format!(
+                "[RUNTIME_SOAK_VAULT_DECRYPT_FAIL] Failed decrypting `{}`",
+                vault_file.display()
+            )
+        })?;
+    envs.insert("AK_VAULT_ENFORCE_STAGE0".into(), "1".into());
+    envs.insert("AK_VAULT_INJECTED".into(), "1".into());
+    envs.insert(
+        "AK_VAULT_SOURCE".into(),
+        vault_file.to_string_lossy().into_owned(),
+    );
+    Ok(envs)
+}
+
+/// Builds the authoritative environment map for the `nautilus-rust-node` soak child process.
+/// Safety overrides ALWAYS take precedence over decrypted Vault values.
+pub fn build_soak_child_env(
+    cfg: &SoakGateConfig,
+    vault_envs: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut envs = vault_envs.clone();
+    let overrides = [
+        ("NAUTILUS_EXECUTION_MODE", "DAEMON".to_string()),
+        ("NAUTILUS_NODE_ID", cfg.session_id.clone()),
+        ("NAUTILUS_NODE_ROLE", cfg.node_role.clone()),
+        ("NAUTILUS_OBSERVABILITY_PORT", cfg.port.to_string()),
+        ("NAUTILUS_DASHBOARD_ENABLED", "true".to_string()),
+        ("NAUTILUS_DASHBOARD_UI_ENABLED", "true".to_string()),
+        (
+            "NAUTILUS_OPERATOR_UNLOCK_TOKEN",
+            cfg.operator_unlock_token.clone(),
+        ),
+        ("NAUTILUS_LIVE_ORDERS_ENABLED", "false".to_string()),
+        ("TELEGRAM_BROADCAST_ENABLED", "false".to_string()),
+        ("NAUTILUS_SESSION_ID", cfg.session_id.clone()),
+        ("NAUTILUS_STAGING_SOAK", "1".to_string()),
+        ("NAUTILUS_VERIFY_LIVE_TCP", "1".to_string()),
+    ];
+    for (k, v) in overrides {
+        envs.insert(k.to_string(), v);
+    }
+    envs
+}
+
+/// RAII child process guard guaranteeing termination and OS reaping on early return or panic (`L5_FAIL_CLOSED`).
+pub struct SoakChildGuard {
+    child: Option<Child>,
+}
+
+impl SoakChildGuard {
+    /// Wraps a spawned child process for guaranteed Drop termination.
+    pub fn new(child: Child) -> Self {
+        Self { child: Some(child) }
+    }
+
+    /// Non-blocking check whether the child has already exited.
+    pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        match self.child.as_mut() {
+            Some(c) => c.try_wait(),
+            None => Ok(None),
+        }
+    }
+
+    /// Explicitly terminates the child, collects its stdout/stderr, and disarms the `Drop` guard.
+    pub fn finish_and_collect(mut self) -> Result<Output> {
+        let mut child = self.child.take().ok_or_else(|| {
+            anyhow::anyhow!("[RUNTIME_SOAK_CHILD_TAKEN] Soak child handle already consumed.")
+        })?;
+        if let Err(err) = child.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("⚠️ [SOAK_KILL_WARN] {err}");
+        }
+        child
+            .wait_with_output()
+            .context("[RUNTIME_SOAK_CHILD_WAIT_FAIL] Failed collecting soak child output")
+    }
+}
+
+impl Drop for SoakChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            if let Err(err) = child.kill()
+                && err.kind() != std::io::ErrorKind::InvalidInput
+            {
+                eprintln!("⚠️ [SOAK_DROP_KILL_WARN] {err}");
+            }
+            if let Err(err) = child.wait() {
+                eprintln!("⚠️ [SOAK_DROP_WAIT_WARN] {err}");
+            }
+        }
+    }
+}
+
+fn fail_soak(code: &str, summary: String, cleaned_rows: usize) -> SoakGateReport {
+    SoakGateReport {
+        passed: false,
+        blocked_code: Some(code.to_string()),
+        summary,
+        cleaned_rows,
+    }
+}
+
+fn evaluate_soak_with_runner(
+    cfg: &SoakGateConfig,
+    runner: &dyn SoakRunner,
+) -> Result<SoakGateReport> {
+    if let Err((code, summary)) = validate_soak_bounds(cfg) {
+        return Ok(fail_soak(code, summary, 0));
+    }
+    let cap = runner.execute_soak(cfg)?;
+    if let Err((code, summary)) = validate_soak_http(
+        cap.health_status,
+        &cap.health_body,
+        cap.cf_status,
+        &cap.cf_body,
+    ) {
+        return Ok(fail_soak(code, summary, cap.cleaned_rows));
+    }
+    if let Some(anomaly) = scan_soak_logs(&format!("{}\n{}", cap.proc_logs, cap.db_logs)) {
+        return Ok(fail_soak(
+            "RUNTIME_SOAK_ANOMALY_DETECTED",
+            anomaly,
+            cap.cleaned_rows,
+        ));
+    }
+    if cap.live_prod_drift > 0 {
+        let msg = format!(
+            "{} live_production row(s) written during `{}`.",
+            cap.live_prod_drift, cfg.session_id
+        );
+        return Ok(fail_soak(
+            "SOAK_SESSION_ID_HARDCODE_DRIFT",
+            msg,
+            cap.cleaned_rows,
+        ));
+    }
+    Ok(SoakGateReport {
+        passed: true,
+        blocked_code: None,
+        summary: format!(
+            "{}s soak :{} PASS (health_len={}, cf={}, cleaned={}).",
+            cfg.duration_secs,
+            cfg.port,
+            cap.health_body.len(),
+            cap.cf_status,
+            cap.cleaned_rows
+        ),
+        cleaned_rows: cap.cleaned_rows,
+    })
+}
+
+fn parse_port_or_default(raw: Option<&str>, default_port: u16) -> u16 {
+    raw.and_then(|s| s.trim().parse::<u16>().ok())
+        .filter(|&p| p > 0)
+        .unwrap_or(default_port)
+}
+
+fn parse_non_empty_or_default(raw: Option<&str>, default_val: &str) -> String {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| default_val.to_string())
+}
+
+struct LiveSoakRunner<'a> {
+    wt_dir: &'a Path,
+    pg_cfg: &'a PgConnectionConfig,
+    vault_root: PathBuf,
+}
+
+impl LiveSoakRunner<'_> {
+    fn count_sql(&self, sql: &str, ctx: &str) -> Result<usize> {
+        let raw = PgExecutor::new(self.pg_cfg.clone())
+            .exec_sql(sql)
+            .with_context(|| ctx.to_string())?;
+        parse_soak_count_sql_output(&raw).with_context(|| ctx.to_string())
+    }
+}
+
+impl SoakRunner for LiveSoakRunner<'_> {
+    fn execute_soak(&self, cfg: &SoakGateConfig) -> Result<SoakCapture> {
+        let out = Command::new("cargo")
+            .current_dir(self.wt_dir)
+            .args(["build", "--bin", "nautilus-rust-node"])
+            .output()
+            .context("[RUNTIME_SOAK_BUILD_SPAWN_FAIL] Failed spawning cargo build")?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "[RUNTIME_SOAK_BUILD_FAIL] {}",
+                String::from_utf8_lossy(&out.stderr)
+                    .chars()
+                    .take(240)
+                    .collect::<String>()
+            );
+        }
+        let base = std::env::var("CARGO_TARGET_DIR")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.wt_dir.join("target"));
+        let bin = base.join("debug").join(if cfg!(windows) {
+            "nautilus-rust-node.exe"
+        } else {
+            "nautilus-rust-node"
+        });
+        if !bin.is_file() {
+            anyhow::bail!("[RUNTIME_SOAK_BINARY_MISSING] `{}`", bin.display());
+        }
+        let since = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let vault_envs = load_soak_vault_envs(&self.vault_root)?;
+        let child_envs = build_soak_child_env(cfg, &vault_envs);
+        let port_s = cfg.port.to_string();
+        let spawned = Command::new(&bin)
+            .current_dir(self.wt_dir)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .envs(&child_envs)
+            .spawn()
+            .context("[RUNTIME_SOAK_SPAWN_FAIL] Failed spawning nautilus-rust-node")?;
+        let mut guard = SoakChildGuard::new(spawned);
+
+        let (started, limit) = (Instant::now(), Duration::from_secs(cfg.duration_secs));
+        let (mut hc, mut hb, mut cfc, mut cfb) = (0u16, String::new(), 0u16, String::new());
+        let h_req = format!(
+            "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port_s}\r\nConnection: close\r\n\r\n"
+        );
+        let cf_payload = r#"{"cash_flow_id":"SOAK","cash_flow_type":"DEPOSIT","amount_usd":0.0}"#;
+        let cf_req = format!(
+            "POST /api/cash_flow HTTP/1.1\r\nHost: 127.0.0.1:{port_s}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{cf_payload}",
+            cf_payload.len()
+        );
+        while started.elapsed() < limit {
+            if matches!(guard.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            if hc != 200
+                && let Ok((c, b)) = send_bounded_http_request(cfg.port, h_req.as_bytes())
+            {
+                (hc, hb) = (c, b);
+            }
+            if hc == 200
+                && cfc == 0
+                && let Ok((c, b)) = send_bounded_http_request(cfg.port, cf_req.as_bytes())
+            {
+                (cfc, cfb) = (c, b);
+            }
+            // Bounded poll interval inside explicit 15..=20s deadline loop.
+            #[allow(clippy::disallowed_methods)]
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let child_out = guard.finish_and_collect()?;
+
+        let mut db_logs = String::new();
+        for container in [
+            self.pg_cfg.docker_container.as_str(),
+            cfg.timescale_container.as_str(),
+        ] {
+            let log_out = Command::new("docker")
+                .args(["logs", "--since", &since.to_string(), container])
+                .output()
+                .with_context(|| {
+                    format!("[RUNTIME_SOAK_DOCKER_LOG_FAIL] Failed reading logs for `{container}`")
+                })?;
+            if !log_out.status.success() {
+                anyhow::bail!("[RUNTIME_SOAK_DB_CONTAINER_MISSING] `{container}`");
+            }
+            db_logs.push_str(&String::from_utf8_lossy(&log_out.stdout));
+            db_logs.push_str(&String::from_utf8_lossy(&log_out.stderr));
+        }
+
+        let drift_sql = build_soak_drift_sql(cfg.duration_secs + 10)?;
+        let clean_sql = build_soak_cleanup_sql(&cfg.session_id)?;
+        Ok(SoakCapture {
+            health_status: hc,
+            health_body: hb,
+            cf_status: cfc,
+            cf_body: cfb,
+            proc_logs: format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&child_out.stdout),
+                String::from_utf8_lossy(&child_out.stderr)
+            ),
+            db_logs,
+            live_prod_drift: self.count_sql(&drift_sql, "[RUNTIME_SOAK_DB_DRIFT_QUERY_FAIL]")?,
+            cleaned_rows: self.count_sql(&clean_sql, "[RUNTIME_SOAK_CLEANUP_FAIL]")?,
+        })
+    }
+}
+
+/// Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target downstream repos.
+pub fn execute_bounded_runtime_soak_gate(
+    config: &HarnessRuntimeConfig,
+    wt_dir: &Path,
+    wt_id: &str,
+    port: u16,
+) -> Result<SoakGateReport> {
+    let wt_slug = wt_id
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>();
+    let live_port = parse_port_or_default(
+        std::env::var("HARNESS_LIVE_OBSERVABILITY_PORT")
+            .ok()
+            .as_deref(),
+        DEFAULT_LIVE_OBSERVABILITY_PORT,
+    );
+    let timescale_container = parse_non_empty_or_default(
+        std::env::var("HARNESS_TS_CONTAINER").ok().as_deref(),
+        DEFAULT_TIMESCALE_CONTAINER,
+    );
+    let epoch = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(1);
+    let cfg = SoakGateConfig {
+        wt_id: wt_id.to_string(),
+        session_id: format!("harness_soak_{wt_slug}"),
+        port,
+        live_port,
+        duration_secs: 15,
+        node_role: "RESEARCH_SHADOW_WORKER".to_string(),
+        live_orders_enabled: false,
+        telegram_broadcast_enabled: false,
+        shared_live_db: true,
+        timescale_container,
+        operator_unlock_token: format!("soak_ephemeral_{wt_slug}_{epoch}"),
+    };
+    let runner = LiveSoakRunner {
+        wt_dir,
+        pg_cfg: &config.pg,
+        vault_root: config.repo.vault_root.clone(),
+    };
+    let report = evaluate_soak_with_runner(&cfg, &runner)?;
+    record_gate_history_event(wt_dir, wt_id, "soak_gate", report.passed, &report.summary)?;
+    Ok(report)
+}
+
+/// Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.
+pub fn maybe_run_runtime_soak_for_diff(
+    config: &HarnessRuntimeConfig,
+    wt_dir: &Path,
+    wt_id: &str,
+) -> Result<Option<SoakGateReport>> {
+    if config.repo.is_harness_flow {
+        return Ok(None);
+    }
+    let out = Command::new("git")
+        .current_dir(wt_dir)
+        .args(["diff", "--name-only", "main...HEAD"])
+        .output()
+        .context(
+            "[RUNTIME_SOAK_GIT_DIFF_FAIL] Failed executing `git diff --name-only main...HEAD`",
+        )?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "[RUNTIME_SOAK_GIT_DIFF_FAIL] `git diff --name-only main...HEAD` exited with {}: {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let changed: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if !diff_requires_runtime_soak(&changed) {
+        return Ok(None);
+    }
+    let soak_port = parse_port_or_default(
+        std::env::var("HARNESS_SOAK_PORT").ok().as_deref(),
+        DEFAULT_SOAK_PORT,
+    );
+    Ok(Some(execute_bounded_runtime_soak_gate(
+        config, wt_dir, wt_id, soak_port,
+    )?))
+}
+
+fn apply_soak_outcome_to_audit_errors(
+    wt_dir: &Path,
+    wt_id: &str,
+    port: u16,
+    outcome: Result<Option<SoakGateReport>>,
+    audit_errors: &mut Vec<String>,
+) -> Option<SoakGateReport> {
+    match outcome {
+        Ok(None) => None,
+        Ok(Some(rep)) => {
+            if !rep.passed {
+                let finding = soak_report_to_finding(rep.clone(), port);
+                audit_errors.push(format!(
+                    "[{}] {} ({})",
+                    finding.rule_id, finding.message, finding.location
+                ));
+            }
+            Some(rep)
+        }
+        Err(err) => {
+            let msg = format!("{err:#}");
+            if let Err(rec_err) = record_gate_history_event(wt_dir, wt_id, "soak_gate", false, &msg)
+            {
+                eprintln!("⚠️ [SOAK_HISTORY_WARN] {rec_err}");
+            }
+            audit_errors.push(format!("[RUNTIME_SOAK_EXECUTION_ERROR] {msg}"));
+            None
+        }
+    }
+}
+
+/// Thin fail-closed adapter invoked by `lifecycle::run_pre_sign_audit`.
+pub fn enforce_soak_gate_for_audit(
+    config: &HarnessRuntimeConfig,
+    wt_dir: &Path,
+    wt_id: &str,
+    audit_errors: &mut Vec<String>,
+) -> Result<Option<SoakGateReport>> {
+    if config.repo.is_harness_flow {
+        return Ok(None);
+    }
+    let soak_port = parse_port_or_default(
+        std::env::var("HARNESS_SOAK_PORT").ok().as_deref(),
+        DEFAULT_SOAK_PORT,
+    );
+    let outcome = maybe_run_runtime_soak_for_diff(config, wt_dir, wt_id);
+    Ok(apply_soak_outcome_to_audit_errors(
+        wt_dir,
+        wt_id,
+        soak_port,
+        outcome,
+        audit_errors,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::io::Read;
+
+    struct MockRunner(SoakCapture);
+    impl SoakRunner for MockRunner {
+        fn execute_soak(&self, _cfg: &SoakGateConfig) -> Result<SoakCapture> {
+            Ok(self.0.clone())
+        }
+    }
+
+    fn base_cfg() -> SoakGateConfig {
+        SoakGateConfig {
+            wt_id: "WT-70".into(),
+            session_id: "harness_soak_wt70".into(),
+            port: 18089,
+            live_port: 8089,
+            duration_secs: 15,
+            node_role: "RESEARCH_SHADOW_WORKER".into(),
+            live_orders_enabled: false,
+            telegram_broadcast_enabled: false,
+            shared_live_db: true,
+            timescale_container: DEFAULT_TIMESCALE_CONTAINER.into(),
+            operator_unlock_token: "soak_ephemeral_wt70_1".into(),
+        }
+    }
+
+    fn clean_cap() -> SoakCapture {
+        SoakCapture {
+            health_status: 200,
+            health_body: r#"{"status":"OK","node_id":"harness_soak_wt70"}"#.into(),
+            cf_status: 403,
+            cf_body: r#"{"error":"UNAUTHORIZED"}"#.into(),
+            proc_logs: "INFO ready".into(),
+            db_logs: "LOG ready".into(),
+            live_prod_drift: 0,
+            cleaned_rows: 2,
+        }
+    }
+
+    fn assert_cfg_blocked(mutate: impl FnOnce(&mut SoakGateConfig), expected_code: &str) {
+        let mut cfg = base_cfg();
+        mutate(&mut cfg);
+        let rep = evaluate_soak_with_runner(&cfg, &MockRunner(clean_cap())).unwrap();
+        assert!(!rep.passed);
+        assert_eq!(rep.blocked_code.as_deref(), Some(expected_code));
+    }
+
+    fn assert_cap_blocked(mutate: impl FnOnce(&mut SoakCapture), expected_code: &str) {
+        let mut cap = clean_cap();
+        mutate(&mut cap);
+        let rep = evaluate_soak_with_runner(&base_cfg(), &MockRunner(cap)).unwrap();
+        assert!(!rep.passed);
+        assert_eq!(rep.blocked_code.as_deref(), Some(expected_code));
+    }
+
+    #[test]
+    fn test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants() {
+        // 1. Clean soak pass & dynamic finding port
+        let ok = evaluate_soak_with_runner(&base_cfg(), &MockRunner(clean_cap())).unwrap();
+        assert!(ok.passed && ok.blocked_code.is_none() && ok.cleaned_rows == 2);
+        let vf = soak_report_to_finding(ok, 19099);
+        assert_eq!(vf.severity, FindingSeverity::Verified);
+        assert_eq!(vf.rule_id, "RUNTIME_SOAK_VERIFIED");
+        assert_eq!(vf.location, "127.0.0.1:19099");
+
+        let bf = soak_report_to_finding(fail_soak("X_CODE", "msg".into(), 0), 18090);
+        assert_eq!(
+            (bf.severity, bf.rule_id.as_str(), bf.location.as_str()),
+            (FindingSeverity::Blocked, "X_CODE", "127.0.0.1:18090")
+        );
+        let bf_default = soak_report_to_finding(
+            SoakGateReport {
+                passed: false,
+                blocked_code: None,
+                summary: "err".into(),
+                cleaned_rows: 0,
+            },
+            18089,
+        );
+        assert_eq!(bf_default.rule_id, "RUNTIME_SOAK_ANOMALY_DETECTED");
+
+        // 2. All 7 config safety bounds
+        assert_cfg_blocked(|c| c.duration_secs = 14, "RUNTIME_SOAK_INVALID_BOUNDS");
+        assert_cfg_blocked(|c| c.duration_secs = 21, "RUNTIME_SOAK_INVALID_BOUNDS");
+        assert_cfg_blocked(|c| c.port = 0, "RUNTIME_SOAK_LIVE_PORT_COLLISION");
+        assert_cfg_blocked(|c| c.port = 8089, "RUNTIME_SOAK_LIVE_PORT_COLLISION");
+        assert_cfg_blocked(
+            |c| {
+                c.live_port = 9090;
+                c.port = 9090;
+            },
+            "RUNTIME_SOAK_LIVE_PORT_COLLISION",
+        );
+        assert_cfg_blocked(
+            |c| c.live_orders_enabled = true,
+            "RUNTIME_SOAK_LIVE_ORDERS_FORBIDDEN",
+        );
+        assert_cfg_blocked(
+            |c| c.telegram_broadcast_enabled = true,
+            "RUNTIME_SOAK_TELEGRAM_FORBIDDEN",
+        );
+        assert_cfg_blocked(
+            |c| c.node_role = "LIVE_UNIFIED_HOT_PATH".into(),
+            "RUNTIME_SOAK_LIVE_ROLE_COLLISION",
+        );
+        assert_cfg_blocked(
+            |c| c.session_id = "live_production".into(),
+            "RUNTIME_SOAK_INVALID_SESSION_ID",
+        );
+        assert_cfg_blocked(
+            |c| c.session_id = "harness_soak_".into(),
+            "RUNTIME_SOAK_INVALID_SESSION_ID",
+        );
+        assert_cfg_blocked(
+            |c| c.session_id = "harness_soak_wt70;DROP".into(),
+            "RUNTIME_SOAK_INVALID_SESSION_ID",
+        );
+        assert_cfg_blocked(
+            |c| c.operator_unlock_token = "   ".into(),
+            "RUNTIME_SOAK_INVALID_UNLOCK_TOKEN",
+        );
+        let mut isolated_live = base_cfg();
+        isolated_live.duration_secs = 20;
+        isolated_live.shared_live_db = false;
+        isolated_live.node_role = "LIVE_UNIFIED_HOT_PATH".into();
+        assert!(validate_soak_bounds(&isolated_live).is_ok());
+
+        // 3. L4 HTTP health JSON & transport vs auth discrimination
+        assert_cap_blocked(
+            |c| c.health_status = 0,
+            "RUNTIME_SOAK_HEALTH_TRANSPORT_ERROR",
+        );
+        assert_cap_blocked(|c| c.health_status = 503, "RUNTIME_SOAK_HEALTH_FAIL");
+        assert_cap_blocked(
+            |c| c.health_body = "not-json".into(),
+            "RUNTIME_SOAK_HEALTH_PAYLOAD_INVALID",
+        );
+        assert_cap_blocked(
+            |c| c.health_body = r#"{"status":"DEGRADED"}"#.into(),
+            "RUNTIME_SOAK_HEALTH_PAYLOAD_INVALID",
+        );
+        assert_cap_blocked(
+            |c| c.health_body = r#"{"node_id":"x"}"#.into(),
+            "RUNTIME_SOAK_HEALTH_PAYLOAD_INVALID",
+        );
+        assert_cap_blocked(|c| c.cf_status = 0, "RUNTIME_SOAK_AUTH_TRANSPORT_ERROR");
+        assert_cap_blocked(|c| c.cf_status = 200, "RUNTIME_SOAK_AUTH_FAIL_OPEN");
+        assert_cap_blocked(|c| c.cf_status = 500, "RUNTIME_SOAK_AUTH_FAIL_OPEN");
+        assert_cap_blocked(
+            |c| c.cf_body = "DASHBOARD_UI_DISABLED".into(),
+            "RUNTIME_SOAK_UI_DISABLED_FALSE_403",
+        );
+        assert!(validate_soak_http(200, r#"{"status":"OK"}"#, 401, "{}").is_ok());
+
+        // 4. Log anomaly & DB drift detection
+        assert_cap_blocked(
+            |c| c.proc_logs = "ClockDrift detected".into(),
+            "RUNTIME_SOAK_ANOMALY_DETECTED",
+        );
+        assert_cap_blocked(|c| c.live_prod_drift = 2, "SOAK_SESSION_ID_HARDCODE_DRIFT");
+        assert!(scan_soak_logs("INFO ok\nDEBUG done").is_none());
+        for bad in [
+            "ClockDrift",
+            "password authentication failed",
+            "639.90",
+            "90005.0",
+            "FATAL: crash",
+            "2026 ERROR boom",
+            "ERROR: fail",
+        ] {
+            assert!(scan_soak_logs(bad).is_some(), "expected match for `{bad}`");
+        }
+
+        // 5. Diff trigger coverage
+        for hit in [
+            "crates/nautilus-rust-node/src/main.rs",
+            "./crates/module-a-data-plane/src/lib.rs",
+            "crates\\module-d-telemetry\\src\\lib.rs",
+            "crates/module-e-risk-recon/src/lib.rs",
+            "sql/06_soak.sql",
+        ] {
+            assert!(diff_requires_runtime_soak(&[hit.to_string()]));
+        }
+        assert!(!diff_requires_runtime_soak(&[
+            "docs/specs/SPEC_WT58B.md".into(),
+            "crates/nautilus-rust-harness/src/lib.rs".into(),
+        ]));
+
+        // 6. L3 bounded SQL builders & psql output parser
+        assert!(build_soak_drift_sql(0).is_err());
+        assert!(build_soak_drift_sql(301).is_err());
+        let drift_sql = build_soak_drift_sql(25).unwrap();
+        assert!(drift_sql.contains("SET LOCAL statement_timeout = '2000ms'"));
+        assert!(drift_sql.contains("INTERVAL '25 seconds'"));
+        assert!(drift_sql.contains("LIMIT 1000"));
+        assert!(validate_bounded_sql_query(&drift_sql).is_ok());
+
+        assert!(build_soak_cleanup_sql("live_production").is_err());
+        let clean_sql = build_soak_cleanup_sql("harness_soak_wt58b").unwrap();
+        assert!(clean_sql.contains("SET LOCAL statement_timeout = '2000ms'"));
+        assert!(clean_sql.contains("LIMIT 10000"));
+        assert!(clean_sql.contains("harness_soak_wt58b"));
+        assert!(validate_bounded_sql_query(&clean_sql).is_ok());
+
+        assert_eq!(
+            parse_soak_count_sql_output("BEGIN\nSET\n0\nCOMMIT\n").unwrap(),
+            0
+        );
+        assert_eq!(parse_soak_count_sql_output("SET\n42\n").unwrap(), 42);
+        assert!(parse_soak_count_sql_output("").is_err());
+        assert!(parse_soak_count_sql_output("BEGIN\nSET\nCOMMIT\n").is_err());
+        assert!(parse_soak_count_sql_output("1\n2\n").is_err());
+        assert!(parse_soak_count_sql_output("SET\nNaN\n").is_err());
+
+        // 7. Helper parsers & child env safety overrides
+        assert_eq!(parse_port_or_default(Some("19000"), 18089), 19000);
+        assert_eq!(parse_port_or_default(Some("0"), 18089), 18089);
+        assert_eq!(parse_port_or_default(None, 18089), 18089);
+        assert_eq!(
+            parse_non_empty_or_default(Some(" custom-ts "), "def"),
+            "custom-ts"
+        );
+        assert_eq!(parse_non_empty_or_default(Some("  "), "def"), "def");
+
+        let mut raw_vault = BTreeMap::new();
+        raw_vault.insert("NAUTILUS_LIVE_ORDERS_ENABLED".into(), "true".into());
+        raw_vault.insert("TELEGRAM_BROADCAST_ENABLED".into(), "true".into());
+        raw_vault.insert("BINANCE_API_KEY".into(), "k1".into());
+        let child_env = build_soak_child_env(&base_cfg(), &raw_vault);
+        assert_eq!(
+            child_env
+                .get("NAUTILUS_LIVE_ORDERS_ENABLED")
+                .map(String::as_str),
+            Some("false")
+        );
+        assert_eq!(
+            child_env
+                .get("TELEGRAM_BROADCAST_ENABLED")
+                .map(String::as_str),
+            Some("false")
+        );
+        assert_eq!(
+            child_env.get("NAUTILUS_NODE_ID").map(String::as_str),
+            Some("harness_soak_wt70")
+        );
+        assert_eq!(
+            child_env
+                .get("NAUTILUS_OPERATOR_UNLOCK_TOKEN")
+                .map(String::as_str),
+            Some("soak_ephemeral_wt70_1")
+        );
+        assert_eq!(
+            child_env.get("NAUTILUS_STAGING_SOAK").map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(
+            child_env.get("BINANCE_API_KEY").map(String::as_str),
+            Some("k1")
+        );
+
+        // 8. Fail-closed Vault decryption & audit error adapter
+        let tmp = std::env::temp_dir().join(format!(
+            "nrh_wt58b_soak_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(1)
+        ));
+        fs::create_dir_all(&tmp).unwrap();
+        let miss_err = load_soak_vault_envs(&tmp).unwrap_err().to_string();
+        assert!(miss_err.contains("RUNTIME_SOAK_VAULT_MISSING"));
+        fs::write(tmp.join("vault.enc"), "corrupt-json").unwrap();
+        let bad_err = load_soak_vault_envs(&tmp).unwrap_err().to_string();
+        assert!(bad_err.contains("RUNTIME_SOAK_VAULT_DECRYPT_FAIL"));
+
+        // Valid v2 vault decryption succeeds and injects stage0 flags
+        fs::write(
+            tmp.join(".vault.key"),
+            "wt58b-test-master-key-material-32bytes!",
+        )
+        .unwrap();
+        let entry = crate::vault_crypto::encrypt_vault_secret_v2(
+            &tmp,
+            "DB_USER",
+            "nautilus_user",
+            "staging",
+        )
+        .unwrap();
+        let mut secrets = BTreeMap::new();
+        secrets.insert("DB_USER".to_string(), entry);
+        let store = crate::vault_crypto::VaultStoreFile {
+            schema_version: "2.0.0".into(),
+            updated_at: "2026-12-17Z".into(),
+            secrets,
+        };
+        crate::vault_crypto::save_vault_store(&tmp.join("vault.enc"), &store).unwrap();
+        let loaded = load_soak_vault_envs(&tmp).unwrap();
+        assert_eq!(
+            loaded.get("DB_USER").map(String::as_str),
+            Some("nautilus_user")
+        );
+        assert_eq!(
+            loaded.get("AK_VAULT_INJECTED").map(String::as_str),
+            Some("1")
+        );
+
+        // Audit adapter records blocked/error states fail-closed
+        let mut errs = Vec::new();
+        assert!(
+            apply_soak_outcome_to_audit_errors(&tmp, "WT-58B", 18089, Ok(None), &mut errs)
+                .is_none()
+        );
+        assert!(errs.is_empty());
+        let failed = fail_soak("RUNTIME_SOAK_HEALTH_FAIL", "503".into(), 0);
+        let res =
+            apply_soak_outcome_to_audit_errors(&tmp, "WT-58B", 18089, Ok(Some(failed)), &mut errs);
+        assert!(res.is_some() && errs.len() == 1 && errs[0].contains("RUNTIME_SOAK_HEALTH_FAIL"));
+        let res_err = apply_soak_outcome_to_audit_errors(
+            &tmp,
+            "WT-58B",
+            18089,
+            Err(anyhow::anyhow!("vault error")),
+            &mut errs,
+        );
+        assert!(
+            res_err.is_none()
+                && errs.len() == 2
+                && errs[1].contains("RUNTIME_SOAK_EXECUTION_ERROR")
+        );
+
+        // Self-repo harness-flow skips soak cleanly
+        let self_cfg = HarnessRuntimeConfig::from_args(&[
+            "bin".into(),
+            "--repo-root".into(),
+            "D:/harness-flow".into(),
+        ]);
+        let mut self_errs = Vec::new();
+        assert!(
+            enforce_soak_gate_for_audit(&self_cfg, &tmp, "WT-58B", &mut self_errs)
+                .unwrap()
+                .is_none()
+        );
+        assert!(self_errs.is_empty());
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("⚠️ [TEST_CLEANUP_WARN] {err}");
+        }
+    }
+
+    #[test]
+    fn test_soak_child_guard_drop_kills_and_reaps_process() {
+        let mut cmd = if cfg!(windows) {
+            let mut c = Command::new("ping");
+            c.args(["-n", "7", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = Command::new("sleep");
+            c.arg("6");
+            c
+        };
+        let mut child = cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let started = Instant::now();
+        {
+            let _guard = SoakChildGuard::new(child);
+        }
+        let mut buf = Vec::new();
+        let read_res = stdout.read_to_end(&mut buf);
+        assert!(read_res.is_ok());
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "SoakChildGuard::drop must immediately kill & reap child (took {:?})",
+            started.elapsed()
+        );
+    }
+}
