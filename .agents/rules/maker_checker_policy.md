@@ -1,19 +1,12 @@
 # Maker–Checker & Post-Milestone Audit Policy (`maker_checker_policy.md`)
 
-## 1. Division of Labor & Repository Boundary
-- **Maker (Antigravity)**: Crafts code inside `.worktrees/<wt>/` using native file tools; never self-grades without machine verifier output (`exit 0`).
-- **Checker (`nautilus-rust-harness` + CloudHarness MCP + C3 Arbiter)**: Independent AST/Doct auditor, test runner, and `high_risk` reviewer attestation gate (`ReviewerAttestationReceipt`).
-- **Central Harness OS (`D:\harness-flow`)**: Sole owner of `crates/nautilus-rust-harness/`, `bin/releases/NRH-*`, and `harness/config/rust_runtime_registry.json`. `--build-release-binary` runs ONLY on `D:\harness-flow` with explicit Owner authorization.
-- **Target Project (e.g., `D:\nautilus-rust-v2`)**: Owns domain crates, 5-folder `configs/`, and `.agents/harness_runtime_lock.json`. Master worktree state & lessons live in PostgreSQL `:5442` schema `harness` (`harness.worktree_cards`, `harness.lessons_learned`).
+## 1. Roles & Ownership
+- **Maker (Antigravity)**: Edits strictly inside `.worktrees/<wt>/`; never self-grades without exit-0 machine evidence.
+- **Checker (`nautilus-rust-harness` + C3 Arbiter)**: Enforces AST/Doct/Mutation/Soak gates and HMAC-V2 `ReviewerAttestationReceiptV2` for `high_risk`.
+- **Boundary**: `D:\harness-flow` owns `crates/nautilus-rust-harness/`, `bin/releases/NRH-*`, and runtime registry (`--build-release-binary` requires Owner authorization). Master state/lessons live in PostgreSQL `:5442` (`harness.*`).
 
-## 2. Interactive Halt Gate (The 4 Red Lines)
-HALT immediately and consult Owner on any breach:
-1. **Scope Expansion**: Never run `cargo build --release`, package `NRH-*`, or mutate outside `allowed_paths` without Owner approval.
-2. **Test Mutation**: Pre-existing test assertions are invariant.
-3. **Gate/Doct Violation**: Stop on the first `arch_doc_sync` or taxonomy rejection; present 2 options.
-4. **1-Fail Rule**: Max 1 quick syntax repair (`attempt <= 2`); halt on 2nd failure or any contract/architecture error.
+## 2. 5 Red Lines & Single-Signature Discipline
+Breach of Scope Expansion, Test Assertion Weakening, first Living Doct rejection, 2nd syntax failure, or Spec hallucination triggers immediate HALT. Under `RC-0A`, refactor the single canonical API signature directly (updating test call-sites per SPEC) rather than introducing dual-path wrappers.
 
-## 3. Worktree Invariants & Closeout Protocol
-1. **G-1 Registration**: `harness-rust.cmd --prepare-wt WT-X` creates worktree, registers 11-field card in PostgreSQL `:5442`, injects JIT lessons, and scaffolds `SPEC_WT<X>_*.md`, `PLAN_WT<X>_*.md`, `TRACE_WT<X>.md` (6 DO-178C blocks).
-2. **Pre-Sign Audit & Dry-Run (`L-062`)**: Pass `harness-rust.cmd --audit-quality WT-X` and `--close-prepare WT-X` until `🛑 [AWAITING_OWNER_APPROVAL]` prints. Present ONLY `\vault\sign <WT-X>` + verbatim 4-part monitor table (never raw `--owner-sign` or passphrase prompts).
-3. **Post-Milestone 4-Part Chat Audit & MCP Sync (`L-017`)**: Report (1) Defects/Bugs, (2) SSOT Drift/Bridge Flows, (3) Token/Context Telemetry, (4) Lesson IDs (`L-XXX`) & CloudHarness MCP `memories_write` key (`ws_local_bvP7Sv9RZkFsxNjV5F495YOR3k7P9xBo` for `nautilus-rust-v2`; `ws_local_vuWNoL4kclYpJtHhddYUQtQ3UOmUpwy4` for `harness-flow`).
+## 3. Closeout & L-017 Chat Audit
+Pass `--audit-quality`, `--run-c3-review`, and `--close-prepare` (`🛑 [AWAITING_OWNER_APPROVAL]`), then present Monitor Table + `\vault\sign <WT-X>`. After sealing, output the 4-Part `L-017` report (Defects, SSOT Drift, Token Telemetry, Lesson IDs + CloudHarness MCP `memories_write` for `ws_local_vuWNoL4kclYpJtHhddYUQtQ3UOmUpwy4` / `ws_local_bvP7Sv9RZkFsxNjV5F495YOR3k7P9xBo`).

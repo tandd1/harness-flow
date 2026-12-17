@@ -1177,6 +1177,8 @@ fn test_wt41_r9_rule_graduation_and_rules_entropy() -> Result<()> {
             root_cause: "Silent fallback on safety check".to_string(),
             fix_applied: "Return Err".to_string(),
             lesson_candidate: "Never unwrap_or(false) on safety checks".to_string(),
+            detected_stage: None,
+            root_cause_bucket: None,
         },
         nautilus_rust_harness::domain::DefectRegistryEntry {
             wt_id: "WT-22".to_string(),
@@ -1186,6 +1188,8 @@ fn test_wt41_r9_rule_graduation_and_rules_entropy() -> Result<()> {
             root_cause: "Silent fallback on safety check".to_string(),
             fix_applied: "Return Err".to_string(),
             lesson_candidate: "Never unwrap_or(false) on safety checks".to_string(),
+            detected_stage: None,
+            root_cause_bucket: None,
         },
     ];
     fs::write(

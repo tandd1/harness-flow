@@ -589,7 +589,7 @@ fn parse_iso_seconds(s: &str) -> Option<i64> {
     Some(h * 3600 + m * 60 + sec)
 }
 
-pub use crate::learning_release::find_latest_transcript;
+pub use crate::learning_release::find_session_transcript;
 
 /// Reads up to `max_bytes` from the tail of `path`, advancing past any truncated leading line.
 pub fn read_transcript_tail(path: &Path, max_bytes: usize) -> Result<String> {
@@ -720,7 +720,11 @@ pub fn execute_watchdog_check(
     verified_tier3_files: usize,
 ) -> Result<WatchdogCognitiveReport> {
     let config = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
-    let transcript_opt = find_latest_transcript();
+    let conv_id_opt = crate::telemetry_soak_gate::resolve_active_conversation_id(
+        repo_root,
+        &config.repo.main_root,
+    );
+    let transcript_opt = conv_id_opt.as_deref().and_then(find_session_transcript);
     let transcript_path_str = transcript_opt
         .as_ref()
         .map(|p| p.to_string_lossy().to_string())
@@ -897,7 +901,9 @@ pub fn execute_watchdog_check(
         .map(|(f, count)| format!("{f} ({count}x)"))
         .collect();
 
-    let verdict = if c_h >= 0.75 {
+    let verdict = if transcript_opt.is_none() {
+        "DEGRADED: TRANSCRIPT_UNBOUND"
+    } else if c_h >= 0.75 {
         "RED: CIRCUIT_BREAKER_TRIPPED"
     } else if c_h >= 0.45 || session_steps >= 120 {
         "YELLOW: COMPACT_RECOMMENDED"
@@ -1364,6 +1370,8 @@ pub fn sync_audit_defects_to_registry(
                 lesson_candidate: format!(
                     "Resolve `{rule_id}` (`{location}`) and document in `TRACE` before `--close-prepare`."
                 ),
+                detected_stage: None,
+                root_cause_bucket: None,
             });
             changed = true;
         }
@@ -2034,7 +2042,20 @@ pub fn execute_quality_audit_detailed(
             if !local_suite_ok {
                 println!("  ❌ Local Rust verification suite reported blocking findings.");
             }
+            let pre_mut_len = findings.len();
             crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, &mut findings)?;
+            if let Err(err) = crate::telemetry_soak_gate::record_mutation_gate_outcome(
+                repo_root,
+                wt_id,
+                &findings[pre_mut_len..],
+            ) {
+                findings.push(make_finding(
+                    universal_gates::FindingSeverity::Blocked,
+                    "GATE_HISTORY_PERSIST_FAILED",
+                    ".git/harness_state/",
+                    format!("Failed persisting mutation gate history: {err}"),
+                ));
+            }
         } else {
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Unverified,
@@ -2074,33 +2095,44 @@ pub fn execute_quality_audit_detailed(
         ));
     }
 
-    if let Ok(entropy_rep) = crate::learning_release::audit_always_on_rules_entropy(repo_root) {
+    let entropy_rep_opt = match crate::learning_release::audit_always_on_rules_entropy(repo_root) {
+        Ok(rep) => Some(rep),
+        Err(err) => {
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "RULES_ENTROPY_READ_FAILED",
+                ".agents/rules/",
+                format!("[RULES_ENTROPY_READ_FAILED] {err}"),
+            ));
+            None
+        }
+    };
+    if let Some(entropy_rep) = entropy_rep_opt {
+        let hard_ceiling = crate::telemetry_soak_gate::ALWAYS_ON_HARD_TOKEN_CEILING;
         if entropy_rep.blocked {
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Blocked,
                 "RULES_ENTROPY_CEILING_EXCEEDED",
                 ".agents/rules/",
                 format!(
-                    "Always-On rules estimated tokens ({}) exceeded hard ceiling (6500).",
+                    "Always-On rules estimated tokens ({}) exceeded hard ceiling ({hard_ceiling}).",
                     entropy_rep.estimated_tokens
                 ),
             ));
         } else if !entropy_rep.legacy_python_refs.is_empty()
             || !entropy_rep.duplicate_blocks.is_empty()
         {
-            let mut entropy_finding = make_finding(
-                universal_gates::FindingSeverity::Degraded,
+            findings.push(make_finding(
+                universal_gates::FindingSeverity::Blocked,
                 "RULES_ENTROPY_DRIFT",
                 ".agents/rules/",
                 format!(
-                    "Always-On rules ({} est. tokens): {} legacy Python ref(s), {} duplicate block(s).",
+                    "Always-On rules ({} est. tokens): {} legacy Python ref(s), {} duplicate block(s) — auto-waiver removed in WT-57.",
                     entropy_rep.estimated_tokens,
                     entropy_rep.legacy_python_refs.len(),
                     entropy_rep.duplicate_blocks.len()
                 ),
-            );
-            entropy_finding.waiver_ticket = Some("LEGACY_RULES_ENTROPY_OUTSIDE_WT".to_string());
-            findings.push(entropy_finding);
+            ));
         }
     }
 
@@ -2202,6 +2234,16 @@ pub fn execute_quality_audit_detailed(
 
     // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
     println!("\n[Layer 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
+    if let Err(err) =
+        crate::telemetry_soak_gate::record_layer2_4_blocked_if_any(repo_root, wt_id, &findings)
+    {
+        findings.push(make_finding(
+            universal_gates::FindingSeverity::Blocked,
+            "GATE_HISTORY_PERSIST_FAILED",
+            ".git/harness_state/",
+            format!("Failed persisting layer2_4 history: {err}"),
+        ));
+    }
     let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
     let _synced_defects = sync_audit_defects_to_registry(
         repo_root,
