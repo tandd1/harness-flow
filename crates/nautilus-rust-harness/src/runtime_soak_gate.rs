@@ -17,8 +17,10 @@ use crate::vault_crypto::read_all_vault_secrets_with_root;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Default isolated HTTP port for Staging E2E runtime soak (never collides with live `:8089`).
@@ -29,6 +31,8 @@ pub const DEFAULT_LIVE_OBSERVABILITY_PORT: u16 = 8089;
 pub const DEFAULT_TIMESCALE_CONTAINER: &str = "nautilus-rust-v2-timescale";
 /// Mandatory non-live execution role enforced on all Staging E2E soak runs.
 pub const SOAK_NODE_ROLE: &str = "RESEARCH_SHADOW_WORKER";
+/// Maximum bytes retained per stream while draining child stdout/stderr pipes to EOF (`512 KiB`).
+pub const MAX_SOAK_LOG_CAPTURE_BYTES: usize = 512 * 1024;
 
 /// Returns `true` when changed paths touch soak-critical trading runtime crates or SQL migrations.
 pub fn diff_requires_runtime_soak(changed: &[String]) -> bool {
@@ -384,15 +388,51 @@ pub fn build_soak_child_env(
     envs
 }
 
-/// RAII child process guard guaranteeing termination and OS reaping on early return or panic (`L5_FAIL_CLOSED`).
+fn drain_pipe_bounded<R: Read>(mut reader: R, max_bytes: usize) -> Vec<u8> {
+    let mut retained = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if retained.len() < max_bytes {
+                    let take = n.min(max_bytes - retained.len());
+                    retained.extend_from_slice(&chunk[..take]);
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(err) => {
+                eprintln!("⚠️ [SOAK_PIPE_DRAIN_WARN] {err}");
+                break;
+            }
+        }
+    }
+    retained
+}
+
+/// RAII child process guard guaranteeing concurrent pipe draining, termination, and OS reaping (`L5_FAIL_CLOSED`).
 pub struct SoakChildGuard {
     child: Option<Child>,
+    stdout_reader: Option<JoinHandle<Vec<u8>>>,
+    stderr_reader: Option<JoinHandle<Vec<u8>>>,
 }
 
 impl SoakChildGuard {
-    /// Wraps a spawned child process for guaranteed Drop termination.
-    pub fn new(child: Child) -> Self {
-        Self { child: Some(child) }
+    /// Wraps a spawned child process, spawning bounded pipe drainer threads so OS pipe buffers never deadlock.
+    pub fn new(mut child: Child) -> Self {
+        let stdout_reader = child
+            .stdout
+            .take()
+            .map(|out| thread::spawn(move || drain_pipe_bounded(out, MAX_SOAK_LOG_CAPTURE_BYTES)));
+        let stderr_reader = child
+            .stderr
+            .take()
+            .map(|err| thread::spawn(move || drain_pipe_bounded(err, MAX_SOAK_LOG_CAPTURE_BYTES)));
+        Self {
+            child: Some(child),
+            stdout_reader,
+            stderr_reader,
+        }
     }
 
     /// Non-blocking check whether the child has already exited.
@@ -403,7 +443,7 @@ impl SoakChildGuard {
         }
     }
 
-    /// Explicitly terminates the child, collects its stdout/stderr, and disarms the `Drop` guard.
+    /// Explicitly terminates the child, joins both pipe drainer threads, and disarms the `Drop` guard.
     pub fn finish_and_collect(mut self) -> Result<Output> {
         let mut child = self.child.take().ok_or_else(|| {
             anyhow::anyhow!("[RUNTIME_SOAK_CHILD_TAKEN] Soak child handle already consumed.")
@@ -413,9 +453,26 @@ impl SoakChildGuard {
         {
             eprintln!("⚠️ [SOAK_KILL_WARN] {err}");
         }
-        child
-            .wait_with_output()
-            .context("[RUNTIME_SOAK_CHILD_WAIT_FAIL] Failed collecting soak child output")
+        let status = child
+            .wait()
+            .context("[RUNTIME_SOAK_CHILD_WAIT_FAIL] Failed waiting for soak child exit")?;
+        let stdout = match self.stdout_reader.take() {
+            Some(handle) => handle.join().map_err(|_| {
+                anyhow::anyhow!("[RUNTIME_SOAK_PIPE_PANIC] stdout drainer thread panicked")
+            })?,
+            None => Vec::new(),
+        };
+        let stderr = match self.stderr_reader.take() {
+            Some(handle) => handle.join().map_err(|_| {
+                anyhow::anyhow!("[RUNTIME_SOAK_PIPE_PANIC] stderr drainer thread panicked")
+            })?,
+            None => Vec::new(),
+        };
+        Ok(Output {
+            status,
+            stdout,
+            stderr,
+        })
     }
 }
 
@@ -430,6 +487,16 @@ impl Drop for SoakChildGuard {
             if let Err(err) = child.wait() {
                 eprintln!("⚠️ [SOAK_DROP_WAIT_WARN] {err}");
             }
+        }
+        if let Some(handle) = self.stdout_reader.take()
+            && handle.join().is_err()
+        {
+            eprintln!("⚠️ [SOAK_DROP_STDOUT_JOIN_WARN] stdout drainer thread panicked");
+        }
+        if let Some(handle) = self.stderr_reader.take()
+            && handle.join().is_err()
+        {
+            eprintln!("⚠️ [SOAK_DROP_STDERR_JOIN_WARN] stderr drainer thread panicked");
         }
     }
 }
@@ -547,6 +614,32 @@ fn epoch_secs_from_time(now: SystemTime) -> Result<u64> {
     Ok(dur.as_secs())
 }
 
+fn read_env_opt(env_name: &str) -> Result<Option<String>> {
+    match std::env::var(env_name) {
+        Ok(val) => Ok(Some(val)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            anyhow::bail!("[RUNTIME_SOAK_INVALID_ENV] `{env_name}` contains non-UTF-8 characters.")
+        }
+    }
+}
+
+fn finalize_with_guaranteed_cleanup<T, F>(primary: Result<T>, cleanup: F) -> Result<(T, usize)>
+where
+    F: FnOnce() -> Result<usize>,
+{
+    let cleanup_res = cleanup();
+    match (primary, cleanup_res) {
+        (Ok(val), Ok(cleaned)) => Ok((val, cleaned)),
+        (Ok(_), Err(clean_err)) => Err(clean_err),
+        (Err(primary_err), Ok(_)) => Err(primary_err),
+        (Err(primary_err), Err(clean_err)) => {
+            eprintln!("⚠️ [RUNTIME_SOAK_CLEANUP_SECONDARY_WARN] {clean_err:#}");
+            Err(primary_err)
+        }
+    }
+}
+
 struct LiveSoakRunner<'a> {
     wt_dir: &'a Path,
     pg_cfg: &'a PgConnectionConfig,
@@ -559,6 +652,11 @@ impl LiveSoakRunner<'_> {
             .exec_sql(sql)
             .with_context(|| ctx.to_string())?;
         parse_soak_count_sql_output(&raw).with_context(|| ctx.to_string())
+    }
+
+    fn run_guaranteed_cleanup(&self, session_id: &str) -> Result<usize> {
+        let clean_sql = build_soak_cleanup_sql(session_id)?;
+        self.count_sql(&clean_sql, "[RUNTIME_SOAK_CLEANUP_FAIL]")
     }
 }
 
@@ -646,28 +744,38 @@ impl SoakRunner for LiveSoakRunner<'_> {
             #[allow(clippy::disallowed_methods)]
             std::thread::sleep(Duration::from_millis(500));
         }
-        let child_out = guard.finish_and_collect()?;
-
-        let mut db_logs = String::new();
-        for container in [
-            self.pg_cfg.docker_container.as_str(),
-            cfg.timescale_container.as_str(),
-        ] {
-            let log_out = Command::new("docker")
-                .args(["logs", "--since", &since.to_string(), container])
-                .output()
-                .with_context(|| {
-                    format!("[RUNTIME_SOAK_DOCKER_LOG_FAIL] Failed reading logs for `{container}`")
-                })?;
-            if !log_out.status.success() {
-                anyhow::bail!("[RUNTIME_SOAK_DB_CONTAINER_MISSING] `{container}`");
+        let primary: Result<(Output, String, usize)> = (|| {
+            let child_out = guard.finish_and_collect()?;
+            let mut db_logs = String::new();
+            for container in [
+                self.pg_cfg.docker_container.as_str(),
+                cfg.timescale_container.as_str(),
+            ] {
+                let log_out = Command::new("docker")
+                    .args(["logs", "--since", &since.to_string(), container])
+                    .output()
+                    .with_context(|| {
+                        format!(
+                            "[RUNTIME_SOAK_DOCKER_LOG_FAIL] Failed reading logs for `{container}`"
+                        )
+                    })?;
+                if !log_out.status.success() {
+                    anyhow::bail!("[RUNTIME_SOAK_DB_CONTAINER_MISSING] `{container}`");
+                }
+                db_logs.push_str(&String::from_utf8_lossy(&log_out.stdout));
+                db_logs.push_str(&String::from_utf8_lossy(&log_out.stderr));
             }
-            db_logs.push_str(&String::from_utf8_lossy(&log_out.stdout));
-            db_logs.push_str(&String::from_utf8_lossy(&log_out.stderr));
-        }
+            let drift_window = started.elapsed().as_secs().saturating_add(10).clamp(1, 300);
+            let drift_sql = build_soak_drift_sql(drift_window)?;
+            let live_prod_drift =
+                self.count_sql(&drift_sql, "[RUNTIME_SOAK_DB_DRIFT_QUERY_FAIL]")?;
+            Ok((child_out, db_logs, live_prod_drift))
+        })();
 
-        let drift_sql = build_soak_drift_sql(cfg.duration_secs + 10)?;
-        let clean_sql = build_soak_cleanup_sql(&cfg.session_id)?;
+        let ((child_out, db_logs, live_prod_drift), cleaned_rows) =
+            finalize_with_guaranteed_cleanup(primary, || {
+                self.run_guaranteed_cleanup(&cfg.session_id)
+            })?;
         Ok(SoakCapture {
             health_status: hc,
             health_body: hb,
@@ -682,8 +790,8 @@ impl SoakRunner for LiveSoakRunner<'_> {
                 String::from_utf8_lossy(&child_out.stderr)
             ),
             db_logs,
-            live_prod_drift: self.count_sql(&drift_sql, "[RUNTIME_SOAK_DB_DRIFT_QUERY_FAIL]")?,
-            cleaned_rows: self.count_sql(&clean_sql, "[RUNTIME_SOAK_CLEANUP_FAIL]")?,
+            live_prod_drift,
+            cleaned_rows,
         })
     }
 }
@@ -700,16 +808,16 @@ pub fn execute_bounded_runtime_soak_gate(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>();
+    let live_port_raw = read_env_opt("HARNESS_LIVE_OBSERVABILITY_PORT")?;
     let live_port = parse_env_port(
         "HARNESS_LIVE_OBSERVABILITY_PORT",
-        std::env::var("HARNESS_LIVE_OBSERVABILITY_PORT")
-            .ok()
-            .as_deref(),
+        live_port_raw.as_deref(),
         DEFAULT_LIVE_OBSERVABILITY_PORT,
     )?;
+    let ts_raw = read_env_opt("HARNESS_TS_CONTAINER")?;
     let timescale_container = parse_env_non_empty(
         "HARNESS_TS_CONTAINER",
-        std::env::var("HARNESS_TS_CONTAINER").ok().as_deref(),
+        ts_raw.as_deref(),
         DEFAULT_TIMESCALE_CONTAINER,
     )?;
     let epoch = epoch_secs_from_time(SystemTime::now())?;
@@ -736,11 +844,11 @@ pub fn execute_bounded_runtime_soak_gate(
     Ok(report)
 }
 
-/// Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.
-pub fn maybe_run_runtime_soak_for_diff(
+fn maybe_run_runtime_soak_for_diff_with_port(
     config: &HarnessRuntimeConfig,
     wt_dir: &Path,
     wt_id: &str,
+    soak_port: u16,
 ) -> Result<Option<SoakGateReport>> {
     if config.repo.is_harness_flow {
         return Ok(None);
@@ -767,14 +875,27 @@ pub fn maybe_run_runtime_soak_for_diff(
     if !diff_requires_runtime_soak(&changed) {
         return Ok(None);
     }
-    let soak_port = parse_env_port(
-        "HARNESS_SOAK_PORT",
-        std::env::var("HARNESS_SOAK_PORT").ok().as_deref(),
-        DEFAULT_SOAK_PORT,
-    )?;
     Ok(Some(execute_bounded_runtime_soak_gate(
         config, wt_dir, wt_id, soak_port,
     )?))
+}
+
+/// Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.
+pub fn maybe_run_runtime_soak_for_diff(
+    config: &HarnessRuntimeConfig,
+    wt_dir: &Path,
+    wt_id: &str,
+) -> Result<Option<SoakGateReport>> {
+    if config.repo.is_harness_flow {
+        return Ok(None);
+    }
+    let soak_port_raw = read_env_opt("HARNESS_SOAK_PORT")?;
+    let soak_port = parse_env_port(
+        "HARNESS_SOAK_PORT",
+        soak_port_raw.as_deref(),
+        DEFAULT_SOAK_PORT,
+    )?;
+    maybe_run_runtime_soak_for_diff_with_port(config, wt_dir, wt_id, soak_port)
 }
 
 fn apply_soak_outcome_to_audit_errors(
@@ -821,11 +942,9 @@ pub fn enforce_soak_gate_for_audit(
     if config.repo.is_harness_flow {
         return Ok(None);
     }
-    let soak_port = match parse_env_port(
-        "HARNESS_SOAK_PORT",
-        std::env::var("HARNESS_SOAK_PORT").ok().as_deref(),
-        DEFAULT_SOAK_PORT,
-    ) {
+    let soak_port = match read_env_opt("HARNESS_SOAK_PORT")
+        .and_then(|raw| parse_env_port("HARNESS_SOAK_PORT", raw.as_deref(), DEFAULT_SOAK_PORT))
+    {
         Ok(port) => port,
         Err(err) => {
             return apply_soak_outcome_to_audit_errors(
@@ -837,7 +956,7 @@ pub fn enforce_soak_gate_for_audit(
             );
         }
     };
-    let outcome = maybe_run_runtime_soak_for_diff(config, wt_dir, wt_id);
+    let outcome = maybe_run_runtime_soak_for_diff_with_port(config, wt_dir, wt_id, soak_port);
     apply_soak_outcome_to_audit_errors(wt_dir, wt_id, soak_port, outcome, audit_errors)
 }
 
@@ -845,7 +964,6 @@ pub fn enforce_soak_gate_for_audit(
 mod tests {
     use super::*;
     use std::fs;
-    use std::io::Read;
 
     struct MockRunner(SoakCapture);
     impl SoakRunner for MockRunner {
@@ -1129,38 +1247,63 @@ mod tests {
         let mut raw_vault = BTreeMap::new();
         raw_vault.insert("NAUTILUS_LIVE_ORDERS_ENABLED".into(), "true".into());
         raw_vault.insert("TELEGRAM_BROADCAST_ENABLED".into(), "true".into());
+        raw_vault.insert("NAUTILUS_NODE_ROLE".into(), "LIVE_UNIFIED_HOT_PATH".into());
+        raw_vault.insert("NAUTILUS_OBSERVABILITY_PORT".into(), "8089".into());
         raw_vault.insert("BINANCE_API_KEY".into(), "k1".into());
         let child_env = build_soak_child_env(&base_cfg(), &raw_vault);
-        assert_eq!(
-            child_env
-                .get("NAUTILUS_LIVE_ORDERS_ENABLED")
-                .map(String::as_str),
-            Some("false")
+        for (k, expected) in [
+            ("NAUTILUS_EXECUTION_MODE", "DAEMON"),
+            ("NAUTILUS_NODE_ID", "harness_soak_wt70"),
+            ("NAUTILUS_NODE_ROLE", SOAK_NODE_ROLE),
+            ("NAUTILUS_OBSERVABILITY_PORT", "18089"),
+            ("NAUTILUS_DASHBOARD_ENABLED", "true"),
+            ("NAUTILUS_DASHBOARD_UI_ENABLED", "true"),
+            ("NAUTILUS_OPERATOR_UNLOCK_TOKEN", "soak_ephemeral_wt70_1"),
+            ("NAUTILUS_LIVE_ORDERS_ENABLED", "false"),
+            ("TELEGRAM_BROADCAST_ENABLED", "false"),
+            ("NAUTILUS_SESSION_ID", "harness_soak_wt70"),
+            ("NAUTILUS_STAGING_SOAK", "1"),
+            ("NAUTILUS_VERIFY_LIVE_TCP", "1"),
+            ("BINANCE_API_KEY", "k1"),
+        ] {
+            assert_eq!(
+                child_env.get(k).map(String::as_str),
+                Some(expected),
+                "env override mismatch for `{k}`"
+            );
+        }
+
+        // Guaranteed cleanup executes even when primary fails, and propagates cleanup errors when primary succeeds
+        let mut cleanup_called = false;
+        let err_res: Result<((), usize)> =
+            finalize_with_guaranteed_cleanup(Err(anyhow::anyhow!("docker logs fail")), || {
+                cleanup_called = true;
+                Ok(4)
+            });
+        assert!(
+            cleanup_called
+                && err_res
+                    .unwrap_err()
+                    .to_string()
+                    .contains("docker logs fail")
         );
-        assert_eq!(
-            child_env
-                .get("TELEGRAM_BROADCAST_ENABLED")
-                .map(String::as_str),
-            Some("false")
+        let ok_cleanup_err =
+            finalize_with_guaranteed_cleanup(Ok("ok"), || Err(anyhow::anyhow!("cleanup boom")));
+        assert!(
+            ok_cleanup_err
+                .unwrap_err()
+                .to_string()
+                .contains("cleanup boom")
         );
-        assert_eq!(
-            child_env.get("NAUTILUS_NODE_ID").map(String::as_str),
-            Some("harness_soak_wt70")
-        );
-        assert_eq!(
-            child_env
-                .get("NAUTILUS_OPERATOR_UNLOCK_TOKEN")
-                .map(String::as_str),
-            Some("soak_ephemeral_wt70_1")
-        );
-        assert_eq!(
-            child_env.get("NAUTILUS_STAGING_SOAK").map(String::as_str),
-            Some("1")
-        );
-        assert_eq!(
-            child_env.get("BINANCE_API_KEY").map(String::as_str),
-            Some("k1")
-        );
+        let (ok_val, cleaned_cnt) = finalize_with_guaranteed_cleanup(Ok("ok"), || Ok(7)).unwrap();
+        assert_eq!((ok_val, cleaned_cnt), ("ok", 7));
+
+        // Bounded pipe drainer retains up to cap while draining entire stream to EOF
+        let big_stream = vec![b'X'; 16_384];
+        let mut cursor = std::io::Cursor::new(&big_stream);
+        let retained = drain_pipe_bounded(&mut cursor, 4096);
+        assert_eq!(retained.len(), 4096);
+        assert_eq!(cursor.position() as usize, big_stream.len());
 
         // 8. Fail-closed Vault decryption & audit error adapter
         let tmp = std::env::temp_dir().join(format!(
@@ -1265,7 +1408,7 @@ mod tests {
         assert!(hist_raw.contains("\"gate_name\":\"soak_gate\""));
         assert!(hist_raw.contains("\"passed\":false"));
 
-        // Self-repo harness-flow skips soak cleanly
+        // Self-repo harness-flow skips soak cleanly; non-harness non-git dir fails closed on git diff
         let self_cfg = HarnessRuntimeConfig::from_args(&[
             "bin".into(),
             "--repo-root".into(),
@@ -1278,6 +1421,13 @@ mod tests {
                 .is_none()
         );
         assert!(self_errs.is_empty());
+
+        let mut downstream_cfg = self_cfg;
+        downstream_cfg.repo.is_harness_flow = false;
+        let diff_err = maybe_run_runtime_soak_for_diff(&downstream_cfg, &tmp, "WT-58B")
+            .unwrap_err()
+            .to_string();
+        assert!(diff_err.contains("RUNTIME_SOAK_GIT_DIFF_FAIL"));
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("⚠️ [TEST_CLEANUP_WARN] {err}");
@@ -1356,6 +1506,52 @@ mod tests {
         assert!(
             !is_pid_alive(pid2),
             "child pid {pid2} must no longer exist after finish_and_collect"
+        );
+
+        // Verify noisy child writing >64 KiB to stdout & stderr does not deadlock OS pipe buffers
+        let mut noisy_cmd = if cfg!(windows) {
+            let mut c = Command::new("powershell");
+            c.args([
+                "-NoProfile",
+                "-Command",
+                "$s='A'*1024; 1..70 | ForEach-Object { [Console]::Out.WriteLine($s); [Console]::Error.WriteLine($s) }",
+            ]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args([
+                "-c",
+                "i=0; while [ $i -lt 70 ]; do printf '%01024d\\n' 0; printf '%01024d\\n' 0 >&2; i=$((i+1)); done",
+            ]);
+            c
+        };
+        let noisy_child = noisy_cmd
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let noisy_started = Instant::now();
+        let mut noisy_guard = SoakChildGuard::new(noisy_child);
+        let mut exited = false;
+        while noisy_started.elapsed() < Duration::from_secs(10) {
+            if matches!(noisy_guard.try_wait(), Ok(Some(_))) {
+                exited = true;
+                break;
+            }
+            #[allow(clippy::disallowed_methods)]
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(
+            exited,
+            "noisy child writing >64 KiB must exit without pipe buffer deadlock"
+        );
+        let noisy_out = noisy_guard.finish_and_collect().unwrap();
+        assert!(noisy_out.status.success());
+        assert!(
+            noisy_out.stdout.len() >= 65_536 && noisy_out.stderr.len() >= 65_536,
+            "expected >=64 KiB drained on both stdout ({}) and stderr ({})",
+            noisy_out.stdout.len(),
+            noisy_out.stderr.len()
         );
     }
 }

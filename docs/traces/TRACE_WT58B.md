@@ -41,6 +41,10 @@
   1. Added `child_exited_early: Option<i32>` check returning `RUNTIME_SOAK_PREMATURE_EXIT` whenever the soak child exits before the `15..=20s` window completes.
   2. Made `apply_soak_outcome_to_audit_errors` return `Ok(Some(fail_soak("RUNTIME_SOAK_EXECUTION_ERROR", ...)))` on execution errors so callers never conflate errors with a skipped soak.
   3. Deferred `c3_evaluator.rs` `INLINED_OR_DOCS_PATHS_OMITTED_FROM_DIFF` (`task_contract.json`) coverage fix + `is_release_metadata_only_path` update to `WT-59` per Owner Option 1, and ran final C3 review with Owner-approved `--provider agy-pro --allow-same-family-fallback`.
+- Resolved P0 + P1 + all 3 P2 findings raised by C3 `agy-pro`:
+  1. **P0 (OS Pipe Buffer Deadlock)**: Added concurrent bounded pipe-drainer threads (`drain_pipe_bounded`, `MAX_SOAK_LOG_CAPTURE_BYTES = 512 KiB`) inside `SoakChildGuard::new`, joined cleanly in both `finish_and_collect()` and `Drop`, plus noisy-child unit test writing `> 64 KiB` to both stdout and stderr.
+  2. **P1 (Shared Live DB Leak on Early Error)**: Added `finalize_with_guaranteed_cleanup` + `run_guaranteed_cleanup` so `harness_soak_*` rows are cleaned unconditionally even when `finish_and_collect`, `docker logs`, or `drift_sql` fails.
+  3. **3× P2**: Distinguished `VarError::NotPresent` vs `VarError::NotUnicode` via `read_env_opt`, eliminated double `HARNESS_SOAK_PORT` parsing, computed drift window dynamically from `started.elapsed().as_secs() + 10`, asserted all 12 `build_soak_child_env` overrides, and added negative test for `maybe_run_runtime_soak_for_diff` (`RUNTIME_SOAK_GIT_DIFF_FAIL`).
 
 ## [LESSON_CANDIDATES]
 - `[HARNESS_OS]` **Direct Child Spawn for RAII Drop Tests on Windows**: Spawning `cmd /c <subcmd>` in a Drop termination test leaves grandchild processes holding inherited stdout pipes even after killing `cmd.exe`. Always spawn the target sleeper executable (`ping -n 7 127.0.0.1` on Windows, `sleep 6` on Unix) directly so `SoakChildGuard::drop` pipe-closure assertions are 100% deterministic.
