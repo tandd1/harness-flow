@@ -57,11 +57,11 @@ function Record-SessionDirtyState {
         $statePath = Join-Path $harnessDir "session_verify_state.json"
         $normRoot = $RepoRoot.Replace('\', '/').TrimEnd('/')
         $normTarget = $MutatedFullPath.Replace('\', '/')
-        $rel = if ($normTarget.StartsWith("$normRoot/", [System.StringComparison]::OrdinalIgnoreCase)) {
-            $normTarget.Substring($normRoot.Length + 1)
-        } else {
-            $normTarget
+        if (-not $normTarget.StartsWith("$normRoot/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            # Ignore out-of-repo files (e.g. Temp/, brain/scratch/) so they never poison repo Stop-Gate state
+            return
         }
+        $rel = $normTarget.Substring($normRoot.Length + 1)
 
         $dirtyList = New-Object System.Collections.Generic.List[string]
         if (Test-Path -LiteralPath $statePath) {

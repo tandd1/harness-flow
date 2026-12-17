@@ -1,1 +1,72 @@
-{"acceptance_criteria":[{"ac_id":"AC-TRACE-WT57","description":"Maintain DO-178C 6-section execution trace for WT-57","evidence_path":"docs/traces/TRACE_WT57.md","evidence_sha256":null,"target_file":"docs/traces/TRACE_WT57.md","verification_command":"D:\\harness-flow\\harness-rust.cmd --audit-quality WT-57"},{"ac_id":"AC-DOCT-SSOT-WT57","description":"Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-57","evidence_path":"docs/reports/migration_audit_summary.json","evidence_sha256":null,"target_file":"docs/","verification_command":"D:\\harness-flow\\harness-rust.cmd --sync --verify"},{"ac_id":"AC-SQL-CANARY-WT57","description":"Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-57","evidence_path":"docs/reports/dbtest_canary_receipt_wt57.json","evidence_sha256":null,"target_file":"sql/","verification_command":"D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-57"}],"allowed_paths":["task_contract.json","AGENTS.md",".agents/AGENTS.md",".agents/rules/anti-patchwork-and-symmetry.md",".agents/rules/credential-safety.md",".agents/rules/graphify.md",".agents/rules/living-architecture-doct.md",".agents/rules/maker_checker_policy.md",".agents/rules/ssot-and-atlas-governance.md",".agents/rules/token-efficiency.md","crates/nautilus-rust-harness/**","sql/**","docs/**"],"allowed_source_files":["crates/nautilus-rust-harness/**"],"behavioral_acs":[{"ac_id":"AC-BEHAVIOR-WT57","description":"Execute Pure-Rust workspace tests \u0026 clippy parity for WT-57","evidence_path":"docs/reports/ac_behavior_wt57.log","evidence_sha256":null,"expected_exit_code":0,"target_file":"crates/nautilus-rust-harness/**","verification_command":"cargo test --workspace"}],"branch_name":"feat/wt57-runtime-soak-real-rubric-and-rule-slimming","created_epoch_secs":1797414558,"forbidden_paths":["bin/releases/**"],"impacted_binaries":{"nautilus-rust-harness":"Primary workspace binary updated per WT-57 SPEC"},"permitted_dependencies":[],"plan_path":"docs/plans/PLAN_WT57_RUNTIME_SOAK_REAL_RUBRIC_AND_RULE_SLIMMING.md","regression_or_parity_test":null,"required_sql_objects":["worktree_cards","trace_registry","task_execution_ledger","defect_registry","otel_trace_summaries","session_handovers"],"requires_db_test":true,"requires_independent_reviewer":true,"risk_lane":"high_risk","risk_lane_approval":{"approved_by":"owner_via_prepare_wt","epoch_secs":1797414558,"selected_lane":"high_risk"},"schema_version":"1.0.0","spec_path":"docs/specs/SPEC_WT57_RUNTIME_SOAK_REAL_RUBRIC_AND_RULE_SLIMMING.md","status":"PREPARED_AUTO_CONTRACT","task_id":"WT-57","work_package_id":"WT-57","worktree":"wt57-runtime-soak-real-rubric-and-rule-slimming","worktree_binding":{"base_commit_sha":"3c4436f3529e5789f5cc26aad6a2605676a13474","branch_name":"feat/wt57-runtime-soak-real-rubric-and-rule-slimming","worktree_root":"D:/harness-flow/.worktrees/wt57-runtime-soak-real-rubric-and-rule-slimming"},"wt_kind":"feature","owner_mega_wt_waiver":true,"owner_waiver_reason":"Owner waiver WT-57: 11 code+SQL files \u003c= 15; NRH-1.5.11 counts 5 auto-generated JSON receipts (fixed in WT-58)."}
+{
+  "acceptance_criteria": [
+    {
+      "ac_id": "AC-TRACE-WT58",
+      "description": "Maintain DO-178C 6-section execution trace for WT-58",
+      "evidence_path": "docs/traces/TRACE_WT58.md",
+      "evidence_sha256": null,
+      "target_file": "docs/traces/TRACE_WT58.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-58"
+    },
+    {
+      "ac_id": "AC-DOCT-SSOT-WT58",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-58",
+      "evidence_path": "docs/reports/migration_audit_summary.json",
+      "evidence_sha256": null,
+      "target_file": "docs/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    }
+  ],
+  "allowed_paths": [
+    "task_contract.json",
+    "crates/nautilus-rust-harness/**",
+    ".agents/hooks/post_tool_lint.ps1",
+    "docs/**"
+  ],
+  "allowed_source_files": [
+    "crates/nautilus-rust-harness/**"
+  ],
+  "behavioral_acs": [
+    {
+      "ac_id": "AC-BEHAVIOR-WT58",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-58",
+      "evidence_path": "docs/reports/ac_behavior_wt58.log",
+      "evidence_sha256": null,
+      "expected_exit_code": 0,
+      "target_file": "crates/nautilus-rust-harness/**",
+      "verification_command": "cargo test --workspace"
+    }
+  ],
+  "branch_name": "feat/wt58-core-gates-c3-mutation-and-hook-hardening",
+  "created_epoch_secs": 1797478656,
+  "forbidden_paths": [
+    "bin/releases/**"
+  ],
+  "impacted_binaries": {
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-58 SPEC"
+  },
+  "permitted_dependencies": [],
+  "plan_path": "docs/plans/PLAN_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md",
+  "regression_or_parity_test": null,
+  "required_sql_objects": [],
+  "requires_db_test": false,
+  "requires_independent_reviewer": true,
+  "risk_lane": "high_risk",
+  "risk_lane_approval": {
+    "approved_by": "owner_via_prepare_wt",
+    "epoch_secs": 1797478656,
+    "selected_lane": "high_risk"
+  },
+  "schema_version": "1.0.0",
+  "spec_path": "docs/specs/SPEC_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md",
+  "status": "PREPARED_AUTO_CONTRACT",
+  "task_id": "WT-58",
+  "work_package_id": "WT-58",
+  "worktree": "wt58-core-gates-c3-mutation-and-hook-hardening",
+  "worktree_binding": {
+    "base_commit_sha": "aefa8ec84e3ec945bbcda1926055d7243fd0f6ed",
+    "branch_name": "feat/wt58-core-gates-c3-mutation-and-hook-hardening",
+    "worktree_root": "D:/harness-flow/.worktrees/wt58-core-gates-c3-mutation-and-hook-hardening"
+  },
+  "wt_kind": "feature"
+}

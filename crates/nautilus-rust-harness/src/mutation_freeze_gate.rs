@@ -695,6 +695,38 @@ pub fn run_diff_mutation_gate(
     run_diff_mutation_gate_using_programs(repo_root, wt_id, "cargo", "cargo", findings)
 }
 
+/// Builds deterministic `cargo mutants` CLI arguments (`-- --lib`) and an isolated per-invocation `CARGO_TARGET_DIR` (`SPEC_WT58` R3).
+pub fn build_cargo_mutants_invocation(
+    patch_path: &Path,
+    out_dir: &Path,
+    has_nextest_profile: bool,
+) -> (Vec<String>, PathBuf) {
+    let mut args = vec![
+        "mutants".to_string(),
+        "--in-diff".to_string(),
+        patch_path
+            .to_str()
+            .unwrap_or(".harness/wt_diff.patch")
+            .to_string(),
+        "--test-tool".to_string(),
+        "nextest".to_string(),
+        "--timeout".to_string(),
+        "60".to_string(),
+        "--output".to_string(),
+        out_dir
+            .to_str()
+            .unwrap_or(".harness/mutants_out")
+            .to_string(),
+    ];
+    if has_nextest_profile {
+        args.push("--profile".to_string());
+        args.push("nextest".to_string());
+    }
+    args.push("--".to_string());
+    args.push("--lib".to_string());
+    (args, out_dir.join("target"))
+}
+
 /// Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool tests.
 pub fn run_diff_mutation_gate_using_programs(
     repo_root: &Path,
@@ -766,29 +798,13 @@ pub fn run_diff_mutation_gate_using_programs(
 
     let manifest_raw = fs::read_to_string(&manifest_path).unwrap_or_default();
     let has_nextest_profile = manifest_raw.contains("[profile.nextest]");
+    let (mutants_args, isolated_target_dir) =
+        build_cargo_mutants_invocation(&patch_path, &out_dir, has_nextest_profile);
 
     let mut cmd = Command::new(mutants_program);
-    cmd.args([
-        "mutants",
-        "--in-diff",
-        patch_path.to_str().unwrap_or(".harness/wt_diff.patch"),
-        "--test-tool",
-        "nextest",
-        "--timeout",
-        "60",
-        "--output",
-        out_dir.to_str().unwrap_or(".harness/mutants_out"),
-    ])
-    .current_dir(repo_root);
-    if has_nextest_profile {
-        cmd.args(["--profile", "nextest"]);
-    }
-    if std::env::var_os("CARGO_TARGET_DIR").is_none() {
-        cmd.env(
-            "CARGO_TARGET_DIR",
-            std::env::temp_dir().join("harness-mutants-target"),
-        );
-    }
+    cmd.args(&mutants_args)
+        .current_dir(repo_root)
+        .env("CARGO_TARGET_DIR", &isolated_target_dir);
 
     let output = cmd.output().with_context(|| {
         format!(
@@ -806,6 +822,11 @@ pub fn run_diff_mutation_gate_using_programs(
     };
 
     if !outcomes_path.is_file() {
+        if isolated_target_dir.exists()
+            && let Err(err) = fs::remove_dir_all(&isolated_target_dir)
+        {
+            eprintln!("⚠️ [MUTATION_CLEANUP_WARN] Failed removing isolated target dir: {err}");
+        }
         let stderr_tail: String = String::from_utf8_lossy(&output.stderr)
             .lines()
             .rev()
@@ -829,6 +850,11 @@ pub fn run_diff_mutation_gate_using_programs(
     }
 
     let outcomes_raw = fs::read_to_string(&outcomes_path)?;
+    if isolated_target_dir.exists()
+        && let Err(err) = fs::remove_dir_all(&isolated_target_dir)
+    {
+        eprintln!("⚠️ [MUTATION_CLEANUP_WARN] Failed removing isolated target dir: {err}");
+    }
     let eval = parse_and_evaluate_mutants_outcomes(&outcomes_raw, repo_root, &touched_rs)?;
 
     let mut blocked = false;
@@ -1128,5 +1154,30 @@ mod tests {
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");
         }
+    }
+
+    #[test]
+    fn test_wt58_build_cargo_mutants_invocation_lib_and_isolated_target() {
+        let patch = Path::new("/tmp/wt/.harness/wt_diff.patch");
+        let out_dir = Path::new("/tmp/wt/.harness/mutants_out");
+        let (args_with_profile, target_dir) = build_cargo_mutants_invocation(patch, out_dir, true);
+        assert_eq!(target_dir, out_dir.join("target"));
+        assert!(
+            args_with_profile
+                .windows(2)
+                .any(|w| w == ["--profile", "nextest"])
+        );
+        assert_eq!(
+            &args_with_profile[args_with_profile.len() - 2..],
+            &["--".to_string(), "--lib".to_string()]
+        );
+
+        let (args_no_profile, target_dir2) = build_cargo_mutants_invocation(patch, out_dir, false);
+        assert_eq!(target_dir2, out_dir.join("target"));
+        assert!(!args_no_profile.iter().any(|a| a == "--profile"));
+        assert_eq!(
+            &args_no_profile[args_no_profile.len() - 2..],
+            &["--".to_string(), "--lib".to_string()]
+        );
     }
 }

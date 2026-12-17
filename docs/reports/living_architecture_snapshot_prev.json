@@ -15,9 +15,9 @@
       "file": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2291,
-      "safety_guard_count": 62,
-      "test_assertion_count": 56
+      "executable_code_lines": 2538,
+      "safety_guard_count": 67,
+      "test_assertion_count": 89
     },
     "crates/nautilus-rust-harness/src/config.rs": {
       "file": "crates/nautilus-rust-harness/src/config.rs",
@@ -55,9 +55,9 @@
       "file": "crates/nautilus-rust-harness/src/learning_release.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2234,
+      "executable_code_lines": 2252,
       "safety_guard_count": 39,
-      "test_assertion_count": 42
+      "test_assertion_count": 45
     },
     "crates/nautilus-rust-harness/src/lib.rs": {
       "file": "crates/nautilus-rust-harness/src/lib.rs",
@@ -71,7 +71,7 @@
       "file": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2752,
+      "executable_code_lines": 2763,
       "safety_guard_count": 48,
       "test_assertion_count": 37
     },
@@ -87,9 +87,9 @@
       "file": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1011,
-      "safety_guard_count": 17,
-      "test_assertion_count": 19
+      "executable_code_lines": 1058,
+      "safety_guard_count": 19,
+      "test_assertion_count": 25
     },
     "crates/nautilus-rust-harness/src/pg_store.rs": {
       "file": "crates/nautilus-rust-harness/src/pg_store.rs",
@@ -103,7 +103,7 @@
       "file": "crates/nautilus-rust-harness/src/quality_audit.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2926,
+      "executable_code_lines": 2928,
       "safety_guard_count": 59,
       "test_assertion_count": 80
     },
@@ -127,17 +127,17 @@
       "file": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 683,
-      "safety_guard_count": 20,
-      "test_assertion_count": 71
+      "executable_code_lines": 727,
+      "safety_guard_count": 24,
+      "test_assertion_count": 76
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 3077,
+      "executable_code_lines": 3149,
       "safety_guard_count": 21,
-      "test_assertion_count": 61
+      "test_assertion_count": 67
     },
     "crates/nautilus-rust-harness/src/vault_crypto.rs": {
       "file": "crates/nautilus-rust-harness/src/vault_crypto.rs",

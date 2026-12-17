@@ -468,6 +468,43 @@ fn resolve_cid_from_files(r: &Path, m: &Path) -> Option<String> {
         .or_else(|| (m != r).then(|| read_json_cid(&m.join(sv))).flatten())
 }
 
+/// Returns `true` for the 6 auto-generated governance/receipt JSON artifacts (`SPEC_WT58` R3).
+pub fn is_auto_generated_governance_receipt_json(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/");
+    if matches!(
+        norm.as_str(),
+        "docs/reports/defect_and_bug_registry.json"
+            | "docs/architecture/living_atlas_status.json"
+            | "docs/reports/living_architecture_snapshot_prev.json"
+            | "docs/reports/migration_audit_summary.json"
+    ) {
+        return true;
+    }
+    norm.strip_prefix("docs/reports/").is_some_and(|rest| {
+        !rest.contains('/')
+            && !rest.contains("..")
+            && rest.ends_with(".json")
+            && (rest.starts_with("reviewer_attestation_") || rest.starts_with("audit_findings_"))
+    })
+}
+
+/// Clears `.harness/session_verify_state.json` after verified audit PASS or clean main reconcile (`SPEC_WT58` R4).
+pub fn clear_session_verify_state(repo_root: &Path) -> Result<bool> {
+    let p = repo_root.join(".harness").join("session_verify_state.json");
+    match fs::remove_file(&p) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e).with_context(|| format!("clear {}", p.display())),
+    }
+}
+
+/// Best-effort wrapper around [`clear_session_verify_state`] logging stderr warnings on I/O errors.
+pub fn clear_session_verify_state_best_effort(repo_root: &Path) {
+    if let Err(err) = clear_session_verify_state(repo_root) {
+        eprintln!("⚠️ [SESSION_STATE_CLEAR_WARN] {err}");
+    }
+}
+
 /// Persists `known_debt_candidates` to PG.
 pub fn persist_c3_known_debt_candidates(
     cfg: &HarnessRuntimeConfig,
@@ -743,6 +780,20 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
         "## [LESSON_CANDIDATES]\n- **`HL-999`**: **HIGH**: HIGH\n",
     )?;
     assert!(lr::sync_lessons_and_handover_from_trace(&fo, w, 1, 0, 0.0).is_err());
+    // WT-58 R4: clear_session_verify_state removes stale state cleanly, returns false when absent, and fails closed on non-NotFound I/O error
+    let sdir = p(".harness");
+    fs::create_dir_all(&sdir)?;
+    let sfile = sdir.join("session_verify_state.json");
+    fs::write(&sfile, "{}")?;
+    assert!(clear_session_verify_state(&tmp)?);
+    assert!(!sfile.exists());
+    assert!(!clear_session_verify_state(&tmp)?);
+    fs::write(&sfile, "{}")?;
+    clear_session_verify_state_best_effort(&tmp);
+    assert!(!sfile.exists());
+    fs::create_dir_all(&sfile)?;
+    assert!(clear_session_verify_state(&tmp).is_err());
+    fs::remove_dir_all(&sfile)?;
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }

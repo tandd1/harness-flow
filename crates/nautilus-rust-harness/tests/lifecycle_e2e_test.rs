@@ -499,6 +499,7 @@ fn test_e2e_t4_toctou_post_dbtest_post_reviewer_and_post_sign_tamper() -> Result
         reviewer_session_id: "c3-e2e-session-2".to_string(),
         reviewer_transcript_sha256: compute_sha256_hex(b"Clean review at head_v2"),
         cross_model_family: true,
+        same_family_fallback_approved: false,
         rubric_checks: AdversarialRubricChecks {
             ssot_cross_layer_parity: ok_axis("payload.txt:1"),
             zero_synthetic_and_fallback_audit: ok_axis("payload.txt:1"),
@@ -1397,6 +1398,7 @@ fn test_e2e_wt55_forged_c3_v2_hmac_blocked_on_close_prepare() -> Result<()> {
         reviewer_session_id: "c3-fake-session-2".to_string(),
         reviewer_transcript_sha256: compute_sha256_hex(b"forged transcript"),
         cross_model_family: true,
+        same_family_fallback_approved: false,
         rubric_checks: AdversarialRubricChecks {
             ssot_cross_layer_parity: ok_axis("payload.txt:1"),
             zero_synthetic_and_fallback_audit: ok_axis("payload.txt:1"),

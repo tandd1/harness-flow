@@ -1718,6 +1718,7 @@ pub fn try_handle_fast_cli_command(
 
     if args.iter().any(|a| a == "--reconcile-main") {
         let count = reconcile_merged_cards_on_main(config, store)?;
+        crate::telemetry_soak_gate::clear_session_verify_state_best_effort(&config.repo.main_root);
         println!("✅ [RECONCILE_MAIN] Reconciled {count} sealed worktree card(s) on main.");
         return Ok(true);
     }
@@ -1962,6 +1963,14 @@ pub fn try_handle_fast_cli_command(
                 "⚠️ [STOP_RECEIPT_WARN] Unable to write .harness/last_verify_receipt.json: {rec_err}"
             );
         }
+        if ok
+            && matches!(
+                final_verdict,
+                "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS"
+            )
+        {
+            crate::telemetry_soak_gate::clear_session_verify_state_best_effort(&audit_root);
+        }
         if !ok {
             std::process::exit(EXIT_AWAITING_OWNER_INPUT);
         }
@@ -2033,12 +2042,14 @@ pub fn try_handle_fast_cli_command(
         };
         let vault_root = resolve_vault_root_dir();
 
+        let allow_same_family_fallback = args.iter().any(|a| a == "--allow-same-family-fallback");
         let opts = C3ReviewOptions {
             requested_provider,
             maker_model,
             maker_conversation_id,
             output_override,
             timeout_secs,
+            allow_same_family_fallback,
         };
         let res = execute_c3_adversarial_review(&wt_dir, &wt_id, &vault_root, &opts)?;
         let expected_rel = res
