@@ -2,29 +2,27 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-57",
-  "reviewed_head_sha": "3343fefeff31d6d93a1cfc18ab0c141a2aff21c7",
-  "reviewed_tree_sha": "eee218385237684da685db06a6c190b5c104ed8c",
+  "reviewed_head_sha": "290159ccb5cc9a9b49bc1494e5e465c92f7f2120",
+  "reviewed_tree_sha": "e1857d786dc1454f061e5ac182adf27b1d711996",
   "maker_model": "gemini",
-  "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
+  "maker_conversation_id": "maker-unspecified",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "agy-plan-default",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "2f62d861-e75f-44d9-9609-677cb7759ac2",
-  "reviewer_transcript_sha256": "069740bf4c0b055895adf442dcc54aa9f6b0f2778f6643dd7837baaaa357c9f2",
+  "reviewer_session_id": "6b0149b5-a33a-4658-8a51-869bef084753",
+  "reviewer_transcript_sha256": "10a56f47b2f0a5dc3b9c5c514da4d7a5ce203f41740affcaf7cd8d65c38afc78",
   "cross_model_family": false,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
         "sql/06_harness_v2_escape_telemetry.sql:8",
-        "sql/06_harness_v2_escape_telemetry.sql:15",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:313",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:351",
-        "crates/nautilus-rust-harness/src/pg_store.rs:513",
-        "crates/nautilus-rust-harness/src/pg_store.rs:1038",
-        "crates/nautilus-rust-harness/src/learning_release.rs:154",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:2013",
-        "crates/nautilus-rust-harness/src/domain.rs:203"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:314",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:352",
+        "crates/nautilus-rust-harness/src/pg_store.rs:1034",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:448",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:1999",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2050"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
@@ -33,23 +31,22 @@
         "crates/nautilus-rust-harness/src/pg_store.rs:816",
         "crates/nautilus-rust-harness/src/pg_store.rs:1304",
         "crates/nautilus-rust-harness/src/pg_store.rs:2025",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2098",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2123",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:99",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:405"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:226",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2098"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:127",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:270",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:296",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:406",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:473",
         "crates/nautilus-rust-harness/src/learning_release.rs:473",
+        "crates/nautilus-rust-harness/src/pg_store.rs:513",
         "crates/nautilus-rust-harness/src/quality_audit.rs:904",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2047",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2237",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:225",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:295",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:472",
-        "crates/nautilus-rust-harness/src/runtime_gates.rs:442"
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2124"
       ]
     },
     "wiring_and_reachability": {
@@ -60,12 +57,11 @@
         "crates/nautilus-rust-harness/src/lifecycle.rs:1524",
         "crates/nautilus-rust-harness/src/lifecycle.rs:1875",
         "crates/nautilus-rust-harness/src/lifecycle.rs:1937",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2012",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2013",
         "crates/nautilus-rust-harness/src/lifecycle.rs:2078",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:592",
         "crates/nautilus-rust-harness/src/quality_audit.rs:723",
-        "crates/nautilus-rust-harness/src/learning_release.rs:1673",
-        "crates/nautilus-rust-harness/src/learning_release.rs:2049"
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2046",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2238"
       ]
     },
     "test_non_tautology_and_edge_cases": {
@@ -78,11 +74,10 @@
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "docs/specs/SPEC_WT57_RUNTIME_SOAK_REAL_RUBRIC_AND_RULE_SLIMMING.md:37",
-        "task_contract.json:28",
-        "AGENTS.md:1",
-        ".agents/rules/maker_checker_policy.md:1",
-        "sql/06_harness_v2_escape_telemetry.sql:29"
+        "docs/specs/SPEC_WT57_RUNTIME_SOAK_REAL_RUBRIC_AND_RULE_SLIMMING.md:38",
+        "docs/specs/SPEC_WT57_RUNTIME_SOAK_REAL_RUBRIC_AND_RULE_SLIMMING.md:47",
+        "task_contract.json:1",
+        "AGENTS.md:1"
       ]
     }
   },
@@ -98,49 +93,34 @@
     "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
     "sql/06_harness_v2_escape_telemetry.sql",
-    "task_contract.json",
-    "AGENTS.md",
-    ".agents/rules/anti-patchwork-and-symmetry.md",
-    ".agents/rules/credential-safety.md",
-    ".agents/rules/graphify.md",
-    ".agents/rules/living-architecture-doct.md",
-    ".agents/rules/maker_checker_policy.md",
-    ".agents/rules/ssot-and-atlas-governance.md",
-    ".agents/rules/token-efficiency.md"
+    "task_contract.json"
   ],
   "p0_p1_findings": [],
   "p2_deferred_backlog": [
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:122",
+      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:2120",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "slug(w) only lowercases and strips '-' without rejecting path separators or '..' components if an unvalidated wt_id is ever passed to history_path or eval_rubric_inner.",
-      "remediation": "Restrict slug(w) to ASCII alphanumeric characters (or validate single Component::Normal) before formatting gate_history_<slug>.jsonl and c3_rounds_<slug>.jsonl filenames."
+      "summary": "RULES_ENTROPY_DRIFT is gated behind `else if` after `entropy_rep.blocked`, so legacy Python refs or duplicate blocks are hidden on the first audit run whenever the 4000-token ceiling is also exceeded.",
+      "remediation": "Change `else if` to an independent `if` so both ceiling breach and drift findings are emitted in a single audit pass."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:904",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:521",
       "axis": "test_non_tautology_and_edge_cases",
-      "summary": "No direct unit test invokes execute_watchdog_check on an unbound temporary repo to assert verdict == \"DEGRADED: TRANSCRIPT_UNBOUND\" end-to-end (only the underlying resolve_cid_from_files and find_session_transcript helpers are tested).",
-      "remediation": "Add a unit test (guarded when HARNESS_CONVERSATION_ID is unset or via a pure verdict helper) asserting execute_watchdog_check emits \"DEGRADED: TRANSCRIPT_UNBOUND\" when no session transcript binds."
+      "summary": "Unit tests verify `resolve_active_conversation_id` and `find_session_transcript` rejection paths individually, but do not directly invoke `execute_watchdog_check` to assert the `DEGRADED: TRANSCRIPT_UNBOUND` verdict string end-to-end.",
+      "remediation": "Add a unit test case invoking `execute_watchdog_check` on a temp repo with no bound conversation ID and asserting `report.verdict == \"DEGRADED: TRANSCRIPT_UNBOUND\"`."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:2123",
-      "axis": "wiring_and_reachability",
-      "summary": "RULES_ENTROPY_DRIFT is checked inside an else-if after entropy_rep.blocked, so simultaneous token-ceiling breach and duplicate/legacy drift only surfaces RULES_ENTROPY_CEILING_EXCEEDED on the first run.",
-      "remediation": "Change `else if` to an independent `if` so both RULES_ENTROPY_CEILING_EXCEEDED and RULES_ENTROPY_DRIFT are reported together in a single audit pass."
-    },
-    {
-      "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/runtime_gates.rs:454",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:123",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "v2_escape_guard is only interpolated when expected_table_cnt > 0; a harness-flow task contract with requires_db_test=true and an empty required_sql_objects array would bypass the known_tech_debt/v_defect_escape_scorecard canary.",
-      "remediation": "Execute the DO $$ {v2_escape_guard} END $$; block whenever has_v2_escape_sql is true even if expected_table_cnt == 0."
+      "summary": "`slug(w)` only lowercases and strips `-` when constructing `gate_history_<slug>.jsonl`, relying on upstream `wt_id` validation to prevent path separators inside `history_path`.",
+      "remediation": "Validate that `slug(w)` is non-empty ASCII alphanumeric (or reject path separators/parent-dir tokens) inside `history_path` for defense-in-depth."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797453453",
-  "harness_hmac_sha256": "eacb18759db7ccb32b1acb07cb2bc70647d0fd58e56560797260dedfc24cdd24"
+  "issued_at_utc": "epoch:1797467631",
+  "harness_hmac_sha256": "a8f9ea6890c9a130e97b141e7ae95c69cb5c33cfa452e944851b76b37c39e3b5"
 }
