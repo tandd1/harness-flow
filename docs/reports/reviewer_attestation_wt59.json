@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-59",
-  "reviewed_head_sha": "f73040db4ab7554897a8fb51674eadc3ee0fab23",
-  "reviewed_tree_sha": "a52e7ac5eee16d410dba5fdb03ee7e727da3af9d",
+  "reviewed_head_sha": "b56638ceaff4e3d216a89d8727cafd42b626e722",
+  "reviewed_tree_sha": "8e342a73679c02288d87f834b1f491f947345630",
   "maker_model": "gemini",
   "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "agy-plan-default",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "92c86548-c7d0-48d4-baaf-51d196425bbb",
-  "reviewer_transcript_sha256": "dddbf8cc41707b302e0b8edf17171e6a71b79eb0c8d96e3b3f1976d9a6b9e3d6",
+  "reviewer_session_id": "fcbfcfa8-2f43-4468-ad62-0f5b7c0ac81a",
+  "reviewer_transcript_sha256": "54bffebc2aeca7f9781f83805098fb4bd2bac8479b339c4de298fbb48083cc20",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -21,72 +21,61 @@
         ".config/nextest.toml:1",
         "deny.toml:1",
         "crates/nautilus-rust-harness/Cargo.toml:8",
-        "Cargo.lock:387",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:33",
         ".github/workflows/harness_flow_ci.yml:35",
-        ".github/workflows/harness_flow_ci.yml:71",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:43",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1326",
-        "crates/nautilus-rust-harness/src/learning_release.rs:977",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:24"
+        "Cargo.lock:387"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1163",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1428",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1445",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1476",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1345"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:996",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1175",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1469",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1271"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/learning_release.rs:977",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1271",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:86",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:927",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1022",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1046",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1540",
-        "deny.toml:20"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1426",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1570"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:746",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1392",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1487",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1511",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1326",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:33",
-        ".github/workflows/harness_flow_ci.yml:48",
-        ".github/workflows/harness_flow_ci.yml:102"
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1346",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:743",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1257",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1391",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1445",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1480"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:2988",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:2989",
         "crates/nautilus-rust-harness/src/doct_scanner.rs:3072",
         "crates/nautilus-rust-harness/src/learning_release.rs:2559",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1866",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1904",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2183",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2344"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1859",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1900",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2198",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2365"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:27",
-        "task_contract.json:19",
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:38",
+        "task_contract.json:21",
         "crates/nautilus-rust-harness/src/c3_evaluator.rs:1409",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:801",
-        "crates/nautilus-rust-harness/src/learning_release.rs:977",
-        ".github/workflows/harness_flow_ci.yml:35"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:801"
       ]
     }
   },
@@ -99,6 +88,7 @@
     "crates/nautilus-rust-harness/src/doct_scanner.rs",
     "crates/nautilus-rust-harness/src/learning_release.rs",
     "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md",
     "deny.toml",
     "rust-toolchain.toml",
     "task_contract.json"
@@ -109,26 +99,26 @@
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:971",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "validate_mutation_cache_receipt checks caught + timeout + missed == total_viable and kill_rate >= effective_threshold, but does not cross-verify that kill_rate equals (caught + timeout) as f64 / total_viable as f64 within epsilon; similarly, line 1574 could emit a defensive Blocked finding if !blocked && !is_mutation_eval_passing(&eval) were ever reached.",
-      "remediation": "Add an arithmetic consistency check comparing receipt.kill_rate against (receipt.caught + receipt.timeout) as f64 / receipt.total_viable as f64 (tolerance 1e-6) inside validate_mutation_cache_receipt, and emit a Blocked finding if !blocked && !is_mutation_eval_passing(&eval)."
+      "summary": "validate_mutation_cache_receipt checks caught + timeout + missed == total_viable and kill_rate >= effective_threshold, but does not cross-check that kill_rate matches (caught + timeout) as f64 / total_viable as f64 when total_viable > 0.",
+      "remediation": "When receipt.total_viable > 0, assert ((receipt.caught + receipt.timeout) as f64 / receipt.total_viable as f64 - receipt.kill_rate).abs() < 1e-6 and adjust the exact-boundary unit test fixture counts to match 0.85 (e.g., 17/20)."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2342",
-      "axis": "test_non_tautology_and_edge_cases",
-      "summary": "test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e is gated behind #[cfg(windows)] because it generates .cmd scripts, so ubuntu-latest CI does not execute the E2E cache-hit/fallback orchestration test.",
-      "remediation": "Add a #[cfg(unix)] #!/bin/sh helper alongside the Windows .cmd script (with executable mode 0o755) so Linux CI executes the same E2E cache-hit, scoped fallback, and invalidation test."
-    },
-    {
-      "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1139",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1147",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "save_verified_mutation_cache writes directly to the target JSON path via fs::write rather than an atomic temp-file + rename, which could leave a truncated file on abrupt termination (still safely rejected as a cache miss on next read).",
-      "remediation": "Write serialized JSON to a sibling temporary file in harness_state/ and atomically rename it onto cache_path."
+      "summary": "save_verified_mutation_cache writes the cache receipt directly via fs::write rather than an atomic temp-file rename.",
+      "remediation": "Write JSON to a sibling temporary file in the same directory and rename it onto cache_path so interrupted or concurrent writes never leave a partially written file."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2365",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e is gated with #[cfg(windows)] due to Windows .cmd fake scripts, so Linux CI skips the E2E cache-hit and scoped-fallback orchestration test.",
+      "remediation": "Add a #[cfg(unix)] POSIX sh script counterpart (with chmod +x) so ubuntu-latest CI executes the same E2E cache-hit and scoped-fallback assertions."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797528699",
-  "harness_hmac_sha256": "a259da09360babb8954e1ccac2b49599936aa4325f5efba681cd620d69234696"
+  "issued_at_utc": "epoch:1797534093",
+  "harness_hmac_sha256": "8eb6143281b138892dd469df7d5ad7a4a8ad0b7108ba2bae2271c015cf5130d3"
 }
