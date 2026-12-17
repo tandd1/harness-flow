@@ -1526,9 +1526,7 @@ pub fn run_diff_mutation_gate_using_programs(
         }
     };
 
-    let mut blocked = false;
     if !eval.baseline_ok {
-        blocked = true;
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
             rule_id: "MUTATION_BASELINE_MISSING".to_string(),
@@ -1539,7 +1537,6 @@ pub fn run_diff_mutation_gate_using_programs(
         });
     }
     if !eval.safety_branch_missed.is_empty() {
-        blocked = true;
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
             rule_id: "MUTATION_SAFETY_BRANCH_MISSED".to_string(),
@@ -1553,7 +1550,6 @@ pub fn run_diff_mutation_gate_using_programs(
         });
     }
     if eval.total_viable > 0 && eval.kill_rate < eval.required_threshold {
-        blocked = true;
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
             rule_id: "MUTATION_KILL_RATE_BELOW_THRESHOLD".to_string(),
@@ -1571,7 +1567,7 @@ pub fn run_diff_mutation_gate_using_programs(
             waiver_ticket: None,
         });
     }
-    if blocked || !is_mutation_eval_passing(&eval) {
+    if !is_mutation_eval_passing(&eval) {
         clear_mutation_cache(cache_path.as_deref());
     } else {
         if let Some(ref cp) = cache_path {
@@ -2018,6 +2014,25 @@ mod tests {
                 .is_none(),
             "Empty expected_wt_id must fail closed"
         );
+        // Kill `|| -> &&` on empty expected_wt_id / expected_key_sha256 even when receipt mirrors empty string
+        let mut r_empty_wt = valid_receipt.clone();
+        r_empty_wt.wt_id = "   ".to_string();
+        assert!(!validate_mutation_cache_receipt(
+            &r_empty_wt,
+            "   ",
+            &touched,
+            &k1,
+            0.85
+        ));
+        let mut r_empty_key = valid_receipt.clone();
+        r_empty_key.cache_key_sha256 = "   ".to_string();
+        assert!(!validate_mutation_cache_receipt(
+            &r_empty_key,
+            "WT-59",
+            &touched,
+            "   ",
+            0.85
+        ));
         // Direct in-memory non-finite f64 guard verification (JSON cannot represent NaN/Inf)
         let mut r_nan_rate = valid_receipt.clone();
         r_nan_rate.kill_rate = f64::NAN;
@@ -2327,6 +2342,12 @@ mod tests {
         let mut eval_zero_bad_rate = eval_zero_valid.clone();
         eval_zero_bad_rate.kill_rate = 0.0;
         assert!(!is_mutation_eval_passing(&eval_zero_bad_rate));
+        let mut eval_zero_nan_rate = eval_zero_valid.clone();
+        eval_zero_nan_rate.kill_rate = f64::NAN;
+        assert!(!is_mutation_eval_passing(&eval_zero_nan_rate));
+        let mut eval_zero_nan_thresh = eval_zero_valid.clone();
+        eval_zero_nan_thresh.required_threshold = f64::NAN;
+        assert!(!is_mutation_eval_passing(&eval_zero_nan_thresh));
         let mut eval_bad_counts = eval_ok.clone();
         eval_bad_counts.total_viable = 99;
         assert!(!is_mutation_eval_passing(&eval_bad_counts));
