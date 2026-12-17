@@ -1757,6 +1757,26 @@ mod tests {
         assert_eq!(k1.len(), 64);
         assert_eq!(k1, k1_repeat);
 
+        // Order-independent & deduplicated touched_rs hashing
+        let k_order_a = compute_mutation_cache_key_sha256(
+            &dir,
+            &[
+                "crates/demo/src/b.rs".to_string(),
+                "crates/demo/src/a.rs".to_string(),
+                "crates/demo/src/a.rs".to_string(),
+            ],
+            "diff-a",
+        )?;
+        let k_order_b = compute_mutation_cache_key_sha256(
+            &dir,
+            &[
+                "crates/demo/src/a.rs".to_string(),
+                "crates/demo/src/b.rs".to_string(),
+            ],
+            "diff-a",
+        )?;
+        assert_eq!(k_order_a, k_order_b);
+
         // Mutating ignored target/ artifact must NOT change cache digest
         fs::write(dir.join("crates/demo/target/debug/ignored.bin"), "ignored2")?;
         assert_eq!(
@@ -1857,6 +1877,15 @@ mod tests {
         fs::write(&cache_file, serde_json::to_string(&val)?)?;
         assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
 
+        // Exact boundary kill_rate == required_threshold (0.85) must still PASS
+        let mut r_exact = valid_receipt.clone();
+        r_exact.kill_rate = CORE_CRATE_MUTATION_THRESHOLD;
+        save_verified_mutation_cache(&cache_file, &r_exact)?;
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_some(),
+            "Exact threshold kill_rate == 0.85 must pass cache validation"
+        );
+
         // Zero-viable passing receipt still passes
         let mut r_zero = valid_receipt.clone();
         r_zero.total_viable = 0;
@@ -1882,6 +1911,7 @@ mod tests {
         assert_eq!(resolve_mutants_jobs(None, 1)?, 1);
         assert_eq!(resolve_mutants_jobs(None, 3)?, 1);
         assert_eq!(resolve_mutants_jobs(None, 4)?, 2);
+        assert_eq!(resolve_mutants_jobs(None, 6)?, 3);
         assert_eq!(resolve_mutants_jobs(None, 8)?, 4);
         assert_eq!(resolve_mutants_jobs(None, 32)?, 4);
         assert_eq!(resolve_mutants_jobs(Some(""), 8)?, 4);
@@ -1926,6 +1956,9 @@ mod tests {
             "crates/demo/src/domain.rs",
             "crates/demo/src/config.rs",
             "crates/demo/src/bad-dash.rs",
+            "crates/demo/src/not_rust.txt",
+            "crates/demo/other/alpha.rs",
+            "other/demo/src/alpha.rs",
             "src/c3_evaluator.rs",
         ] {
             assert_eq!(
@@ -1996,6 +2029,13 @@ mod tests {
             safety_branch_missed: Vec::new(),
         };
         assert!(is_mutation_eval_passing(&eval_ok));
+        let mut eval_exact = eval_ok.clone();
+        eval_exact.kill_rate = 0.85;
+        assert!(is_mutation_eval_passing(&eval_exact));
+        let mut eval_zero = eval_ok.clone();
+        eval_zero.total_viable = 0;
+        eval_zero.kill_rate = 0.0;
+        assert!(is_mutation_eval_passing(&eval_zero));
         let mut eval_low = eval_ok.clone();
         eval_low.kill_rate = 0.80;
         assert!(!is_mutation_eval_passing(&eval_low));

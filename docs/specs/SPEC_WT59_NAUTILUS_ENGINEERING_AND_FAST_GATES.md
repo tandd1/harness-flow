@@ -2,6 +2,7 @@
 wt_id: WT-59
 risk_lane: high_risk
 target_files:
+  - Cargo.lock
   - rust-toolchain.toml
   - .config/nextest.toml
   - deny.toml
@@ -25,7 +26,7 @@ target_files:
 - **Budget & Constraints**:
   - `8` governed code/config files (`.rs`/`.toml`: `rust-toolchain.toml`, `.config/nextest.toml`, `deny.toml`, `crates/nautilus-rust-harness/Cargo.toml`, `doct_scanner.rs`, `c3_evaluator.rs`, `learning_release.rs`, `mutation_freeze_gate.rs`) + `1` CI workflow (`.github/workflows/harness_flow_ci.yml`) + `1` prompt template (`c3_adversarial_prompt.md`): strictly `<= 10` advisory cap (`<= 15` hard cap), **0 waivers**.
   - **Zero edits** to `lifecycle.rs` (`2499/2500` T7 prod lines) and `universal_gates.rs` (`2494/2500` T7 prod lines).
-  - **Zero new Cargo dependencies** (`Cargo.lock` unchanged).
+  - **Zero new Cargo dependencies** (Owner-approved Phương án A patch-level `Cargo.lock` security update `serde_json 1.0.154 -> >=1.0.157` resolving `RUSTSEC-2026-0649/0650/0659`; 0 new crates added).
   - **Zero SQL DDL changes** (`sql/` untouched).
   - **RC-0A Single Canonical Signature Disclosure (Owner Review Required)**: `mutation_freeze_gate::build_cargo_mutants_invocation` is upgraded in-place from 3 args to 5 args (`patch_path, out_dir, has_nextest_profile, jobs, scoped_filter`) and its single existing test call-site (`test_wt58_build_cargo_mutants_invocation_lib_and_isolated_target`) is updated to pass `(..., 1, None)` while keeping 100% of existing assertions intact.
 
@@ -46,8 +47,8 @@ target_files:
    - Keep `doct_scanner.rs` production lines `<= 2,450 / 2,500`.
 3. **R1.3 (`deny.toml` + Private Crate Flag)**:
    - Create root `deny.toml` (`cargo-deny` v2 schema) enforcing:
-     - `[advisories]`: `ignore = []`, `yanked = "warn"`.
-     - `[licenses]`: `private = { ignore = true }` and an explicit SPDX allowlist audited directly against all `53` workspace/lock packages (`52` external crates + `1` internal `Proprietary` crate): `["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "BSD-2-Clause", "ISC", "Unicode-3.0", "Zlib", "CC0-1.0", "Unlicense"]`.
+     - `[advisories]`: `yanked = "warn"`, `ignore` limited strictly to `RUSTSEC-2026-0620` (`curve25519-dalek 4.1.3` AVX-512 bug only affects nightly `rustc`; `harness-flow` pins stable `1.88.0` via `rust-toolchain.toml` and `ed25519-dalek 2.2.0` constrains `^4`); patch-update `serde_json` to `>= 1.0.157` in `Cargo.lock` to resolve `RUSTSEC-2026-0649`, `RUSTSEC-2026-0650`, and `RUSTSEC-2026-0659` at root cause.
+     - `[licenses]`: `private = { ignore = true }` and an exact zero-warning SPDX allowlist audited directly against all `53` workspace/lock packages (`52` external crates + `1` internal `Proprietary` crate): `["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "Unicode-3.0", "Unlicense"]`.
      - `[bans]`: `multiple-versions = "warn"`, `wildcards = "deny"`, `highlight = "all"`.
      - `[sources]`: `unknown-registry = "deny"`, `unknown-git = "deny"`, `allow-registry = ["https://github.com/rust-lang/crates.io-index"]`.
    - Add `publish = false` to `crates/nautilus-rust-harness/Cargo.toml` `[package]` so `cargo-deny` v2 recognizes the internal `license = "Proprietary"` crate as private without weakening external license checks.

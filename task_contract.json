@@ -19,6 +19,7 @@
   ],
   "allowed_paths": [
     "task_contract.json",
+    "Cargo.lock",
     "rust-toolchain.toml",
     ".config/nextest.toml",
     "deny.toml",
@@ -41,7 +42,7 @@
     }
   ],
   "branch_name": "feat/wt59-nautilus-engineering-and-fast-gates",
-  "created_epoch_secs": 1797517933,
+  "created_epoch_secs": 1797520409,
   "forbidden_paths": [
     "bin/releases/**"
   ],
@@ -49,7 +50,7 @@
     "nautilus-rust-harness": "Primary workspace binary updated per WT-59 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
+  "plan_path": ".worktrees/wt59-nautilus-engineering-and-fast-gates/docs/plans/PLAN_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -57,11 +58,11 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797517933,
+    "epoch_secs": 1797520409,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
+  "spec_path": ".worktrees/wt59-nautilus-engineering-and-fast-gates/docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
   "status": "PREPARED_AUTO_CONTRACT",
   "task_id": "WT-59",
   "work_package_id": "WT-59",

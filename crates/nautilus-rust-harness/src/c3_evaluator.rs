@@ -3021,11 +3021,12 @@ mod tests {
                 .contains("--- DOCS_PATHS_OMITTED_FROM_DIFF (1): docs/specs/SPEC_WT59_DEMO.md ---")
         );
 
-        // 2. Small (<6KB) task_contract.json + small SSOT + prod .rs
-        fs::write(
-            root.join("task_contract.json"),
-            r#"{"task_id":"WT-59","allowed_paths":["crates/**"]}"#,
-        )?;
+        // 2. Small (<6KB, >1030B to kill 6*1024 -> 6+1024 mutation) task_contract.json + small SSOT + prod .rs
+        let small_contract = format!(
+            "{{\"task_id\":\"WT-59\",\"allowed_paths\":[\"crates/**\"],\"pad\":\"{}\"}}",
+            "a".repeat(1500)
+        );
+        fs::write(root.join("task_contract.json"), &small_contract)?;
         fs::write(
             root.join("configs/gates/harness_invariants.json"),
             r#"{"inv":"SMALL_WT59"}"#,
