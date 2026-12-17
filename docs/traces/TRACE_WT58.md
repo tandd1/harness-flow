@@ -7,7 +7,10 @@
 - **Main `task_contract.json` Policy (Owner Option 1)**: Untrack `task_contract.json` on `main` post-merge via `git rm --cached task_contract.json` WITHOUT adding it to `.gitignore`, preserving L5 tamper detection inside active worktrees.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- None recorded.
+- **C3-R1-P1-01**: Synchronized `templates/c3_adversarial_prompt.md` line 84 with `is_required_c3_diff_path()` (`.rs/.sql/.json/.toml/.ps1/.yml/.yaml`) + added unit assertion.
+- **C3-R1-P1-02**: Guarded `already_inlined_rel.insert()` in `build_clean_c3_context_bundle()` on `!file_truncated && fits_ssot_block` so >4KB truncated SSOT files still emit their full diff in `GIT_DIFF`.
+- **C3-R1-P1-03**: Added live `build_clean_c3_context_bundle()` unit test proving untruncated SSOT zero-duplication and >4KB SSOT `GIT_DIFF` retention, plus 4 P2 hardenings (budget sum invariant, top-level `tests/*.rs` tier 1, Codex `item.type` assistant-only filter, RAII `IsolatedTargetCleanupGuard`).
+- **C3-R1-P1-04**: Added automated `#[cfg(windows)]` unit test invoking `.agents/hooks/post_tool_lint.ps1` with out-of-repo vs in-repo paths.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-implementation cross-audit performed via CodeGraph, Graphify (`4,292` nodes / `5,869` edges), direct CLI probe (`codex-cli 0.177.4`), and cross-repo ICD check against `D:\nautilus-rust-v2` and live PostgreSQL `:5442`.

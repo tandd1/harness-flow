@@ -1147,7 +1147,7 @@ fn classify_c3_diff_priority_tier(rel_path: &str) -> u8 {
     let lower = rel_path.trim().replace('\\', "/").to_ascii_lowercase();
     if lower.starts_with("docs/") {
         6
-    } else if lower.ends_with(".rs") && !lower.contains("/tests/") {
+    } else if lower.ends_with(".rs") && !lower.contains("/tests/") && !lower.starts_with("tests/") {
         0
     } else if lower.ends_with(".rs") {
         1
@@ -1155,7 +1155,7 @@ fn classify_c3_diff_priority_tier(rel_path: &str) -> u8 {
         2
     } else if lower.ends_with(".json") || lower.ends_with(".toml") {
         3
-    } else if lower.ends_with(".md") || lower.starts_with(".agents/") && lower.ends_with(".md") {
+    } else if lower.ends_with(".md") {
         5
     } else {
         4
@@ -1189,7 +1189,7 @@ pub fn allocate_priority_tiered_diff_budgets(
             let mut settled_any = false;
             for idx in active {
                 let need = entries[idx].1;
-                if need <= share {
+                if need <= share && need <= remaining {
                     allocs[idx] = need;
                     remaining = remaining.saturating_sub(need);
                     settled_any = true;
@@ -1307,9 +1307,13 @@ pub fn build_clean_c3_context_bundle(
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            already_inlined_rel.insert(rel.clone());
-            ssot_block.push_str(&format!("--- SSOT: {rel} ---\n"));
-            let (slice, _) = truncate_utf8_to_bytes(&text, 4 * 1024);
+            let entry_hdr = format!("--- SSOT: {rel} ---\n");
+            let (slice, file_truncated) = truncate_utf8_to_bytes(&text, 4 * 1024);
+            let fits_ssot_block = ssot_block.len() + entry_hdr.len() + slice.len() < 10 * 1024;
+            if !file_truncated && fits_ssot_block {
+                already_inlined_rel.insert(rel.clone());
+            }
+            ssot_block.push_str(&entry_hdr);
             ssot_block.push_str(slice);
             ssot_block.push('\n');
         }
@@ -1495,6 +1499,12 @@ fn extract_c3_json_from_value(val: &serde_json::Value) -> Option<C3RawEvaluation
     }
     for nested_key in ["item", "message", "msg", "data"] {
         if let Some(nested) = val.get(nested_key) {
+            if nested_key == "item"
+                && let Some(item_type) = nested.get("type").and_then(|v| v.as_str())
+                && !matches!(item_type, "agent_message" | "message" | "assistant")
+            {
+                continue;
+            }
             if let Some(parsed) = extract_c3_json_from_value(nested) {
                 return Some(parsed);
             }
@@ -2831,7 +2841,7 @@ mod tests {
         let bad_jsonl = "{\"type\":\"thread.started\"}\n{\"type\":\"turn.completed\"}\n";
         assert!(extract_c3_json_from_provider_output(bad_jsonl).is_err());
 
-        // 3. `.ps1`, `.yml`, `.yaml` required C3 diff coverage
+        // 3. `.ps1`, `.yml`, `.yaml` required C3 diff coverage + prompt extension SSOT parity
         assert!(is_required_c3_diff_path(".agents/hooks/post_tool_lint.ps1"));
         assert!(is_required_c3_diff_path(".github/workflows/ci.yml"));
         assert!(is_required_c3_diff_path("configs/deploy.yaml"));
@@ -2839,9 +2849,16 @@ mod tests {
         assert!(!is_required_c3_diff_path(
             ".harness/last_verify_receipt.json"
         ));
+        for ext in [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"] {
+            assert!(
+                EMBEDDED_C3_ADVERSARIAL_PROMPT.contains(ext),
+                "C3 prompt template missing required extension `{ext}`"
+            );
+        }
 
-        // 4. Priority-weighted water-fill protects `.rs` (tier 0) before `.md` (tier 5)
+        // 4. Priority-weighted water-fill protects `.rs` (tier 0) before `.md` (tier 5) & enforces sum <= budget
         assert_eq!(classify_c3_diff_priority_tier("crates/x/src/lib.rs"), 0);
+        assert_eq!(classify_c3_diff_priority_tier("tests/integration.rs"), 1);
         assert_eq!(classify_c3_diff_priority_tier("crates/x/tests/e2e.rs"), 1);
         assert_eq!(classify_c3_diff_priority_tier("sql/06.sql"), 2);
         assert_eq!(classify_c3_diff_priority_tier("Cargo.toml"), 3);
@@ -2853,6 +2870,52 @@ mod tests {
         assert_eq!(classify_c3_diff_priority_tier(".agents/rules/a.md"), 5);
         let allocs = allocate_priority_tiered_diff_budgets(&[(0, 800), (5, 100)], 850);
         assert_eq!(allocs, vec![800, 50]);
+        let tight = allocate_priority_tiered_diff_budgets(&[(0, 1), (0, 1), (0, 1)], 2);
+        assert!(tight.iter().sum::<usize>() <= 2);
+
+        // 4b. Reasoning items skipped in Codex JSONL; untruncated SSOT deduplicated while >4KB SSOT keeps GIT_DIFF
+        let reasoning_only = format!(
+            "{}\n",
+            serde_json::json!({"type": "item.completed", "item": {"type": "reasoning", "text": serde_json::to_string(&raw_eval)?}})
+        );
+        assert!(extract_c3_json_from_provider_output(&reasoning_only).is_err());
+
+        let ssot_root = unique_tmp("wt58_ssot_dedupe");
+        fs::create_dir_all(ssot_root.join("configs/gates"))?;
+        git_ok(&ssot_root, &["init", "-b", "main"]);
+        git_ok(&ssot_root, &["config", "user.email", "wt58@local.test"]);
+        git_ok(&ssot_root, &["config", "user.name", "WT58 Tester"]);
+        fs::write(ssot_root.join("README.md"), "# init\n")?;
+        git_ok(&ssot_root, &["add", "."]);
+        git_ok(&ssot_root, &["commit", "-m", "base"]);
+        git_ok(&ssot_root, &["checkout", "-b", "feat/wt58-ssot"]);
+        fs::write(
+            ssot_root.join("configs/gates/harness_invariants.json"),
+            r#"{"small":"SMALL_SSOT_WT58"}"#,
+        )?;
+        let big_ssot = format!(
+            "{{\"pad\":\"{}\",\"tail\":\"BIG_SSOT_TAIL_WT58\"}}",
+            "x".repeat(4500)
+        );
+        fs::write(ssot_root.join("configs/big_ssot.json"), &big_ssot)?;
+        git_ok(&ssot_root, &["add", "."]);
+        git_ok(&ssot_root, &["commit", "-m", "feat: ssot small and big"]);
+        let b_ssot = build_clean_c3_context_bundle(&ssot_root, "WT-58", Some("main"))?;
+        assert!(b_ssot.payload.contains("SMALL_SSOT_WT58"));
+        assert!(
+            !b_ssot
+                .payload
+                .contains("diff --git a/configs/gates/harness_invariants.json")
+        );
+        assert!(
+            b_ssot
+                .payload
+                .contains("diff --git a/configs/big_ssot.json")
+        );
+        assert!(b_ssot.payload.contains("BIG_SSOT_TAIL_WT58"));
+        if let Err(err) = fs::remove_dir_all(&ssot_root) {
+            eprintln!("cleanup warning: {err}");
+        }
 
         // 5. Cross-model enforcement on high_risk + backward-compatible V2 HMAC canonical bytes
         let err_blk = check_high_risk_cross_model_policy(true, false, false).unwrap_err();

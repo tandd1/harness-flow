@@ -10,6 +10,7 @@ target_files:
   - crates/nautilus-rust-harness/src/lifecycle.rs
   - crates/nautilus-rust-harness/src/quality_audit.rs
   - crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs
+  - crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md
   - .agents/hooks/post_tool_lint.ps1
   - docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md
   - docs/specs/SPEC_WT58_CORE_GATES_C3_MUTATION_AND_HOOK_HARDENING.md

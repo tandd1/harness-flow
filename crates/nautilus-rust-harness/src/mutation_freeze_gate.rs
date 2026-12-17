@@ -727,6 +727,18 @@ pub fn build_cargo_mutants_invocation(
     (args, out_dir.join("target"))
 }
 
+struct IsolatedTargetCleanupGuard(PathBuf);
+
+impl Drop for IsolatedTargetCleanupGuard {
+    fn drop(&mut self) {
+        if self.0.exists()
+            && let Err(err) = fs::remove_dir_all(&self.0)
+        {
+            eprintln!("⚠️ [MUTATION_CLEANUP_WARN] Failed removing isolated target dir: {err}");
+        }
+    }
+}
+
 /// Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool tests.
 pub fn run_diff_mutation_gate_using_programs(
     repo_root: &Path,
@@ -800,6 +812,7 @@ pub fn run_diff_mutation_gate_using_programs(
     let has_nextest_profile = manifest_raw.contains("[profile.nextest]");
     let (mutants_args, isolated_target_dir) =
         build_cargo_mutants_invocation(&patch_path, &out_dir, has_nextest_profile);
+    let _target_cleanup_guard = IsolatedTargetCleanupGuard(isolated_target_dir.clone());
 
     let mut cmd = Command::new(mutants_program);
     cmd.args(&mutants_args)
@@ -822,11 +835,6 @@ pub fn run_diff_mutation_gate_using_programs(
     };
 
     if !outcomes_path.is_file() {
-        if isolated_target_dir.exists()
-            && let Err(err) = fs::remove_dir_all(&isolated_target_dir)
-        {
-            eprintln!("⚠️ [MUTATION_CLEANUP_WARN] Failed removing isolated target dir: {err}");
-        }
         let stderr_tail: String = String::from_utf8_lossy(&output.stderr)
             .lines()
             .rev()
@@ -850,11 +858,6 @@ pub fn run_diff_mutation_gate_using_programs(
     }
 
     let outcomes_raw = fs::read_to_string(&outcomes_path)?;
-    if isolated_target_dir.exists()
-        && let Err(err) = fs::remove_dir_all(&isolated_target_dir)
-    {
-        eprintln!("⚠️ [MUTATION_CLEANUP_WARN] Failed removing isolated target dir: {err}");
-    }
     let eval = parse_and_evaluate_mutants_outcomes(&outcomes_raw, repo_root, &touched_rs)?;
 
     let mut blocked = false;

@@ -448,5 +448,32 @@
     "root_cause": "Unspecified root cause",
     "fix_applied": "Pending fix",
     "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-58",
+    "failure_signature_hash": "fcc12a5b1f028b0f",
+    "attempt_count": 1,
+    "symptom": "[C3_R1_P1_PROMPT_PARITY] c3_adversarial_prompt.md omitted .ps1/.yml/.yaml",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-58",
+    "failure_signature_hash": "877e8015f41cb51a",
+    "attempt_count": 1,
+    "symptom": "[C3_R1_P1_SSOT_TRUNC] SSOT_CONTEXT >4KB files unconditionally omitted from GIT_DIFF",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-58",
+    "failure_signature_hash": "22801e49730d015d",
+    "attempt_count": 1,
+    "symptom": "[C3_R1_P1_HOOK_TEST] post_tool_lint.ps1 out-of-repo filter lacked automated Rust test",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
   }
 ]

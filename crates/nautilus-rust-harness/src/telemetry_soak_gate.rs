@@ -794,6 +794,60 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
     fs::create_dir_all(&sfile)?;
     assert!(clear_session_verify_state(&tmp).is_err());
     fs::remove_dir_all(&sfile)?;
+    // WT-58 AC-WT58-03: verify post_tool_lint.ps1 ignores out-of-repo paths while recording in-repo paths
+    #[cfg(windows)]
+    {
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .context("workspace root")?
+            .to_path_buf();
+        let hook_ps1 = repo_root.join(".agents/hooks/post_tool_lint.ps1");
+        if hook_ps1.is_file() {
+            let fake_repo = tmp.join("fake_repo");
+            fs::create_dir_all(fake_repo.join(".git"))?;
+            let outside_file = tmp.join("outside_tmp.ps1");
+            fs::write(&outside_file, "Write-Output 'ok'\n")?;
+            let inside_file = fake_repo.join("inside.ps1");
+            fs::write(&inside_file, "Write-Output 'ok'\n")?;
+            let run_hook = |target: &Path| -> Result<()> {
+                let payload = serde_json::json!({
+                    "conversationId": "wt58-hook-test",
+                    "cwd": fake_repo.to_string_lossy(),
+                    "toolCall": { "name": "write_file", "args": { "Path": target.to_string_lossy() } }
+                });
+                let mut child = Command::new("powershell")
+                    .args([
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        hook_ps1.to_str().context("hook path")?,
+                        "-AntigravityJson",
+                    ])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()?;
+                if let Some(mut sin) = child.stdin.take() {
+                    sin.write_all(payload.to_string().as_bytes())?;
+                }
+                let out = child.wait_with_output()?;
+                assert!(out.status.success(), "hook failed: {:?}", out.stderr);
+                Ok(())
+            };
+            run_hook(&outside_file)?;
+            assert!(
+                !fake_repo
+                    .join(".harness/session_verify_state.json")
+                    .exists()
+            );
+            run_hook(&inside_file)?;
+            let state_raw =
+                fs::read_to_string(fake_repo.join(".harness/session_verify_state.json"))?;
+            assert!(state_raw.contains("inside.ps1"));
+        }
+    }
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }
