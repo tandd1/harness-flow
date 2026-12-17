@@ -1138,11 +1138,14 @@ pub fn run_pre_sign_audit(
         .collect();
     req_tests.sort();
     req_tests.dedup();
-    let runtime_finding = (!config.repo.is_harness_flow && cards[card_idx].requires_db_test)
-        .then(|| {
-            probe_bounded_runtime_status(config, wt_id, false).map(bounded_runtime_probe_to_finding)
-        })
-        .transpose()?;
+
+    let runtime_finding = if !config.repo.is_harness_flow && cards[card_idx].requires_db_test {
+        let probe_status = probe_bounded_runtime_status(config, wt_id, false)?;
+        Some(bounded_runtime_probe_to_finding(probe_status))
+    } else {
+        None
+    };
+
     let quality_outcome =
         execute_quality_audit_detailed(&target_git_dir, wt_id, &req_tests, runtime_finding)?;
     let quality_pass = quality_outcome.passed;

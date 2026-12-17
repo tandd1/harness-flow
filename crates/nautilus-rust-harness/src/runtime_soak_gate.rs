@@ -395,10 +395,8 @@ fn drain_pipe_bounded<R: Read>(mut reader: R, max_bytes: usize) -> Vec<u8> {
         match reader.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => {
-                if retained.len() < max_bytes {
-                    let take = n.min(max_bytes - retained.len());
-                    retained.extend_from_slice(&chunk[..take]);
-                }
+                let take = n.min(max_bytes.saturating_sub(retained.len()));
+                retained.extend_from_slice(&chunk[..take]);
             }
             Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(err) => {
@@ -448,9 +446,7 @@ impl SoakChildGuard {
         let mut child = self.child.take().ok_or_else(|| {
             anyhow::anyhow!("[RUNTIME_SOAK_CHILD_TAKEN] Soak child handle already consumed.")
         })?;
-        if let Err(err) = child.kill()
-            && err.kind() != std::io::ErrorKind::InvalidInput
-        {
+        if let Err(err) = child.kill() {
             eprintln!("⚠️ [SOAK_KILL_WARN] {err}");
         }
         let status = child
@@ -479,23 +475,17 @@ impl SoakChildGuard {
 impl Drop for SoakChildGuard {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            if let Err(err) = child.kill()
-                && err.kind() != std::io::ErrorKind::InvalidInput
-            {
+            if let Err(err) = child.kill() {
                 eprintln!("⚠️ [SOAK_DROP_KILL_WARN] {err}");
             }
             if let Err(err) = child.wait() {
                 eprintln!("⚠️ [SOAK_DROP_WAIT_WARN] {err}");
             }
         }
-        if let Some(handle) = self.stdout_reader.take()
-            && handle.join().is_err()
-        {
+        if let Some(Err(_)) = self.stdout_reader.take().map(JoinHandle::join) {
             eprintln!("⚠️ [SOAK_DROP_STDOUT_JOIN_WARN] stdout drainer thread panicked");
         }
-        if let Some(handle) = self.stderr_reader.take()
-            && handle.join().is_err()
-        {
+        if let Some(Err(_)) = self.stderr_reader.take().map(JoinHandle::join) {
             eprintln!("⚠️ [SOAK_DROP_STDERR_JOIN_WARN] stderr drainer thread panicked");
         }
     }
@@ -640,6 +630,74 @@ where
     }
 }
 
+struct SoakPollResult {
+    health_status: u16,
+    health_body: String,
+    health_transport_err: Option<String>,
+    cf_status: u16,
+    cf_body: String,
+    cf_transport_err: Option<String>,
+    child_exited_early: Option<i32>,
+}
+
+fn run_soak_poll_loop<W, H>(
+    limit: Duration,
+    poll_interval: Duration,
+    h_req: &[u8],
+    cf_req: &[u8],
+    mut try_wait_fn: W,
+    mut http_fn: H,
+) -> SoakPollResult
+where
+    W: FnMut() -> Option<i32>,
+    H: FnMut(&[u8]) -> Result<(u16, String)>,
+{
+    let started = Instant::now();
+    let (mut hc, mut hb, mut cfc, mut cfb) = (0u16, String::new(), 0u16, String::new());
+    let (mut last_health_err, mut last_cf_err): (Option<String>, Option<String>) = (None, None);
+    let mut child_exited_early: Option<i32> = None;
+    while started.elapsed() < limit {
+        if let Some(code) = try_wait_fn() {
+            child_exited_early = Some(code);
+            break;
+        }
+        if hc != 200 {
+            match http_fn(h_req) {
+                Ok((c, b)) => {
+                    (hc, hb) = (c, b);
+                    last_health_err = None;
+                }
+                Err(err) => {
+                    last_health_err = Some(err.to_string());
+                }
+            }
+        }
+        if hc == 200 && cfc == 0 {
+            match http_fn(cf_req) {
+                Ok((c, b)) => {
+                    (cfc, cfb) = (c, b);
+                    last_cf_err = None;
+                }
+                Err(err) => {
+                    last_cf_err = Some(err.to_string());
+                }
+            }
+        }
+        // Bounded poll interval inside explicit 15..=20s deadline loop.
+        #[allow(clippy::disallowed_methods)]
+        std::thread::sleep(poll_interval);
+    }
+    SoakPollResult {
+        health_status: hc,
+        health_body: hb,
+        health_transport_err: last_health_err,
+        cf_status: cfc,
+        cf_body: cfb,
+        cf_transport_err: last_cf_err,
+        child_exited_early,
+    }
+}
+
 struct LiveSoakRunner<'a> {
     wt_dir: &'a Path,
     pg_cfg: &'a PgConnectionConfig,
@@ -702,9 +760,6 @@ impl SoakRunner for LiveSoakRunner<'_> {
         let mut guard = SoakChildGuard::new(spawned);
 
         let (started, limit) = (Instant::now(), Duration::from_secs(cfg.duration_secs));
-        let (mut hc, mut hb, mut cfc, mut cfb) = (0u16, String::new(), 0u16, String::new());
-        let (mut last_health_err, mut last_cf_err): (Option<String>, Option<String>) = (None, None);
-        let mut child_exited_early: Option<i32> = None;
         let h_req = format!(
             "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port_s}\r\nConnection: close\r\n\r\n"
         );
@@ -713,37 +768,17 @@ impl SoakRunner for LiveSoakRunner<'_> {
             "POST /api/cash_flow HTTP/1.1\r\nHost: 127.0.0.1:{port_s}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{cf_payload}",
             cf_payload.len()
         );
-        while started.elapsed() < limit {
-            if let Ok(Some(status)) = guard.try_wait() {
-                child_exited_early = Some(status.code().unwrap_or(-1));
-                break;
-            }
-            if hc != 200 {
-                match send_bounded_http_request(cfg.port, h_req.as_bytes()) {
-                    Ok((c, b)) => {
-                        (hc, hb) = (c, b);
-                        last_health_err = None;
-                    }
-                    Err(err) => {
-                        last_health_err = Some(err.to_string());
-                    }
-                }
-            }
-            if hc == 200 && cfc == 0 {
-                match send_bounded_http_request(cfg.port, cf_req.as_bytes()) {
-                    Ok((c, b)) => {
-                        (cfc, cfb) = (c, b);
-                        last_cf_err = None;
-                    }
-                    Err(err) => {
-                        last_cf_err = Some(err.to_string());
-                    }
-                }
-            }
-            // Bounded poll interval inside explicit 15..=20s deadline loop.
-            #[allow(clippy::disallowed_methods)]
-            std::thread::sleep(Duration::from_millis(500));
-        }
+        let poll = run_soak_poll_loop(
+            limit,
+            Duration::from_millis(500),
+            h_req.as_bytes(),
+            cf_req.as_bytes(),
+            || match guard.try_wait() {
+                Ok(Some(status)) => Some(status.code().unwrap_or(-1)),
+                _ => None,
+            },
+            |req| send_bounded_http_request(cfg.port, req),
+        );
         let primary: Result<(Output, String, usize)> = (|| {
             let child_out = guard.finish_and_collect()?;
             let mut db_logs = String::new();
@@ -777,13 +812,13 @@ impl SoakRunner for LiveSoakRunner<'_> {
                 self.run_guaranteed_cleanup(&cfg.session_id)
             })?;
         Ok(SoakCapture {
-            health_status: hc,
-            health_body: hb,
-            health_transport_err: last_health_err,
-            cf_status: cfc,
-            cf_body: cfb,
-            cf_transport_err: last_cf_err,
-            child_exited_early,
+            health_status: poll.health_status,
+            health_body: poll.health_body,
+            health_transport_err: poll.health_transport_err,
+            cf_status: poll.cf_status,
+            cf_body: poll.cf_body,
+            cf_transport_err: poll.cf_transport_err,
+            child_exited_early: poll.child_exited_early,
             proc_logs: format!(
                 "{}\n{}",
                 String::from_utf8_lossy(&child_out.stdout),
@@ -844,7 +879,8 @@ pub fn execute_bounded_runtime_soak_gate(
     Ok(report)
 }
 
-fn maybe_run_runtime_soak_for_diff_with_port(
+/// Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.
+pub fn maybe_run_runtime_soak_for_diff(
     config: &HarnessRuntimeConfig,
     wt_dir: &Path,
     wt_id: &str,
@@ -878,24 +914,6 @@ fn maybe_run_runtime_soak_for_diff_with_port(
     Ok(Some(execute_bounded_runtime_soak_gate(
         config, wt_dir, wt_id, soak_port,
     )?))
-}
-
-/// Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.
-pub fn maybe_run_runtime_soak_for_diff(
-    config: &HarnessRuntimeConfig,
-    wt_dir: &Path,
-    wt_id: &str,
-) -> Result<Option<SoakGateReport>> {
-    if config.repo.is_harness_flow {
-        return Ok(None);
-    }
-    let soak_port_raw = read_env_opt("HARNESS_SOAK_PORT")?;
-    let soak_port = parse_env_port(
-        "HARNESS_SOAK_PORT",
-        soak_port_raw.as_deref(),
-        DEFAULT_SOAK_PORT,
-    )?;
-    maybe_run_runtime_soak_for_diff_with_port(config, wt_dir, wt_id, soak_port)
 }
 
 fn apply_soak_outcome_to_audit_errors(
@@ -956,7 +974,7 @@ pub fn enforce_soak_gate_for_audit(
             );
         }
     };
-    let outcome = maybe_run_runtime_soak_for_diff_with_port(config, wt_dir, wt_id, soak_port);
+    let outcome = maybe_run_runtime_soak_for_diff(config, wt_dir, wt_id, soak_port);
     apply_soak_outcome_to_audit_errors(wt_dir, wt_id, soak_port, outcome, audit_errors)
 }
 
@@ -1177,6 +1195,7 @@ mod tests {
         // 6. L3 bounded SQL builders & psql output parser
         assert!(build_soak_drift_sql(0).is_err());
         assert!(build_soak_drift_sql(301).is_err());
+        assert!(build_soak_drift_sql(300).is_ok());
         let drift_sql = build_soak_drift_sql(25).unwrap();
         assert!(drift_sql.contains("SET LOCAL statement_timeout = '2000ms'"));
         assert!(drift_sql.contains("INTERVAL '25 seconds'"));
@@ -1298,12 +1317,113 @@ mod tests {
         let (ok_val, cleaned_cnt) = finalize_with_guaranteed_cleanup(Ok("ok"), || Ok(7)).unwrap();
         assert_eq!((ok_val, cleaned_cnt), ("ok", 7));
 
-        // Bounded pipe drainer retains up to cap while draining entire stream to EOF
+        // Bounded pipe drainer retains up to cap while draining entire stream to EOF + handles Interrupted/Other
         let big_stream = vec![b'X'; 16_384];
         let mut cursor = std::io::Cursor::new(&big_stream);
         let retained = drain_pipe_bounded(&mut cursor, 4096);
         assert_eq!(retained.len(), 4096);
         assert_eq!(cursor.position() as usize, big_stream.len());
+
+        struct FlakyReader {
+            step: u8,
+        }
+        impl Read for FlakyReader {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                self.step += 1;
+                match self.step {
+                    1 => Err(std::io::Error::new(
+                        std::io::ErrorKind::Interrupted,
+                        "eintr",
+                    )),
+                    2 => {
+                        buf[..4].copy_from_slice(b"ABCD");
+                        Ok(4)
+                    }
+                    3 => {
+                        buf[..3].copy_from_slice(b"EFG");
+                        Ok(3)
+                    }
+                    4 => Err(std::io::Error::other("io fail")),
+                    5 => {
+                        buf[..1].copy_from_slice(b"Z");
+                        Ok(1)
+                    }
+                    _ => Ok(0),
+                }
+            }
+        }
+        let flaky_out = drain_pipe_bounded(FlakyReader { step: 0 }, 10);
+        assert_eq!(flaky_out, b"ABCDEFG");
+
+        // read_env_opt distinguishes present vs absent env vars
+        assert!(read_env_opt("PATH").unwrap().is_some());
+        assert!(
+            read_env_opt("HARNESS_WT58B_DEFINITELY_UNSET_VAR_98765")
+                .unwrap()
+                .is_none()
+        );
+
+        // run_soak_poll_loop covers retry, success, auth failure, and early child exit
+        let mut h_calls = 0usize;
+        let mut cf_calls = 0usize;
+        let poll_ok = run_soak_poll_loop(
+            Duration::from_millis(60),
+            Duration::from_millis(5),
+            b"H",
+            b"CF",
+            || None,
+            |req| {
+                if req == b"H" {
+                    h_calls += 1;
+                    if h_calls == 1 {
+                        anyhow::bail!("conn refused")
+                    }
+                    Ok((200, r#"{"status":"OK"}"#.into()))
+                } else {
+                    cf_calls += 1;
+                    if cf_calls == 1 {
+                        anyhow::bail!("cf retry")
+                    }
+                    Ok((403, "DENIED".into()))
+                }
+            },
+        );
+        assert_eq!(
+            (
+                poll_ok.health_status,
+                poll_ok.cf_status,
+                poll_ok.child_exited_early
+            ),
+            (200, 403, None)
+        );
+        assert!(poll_ok.health_transport_err.is_none() && poll_ok.cf_transport_err.is_none());
+
+        let poll_early = run_soak_poll_loop(
+            Duration::from_millis(200),
+            Duration::from_millis(5),
+            b"H",
+            b"CF",
+            || Some(42),
+            |_| Ok((200, "{}".into())),
+        );
+        assert_eq!(poll_early.child_exited_early, Some(42));
+        assert_eq!(poll_early.health_status, 0);
+
+        let poll_err = run_soak_poll_loop(
+            Duration::from_millis(20),
+            Duration::from_millis(5),
+            b"H",
+            b"CF",
+            || None,
+            |_| anyhow::bail!("down"),
+        );
+        assert_eq!(poll_err.health_status, 0);
+        assert!(
+            poll_err
+                .health_transport_err
+                .as_deref()
+                .is_some_and(|e| e.contains("down"))
+        );
 
         // 8. Fail-closed Vault decryption & audit error adapter
         let tmp = std::env::temp_dir().join(format!(
@@ -1424,10 +1544,96 @@ mod tests {
 
         let mut downstream_cfg = self_cfg;
         downstream_cfg.repo.is_harness_flow = false;
-        let diff_err = maybe_run_runtime_soak_for_diff(&downstream_cfg, &tmp, "WT-58B")
-            .unwrap_err()
-            .to_string();
+        let diff_err =
+            maybe_run_runtime_soak_for_diff(&downstream_cfg, &tmp, "WT-58B", DEFAULT_SOAK_PORT)
+                .unwrap_err()
+                .to_string();
         assert!(diff_err.contains("RUNTIME_SOAK_GIT_DIFF_FAIL"));
+
+        // Downstream enforce_soak_gate_for_audit on non-main git repo records soak_gate=false and blocks
+        let mut ds_errs = Vec::new();
+        let ds_rep = enforce_soak_gate_for_audit(&downstream_cfg, &git_tmp, "WT-58B", &mut ds_errs)
+            .unwrap()
+            .expect("downstream git diff error must return blocked report");
+        assert!(
+            !ds_rep.passed
+                && ds_rep.blocked_code.as_deref() == Some("RUNTIME_SOAK_EXECUTION_ERROR")
+                && ds_errs.len() == 1
+        );
+
+        // Downstream doc-only diff against real main branch returns Ok(None) cleanly
+        assert!(
+            Command::new("git")
+                .current_dir(&git_tmp)
+                .args(["checkout", "-q", "-b", "main"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(git_tmp.join("README.md"), "base\n").unwrap();
+        assert!(
+            Command::new("git")
+                .current_dir(&git_tmp)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "add",
+                    "README.md"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .current_dir(&git_tmp)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "-q",
+                    "-m",
+                    "base"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .current_dir(&git_tmp)
+                .args(["checkout", "-q", "-b", "feat/doc"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::write(git_tmp.join("README.md"), "doc update\n").unwrap();
+        assert!(
+            Command::new("git")
+                .current_dir(&git_tmp)
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "-q",
+                    "-am",
+                    "doc"
+                ])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(
+            maybe_run_runtime_soak_for_diff(&downstream_cfg, &git_tmp, "WT-58B", DEFAULT_SOAK_PORT)
+                .unwrap()
+                .is_none()
+        );
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("⚠️ [TEST_CLEANUP_WARN] {err}");

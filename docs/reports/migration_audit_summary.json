@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 520,
+  "elapsed_ms": 586,
   "rust_files_scanned": 19,
   "public_symbols_indexed": 429,
   "config_files_count": 1,
@@ -1446,8 +1446,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3003,
-      "executable_code_lines": 2764,
+      "total_lines": 3006,
+      "executable_code_lines": 2765,
       "safety_guard_count": 48,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -1538,42 +1538,42 @@
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 1278,
+          "line": 1281,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 1338,
+          "line": 1341,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 1383,
+          "line": 1386,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1593,
+          "line": 1596,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1639,
+          "line": 1642,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1678,
+          "line": 1681,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
           "is_associated_item": false
         }
@@ -2546,12 +2546,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1557,
-      "executable_code_lines": 1417,
-      "safety_guard_count": 66,
+      "total_lines": 1763,
+      "executable_code_lines": 1611,
+      "safety_guard_count": 71,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants",
-      "test_assertion_count": 77,
+      "test_assertion_count": 94,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2694,49 +2694,49 @@
         {
           "kind": "struct",
           "name": "SoakChildGuard",
-          "line": 414,
+          "line": 412,
           "doc_summary": "RAII child process guard guaranteeing concurrent pipe draining, termination, and OS reaping (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "new",
-          "line": 422,
+          "line": 420,
           "doc_summary": "Wraps a spawned child process, spawning bounded pipe drainer threads so OS pipe buffers never deadlock.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "try_wait",
-          "line": 439,
+          "line": 437,
           "doc_summary": "Non-blocking check whether the child has already exited.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "finish_and_collect",
-          "line": 447,
+          "line": 445,
           "doc_summary": "Explicitly terminates the child, joins both pipe drainer threads, and disarms the `Drop` guard.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "execute_bounded_runtime_soak_gate",
-          "line": 800,
+          "line": 835,
           "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target downstream repos.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "maybe_run_runtime_soak_for_diff",
-          "line": 884,
+          "line": 883,
           "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enforce_soak_gate_for_audit",
-          "line": 936,
+          "line": 954,
           "doc_summary": "Thin fail-closed adapter invoked by `lifecycle::run_pre_sign_audit`.",
           "is_associated_item": false
         }
