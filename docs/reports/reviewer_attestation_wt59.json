@@ -1,0 +1,129 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-59",
+  "reviewed_head_sha": "a55f4b2cff013f62daae9b2160c5ee921f9eb8a3",
+  "reviewed_tree_sha": "d2b1cff343f9f5636f81a4dcfce6bf5470f90338",
+  "maker_model": "gemini",
+  "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "22f846ab-d1e0-4477-8580-ce839f5e9f7d",
+  "reviewer_transcript_sha256": "379461506f0a0024fd34cf6df272898e0857cf2a3752dc3d43eda2c203a01aef",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "rust-toolchain.toml:2",
+        ".config/nextest.toml:1",
+        "deny.toml:4",
+        "crates/nautilus-rust-harness/Cargo.toml:8",
+        ".github/workflows/harness_flow_ci.yml:37",
+        ".github/workflows/harness_flow_ci.yml:71",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:43",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1354",
+        "crates/nautilus-rust-harness/src/learning_release.rs:977",
+        "Cargo.lock:387"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:922",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1160",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1390",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1441",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1477"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:977",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1272",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:88",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:993",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1507",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1538"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:743",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1225",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1354",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1409",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1451",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1351",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:34"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:2989",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3073",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2560",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1826",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1868",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2123",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2283"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:38",
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:65",
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:79",
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:84",
+        "task_contract.json:21"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/Cargo.toml",
+    ".config/nextest.toml",
+    "deny.toml",
+    "rust-toolchain.toml",
+    ".github/workflows/harness_flow_ci.yml",
+    "task_contract.json",
+    "Cargo.lock"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:970",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "try_load_verified_mutation_cache uses saturating_add for count totals and does not cross-verify that receipt.kill_rate agrees with (caught + timeout) as f64 / total_viable as f64 when total_viable > 0.",
+      "remediation": "Use checked_add for caught + timeout + missed == total_viable and verify (receipt.kill_rate - ((receipt.caught + receipt.timeout) as f64 / receipt.total_viable as f64)).abs() < 1e-9 when total_viable > 0."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1029",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "derive_scoped_nextest_filter does not reject an empty crate segment (parts[1].is_empty()) in malformed paths like crates//src/foo.rs.",
+      "remediation": "Add parts[1].is_empty() to the early-return guard alongside parts.len() != 4 || parts[0] != \"crates\" || parts[2] != \"src\"."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2283",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e is gated with #[cfg(windows)] due to its .cmd fake-cargo script, so Linux CI skips the E2E cache-hit and scoped-fallback test.",
+      "remediation": "Add a #[cfg(unix)] executable shell-script fake_cargo branch so Linux CI executes the same E2E mutation gate cache and fallback test."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797523552",
+  "harness_hmac_sha256": "b8b8384123a09d6ee7e8d7d26b9cda2491e10538f9193511dc3719a759b002d4"
+}
