@@ -483,17 +483,40 @@ fn evaluate_soak_with_runner(
     })
 }
 
-fn parse_port_or_default(raw: Option<&str>, default_port: u16) -> u16 {
-    raw.and_then(|s| s.trim().parse::<u16>().ok())
-        .filter(|&p| p > 0)
-        .unwrap_or(default_port)
+fn parse_env_port(env_name: &str, raw: Option<&str>, default_port: u16) -> Result<u16> {
+    let Some(raw_val) = raw else {
+        return Ok(default_port);
+    };
+    let trimmed = raw_val.trim();
+    let port = trimmed.parse::<u16>().map_err(|_| {
+        anyhow::anyhow!(
+            "[RUNTIME_SOAK_INVALID_PORT_ENV] Invalid `{env_name}` value `{trimmed}` (expected 1..=65535)."
+        )
+    })?;
+    if port == 0 {
+        anyhow::bail!(
+            "[RUNTIME_SOAK_INVALID_PORT_ENV] Invalid `{env_name}` value `0` (expected 1..=65535)."
+        );
+    }
+    Ok(port)
 }
 
-fn parse_non_empty_or_default(raw: Option<&str>, default_val: &str) -> String {
-    raw.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .unwrap_or_else(|| default_val.to_string())
+fn parse_env_non_empty(env_name: &str, raw: Option<&str>, default_val: &str) -> Result<String> {
+    let Some(raw_val) = raw else {
+        return Ok(default_val.to_string());
+    };
+    let trimmed = raw_val.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("[RUNTIME_SOAK_INVALID_ENV] `{env_name}` must not be empty.");
+    }
+    Ok(trimmed.to_string())
+}
+
+fn epoch_secs_from_time(now: SystemTime) -> Result<u64> {
+    let dur = now.duration_since(UNIX_EPOCH).with_context(
+        || "[RUNTIME_SOAK_SYSTEM_CLOCK_ERROR] System clock is earlier than UNIX_EPOCH",
+    )?;
+    Ok(dur.as_secs())
 }
 
 struct LiveSoakRunner<'a> {
@@ -540,10 +563,7 @@ impl SoakRunner for LiveSoakRunner<'_> {
         if !bin.is_file() {
             anyhow::bail!("[RUNTIME_SOAK_BINARY_MISSING] `{}`", bin.display());
         }
-        let since = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let since = epoch_secs_from_time(SystemTime::now())?;
         let vault_envs = load_soak_vault_envs(&self.vault_root)?;
         let child_envs = build_soak_child_env(cfg, &vault_envs);
         let port_s = cfg.port.to_string();
@@ -636,20 +656,19 @@ pub fn execute_bounded_runtime_soak_gate(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
         .collect::<String>();
-    let live_port = parse_port_or_default(
+    let live_port = parse_env_port(
+        "HARNESS_LIVE_OBSERVABILITY_PORT",
         std::env::var("HARNESS_LIVE_OBSERVABILITY_PORT")
             .ok()
             .as_deref(),
         DEFAULT_LIVE_OBSERVABILITY_PORT,
-    );
-    let timescale_container = parse_non_empty_or_default(
+    )?;
+    let timescale_container = parse_env_non_empty(
+        "HARNESS_TS_CONTAINER",
         std::env::var("HARNESS_TS_CONTAINER").ok().as_deref(),
         DEFAULT_TIMESCALE_CONTAINER,
-    );
-    let epoch = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(1);
+    )?;
+    let epoch = epoch_secs_from_time(SystemTime::now())?;
     let cfg = SoakGateConfig {
         wt_id: wt_id.to_string(),
         session_id: format!("harness_soak_{wt_slug}"),
@@ -704,10 +723,11 @@ pub fn maybe_run_runtime_soak_for_diff(
     if !diff_requires_runtime_soak(&changed) {
         return Ok(None);
     }
-    let soak_port = parse_port_or_default(
+    let soak_port = parse_env_port(
+        "HARNESS_SOAK_PORT",
         std::env::var("HARNESS_SOAK_PORT").ok().as_deref(),
         DEFAULT_SOAK_PORT,
-    );
+    )?;
     Ok(Some(execute_bounded_runtime_soak_gate(
         config, wt_dir, wt_id, soak_port,
     )?))
@@ -719,9 +739,9 @@ fn apply_soak_outcome_to_audit_errors(
     port: u16,
     outcome: Result<Option<SoakGateReport>>,
     audit_errors: &mut Vec<String>,
-) -> Option<SoakGateReport> {
+) -> Result<Option<SoakGateReport>> {
     match outcome {
-        Ok(None) => None,
+        Ok(None) => Ok(None),
         Ok(Some(rep)) => {
             if !rep.passed {
                 let finding = soak_report_to_finding(rep.clone(), port);
@@ -730,16 +750,19 @@ fn apply_soak_outcome_to_audit_errors(
                     finding.rule_id, finding.message, finding.location
                 ));
             }
-            Some(rep)
+            Ok(Some(rep))
         }
         Err(err) => {
             let msg = format!("{err:#}");
-            if let Err(rec_err) = record_gate_history_event(wt_dir, wt_id, "soak_gate", false, &msg)
-            {
-                eprintln!("⚠️ [SOAK_HISTORY_WARN] {rec_err}");
-            }
+            record_gate_history_event(wt_dir, wt_id, "soak_gate", false, &msg).with_context(
+                || {
+                    format!(
+                        "[RUNTIME_SOAK_HISTORY_WRITE_FAIL] Failed recording soak failure for `{wt_id}`"
+                    )
+                },
+            )?;
             audit_errors.push(format!("[RUNTIME_SOAK_EXECUTION_ERROR] {msg}"));
-            None
+            Ok(None)
         }
     }
 }
@@ -754,18 +777,24 @@ pub fn enforce_soak_gate_for_audit(
     if config.repo.is_harness_flow {
         return Ok(None);
     }
-    let soak_port = parse_port_or_default(
+    let soak_port = match parse_env_port(
+        "HARNESS_SOAK_PORT",
         std::env::var("HARNESS_SOAK_PORT").ok().as_deref(),
         DEFAULT_SOAK_PORT,
-    );
+    ) {
+        Ok(port) => port,
+        Err(err) => {
+            return apply_soak_outcome_to_audit_errors(
+                wt_dir,
+                wt_id,
+                DEFAULT_SOAK_PORT,
+                Err(err),
+                audit_errors,
+            );
+        }
+    };
     let outcome = maybe_run_runtime_soak_for_diff(config, wt_dir, wt_id);
-    Ok(apply_soak_outcome_to_audit_errors(
-        wt_dir,
-        wt_id,
-        soak_port,
-        outcome,
-        audit_errors,
-    ))
+    apply_soak_outcome_to_audit_errors(wt_dir, wt_id, soak_port, outcome, audit_errors)
 }
 
 #[cfg(test)]
@@ -985,15 +1014,49 @@ mod tests {
         assert!(parse_soak_count_sql_output("1\n2\n").is_err());
         assert!(parse_soak_count_sql_output("SET\nNaN\n").is_err());
 
-        // 7. Helper parsers & child env safety overrides
-        assert_eq!(parse_port_or_default(Some("19000"), 18089), 19000);
-        assert_eq!(parse_port_or_default(Some("0"), 18089), 18089);
-        assert_eq!(parse_port_or_default(None, 18089), 18089);
+        // 7. Fail-closed env parsers, clock validation & child env safety overrides
         assert_eq!(
-            parse_non_empty_or_default(Some(" custom-ts "), "def"),
+            parse_env_port("HARNESS_SOAK_PORT", Some("19000"), 18089).unwrap(),
+            19000
+        );
+        assert_eq!(
+            parse_env_port("HARNESS_SOAK_PORT", None, 18089).unwrap(),
+            18089
+        );
+        assert!(
+            parse_env_port("HARNESS_SOAK_PORT", Some("0"), 18089)
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_SOAK_INVALID_PORT_ENV")
+        );
+        assert!(
+            parse_env_port("HARNESS_SOAK_PORT", Some("not_a_port"), 18089)
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_SOAK_INVALID_PORT_ENV")
+        );
+        assert_eq!(
+            parse_env_non_empty("HARNESS_TS_CONTAINER", Some(" custom-ts "), "def").unwrap(),
             "custom-ts"
         );
-        assert_eq!(parse_non_empty_or_default(Some("  "), "def"), "def");
+        assert_eq!(
+            parse_env_non_empty("HARNESS_TS_CONTAINER", None, "def").unwrap(),
+            "def"
+        );
+        assert!(
+            parse_env_non_empty("HARNESS_TS_CONTAINER", Some("   "), "def")
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_SOAK_INVALID_ENV")
+        );
+        assert!(epoch_secs_from_time(SystemTime::now()).unwrap() > 0);
+        let pre_epoch = UNIX_EPOCH - Duration::from_secs(1);
+        assert!(
+            epoch_secs_from_time(pre_epoch)
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_SOAK_SYSTEM_CLOCK_ERROR")
+        );
 
         let mut raw_vault = BTreeMap::new();
         raw_vault.insert("NAUTILUS_LIVE_ORDERS_ENABLED".into(), "true".into());
@@ -1077,29 +1140,60 @@ mod tests {
             Some("1")
         );
 
-        // Audit adapter records blocked/error states fail-closed
+        // Audit adapter records blocked/error states fail-closed & propagates history write errors
         let mut errs = Vec::new();
         assert!(
             apply_soak_outcome_to_audit_errors(&tmp, "WT-58B", 18089, Ok(None), &mut errs)
+                .unwrap()
                 .is_none()
         );
         assert!(errs.is_empty());
         let failed = fail_soak("RUNTIME_SOAK_HEALTH_FAIL", "503".into(), 0);
         let res =
-            apply_soak_outcome_to_audit_errors(&tmp, "WT-58B", 18089, Ok(Some(failed)), &mut errs);
+            apply_soak_outcome_to_audit_errors(&tmp, "WT-58B", 18089, Ok(Some(failed)), &mut errs)
+                .unwrap();
         assert!(res.is_some() && errs.len() == 1 && errs[0].contains("RUNTIME_SOAK_HEALTH_FAIL"));
-        let res_err = apply_soak_outcome_to_audit_errors(
+
+        // Non-git directory causes gate-history write error to propagate fail-closed
+        let hist_err = apply_soak_outcome_to_audit_errors(
             &tmp,
             "WT-58B",
             18089,
             Err(anyhow::anyhow!("vault error")),
             &mut errs,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(hist_err.contains("RUNTIME_SOAK_HISTORY_WRITE_FAIL"));
+
+        // Real git repo directory records soak_gate=false in gate_history and appends audit error
+        let git_tmp = tmp.join("git_repo");
+        fs::create_dir_all(&git_tmp).unwrap();
+        assert!(
+            Command::new("git")
+                .current_dir(&git_tmp)
+                .args(["init", "-q"])
+                .status()
+                .unwrap()
+                .success()
         );
+        let res_err = apply_soak_outcome_to_audit_errors(
+            &git_tmp,
+            "WT-58B",
+            18089,
+            Err(anyhow::anyhow!("vault error")),
+            &mut errs,
+        )
+        .unwrap();
         assert!(
             res_err.is_none()
                 && errs.len() == 2
                 && errs[1].contains("RUNTIME_SOAK_EXECUTION_ERROR")
         );
+        let hist_file = git_tmp.join(".git/harness_state/gate_history_wt58b.jsonl");
+        let hist_raw = fs::read_to_string(&hist_file).unwrap();
+        assert!(hist_raw.contains("\"gate_name\":\"soak_gate\""));
+        assert!(hist_raw.contains("\"passed\":false"));
 
         // Self-repo harness-flow skips soak cleanly
         let self_cfg = HarnessRuntimeConfig::from_args(&[
@@ -1120,8 +1214,24 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_soak_child_guard_drop_kills_and_reaps_process() {
+    fn is_pid_alive(pid: u32) -> bool {
+        if cfg!(windows) {
+            let out = Command::new("tasklist")
+                .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+                .output()
+                .expect("tasklist should execute");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            stdout.contains(&format!("\"{pid}\""))
+        } else {
+            Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false)
+        }
+    }
+
+    fn spawn_sleeper_child() -> Child {
         let mut cmd = if cfg!(windows) {
             let mut c = Command::new("ping");
             c.args(["-n", "7", "127.0.0.1"]);
@@ -1131,15 +1241,24 @@ mod tests {
             c.arg("6");
             c
         };
-        let mut child = cmd
-            .stdout(Stdio::piped())
+        cmd.stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .unwrap();
+            .unwrap()
+    }
+
+    #[test]
+    fn test_soak_child_guard_drop_kills_and_reaps_process() {
+        let mut child = spawn_sleeper_child();
+        let pid = child.id();
         let mut stdout = child.stdout.take().unwrap();
         let started = Instant::now();
         {
-            let _guard = SoakChildGuard::new(child);
+            let mut guard = SoakChildGuard::new(child);
+            assert!(
+                guard.try_wait().unwrap().is_none(),
+                "child pid {pid} must still be running before Drop"
+            );
         }
         let mut buf = Vec::new();
         let read_res = stdout.read_to_end(&mut buf);
@@ -1148,6 +1267,21 @@ mod tests {
             started.elapsed() < Duration::from_secs(3),
             "SoakChildGuard::drop must immediately kill & reap child (took {:?})",
             started.elapsed()
+        );
+        assert!(
+            !is_pid_alive(pid),
+            "child pid {pid} must no longer exist in OS process table after Drop"
+        );
+
+        // Also verify explicit finish_and_collect terminates and reaps cleanly
+        let child2 = spawn_sleeper_child();
+        let pid2 = child2.id();
+        let guard2 = SoakChildGuard::new(child2);
+        let out2 = guard2.finish_and_collect().unwrap();
+        assert!(!out2.status.success());
+        assert!(
+            !is_pid_alive(pid2),
+            "child pid {pid2} must no longer exist after finish_and_collect"
         );
     }
 }

@@ -27,6 +27,11 @@
 ## [DEFECTS_AND_FIXES]
 - Avoided grandchild process pipe-retention pitfall on Windows in `test_soak_child_guard_drop_kills_and_reaps_process` by spawning `ping` directly instead of `cmd /c ping`, ensuring deterministic Drop termination verification.
 - Verified live PostgreSQL `:5442` `-t -A -c "SET statement_timeout ...; SELECT ..."` emits `SET\n0`, motivating strict `parse_soak_count_sql_output` command-tag filtering.
+- Resolved all 4 P1 defects raised by independent cross-model C3 Round #1 (`codex / codex-c3`):
+  1. Replaced silent env default fallbacks with fail-closed `parse_env_port` (`[RUNTIME_SOAK_INVALID_PORT_ENV]`) and `parse_env_non_empty` (`[RUNTIME_SOAK_INVALID_ENV]`).
+  2. Replaced `SystemTime` `.unwrap_or(0|1)` with fail-closed `epoch_secs_from_time` (`[RUNTIME_SOAK_SYSTEM_CLOCK_ERROR]`).
+  3. Made `apply_soak_outcome_to_audit_errors` propagate gate-history write errors fail-closed (`[RUNTIME_SOAK_HISTORY_WRITE_FAIL]`) and verified real `gate_history_wt58b.jsonl` persistence in a git temp repo test.
+  4. Added OS-level PID liveness check (`tasklist`/`kill -0`), pre-drop `try_wait().is_none()`, and explicit `finish_and_collect()` verification in `test_soak_child_guard_drop_kills_and_reaps_process`.
 
 ## [LESSON_CANDIDATES]
 - `[HARNESS_OS]` **Direct Child Spawn for RAII Drop Tests on Windows**: Spawning `cmd /c <subcmd>` in a Drop termination test leaves grandchild processes holding inherited stdout pipes even after killing `cmd.exe`. Always spawn the target sleeper executable (`ping -n 7 127.0.0.1` on Windows, `sleep 6` on Unix) directly so `SoakChildGuard::drop` pipe-closure assertions are 100% deterministic.

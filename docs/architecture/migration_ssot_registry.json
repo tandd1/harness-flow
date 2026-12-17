@@ -2532,12 +2532,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1153,
-    "executable_code_lines": 1035,
-    "safety_guard_count": 41,
+    "total_lines": 1287,
+    "executable_code_lines": 1160,
+    "safety_guard_count": 47,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants",
-    "test_assertion_count": 56,
+    "test_assertion_count": 68,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2694,21 +2694,21 @@
       {
         "kind": "fn",
         "name": "execute_bounded_runtime_soak_gate",
-        "line": 628,
+        "line": 648,
         "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target downstream repos.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "maybe_run_runtime_soak_for_diff",
-        "line": 677,
+        "line": 696,
         "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_soak_gate_for_audit",
-        "line": 748,
+        "line": 771,
         "doc_summary": "Thin fail-closed adapter invoked by `lifecycle::run_pre_sign_audit`.",
         "is_associated_item": false
       }
