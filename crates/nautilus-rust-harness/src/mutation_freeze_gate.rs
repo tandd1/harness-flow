@@ -916,21 +916,46 @@ fn collect_sorted_regular_files_under(
     Ok(())
 }
 
-/// Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all 6 `L5_FAIL_CLOSED`
-/// invariants (`SPEC_WT59` R4.1). Returns `None` on any mismatch, corruption, or override.
+/// Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`
+/// invariants (including `wt_id` and sorted `touched_rs` binding) (`SPEC_WT59` R4.1).
+/// Returns `None` on any mismatch, corruption, or override.
 pub fn try_load_verified_mutation_cache(
     cache_path: &Path,
+    expected_wt_id: &str,
+    expected_touched_rs: &[String],
     expected_key_sha256: &str,
     required_threshold: f64,
     no_cache_override: bool,
 ) -> Option<MutationGateCacheReceipt> {
-    if no_cache_override || !required_threshold.is_finite() || expected_key_sha256.trim().is_empty()
+    if no_cache_override
+        || !required_threshold.is_finite()
+        || expected_key_sha256.trim().is_empty()
+        || expected_wt_id.trim().is_empty()
     {
         return None;
     }
     let raw = fs::read_to_string(cache_path).ok()?;
     let receipt: MutationGateCacheReceipt = serde_json::from_str(&raw).ok()?;
     if receipt.schema_version != MUTATION_CACHE_SCHEMA_VERSION {
+        return None;
+    }
+    if receipt.wt_id != expected_wt_id {
+        return None;
+    }
+    let mut norm_expected: Vec<String> = expected_touched_rs
+        .iter()
+        .map(|p| p.trim().replace('\\', "/"))
+        .collect();
+    norm_expected.sort();
+    norm_expected.dedup();
+    let mut norm_receipt: Vec<String> = receipt
+        .touched_rs
+        .iter()
+        .map(|p| p.trim().replace('\\', "/"))
+        .collect();
+    norm_receipt.sort();
+    norm_receipt.dedup();
+    if norm_receipt != norm_expected {
         return None;
     }
     if receipt.cache_key_sha256 != expected_key_sha256 {
@@ -1106,18 +1131,30 @@ fn clear_mutation_cache(cache_path: Option<&Path>) {
     }
 }
 
-fn nextest_list_stdout_has_tests(stdout: &str) -> bool {
-    stdout.lines().any(|line| {
-        if !(line.starts_with(' ') || line.starts_with('\t')) {
-            return false;
+fn nextest_list_json_has_matched_tests(stdout: &str) -> bool {
+    let Ok(root) = serde_json::from_str::<serde_json::Value>(stdout.trim()) else {
+        return false;
+    };
+    let Some(suites) = root.get("rust-suites").and_then(|v| v.as_object()) else {
+        return false;
+    };
+    for suite in suites.values() {
+        let Some(testcases) = suite.get("testcases").and_then(|v| v.as_object()) else {
+            continue;
+        };
+        for tc in testcases.values() {
+            let ignored = tc.get("ignored").and_then(|v| v.as_bool()).unwrap_or(true);
+            let matched = tc
+                .get("filter-match")
+                .and_then(|fm| fm.get("status"))
+                .and_then(|s| s.as_str())
+                .is_some_and(|s| s == "matches");
+            if !ignored && matched {
+                return true;
+            }
         }
-        let trimmed = line.trim();
-        !trimmed.is_empty()
-            && !trimmed.ends_with(':')
-            && trimmed
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == ':')
-    })
+    }
+    false
 }
 
 fn verify_scoped_filter_covers_all_modules(
@@ -1135,7 +1172,16 @@ fn verify_scoped_filter_covers_all_modules(
     }
     for term in terms {
         let Ok(out) = Command::new(nextest_program)
-            .args(["nextest", "list", "--workspace", "--lib", "-E", term])
+            .args([
+                "nextest",
+                "list",
+                "--workspace",
+                "--lib",
+                "--message-format",
+                "json",
+                "-E",
+                term,
+            ])
             .current_dir(repo_root)
             .env_remove("NEXTEST_PROFILE")
             .output()
@@ -1146,7 +1192,7 @@ fn verify_scoped_filter_covers_all_modules(
             return false;
         }
         let stdout = String::from_utf8_lossy(&out.stdout);
-        if !nextest_list_stdout_has_tests(&stdout) {
+        if !nextest_list_json_has_matched_tests(&stdout) {
             return false;
         }
     }
@@ -1314,6 +1360,8 @@ pub fn run_diff_mutation_gate_using_programs(
     if let Some(ref cp) = cache_path
         && let Some(cached) = try_load_verified_mutation_cache(
             cp,
+            wt_id,
+            &touched_rs,
             &cache_key_sha256,
             required_threshold,
             no_cache_override,
@@ -1337,11 +1385,9 @@ pub fn run_diff_mutation_gate_using_programs(
         });
         return Ok(());
     }
-    // Fail-closed hygiene: invalidate any stale/corrupt/mismatched cache file immediately on cache miss
-    // (including before tool availability or job checks) unless explicit no-cache override is set.
-    if !no_cache_override {
-        clear_mutation_cache(cache_path.as_deref());
-    }
+    // Fail-closed hygiene: always invalidate any stale/corrupt/mismatched cache file on cache miss
+    // (including when HARNESS_MUTATION_NO_CACHE is set) before tool availability or job checks.
+    clear_mutation_cache(cache_path.as_deref());
 
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
         findings.push(AuditFinding {
@@ -1917,16 +1963,55 @@ mod tests {
         };
         save_verified_mutation_cache(&cache_file, &valid_receipt)?;
         assert_eq!(
-            try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false),
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false),
             Some(valid_receipt.clone())
         );
 
-        // Fail-closed checks: no_cache, empty key, non-finite threshold, key mismatch, higher threshold
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, true).is_none());
-        assert!(try_load_verified_mutation_cache(&cache_file, "", 0.85, false).is_none());
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, f64::NAN, false).is_none());
-        assert!(try_load_verified_mutation_cache(&cache_file, "deadbeef", 0.85, false).is_none());
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.95, false).is_none());
+        // Fail-closed checks: no_cache, empty key, wrong wt_id, wrong touched_rs, non-finite threshold, key mismatch, higher threshold
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, true)
+                .is_none()
+        );
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-60", &touched, &k1, 0.85, false)
+                .is_none(),
+            "Cross-WT cache replay must fail closed"
+        );
+        assert!(
+            try_load_verified_mutation_cache(
+                &cache_file,
+                "WT-59",
+                &["crates/demo/src/other.rs".to_string()],
+                &k1,
+                0.85,
+                false
+            )
+            .is_none(),
+            "Mismatched touched_rs cache receipt must fail closed"
+        );
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, "", 0.85, false)
+                .is_none()
+        );
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, f64::NAN, false)
+                .is_none()
+        );
+        assert!(
+            try_load_verified_mutation_cache(
+                &cache_file,
+                "WT-59",
+                &touched,
+                "deadbeef",
+                0.85,
+                false
+            )
+            .is_none()
+        );
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.95, false)
+                .is_none()
+        );
 
         // Reject schema mismatch, passed=false, baseline_ok=false, safety_missed, low kill_rate, NaN, corrupt JSON, unknown field
         let mut bad_cases: Vec<MutationGateCacheReceipt> = Vec::new();
@@ -1952,25 +2037,33 @@ mod tests {
         for bad in bad_cases {
             save_verified_mutation_cache(&cache_file, &bad)?;
             assert!(
-                try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none(),
+                try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                    .is_none(),
                 "Expected bad cache receipt to fail closed: {bad:?}"
             );
         }
 
         // Corrupt JSON & deny_unknown_fields
         fs::write(&cache_file, "{not-valid-json")?;
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_none()
+        );
         let mut val = serde_json::to_value(&valid_receipt)?;
         val["unexpected_extra_field"] = serde_json::json!(true);
         fs::write(&cache_file, serde_json::to_string(&val)?)?;
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_none()
+        );
 
         // Exact boundary kill_rate == required_threshold (0.85) must still PASS
         let mut r_exact = valid_receipt.clone();
         r_exact.kill_rate = CORE_CRATE_MUTATION_THRESHOLD;
         save_verified_mutation_cache(&cache_file, &r_exact)?;
         assert!(
-            try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_some(),
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_some(),
             "Exact threshold kill_rate == 0.85 must pass cache validation"
         );
 
@@ -1978,13 +2071,19 @@ mod tests {
         let mut r_bad_counts = valid_receipt.clone();
         r_bad_counts.total_viable = 11;
         save_verified_mutation_cache(&cache_file, &r_bad_counts)?;
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_none()
+        );
 
         let mut r_internal_high = valid_receipt.clone();
         r_internal_high.required_threshold = 0.95;
         r_internal_high.kill_rate = 0.90;
         save_verified_mutation_cache(&cache_file, &r_internal_high)?;
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_none()
+        );
 
         let mut r_zero_bad = valid_receipt.clone();
         r_zero_bad.total_viable = 0;
@@ -1993,7 +2092,8 @@ mod tests {
         r_zero_bad.kill_rate = 0.0;
         save_verified_mutation_cache(&cache_file, &r_zero_bad)?;
         assert!(
-            try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none(),
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_none(),
             "Zero-viable cache receipt with kill_rate != 1.0 must fail closed"
         );
 
@@ -2004,7 +2104,10 @@ mod tests {
         r_zero.missed = 0;
         r_zero.kill_rate = 1.0;
         save_verified_mutation_cache(&cache_file, &r_zero)?;
-        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_some());
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, "WT-59", &touched, &k1, 0.85, false)
+                .is_some()
+        );
 
         // clear_mutation_cache removes file cleanly
         clear_mutation_cache(Some(&cache_file));
@@ -2102,16 +2205,19 @@ mod tests {
             &["--".to_string(), "--lib".to_string()]
         );
 
-        // 4. Pure helpers: nextest_list_stdout_has_tests, parse_env_truthy, required_threshold, is_mutation_eval_passing
-        assert!(!nextest_list_stdout_has_tests(""));
-        assert!(!nextest_list_stdout_has_tests("   \n\n"));
-        assert!(!nextest_list_stdout_has_tests("nautilus-rust-harness:\n"));
-        assert!(!nextest_list_stdout_has_tests("warning: unused variable\n"));
-        assert!(!nextest_list_stdout_has_tests(
-            "    warning: zero tests matched\n"
+        // 4. Pure helpers: nextest_list_json_has_matched_tests, parse_env_truthy, required_threshold, is_mutation_eval_passing
+        assert!(!nextest_list_json_has_matched_tests(""));
+        assert!(!nextest_list_json_has_matched_tests(
+            "warning: unused variable\n"
         ));
-        assert!(nextest_list_stdout_has_tests(
-            "nautilus-rust-harness:\n    c3_evaluator::tests::test_wt59\n"
+        assert!(!nextest_list_json_has_matched_tests(
+            r#"{"rust-suites":{"s":{"testcases":{"a::t1":{"ignored":false,"filter-match":{"status":"mismatch"}}}}}}"#
+        ));
+        assert!(!nextest_list_json_has_matched_tests(
+            r#"{"rust-suites":{"s":{"testcases":{"a::t1":{"ignored":true,"filter-match":{"status":"matches"}}}}}}"#
+        ));
+        assert!(nextest_list_json_has_matched_tests(
+            r#"{"rust-suites":{"s":{"testcases":{"a::t1":{"ignored":false,"filter-match":{"status":"matches"}}}}}}"#
         ));
         assert!(parse_env_truthy(Some("1")));
         assert!(parse_env_truthy(Some("TRUE")));
@@ -2219,7 +2325,7 @@ mod tests {
              echo %*>>\"{}\"\r\n\
              if \"%1\"==\"nextest\" (\r\n\
                if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
-               if \"%2\"==\"list\" (echo demo:& echo     alpha::tests::t1& exit /b 0)\r\n\
+               if \"%2\"==\"list\" (echo {{\"rust-suites\":{{\"demo\":{{\"testcases\":{{\"alpha::tests::t1\":{{\"ignored\":false,\"filter-match\":{{\"status\":\"matches\"}}}}}}}}}}}}& exit /b 0)\r\n\
              )\r\n\
              if \"%1\"==\"mutants\" (\r\n\
                if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
