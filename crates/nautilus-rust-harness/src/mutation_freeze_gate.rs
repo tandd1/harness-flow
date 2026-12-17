@@ -1213,6 +1213,9 @@ fn verify_scoped_filter_covers_all_modules(
             ])
             .current_dir(repo_root)
             .env_remove("NEXTEST_PROFILE")
+            .env_remove("HARNESS_MUTATION_NO_CACHE")
+            .env_remove("HARNESS_MUTATION_FULL_SUITE")
+            .env_remove("HARNESS_MUTANTS_JOBS")
             .output()
         else {
             return false;
@@ -1273,15 +1276,17 @@ fn execute_cargo_mutants_once(
         jobs,
         scoped_filter,
     );
-    let _target_cleanup_guard = isolated_target_dir
-        .is_absolute()
+    let _target_cleanup_guard = (isolated_target_dir != Path::new("target"))
         .then(|| IsolatedTargetCleanupGuard(isolated_target_dir.clone()));
 
     let mut cmd = Command::new(mutants_program);
     cmd.args(&mutants_args)
         .current_dir(repo_root)
         .env("CARGO_TARGET_DIR", &isolated_target_dir)
-        .env_remove("NEXTEST_PROFILE");
+        .env_remove("NEXTEST_PROFILE")
+        .env_remove("HARNESS_MUTATION_NO_CACHE")
+        .env_remove("HARNESS_MUTATION_FULL_SUITE")
+        .env_remove("HARNESS_MUTANTS_JOBS");
 
     let output = cmd.output().with_context(|| {
         format!(
