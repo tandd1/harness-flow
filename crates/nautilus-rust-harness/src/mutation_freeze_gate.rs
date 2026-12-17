@@ -918,10 +918,23 @@ pub fn try_load_verified_mutation_cache(
     if !receipt.kill_rate.is_finite() || !receipt.required_threshold.is_finite() {
         return None;
     }
+    if receipt
+        .caught
+        .saturating_add(receipt.timeout)
+        .saturating_add(receipt.missed)
+        != receipt.total_viable
+    {
+        return None;
+    }
     if receipt.required_threshold + 1e-12 < required_threshold {
         return None;
     }
-    if receipt.total_viable > 0 && receipt.kill_rate < required_threshold {
+    let effective_threshold = required_threshold.max(receipt.required_threshold);
+    if receipt.total_viable == 0 {
+        if (receipt.kill_rate - 1.0).abs() >= 1e-9 {
+            return None;
+        }
+    } else if receipt.kill_rate < effective_threshold {
         return None;
     }
     Some(receipt)
@@ -1110,9 +1123,25 @@ fn verify_scoped_filter_covers_all_modules(
 }
 
 fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
-    eval.safety_branch_missed.is_empty()
-        && eval.kill_rate.is_finite()
-        && (eval.total_viable == 0 || eval.kill_rate >= eval.required_threshold)
+    if !eval.safety_branch_missed.is_empty()
+        || !eval.kill_rate.is_finite()
+        || !eval.required_threshold.is_finite()
+    {
+        return false;
+    }
+    if eval
+        .caught
+        .saturating_add(eval.timeout)
+        .saturating_add(eval.missed)
+        != eval.total_viable
+    {
+        return false;
+    }
+    if eval.total_viable == 0 {
+        (eval.kill_rate - 1.0).abs() < 1e-9
+    } else {
+        eval.kill_rate >= eval.required_threshold
+    }
 }
 
 fn execute_cargo_mutants_once(
@@ -1276,6 +1305,11 @@ pub fn run_diff_mutation_gate_using_programs(
         });
         return Ok(());
     }
+    // Fail-closed hygiene: invalidate any stale/corrupt/mismatched cache file immediately on cache miss
+    // (including before tool availability or job checks) unless explicit no-cache override is set.
+    if !no_cache_override {
+        clear_mutation_cache(cache_path.as_deref());
+    }
 
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
         findings.push(AuditFinding {
@@ -1318,7 +1352,12 @@ pub fn run_diff_mutation_gate_using_programs(
     fs::write(&patch_path, &diff_patch)?;
     let out_dir = harness_dir.join("mutants_out");
 
-    let manifest_raw = fs::read_to_string(&manifest_path).unwrap_or_default();
+    let manifest_raw = fs::read_to_string(&manifest_path).with_context(|| {
+        format!(
+            "Failed reading Cargo manifest `{}`",
+            manifest_path.display()
+        )
+    })?;
     let has_nextest_profile = manifest_raw.contains("[profile.nextest]");
     let full_override =
         parse_env_truthy(std::env::var("HARNESS_MUTATION_FULL_SUITE").ok().as_deref());
@@ -1886,7 +1925,30 @@ mod tests {
             "Exact threshold kill_rate == 0.85 must pass cache validation"
         );
 
-        // Zero-viable passing receipt still passes
+        // Reject inconsistent receipt counts, internal required_threshold > kill_rate, and zero-viable with kill_rate != 1.0
+        let mut r_bad_counts = valid_receipt.clone();
+        r_bad_counts.total_viable = 11;
+        save_verified_mutation_cache(&cache_file, &r_bad_counts)?;
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+
+        let mut r_internal_high = valid_receipt.clone();
+        r_internal_high.required_threshold = 0.95;
+        r_internal_high.kill_rate = 0.90;
+        save_verified_mutation_cache(&cache_file, &r_internal_high)?;
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+
+        let mut r_zero_bad = valid_receipt.clone();
+        r_zero_bad.total_viable = 0;
+        r_zero_bad.caught = 0;
+        r_zero_bad.missed = 0;
+        r_zero_bad.kill_rate = 0.0;
+        save_verified_mutation_cache(&cache_file, &r_zero_bad)?;
+        assert!(
+            try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none(),
+            "Zero-viable cache receipt with kill_rate != 1.0 must fail closed"
+        );
+
+        // Zero-viable passing receipt (exact kill_rate == 1.0 and 0 counts) passes
         let mut r_zero = valid_receipt.clone();
         r_zero.total_viable = 0;
         r_zero.caught = 0;
@@ -2032,10 +2094,18 @@ mod tests {
         let mut eval_exact = eval_ok.clone();
         eval_exact.kill_rate = 0.85;
         assert!(is_mutation_eval_passing(&eval_exact));
-        let mut eval_zero = eval_ok.clone();
-        eval_zero.total_viable = 0;
-        eval_zero.kill_rate = 0.0;
-        assert!(is_mutation_eval_passing(&eval_zero));
+        let mut eval_zero_valid = eval_ok.clone();
+        eval_zero_valid.total_viable = 0;
+        eval_zero_valid.caught = 0;
+        eval_zero_valid.missed = 0;
+        eval_zero_valid.kill_rate = 1.0;
+        assert!(is_mutation_eval_passing(&eval_zero_valid));
+        let mut eval_zero_bad_rate = eval_zero_valid.clone();
+        eval_zero_bad_rate.kill_rate = 0.0;
+        assert!(!is_mutation_eval_passing(&eval_zero_bad_rate));
+        let mut eval_bad_counts = eval_ok.clone();
+        eval_bad_counts.total_viable = 99;
+        assert!(!is_mutation_eval_passing(&eval_bad_counts));
         let mut eval_low = eval_ok.clone();
         eval_low.kill_rate = 0.80;
         assert!(!is_mutation_eval_passing(&eval_low));

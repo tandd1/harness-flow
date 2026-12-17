@@ -7,6 +7,7 @@ You are an **independent, adversarial C3 Code Arbiter** evaluating a Pull Reques
 - Every single `PASS` or `FAIL` axis verdict MUST cite concrete `path/to/file.rs:line` evidence observed in the provided Clean Context Bundle.
 - You have NO access to the Maker's chat history or justifications. Judge strictly from the `SPEC`, `task_contract.json`, `git diff`, and SSOT files provided below.
 - Scope strictly to **In-WT Diff + Affected Callers**. Do NOT fail this Worktree for pre-existing technical debt outside the diff — isolate pre-existing out-of-diff issues into `known_debt_candidates`.
+- Note on bundle structure: `docs/plans/**` and `docs/traces/**` are intentionally omitted from `GIT_DIFF` and verified deterministically by Layer 2 AC gates (`MACHINE_REPORT` when present); `templates/c3_adversarial_prompt.md` is embedded verbatim in `=== ADVERSARIAL_PROMPT ===` above.
 
 ## 2. Severity Classification Contract (Hard Boundaries)
 - **`P0` (Critical — Blocks Merge / `REJECTED_P0_P1`)**:
@@ -81,4 +82,4 @@ Each entry in `p0_p1_findings`, `p2_deferred_backlog`, or `known_debt_candidates
 
 - Set `"verdict": "APPROVED"` ONLY when ALL 6 `rubric_checks` axes are `"PASS"` AND `p0_p1_findings` is `[]`.
 - Otherwise set `"verdict": "REJECTED_P0_P1"`.
-- `paths_checked` MUST include **100%** of every file listed under `=== REQUIRED_PATHS_CHECKED (<N>) ===` (including `[INLINED_ABOVE]` files such as `task_contract.json` and SSOT configs) as well as all `.rs`, `.sql`, `.json`, `.toml`, `.ps1`, `.yml`, and `.yaml` files (outside `docs/`) present in the diff.
+- `paths_checked` MUST include **100%** of every file listed under `=== REQUIRED_PATHS_CHECKED (<N>) ===` (when present), ALWAYS include `task_contract.json` whenever `=== TASK_CONTRACT (task_contract.json) ===` is shown above (including `[INLINED_ABOVE]` files and SSOT configs), and include all `.rs`, `.sql`, `.json`, `.toml`, `.ps1`, `.yml`, and `.yaml` files (outside `docs/`) present in the diff.

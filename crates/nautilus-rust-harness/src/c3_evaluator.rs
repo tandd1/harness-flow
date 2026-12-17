@@ -1244,10 +1244,8 @@ pub fn build_clean_c3_context_bundle(
     ));
 
     // 1. SPEC + task_contract.json (sized to preserve full EARS + Acceptance Criteria without duplicating in GIT_DIFF)
+    // Note: Do NOT pre-omit `templates/c3_adversarial_prompt.md` so edits to the prompt template itself remain visible in `GIT_DIFF`.
     let mut already_inlined_rel: BTreeSet<String> = BTreeSet::new();
-    already_inlined_rel
-        .insert("crates/nautilus-rust-harness/templates/c3_adversarial_prompt.md".to_string());
-    already_inlined_rel.insert("harness/templates/c3_adversarial_prompt.md".to_string());
     if let Some(spec_path) = find_spec_file_for_wt(wt_dir, wt_id)
         && let Ok(spec_text) = fs::read_to_string(&spec_path)
     {
