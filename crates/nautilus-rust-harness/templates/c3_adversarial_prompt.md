@@ -81,4 +81,4 @@ Each entry in `p0_p1_findings`, `p2_deferred_backlog`, or `known_debt_candidates
 
 - Set `"verdict": "APPROVED"` ONLY when ALL 6 `rubric_checks` axes are `"PASS"` AND `p0_p1_findings` is `[]`.
 - Otherwise set `"verdict": "REJECTED_P0_P1"`.
-- `paths_checked` MUST include **100%** of `.rs`, `.sql`, `.json`, `.toml`, `.ps1`, `.yml`, and `.yaml` files (outside `docs/`) present in the diff.
+- `paths_checked` MUST include **100%** of every file listed under `=== REQUIRED_PATHS_CHECKED (<N>) ===` (including `[INLINED_ABOVE]` files such as `task_contract.json` and SSOT configs) as well as all `.rs`, `.sql`, `.json`, `.toml`, `.ps1`, `.yml`, and `.yaml` files (outside `docs/`) present in the diff.

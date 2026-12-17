@@ -29,8 +29,8 @@ pub const REQUIRED_FILE_TAGS: [&str; 8] = [
     "@q4_test",
 ];
 
-/// Allowed top-level directories at the root of `nautilus-rust-v2`.
-pub const ALLOWED_ROOT_DIRS: [&str; 17] = [
+/// Allowed top-level directories at the root of governed repositories.
+pub const ALLOWED_ROOT_DIRS: [&str; 18] = [
     "crates",
     "configs",
     "sql",
@@ -40,6 +40,7 @@ pub const ALLOWED_ROOT_DIRS: [&str; 17] = [
     ".github",
     ".githooks",
     ".cargo",
+    ".config",
     ".codegraph",
     ".cloud-harness",
     ".agents",
@@ -3066,5 +3067,14 @@ mod tests {
             eprintln!("[WARN] temp cleanup skipped: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt59_allowed_root_dirs_includes_dot_config() {
+        assert!(
+            ALLOWED_ROOT_DIRS.contains(&".config"),
+            "ALLOWED_ROOT_DIRS must allow `.config` for `.config/nextest.toml` SSOT parity"
+        );
+        assert_eq!(ALLOWED_ROOT_DIRS.len(), 18);
     }
 }

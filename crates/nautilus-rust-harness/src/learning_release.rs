@@ -974,6 +974,7 @@ pub fn is_release_metadata_only_path(raw_path: &str) -> bool {
             | "docs/reports/worktree_harness_state.json"
             | "docs/reports/harness_learning_scorecard.json"
             | "docs/reports/learning_loop_scorecard.json"
+            | "docs/reports/defect_and_bug_registry.json"
             | ".agents/harness_runtime_lock.json"
             | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
             | "docs/traces/HARNESS_OS_LESSONS_LEDGER.md"
@@ -2553,5 +2554,40 @@ mod tests {
             "**`L-010`** `[ALL]` ordinary lesson",
             false
         ));
+    }
+
+    #[test]
+    fn test_wt59_release_metadata_allowlist_defect_registry_and_fail_closed_contract() {
+        // Allowed auto-generated defect registry receipt (`SPEC_WT59` R3.1)
+        assert!(is_release_metadata_only_path(
+            "docs/reports/defect_and_bug_registry.json"
+        ));
+        assert!(is_release_metadata_only_path(
+            "./docs/reports/defect_and_bug_registry.json"
+        ));
+        assert!(is_release_metadata_only_path(
+            "docs\\reports\\defect_and_bug_registry.json"
+        ));
+
+        // Fail-closed: `task_contract.json` and every code/SQL/config/CI/unlisted JSON MUST remain blocked (`R3.2`)
+        for blocked in [
+            "task_contract.json",
+            "./task_contract.json",
+            "crates/nautilus-rust-harness/src/main.rs",
+            "sql/07_harness_closed_loop_learning.sql",
+            "rust-toolchain.toml",
+            ".config/nextest.toml",
+            "deny.toml",
+            ".agents/hooks/pre_tool_guard.ps1",
+            ".agents/rules/00_constitution.md",
+            ".github/workflows/harness_flow_ci.yml",
+            "configs/gates/harness_invariants.json",
+            "docs/reports/unlisted_custom_receipt.json",
+        ] {
+            assert!(
+                !is_release_metadata_only_path(blocked),
+                "Path `{blocked}` must NEVER bypass Pre-Release Gate 3"
+            );
+        }
     }
 }

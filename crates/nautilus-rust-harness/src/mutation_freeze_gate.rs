@@ -21,6 +21,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Official `nautilus_engineering` pinned `cargo-nextest` version (`tools.toml` SSOT).
 pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.150";
+/// Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT59` R4.1).
+pub const MUTATION_CACHE_SCHEMA_VERSION: &str = "1.0.0";
 /// Minimum mutation kill rate required for core trading / risk / harness crates (`Q2 = A`).
 pub const CORE_CRATE_MUTATION_THRESHOLD: f64 = 0.85;
 /// Minimum mutation kill rate required for standard crates (`Q2 = A`).
@@ -76,6 +78,42 @@ pub struct MutationOutcomeEvaluation {
     pub missed_details: Vec<String>,
     /// Subset of missed mutants located on safety/fail-closed branches (`L5_FAIL_CLOSED`).
     pub safety_branch_missed: Vec<String>,
+}
+
+/// Fail-closed SHA-256 digest cache receipt persisted inside `<git-dir>/harness_state/` (`SPEC_WT59` R4.1).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MutationGateCacheReceipt {
+    /// Receipt schema version; must match [`MUTATION_CACHE_SCHEMA_VERSION`].
+    pub schema_version: String,
+    /// Worktree identifier (e.g. `WT-59`).
+    pub wt_id: String,
+    /// Deterministic SHA-256 digest over workspace crates, Cargo/toolchain/nextest configs, and diff patch.
+    pub cache_key_sha256: String,
+    /// Sorted repository-relative `.rs` paths evaluated in this mutation gate run.
+    pub touched_rs: Vec<String>,
+    /// True only when baseline test execution succeeded cleanly.
+    pub baseline_ok: bool,
+    /// True only when all mutation thresholds and safety-branch invariants passed.
+    pub passed: bool,
+    /// Total viable mutants evaluated (`caught + timeout + missed`).
+    pub total_viable: usize,
+    /// Mutants caught directly by failing tests.
+    pub caught: usize,
+    /// Mutants that timed out (counted as caught).
+    pub timeout: usize,
+    /// Mutants that survived the test suite.
+    pub missed: usize,
+    /// Mutants that failed to compile.
+    pub unviable: usize,
+    /// Finite kill rate in `[0.0, 1.0]`.
+    pub kill_rate: f64,
+    /// Required kill-rate threshold (`0.85` core / `0.75` standard).
+    pub required_threshold: f64,
+    /// Missed safety-branch mutants (MUST be empty for any cache hit).
+    pub safety_branch_missed: Vec<String>,
+    /// UTC timestamp when the passing receipt was recorded.
+    pub recorded_at: String,
 }
 
 /// Computes the lowercase hexadecimal SHA-256 digest of an on-disk file.
@@ -695,12 +733,16 @@ pub fn run_diff_mutation_gate(
     run_diff_mutation_gate_using_programs(repo_root, wt_id, "cargo", "cargo", findings)
 }
 
-/// Builds deterministic `cargo mutants` CLI arguments (`-- --lib`) and an isolated per-invocation `CARGO_TARGET_DIR` (`SPEC_WT58` R3).
+/// Builds deterministic `cargo mutants` CLI arguments (`--jobs <N>`, `-- --lib`, optional `-E <filter>`)
+/// and an isolated per-invocation `CARGO_TARGET_DIR` (`SPEC_WT59` R4.4, `RC-0A`).
 pub fn build_cargo_mutants_invocation(
     patch_path: &Path,
     out_dir: &Path,
     has_nextest_profile: bool,
+    jobs: usize,
+    scoped_filter: Option<&str>,
 ) -> (Vec<String>, PathBuf) {
+    let bounded_jobs = jobs.clamp(1, 8);
     let mut args = vec![
         "mutants".to_string(),
         "--in-diff".to_string(),
@@ -712,6 +754,8 @@ pub fn build_cargo_mutants_invocation(
         "nextest".to_string(),
         "--timeout".to_string(),
         "60".to_string(),
+        "--jobs".to_string(),
+        bounded_jobs.to_string(),
         "--output".to_string(),
         out_dir
             .to_str()
@@ -724,7 +768,423 @@ pub fn build_cargo_mutants_invocation(
     }
     args.push("--".to_string());
     args.push("--lib".to_string());
+    if let Some(expr) = scoped_filter.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push("-E".to_string());
+        args.push(expr.to_string());
+    }
     (args, out_dir.join("target"))
+}
+
+/// Computes a deterministic SHA-256 cache digest over mutation thresholds, sorted `touched_rs`,
+/// `diff_patch`, root build/toolchain/nextest manifests, `.cargo/*`, and all files under `crates/`
+/// (skipping `target/` directories) (`SPEC_WT59` R4.1).
+pub fn compute_mutation_cache_key_sha256(
+    repo_root: &Path,
+    touched_rs: &[String],
+    diff_patch: &str,
+) -> Result<String> {
+    let mut hasher = Sha256::new();
+    hasher.update(b"MUTATION_CACHE_KEY_V1\0");
+    hasher.update(MUTATION_CACHE_SCHEMA_VERSION.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(CORE_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes());
+    hasher.update(STANDARD_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes());
+
+    let mut sorted_touched: Vec<String> = touched_rs
+        .iter()
+        .map(|p| p.trim().replace('\\', "/"))
+        .collect();
+    sorted_touched.sort();
+    sorted_touched.dedup();
+    hasher.update((sorted_touched.len() as u64).to_le_bytes());
+    for rel in &sorted_touched {
+        hasher.update((rel.len() as u64).to_le_bytes());
+        hasher.update(rel.as_bytes());
+    }
+
+    hasher.update((diff_patch.len() as u64).to_le_bytes());
+    hasher.update(diff_patch.as_bytes());
+
+    for root_rel in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        ".config/nextest.toml",
+    ] {
+        hasher.update((root_rel.len() as u64).to_le_bytes());
+        hasher.update(root_rel.as_bytes());
+        let abs = repo_root.join(root_rel);
+        if abs.is_file() {
+            let bytes = fs::read(&abs).with_context(|| {
+                format!(
+                    "Failed reading `{}` for mutation cache digest",
+                    abs.display()
+                )
+            })?;
+            hasher.update(b"PRESENT\0");
+            hasher.update((bytes.len() as u64).to_le_bytes());
+            hasher.update(&bytes);
+        } else {
+            hasher.update(b"ABSENT\0");
+        }
+    }
+
+    let mut walked_files = BTreeSet::new();
+    let cargo_dir = repo_root.join(".cargo");
+    if cargo_dir.is_dir() {
+        collect_sorted_regular_files_under(repo_root, &cargo_dir, false, &mut walked_files)?;
+    }
+    let crates_dir = repo_root.join("crates");
+    if crates_dir.is_dir() {
+        collect_sorted_regular_files_under(repo_root, &crates_dir, true, &mut walked_files)?;
+    }
+    hasher.update((walked_files.len() as u64).to_le_bytes());
+    for rel in &walked_files {
+        let bytes = fs::read(repo_root.join(rel))
+            .with_context(|| format!("Failed reading `{rel}` for mutation cache digest"))?;
+        hasher.update((rel.len() as u64).to_le_bytes());
+        hasher.update(rel.as_bytes());
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn collect_sorted_regular_files_under(
+    repo_root: &Path,
+    dir: &Path,
+    skip_target: bool,
+    out: &mut BTreeSet<String>,
+) -> Result<()> {
+    for entry in fs::read_dir(dir).with_context(|| {
+        format!(
+            "Failed listing `{}` for mutation cache digest",
+            dir.display()
+        )
+    })? {
+        let entry = entry?;
+        let path = entry.path();
+        let file_type = entry.file_type()?;
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            if skip_target
+                && path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n == "target")
+            {
+                continue;
+            }
+            collect_sorted_regular_files_under(repo_root, &path, skip_target, out)?;
+        } else if file_type.is_file() {
+            let rel = path
+                .strip_prefix(repo_root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.insert(rel);
+        }
+    }
+    Ok(())
+}
+
+/// Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all 6 `L5_FAIL_CLOSED`
+/// invariants (`SPEC_WT59` R4.1). Returns `None` on any mismatch, corruption, or override.
+pub fn try_load_verified_mutation_cache(
+    cache_path: &Path,
+    expected_key_sha256: &str,
+    required_threshold: f64,
+    no_cache_override: bool,
+) -> Option<MutationGateCacheReceipt> {
+    if no_cache_override || !required_threshold.is_finite() || expected_key_sha256.trim().is_empty()
+    {
+        return None;
+    }
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let receipt: MutationGateCacheReceipt = serde_json::from_str(&raw).ok()?;
+    if receipt.schema_version != MUTATION_CACHE_SCHEMA_VERSION {
+        return None;
+    }
+    if receipt.cache_key_sha256 != expected_key_sha256 {
+        return None;
+    }
+    if !receipt.baseline_ok || !receipt.passed || !receipt.safety_branch_missed.is_empty() {
+        return None;
+    }
+    if !receipt.kill_rate.is_finite() || !receipt.required_threshold.is_finite() {
+        return None;
+    }
+    if receipt.required_threshold + 1e-12 < required_threshold {
+        return None;
+    }
+    if receipt.total_viable > 0 && receipt.kill_rate < required_threshold {
+        return None;
+    }
+    Some(receipt)
+}
+
+/// Resolves bounded `cargo mutants --jobs <N>` worker concurrency (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`).
+pub fn resolve_mutants_jobs(env_override: Option<&str>, cpu_count: usize) -> Result<usize> {
+    if let Some(raw) = env_override.map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed = raw.parse::<usize>().map_err(|_| {
+            anyhow::anyhow!(
+                "[MUTATION_INVALID_JOBS] `HARNESS_MUTANTS_JOBS` must be an integer in 1..=8, got `{raw}`."
+            )
+        })?;
+        if !(1..=8).contains(&parsed) {
+            anyhow::bail!(
+                "[MUTATION_INVALID_JOBS] `HARNESS_MUTANTS_JOBS` must be in 1..=8, got `{parsed}`."
+            );
+        }
+        return Ok(parsed);
+    }
+    if cpu_count >= 4 {
+        Ok((cpu_count / 2).clamp(2, 4))
+    } else {
+        Ok(1)
+    }
+}
+
+/// Derives a mathematically monotonic leaf-module nextest filterset (`test(<stem>::) | ...`)
+/// strictly for exact 4-segment `crates/<pkg>/src/<stem>.rs` modules (`SPEC_WT59` R4.3).
+/// Returns `None` (full `-- --lib` suite) on override, empty input, nested paths, or core root files.
+pub fn derive_scoped_nextest_filter(
+    touched_rs: &[String],
+    full_suite_override: bool,
+) -> Option<String> {
+    if full_suite_override || touched_rs.is_empty() {
+        return None;
+    }
+    let mut stems = BTreeSet::new();
+    for raw in touched_rs {
+        let norm = raw.trim().replace('\\', "/");
+        let rel = norm.trim_start_matches("./");
+        let parts: Vec<&str> = rel.split('/').collect();
+        if parts.len() != 4 || parts[0] != "crates" || parts[2] != "src" {
+            return None;
+        }
+        let stem = parts[3].strip_suffix(".rs")?;
+        if stem.is_empty()
+            || matches!(stem, "lib" | "main" | "mod" | "domain" | "config")
+            || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return None;
+        }
+        stems.insert(stem.to_string());
+    }
+    if stems.is_empty() {
+        return None;
+    }
+    Some(
+        stems
+            .into_iter()
+            .map(|s| format!("test({s}::)"))
+            .collect::<Vec<_>>()
+            .join(" | "),
+    )
+}
+
+fn parse_env_truthy(val: Option<&str>) -> bool {
+    val.map(|v| {
+        let t = v.trim();
+        t == "1" || t.eq_ignore_ascii_case("true")
+    })
+    .unwrap_or(false)
+}
+
+fn required_threshold_for_touched_rs(touched_rs: &[String]) -> f64 {
+    let is_core = touched_rs.iter().any(|p| {
+        let norm = p.replace('\\', "/");
+        CORE_MUTATION_CRATES.iter().any(|c| norm.contains(c))
+    });
+    if is_core {
+        CORE_CRATE_MUTATION_THRESHOLD
+    } else {
+        STANDARD_CRATE_MUTATION_THRESHOLD
+    }
+}
+
+fn resolve_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["rev-parse", "--git-dir"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if raw.is_empty() {
+        return None;
+    }
+    let git_dir_path = PathBuf::from(&raw);
+    let abs_git_dir = if git_dir_path.is_absolute() {
+        git_dir_path
+    } else {
+        repo_root.join(git_dir_path)
+    };
+    let wt_slug: String = wt_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let safe_slug = if wt_slug.is_empty() {
+        "wt".to_string()
+    } else {
+        wt_slug
+    };
+    Some(
+        abs_git_dir
+            .join("harness_state")
+            .join(format!("mutation_cache_{safe_slug}.json")),
+    )
+}
+
+fn save_verified_mutation_cache(
+    cache_path: &Path,
+    receipt: &MutationGateCacheReceipt,
+) -> Result<()> {
+    if let Some(parent) = cache_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(receipt)?;
+    fs::write(cache_path, json)?;
+    Ok(())
+}
+
+fn clear_mutation_cache(cache_path: Option<&Path>) {
+    if let Some(path) = cache_path
+        && path.is_file()
+        && let Err(err) = fs::remove_file(path)
+    {
+        eprintln!(
+            "⚠️ [MUTATION_CACHE_CLEANUP_WARN] Failed removing stale cache `{}`: {err}",
+            path.display()
+        );
+    }
+}
+
+fn nextest_list_stdout_has_tests(stdout: &str) -> bool {
+    stdout.lines().any(|line| {
+        let trimmed = line.trim();
+        !trimmed.is_empty() && !trimmed.ends_with(':')
+    })
+}
+
+fn verify_scoped_filter_covers_all_modules(
+    repo_root: &Path,
+    nextest_program: &str,
+    scoped_filter: &str,
+) -> bool {
+    let terms: Vec<&str> = scoped_filter
+        .split(" | ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if terms.is_empty() {
+        return false;
+    }
+    for term in terms {
+        let Ok(out) = Command::new(nextest_program)
+            .args(["nextest", "list", "--workspace", "--lib", "-E", term])
+            .current_dir(repo_root)
+            .env_remove("NEXTEST_PROFILE")
+            .output()
+        else {
+            return false;
+        };
+        if !out.status.success() {
+            return false;
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        if !nextest_list_stdout_has_tests(&stdout) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
+    eval.safety_branch_missed.is_empty()
+        && eval.kill_rate.is_finite()
+        && (eval.total_viable == 0 || eval.kill_rate >= eval.required_threshold)
+}
+
+fn execute_cargo_mutants_once(
+    repo_root: &Path,
+    mutants_program: &str,
+    patch_path: &Path,
+    out_dir: &Path,
+    has_nextest_profile: bool,
+    jobs: usize,
+    scoped_filter: Option<&str>,
+    touched_rs: &[String],
+) -> Result<std::result::Result<MutationOutcomeEvaluation, AuditFinding>> {
+    if out_dir.exists() {
+        fs::remove_dir_all(out_dir)?;
+    }
+    fs::create_dir_all(out_dir)?;
+
+    let (mutants_args, isolated_target_dir) = build_cargo_mutants_invocation(
+        patch_path,
+        out_dir,
+        has_nextest_profile,
+        jobs,
+        scoped_filter,
+    );
+    let _target_cleanup_guard = IsolatedTargetCleanupGuard(isolated_target_dir.clone());
+
+    let mut cmd = Command::new(mutants_program);
+    cmd.args(&mutants_args)
+        .current_dir(repo_root)
+        .env("CARGO_TARGET_DIR", &isolated_target_dir)
+        .env_remove("NEXTEST_PROFILE");
+
+    let output = cmd.output().with_context(|| {
+        format!(
+            "Failed to spawn `cargo mutants` in `{}`",
+            repo_root.display()
+        )
+    })?;
+
+    let nested_outcomes = out_dir.join("mutants.out").join("outcomes.json");
+    let direct_outcomes = out_dir.join("outcomes.json");
+    let outcomes_path = if nested_outcomes.is_file() {
+        nested_outcomes
+    } else {
+        direct_outcomes
+    };
+
+    if !outcomes_path.is_file() {
+        let stderr_tail: String = String::from_utf8_lossy(&output.stderr)
+            .lines()
+            .rev()
+            .take(8)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+            .join(" | ");
+        return Ok(Err(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "MUTATION_OUTCOMES_MISSING".to_string(),
+            location: outcomes_path.to_string_lossy().replace('\\', "/"),
+            message: format!(
+                "[MUTATION_OUTCOMES_MISSING] cargo-mutants exited with `{:?}` without writing outcomes.json: {stderr_tail}",
+                output.status.code()
+            ),
+            waiver_ticket: None,
+        }));
+    }
+
+    let outcomes_raw = fs::read_to_string(&outcomes_path)?;
+    let eval = parse_and_evaluate_mutants_outcomes(&outcomes_raw, repo_root, touched_rs)?;
+    Ok(Ok(eval))
 }
 
 struct IsolatedTargetCleanupGuard(PathBuf);
@@ -739,7 +1199,7 @@ impl Drop for IsolatedTargetCleanupGuard {
     }
 }
 
-/// Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool tests.
+/// Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.
 pub fn run_diff_mutation_gate_using_programs(
     repo_root: &Path,
     wt_id: &str,
@@ -784,6 +1244,39 @@ pub fn run_diff_mutation_gate_using_programs(
         return Ok(());
     }
 
+    let required_threshold = required_threshold_for_touched_rs(&touched_rs);
+    let cache_key_sha256 = compute_mutation_cache_key_sha256(repo_root, &touched_rs, &diff_patch)?;
+    let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
+    let no_cache_override =
+        parse_env_truthy(std::env::var("HARNESS_MUTATION_NO_CACHE").ok().as_deref());
+
+    if let Some(ref cp) = cache_path
+        && let Some(cached) = try_load_verified_mutation_cache(
+            cp,
+            &cache_key_sha256,
+            required_threshold,
+            no_cache_override,
+        )
+    {
+        let short_digest: String = cached.cache_key_sha256.chars().take(12).collect();
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Verified,
+            rule_id: "DIFF_MUTATION_GATE_CACHED_PASS".to_string(),
+            location: format!("crates/ ({} touched .rs)", touched_rs.len()),
+            message: format!(
+                "Diff mutation gate CACHED PASS [sha256:{short_digest}]: kill_rate={:.1}% >= {:.0}% (caught={}, timeout={}, missed={}, unviable={}).",
+                cached.kill_rate * 100.0,
+                cached.required_threshold * 100.0,
+                cached.caught,
+                cached.timeout,
+                cached.missed,
+                cached.unviable
+            ),
+            waiver_ticket: None,
+        });
+        return Ok(());
+    }
+
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
@@ -798,67 +1291,81 @@ pub fn run_diff_mutation_gate_using_programs(
         return Ok(());
     }
 
+    let cpu_count = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    let jobs = match resolve_mutants_jobs(
+        std::env::var("HARNESS_MUTANTS_JOBS").ok().as_deref(),
+        cpu_count,
+    ) {
+        Ok(n) => n,
+        Err(err) => {
+            clear_mutation_cache(cache_path.as_deref());
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "MUTATION_INVALID_JOBS".to_string(),
+                location: "HARNESS_MUTANTS_JOBS".to_string(),
+                message: err.to_string(),
+                waiver_ticket: None,
+            });
+            return Ok(());
+        }
+    };
+
     let harness_dir = repo_root.join(".harness");
     fs::create_dir_all(&harness_dir)?;
     let patch_path = harness_dir.join("wt_diff.patch");
     fs::write(&patch_path, &diff_patch)?;
     let out_dir = harness_dir.join("mutants_out");
-    if out_dir.exists() {
-        fs::remove_dir_all(&out_dir)?;
-    }
-    fs::create_dir_all(&out_dir)?;
 
     let manifest_raw = fs::read_to_string(&manifest_path).unwrap_or_default();
     let has_nextest_profile = manifest_raw.contains("[profile.nextest]");
-    let (mutants_args, isolated_target_dir) =
-        build_cargo_mutants_invocation(&patch_path, &out_dir, has_nextest_profile);
-    let _target_cleanup_guard = IsolatedTargetCleanupGuard(isolated_target_dir.clone());
+    let full_override =
+        parse_env_truthy(std::env::var("HARNESS_MUTATION_FULL_SUITE").ok().as_deref());
+    let candidate_scoped = derive_scoped_nextest_filter(&touched_rs, full_override);
+    let active_scoped = candidate_scoped
+        .filter(|expr| verify_scoped_filter_covers_all_modules(repo_root, nextest_program, expr));
 
-    let mut cmd = Command::new(mutants_program);
-    cmd.args(&mutants_args)
-        .current_dir(repo_root)
-        .env("CARGO_TARGET_DIR", &isolated_target_dir);
+    let first_attempt = execute_cargo_mutants_once(
+        repo_root,
+        mutants_program,
+        &patch_path,
+        &out_dir,
+        has_nextest_profile,
+        jobs,
+        active_scoped.as_deref(),
+        &touched_rs,
+    );
 
-    let output = cmd.output().with_context(|| {
-        format!(
-            "Failed to spawn `cargo mutants` in `{}`",
-            repo_root.display()
+    let scoped_needs_full_fallback = active_scoped.is_some()
+        && !matches!(&first_attempt, Ok(Ok(eval)) if is_mutation_eval_passing(eval));
+    let final_attempt = if scoped_needs_full_fallback {
+        execute_cargo_mutants_once(
+            repo_root,
+            mutants_program,
+            &patch_path,
+            &out_dir,
+            has_nextest_profile,
+            jobs,
+            None,
+            &touched_rs,
         )
-    })?;
-
-    let nested_outcomes = out_dir.join("mutants.out").join("outcomes.json");
-    let direct_outcomes = out_dir.join("outcomes.json");
-    let outcomes_path = if nested_outcomes.is_file() {
-        nested_outcomes
     } else {
-        direct_outcomes
+        first_attempt
     };
 
-    if !outcomes_path.is_file() {
-        let stderr_tail: String = String::from_utf8_lossy(&output.stderr)
-            .lines()
-            .rev()
-            .take(8)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join(" | ");
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: "MUTATION_OUTCOMES_MISSING".to_string(),
-            location: outcomes_path.to_string_lossy().replace('\\', "/"),
-            message: format!(
-                "[MUTATION_OUTCOMES_MISSING] cargo-mutants exited with `{:?}` without writing outcomes.json: {stderr_tail}",
-                output.status.code()
-            ),
-            waiver_ticket: None,
-        });
-        return Ok(());
-    }
-
-    let outcomes_raw = fs::read_to_string(&outcomes_path)?;
-    let eval = parse_and_evaluate_mutants_outcomes(&outcomes_raw, repo_root, &touched_rs)?;
+    let eval = match final_attempt {
+        Ok(Ok(eval)) => eval,
+        Ok(Err(missing_finding)) => {
+            clear_mutation_cache(cache_path.as_deref());
+            findings.push(missing_finding);
+            return Ok(());
+        }
+        Err(err) => {
+            clear_mutation_cache(cache_path.as_deref());
+            return Err(err);
+        }
+    };
 
     let mut blocked = false;
     if !eval.safety_branch_missed.is_empty() {
@@ -894,7 +1401,29 @@ pub fn run_diff_mutation_gate_using_programs(
             waiver_ticket: None,
         });
     }
-    if !blocked {
+    if blocked {
+        clear_mutation_cache(cache_path.as_deref());
+    } else {
+        if let Some(ref cp) = cache_path {
+            let receipt = MutationGateCacheReceipt {
+                schema_version: MUTATION_CACHE_SCHEMA_VERSION.to_string(),
+                wt_id: wt_id.to_string(),
+                cache_key_sha256,
+                touched_rs: touched_rs.clone(),
+                baseline_ok: true,
+                passed: true,
+                total_viable: eval.total_viable,
+                caught: eval.caught,
+                timeout: eval.timeout,
+                missed: eval.missed,
+                unviable: eval.unviable,
+                kill_rate: eval.kill_rate,
+                required_threshold: eval.required_threshold,
+                safety_branch_missed: Vec::new(),
+                recorded_at: current_utc_rfc3339_stamp(),
+            };
+            save_verified_mutation_cache(cp, &receipt)?;
+        }
         findings.push(AuditFinding {
             severity: FindingSeverity::Verified,
             rule_id: "DIFF_MUTATION_GATE_PASSED".to_string(),
@@ -1163,19 +1692,22 @@ mod tests {
     fn test_wt58_build_cargo_mutants_invocation_lib_and_isolated_target() {
         let patch = Path::new("/tmp/wt/.harness/wt_diff.patch");
         let out_dir = Path::new("/tmp/wt/.harness/mutants_out");
-        let (args_with_profile, target_dir) = build_cargo_mutants_invocation(patch, out_dir, true);
+        let (args_with_profile, target_dir) =
+            build_cargo_mutants_invocation(patch, out_dir, true, 1, None);
         assert_eq!(target_dir, out_dir.join("target"));
         assert!(
             args_with_profile
                 .windows(2)
                 .any(|w| w == ["--profile", "nextest"])
         );
+        assert!(args_with_profile.windows(2).any(|w| w == ["--jobs", "1"]));
         assert_eq!(
             &args_with_profile[args_with_profile.len() - 2..],
             &["--".to_string(), "--lib".to_string()]
         );
 
-        let (args_no_profile, target_dir2) = build_cargo_mutants_invocation(patch, out_dir, false);
+        let (args_no_profile, target_dir2) =
+            build_cargo_mutants_invocation(patch, out_dir, false, 1, None);
         assert_eq!(target_dir2, out_dir.join("target"));
         assert!(!args_no_profile.iter().any(|a| a == "--profile"));
         assert_eq!(
@@ -1196,5 +1728,442 @@ mod tests {
             let _guard = IsolatedTargetCleanupGuard(guard_tmp.clone());
         }
         assert!(!guard_tmp.exists());
+    }
+
+    #[test]
+    fn test_wt59_mutation_cache_key_and_fail_closed_loader() -> Result<()> {
+        let dir = make_temp_dir("wt59_cache");
+        fs::create_dir_all(dir.join("crates/demo/src"))?;
+        fs::create_dir_all(dir.join("crates/demo/target/debug"))?;
+        fs::create_dir_all(dir.join(".config"))?;
+        fs::create_dir_all(dir.join(".cargo"))?;
+        fs::write(dir.join("Cargo.toml"), "[workspace]\n")?;
+        fs::write(dir.join("Cargo.lock"), "# lock v1\n")?;
+        fs::write(
+            dir.join("rust-toolchain.toml"),
+            "[toolchain]\nchannel = \"1.88.0\"\n",
+        )?;
+        fs::write(dir.join(".config/nextest.toml"), "[profile.default]\n")?;
+        fs::write(dir.join(".cargo/config.toml"), "[build]\n")?;
+        fs::write(
+            dir.join("crates/demo/src/alpha.rs"),
+            "pub fn a() -> u32 { 1 }\n",
+        )?;
+        fs::write(dir.join("crates/demo/target/debug/ignored.bin"), "ignored1")?;
+
+        let touched = vec!["crates/demo/src/alpha.rs".to_string()];
+        let k1 = compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?;
+        let k1_repeat = compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?;
+        assert_eq!(k1.len(), 64);
+        assert_eq!(k1, k1_repeat);
+
+        // Mutating ignored target/ artifact must NOT change cache digest
+        fs::write(dir.join("crates/demo/target/debug/ignored.bin"), "ignored2")?;
+        assert_eq!(
+            compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?,
+            k1
+        );
+
+        // Mutating diff_patch, crates source, Cargo.toml, Cargo.lock, rust-toolchain.toml, nextest.toml, or .cargo/config.toml MUST change key
+        assert_ne!(
+            compute_mutation_cache_key_sha256(&dir, &touched, "diff-b")?,
+            k1
+        );
+        for (rel, new_content) in [
+            ("crates/demo/src/alpha.rs", "pub fn a() -> u32 { 2 }\n"),
+            ("Cargo.toml", "[workspace]\n# changed\n"),
+            ("Cargo.lock", "# lock v2\n"),
+            ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.89.0\"\n"),
+            (".config/nextest.toml", "[profile.ci]\n"),
+            (".cargo/config.toml", "[build]\njobs = 2\n"),
+        ] {
+            let p = dir.join(rel);
+            let orig = fs::read_to_string(&p)?;
+            fs::write(&p, new_content)?;
+            let mutated = compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?;
+            assert_ne!(
+                mutated, k1,
+                "Expected 1-byte mutation in `{rel}` to invalidate cache key"
+            );
+            fs::write(&p, orig)?;
+        }
+
+        // Verify fail-closed receipt validation
+        let cache_file = dir.join("harness_state/mutation_cache_wt59.json");
+        let valid_receipt = MutationGateCacheReceipt {
+            schema_version: MUTATION_CACHE_SCHEMA_VERSION.to_string(),
+            wt_id: "WT-59".to_string(),
+            cache_key_sha256: k1.clone(),
+            touched_rs: touched.clone(),
+            baseline_ok: true,
+            passed: true,
+            total_viable: 10,
+            caught: 9,
+            timeout: 0,
+            missed: 1,
+            unviable: 0,
+            kill_rate: 0.90,
+            required_threshold: CORE_CRATE_MUTATION_THRESHOLD,
+            safety_branch_missed: Vec::new(),
+            recorded_at: "epoch-1Z".to_string(),
+        };
+        save_verified_mutation_cache(&cache_file, &valid_receipt)?;
+        assert_eq!(
+            try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false),
+            Some(valid_receipt.clone())
+        );
+
+        // Fail-closed checks: no_cache, empty key, non-finite threshold, key mismatch, higher threshold
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, true).is_none());
+        assert!(try_load_verified_mutation_cache(&cache_file, "", 0.85, false).is_none());
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, f64::NAN, false).is_none());
+        assert!(try_load_verified_mutation_cache(&cache_file, "deadbeef", 0.85, false).is_none());
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.95, false).is_none());
+
+        // Reject schema mismatch, passed=false, baseline_ok=false, safety_missed, low kill_rate, NaN, corrupt JSON, unknown field
+        let mut bad_cases: Vec<MutationGateCacheReceipt> = Vec::new();
+        let mut r_ver = valid_receipt.clone();
+        r_ver.schema_version = "0.9.0".to_string();
+        bad_cases.push(r_ver);
+        let mut r_passed = valid_receipt.clone();
+        r_passed.passed = false;
+        bad_cases.push(r_passed);
+        let mut r_base = valid_receipt.clone();
+        r_base.baseline_ok = false;
+        bad_cases.push(r_base);
+        let mut r_safety = valid_receipt.clone();
+        r_safety.safety_branch_missed.push("a.rs:1".to_string());
+        bad_cases.push(r_safety);
+        let mut r_low = valid_receipt.clone();
+        r_low.kill_rate = 0.80;
+        bad_cases.push(r_low);
+        let mut r_low_req = valid_receipt.clone();
+        r_low_req.required_threshold = 0.75;
+        bad_cases.push(r_low_req);
+
+        for bad in bad_cases {
+            save_verified_mutation_cache(&cache_file, &bad)?;
+            assert!(
+                try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none(),
+                "Expected bad cache receipt to fail closed: {bad:?}"
+            );
+        }
+
+        // Corrupt JSON & deny_unknown_fields
+        fs::write(&cache_file, "{not-valid-json")?;
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+        let mut val = serde_json::to_value(&valid_receipt)?;
+        val["unexpected_extra_field"] = serde_json::json!(true);
+        fs::write(&cache_file, serde_json::to_string(&val)?)?;
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_none());
+
+        // Zero-viable passing receipt still passes
+        let mut r_zero = valid_receipt.clone();
+        r_zero.total_viable = 0;
+        r_zero.caught = 0;
+        r_zero.missed = 0;
+        r_zero.kill_rate = 1.0;
+        save_verified_mutation_cache(&cache_file, &r_zero)?;
+        assert!(try_load_verified_mutation_cache(&cache_file, &k1, 0.85, false).is_some());
+
+        // clear_mutation_cache removes file cleanly
+        clear_mutation_cache(Some(&cache_file));
+        assert!(!cache_file.exists());
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt59_jobs_scoped_filter_invocation_and_helpers() -> Result<()> {
+        // 1. resolve_mutants_jobs defaults and fail-closed bounds
+        assert_eq!(resolve_mutants_jobs(None, 1)?, 1);
+        assert_eq!(resolve_mutants_jobs(None, 3)?, 1);
+        assert_eq!(resolve_mutants_jobs(None, 4)?, 2);
+        assert_eq!(resolve_mutants_jobs(None, 8)?, 4);
+        assert_eq!(resolve_mutants_jobs(None, 32)?, 4);
+        assert_eq!(resolve_mutants_jobs(Some(""), 8)?, 4);
+        assert_eq!(resolve_mutants_jobs(Some("1"), 8)?, 1);
+        assert_eq!(resolve_mutants_jobs(Some("8"), 2)?, 8);
+        for bad in ["0", "9", "-1", "abc"] {
+            let err = resolve_mutants_jobs(Some(bad), 8).unwrap_err().to_string();
+            assert!(
+                err.contains("MUTATION_INVALID_JOBS"),
+                "Expected MUTATION_INVALID_JOBS for `{bad}`, got `{err}`"
+            );
+        }
+
+        // 2. derive_scoped_nextest_filter strict 4-segment monotonicity
+        assert_eq!(
+            derive_scoped_nextest_filter(
+                &[
+                    "crates/nautilus-rust-harness/src/learning_release.rs".to_string(),
+                    "crates/nautilus-rust-harness/src/c3_evaluator.rs".to_string(),
+                    "crates/nautilus-rust-harness/src/c3_evaluator.rs".to_string(),
+                ],
+                false
+            ),
+            Some("test(c3_evaluator::) | test(learning_release::)".to_string())
+        );
+        // Full override, empty, nested, bin, tests, root/shared files -> None
+        assert_eq!(
+            derive_scoped_nextest_filter(
+                &["crates/nautilus-rust-harness/src/c3_evaluator.rs".to_string()],
+                true
+            ),
+            None
+        );
+        assert_eq!(derive_scoped_nextest_filter(&[], false), None);
+        for fallback_path in [
+            "crates/demo/src/sub/nested.rs",
+            "crates/demo/src/bin/cli.rs",
+            "crates/demo/tests/e2e.rs",
+            "crates/demo/src/lib.rs",
+            "crates/demo/src/main.rs",
+            "crates/demo/src/mod.rs",
+            "crates/demo/src/domain.rs",
+            "crates/demo/src/config.rs",
+            "crates/demo/src/bad-dash.rs",
+            "src/c3_evaluator.rs",
+        ] {
+            assert_eq!(
+                derive_scoped_nextest_filter(&[fallback_path.to_string()], false),
+                None,
+                "Path `{fallback_path}` must fall back to full --lib suite"
+            );
+        }
+
+        // 3. build_cargo_mutants_invocation emits --jobs and optional unquoted -E expr
+        let patch = Path::new("/tmp/wt/.harness/wt_diff.patch");
+        let out_dir = Path::new("/tmp/wt/.harness/mutants_out");
+        let (scoped_args, _) =
+            build_cargo_mutants_invocation(patch, out_dir, true, 4, Some("test(c3_evaluator::)"));
+        assert!(scoped_args.windows(2).any(|w| w == ["--jobs", "4"]));
+        assert_eq!(
+            &scoped_args[scoped_args.len() - 4..],
+            &[
+                "--".to_string(),
+                "--lib".to_string(),
+                "-E".to_string(),
+                "test(c3_evaluator::)".to_string()
+            ]
+        );
+        let (clamped_args, _) =
+            build_cargo_mutants_invocation(patch, out_dir, false, 99, Some("  "));
+        assert!(clamped_args.windows(2).any(|w| w == ["--jobs", "8"]));
+        assert_eq!(
+            &clamped_args[clamped_args.len() - 2..],
+            &["--".to_string(), "--lib".to_string()]
+        );
+
+        // 4. Pure helpers: nextest_list_stdout_has_tests, parse_env_truthy, required_threshold, is_mutation_eval_passing
+        assert!(!nextest_list_stdout_has_tests(""));
+        assert!(!nextest_list_stdout_has_tests("   \n\n"));
+        assert!(!nextest_list_stdout_has_tests("nautilus-rust-harness:\n"));
+        assert!(nextest_list_stdout_has_tests(
+            "nautilus-rust-harness:\n    c3_evaluator::tests::test_wt59\n"
+        ));
+        assert!(parse_env_truthy(Some("1")));
+        assert!(parse_env_truthy(Some("TRUE")));
+        assert!(!parse_env_truthy(Some("0")));
+        assert!(!parse_env_truthy(None));
+        assert!(
+            (required_threshold_for_touched_rs(&[
+                "crates/nautilus-rust-harness/src/c3_evaluator.rs".to_string()
+            ]) - CORE_CRATE_MUTATION_THRESHOLD)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (required_threshold_for_touched_rs(&["crates/demo/src/foo.rs".to_string()])
+                - STANDARD_CRATE_MUTATION_THRESHOLD)
+                .abs()
+                < 1e-12
+        );
+
+        let eval_ok = MutationOutcomeEvaluation {
+            total_viable: 10,
+            caught: 9,
+            missed: 1,
+            timeout: 0,
+            unviable: 0,
+            kill_rate: 0.9,
+            required_threshold: 0.85,
+            is_core_crate: true,
+            missed_details: Vec::new(),
+            safety_branch_missed: Vec::new(),
+        };
+        assert!(is_mutation_eval_passing(&eval_ok));
+        let mut eval_low = eval_ok.clone();
+        eval_low.kill_rate = 0.80;
+        assert!(!is_mutation_eval_passing(&eval_low));
+        let mut eval_safety = eval_ok.clone();
+        eval_safety.safety_branch_missed.push("x.rs:1".to_string());
+        assert!(!is_mutation_eval_passing(&eval_safety));
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e() -> Result<()> {
+        let dir = make_temp_dir("wt59_e2e_gate");
+        let git_ok = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .output()
+                .expect("run git");
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        fs::create_dir_all(dir.join("crates/demo/src"))?;
+        fs::write(
+            dir.join("Cargo.toml"),
+            "[workspace]\nmembers=[\"crates/demo\"]\n",
+        )?;
+        fs::write(
+            dir.join("crates/demo/src/alpha.rs"),
+            "pub fn f(x: i32) -> i32 { x + 1 }\n",
+        )?;
+        git_ok(&["init", "-b", "main"]);
+        git_ok(&["config", "user.email", "wt59@local.test"]);
+        git_ok(&["config", "user.name", "WT59"]);
+        git_ok(&["add", "."]);
+        git_ok(&["commit", "-m", "base"]);
+        git_ok(&["checkout", "-b", "feat/wt59-test"]);
+        fs::write(
+            dir.join("crates/demo/src/alpha.rs"),
+            "pub fn f(x: i32) -> i32 { x + 2 }\n",
+        )?;
+        git_ok(&["add", "."]);
+        git_ok(&["commit", "-m", "feat: change alpha"]);
+
+        // Fake cargo script: scoped (-E) produces MissedMutant, full (--lib without -E) produces CaughtMutant
+        let fake_cargo = dir.join("fake_cargo.cmd");
+        let log_file = dir.join("fake_calls.log");
+        let script = format!(
+            "@echo off\r\n\
+             echo %*>>\"{}\"\r\n\
+             if \"%1\"==\"nextest\" (\r\n\
+               if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
+               if \"%2\"==\"list\" (echo demo:& echo     alpha::tests::t1& exit /b 0)\r\n\
+             )\r\n\
+             if \"%1\"==\"mutants\" (\r\n\
+               if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+               echo %* | findstr /C:\"-E\" >nul\r\n\
+               if not errorlevel 1 (\r\n\
+                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
+               ) else (\r\n\
+                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}}]}}\r\n\
+               )\r\n\
+               exit /b 0\r\n\
+             )\r\n\
+             exit /b 1\r\n",
+            log_file.display()
+        );
+        fs::write(&fake_cargo, script)?;
+        let fake_str = fake_cargo.to_string_lossy().to_string();
+
+        // 1. First run: scoped fails -> automatically falls back ONCE to full --lib -> PASS & writes cache
+        let mut f1 = Vec::new();
+        run_diff_mutation_gate_using_programs(&dir, "WT-59", &fake_str, &fake_str, &mut f1)?;
+        assert!(
+            f1.iter().any(|f| f.rule_id == "DIFF_MUTATION_GATE_PASSED"),
+            "Expected fallback full-suite pass, got: {f1:?}"
+        );
+        let calls = fs::read_to_string(&log_file)?;
+        assert!(
+            calls.contains("-E") && calls.contains("test(alpha::)"),
+            "Expected scoped nextest filter in fake cargo log, got:\n{calls}"
+        );
+        let mutants_invocations: Vec<&str> = calls
+            .lines()
+            .filter(|l| l.starts_with("mutants --in-diff"))
+            .collect();
+        assert_eq!(
+            mutants_invocations.len(),
+            2,
+            "Expected scoped run + single full-suite fallback, got: {mutants_invocations:?}\nFull log:\n{calls}"
+        );
+        assert!(!mutants_invocations[1].contains("-E"));
+
+        let cache_path = resolve_mutation_cache_path(&dir, "WT-59").expect("cache path");
+        assert!(
+            cache_path.is_file(),
+            "Passing run must persist cache receipt"
+        );
+
+        // 2. Second run (unchanged code): instant cache hit without invoking tools!
+        let mut f2 = Vec::new();
+        run_diff_mutation_gate_using_programs(
+            &dir,
+            "WT-59",
+            "nonexistent_nextest_should_not_run",
+            "nonexistent_mutants_should_not_run",
+            &mut f2,
+        )?;
+        assert!(
+            f2.iter()
+                .any(|f| f.rule_id == "DIFF_MUTATION_GATE_CACHED_PASS"),
+            "Expected instant cache hit, got: {f2:?}"
+        );
+
+        // 3. Mutate crates/demo/src/alpha.rs & use empty-stdout nextest list -> cache misses, preflight skips -E, runs full directly
+        fs::write(
+            dir.join("crates/demo/src/alpha.rs"),
+            "pub fn f(x: i32) -> i32 { x + 3 }\n",
+        )?;
+        let empty_list_cargo = dir.join("empty_list_cargo.cmd");
+        let empty_log = dir.join("empty_calls.log");
+        let empty_script = format!(
+            "@echo off\r\n\
+             echo %*>>\"{}\"\r\n\
+             if \"%1\"==\"nextest\" (\r\n\
+               if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
+               if \"%2\"==\"list\" (exit /b 0)\r\n\
+             )\r\n\
+             if \"%1\"==\"mutants\" (\r\n\
+               if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+               >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
+               exit /b 0\r\n\
+             )\r\n\
+             exit /b 1\r\n",
+            empty_log.display()
+        );
+        fs::write(&empty_list_cargo, empty_script)?;
+        let empty_str = empty_list_cargo.to_string_lossy().to_string();
+
+        let mut f3 = Vec::new();
+        run_diff_mutation_gate_using_programs(&dir, "WT-59", &empty_str, &empty_str, &mut f3)?;
+        assert!(
+            f3.iter()
+                .any(|f| f.rule_id == "MUTATION_KILL_RATE_BELOW_THRESHOLD"),
+            "Expected blocked finding on MissedMutant, got: {f3:?}"
+        );
+        assert!(
+            !cache_path.exists(),
+            "Failed mutation run MUST invalidate stale cache receipt"
+        );
+        let empty_calls = fs::read_to_string(&empty_log)?;
+        let empty_mutants: Vec<&str> = empty_calls
+            .lines()
+            .filter(|l| l.starts_with("mutants --in-diff"))
+            .collect();
+        assert_eq!(empty_mutants.len(), 1);
+        assert!(
+            !empty_mutants[0].contains("-E"),
+            "Empty stdout from `nextest list` (exit 0) must fall back to full --lib immediately"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
     }
 }

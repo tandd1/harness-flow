@@ -1270,8 +1270,10 @@ pub fn build_clean_c3_context_bundle(
     if contract_path.is_file()
         && let Ok(contract_text) = fs::read_to_string(&contract_path)
     {
-        already_inlined_rel.insert("task_contract.json".to_string());
-        let (slice, _) = truncate_utf8_to_bytes(&contract_text, 6 * 1024);
+        let (slice, contract_truncated) = truncate_utf8_to_bytes(&contract_text, 6 * 1024);
+        if !contract_truncated {
+            already_inlined_rel.insert("task_contract.json".to_string());
+        }
         fixed_sections.push((
             "TASK_CONTRACT (task_contract.json)".to_string(),
             slice.to_string(),
@@ -1323,6 +1325,33 @@ pub fn build_clean_c3_context_bundle(
         fixed_sections.push(("SSOT_CONTEXT".to_string(), slice.to_string()));
     }
 
+    // 3b. Non-evictable REQUIRED_PATHS_CHECKED manifest placed immediately after ADVERSARIAL_PROMPT (`SPEC_WT59` R2)
+    let required_manifest_body = if required_diff_paths.is_empty() {
+        "(none)".to_string()
+    } else {
+        let mut lines = Vec::with_capacity(required_diff_paths.len() + 1);
+        lines.push(
+            "Include 100% of these paths in `paths_checked` (including `[INLINED_ABOVE]` files):"
+                .to_string(),
+        );
+        for rel in &required_diff_paths {
+            let tag = if already_inlined_rel.contains(rel.as_str()) {
+                "[INLINED_ABOVE]"
+            } else {
+                "[IN_GIT_DIFF]"
+            };
+            lines.push(format!("- {rel} {tag}"));
+        }
+        lines.join("\n")
+    };
+    fixed_sections.insert(
+        1,
+        (
+            format!("REQUIRED_PATHS_CHECKED ({})", required_diff_paths.len()),
+            required_manifest_body,
+        ),
+    );
+
     // 4. Existing Layer 1-4 audit / mutation reports (if present)
     for report_name in [
         format!("docs/reports/audit_findings_{wt_slug}.json"),
@@ -1373,7 +1402,7 @@ pub fn build_clean_c3_context_bundle(
             .collect();
         let docs_summary_paths: Vec<String> = priority_paths
             .iter()
-            .filter(|p| p.starts_with("docs/") || already_inlined_rel.contains(p.as_str()))
+            .filter(|p| p.starts_with("docs/"))
             .cloned()
             .collect();
 
@@ -1425,7 +1454,7 @@ pub fn build_clean_c3_context_bundle(
 
         if !docs_summary_paths.is_empty() && hard_cap.saturating_sub(payload.len()) >= 256 {
             let note = format!(
-                "\n--- INLINED_OR_DOCS_PATHS_OMITTED_FROM_DIFF ({}): {} ---\n",
+                "\n--- DOCS_PATHS_OMITTED_FROM_DIFF ({}): {} ---\n",
                 docs_summary_paths.len(),
                 docs_summary_paths.join(", ")
             );
@@ -2946,6 +2975,136 @@ mod tests {
             &r_default.harness_hmac_sha256,
             &vault
         )?);
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt59_required_paths_checked_manifest_and_contract_inlining() -> Result<()> {
+        assert!(
+            EMBEDDED_C3_ADVERSARIAL_PROMPT.contains("REQUIRED_PATHS_CHECKED"),
+            "Prompt template must instruct C3 Arbiter to cover REQUIRED_PATHS_CHECKED"
+        );
+        assert!(
+            EMBEDDED_C3_ADVERSARIAL_PROMPT.contains("[INLINED_ABOVE]"),
+            "Prompt template must explicitly mention [INLINED_ABOVE] files"
+        );
+
+        let root = unique_tmp("wt59_req_manifest");
+        fs::create_dir_all(root.join("configs/gates"))?;
+        fs::create_dir_all(root.join("crates/demo/src"))?;
+        fs::create_dir_all(root.join("docs/specs"))?;
+        git_ok(&root, &["init", "-b", "main"]);
+        git_ok(&root, &["config", "user.email", "wt59@local.test"]);
+        git_ok(&root, &["config", "user.name", "WT59 Tester"]);
+        fs::write(root.join("README.md"), "# base\n")?;
+        git_ok(&root, &["add", "."]);
+        git_ok(&root, &["commit", "-m", "base"]);
+
+        // 1. Docs-only branch emits REQUIRED_PATHS_CHECKED (0) with `(none)`
+        git_ok(&root, &["checkout", "-b", "feat/wt59-docs-only"]);
+        fs::write(root.join("docs/specs/SPEC_WT59_DEMO.md"), "# Spec\n")?;
+        git_ok(&root, &["add", "."]);
+        git_ok(&root, &["commit", "-m", "docs: only"]);
+        let empty_bundle = build_clean_c3_context_bundle(&root, "WT-59", Some("main"))?;
+        assert!(empty_bundle.required_diff_paths.is_empty());
+        assert!(
+            empty_bundle
+                .payload
+                .contains("=== REQUIRED_PATHS_CHECKED (0) ===\n(none)")
+        );
+        assert!(
+            empty_bundle
+                .payload
+                .contains("--- DOCS_PATHS_OMITTED_FROM_DIFF (1): docs/specs/SPEC_WT59_DEMO.md ---")
+        );
+
+        // 2. Small (<6KB) task_contract.json + small SSOT + prod .rs
+        fs::write(
+            root.join("task_contract.json"),
+            r#"{"task_id":"WT-59","allowed_paths":["crates/**"]}"#,
+        )?;
+        fs::write(
+            root.join("configs/gates/harness_invariants.json"),
+            r#"{"inv":"SMALL_WT59"}"#,
+        )?;
+        fs::write(
+            root.join("crates/demo/src/lib.rs"),
+            "pub fn wt59_ok() -> bool { true }\n",
+        )?;
+        git_ok(&root, &["add", "."]);
+        git_ok(&root, &["commit", "-m", "feat: small contract and code"]);
+
+        let small_bundle = build_clean_c3_context_bundle(&root, "WT-59", Some("main"))?;
+        let manifest_pos = small_bundle
+            .payload
+            .find("=== REQUIRED_PATHS_CHECKED (3) ===")
+            .expect("REQUIRED_PATHS_CHECKED header");
+        let diff_pos = small_bundle
+            .payload
+            .find("=== GIT_DIFF")
+            .expect("GIT_DIFF header");
+        assert!(
+            manifest_pos < diff_pos,
+            "REQUIRED_PATHS_CHECKED must appear before GIT_DIFF so it can never be evicted"
+        );
+        assert!(
+            small_bundle
+                .payload
+                .contains("- task_contract.json [INLINED_ABOVE]")
+        );
+        assert!(
+            small_bundle
+                .payload
+                .contains("- configs/gates/harness_invariants.json [INLINED_ABOVE]")
+        );
+        assert!(
+            small_bundle
+                .payload
+                .contains("- crates/demo/src/lib.rs [IN_GIT_DIFF]")
+        );
+        assert!(
+            !small_bundle
+                .payload
+                .contains("diff --git a/task_contract.json")
+        );
+        assert!(
+            !small_bundle
+                .payload
+                .contains("INLINED_OR_DOCS_PATHS_OMITTED_FROM_DIFF")
+        );
+        let docs_note_start = small_bundle
+            .payload
+            .find("--- DOCS_PATHS_OMITTED_FROM_DIFF")
+            .expect("DOCS_PATHS_OMITTED_FROM_DIFF note");
+        let docs_note = &small_bundle.payload[docs_note_start..];
+        assert!(docs_note.contains("docs/specs/SPEC_WT59_DEMO.md"));
+        assert!(!docs_note.contains("task_contract.json"));
+        assert!(!docs_note.contains("harness_invariants.json"));
+
+        // 3. Large (>6KB) truncated task_contract.json must stay [IN_GIT_DIFF] and emit git diff
+        let large_contract = format!(
+            "{{\"task_id\":\"WT-59\",\"jit\":\"{}\",\"tail\":\"CONTRACT_TAIL_WT59\"}}",
+            "z".repeat(6500)
+        );
+        fs::write(root.join("task_contract.json"), &large_contract)?;
+        git_ok(&root, &["add", "task_contract.json"]);
+        git_ok(&root, &["commit", "-m", "feat: large contract"]);
+        let large_bundle = build_clean_c3_context_bundle(&root, "WT-59", Some("main"))?;
+        assert!(
+            large_bundle
+                .payload
+                .contains("- task_contract.json [IN_GIT_DIFF]")
+        );
+        assert!(
+            large_bundle
+                .payload
+                .contains("diff --git a/task_contract.json")
+        );
+        assert!(large_bundle.payload.contains("CONTRACT_TAIL_WT59"));
+
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
         }
