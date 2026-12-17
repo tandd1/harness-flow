@@ -119,7 +119,7 @@
       "file": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1208,
+      "executable_code_lines": 1233,
       "safety_guard_count": 49,
       "test_assertion_count": 73
     },

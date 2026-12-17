@@ -127,6 +127,7 @@ struct SoakCapture {
     cf_status: u16,
     cf_body: String,
     cf_transport_err: Option<String>,
+    child_exited_early: Option<i32>,
     proc_logs: String,
     db_logs: String,
     live_prod_drift: usize,
@@ -450,6 +451,16 @@ fn evaluate_soak_with_runner(
         return Ok(fail_soak(code, summary, 0));
     }
     let cap = runner.execute_soak(cfg)?;
+    if let Some(exit_code) = cap.child_exited_early {
+        return Ok(fail_soak(
+            "RUNTIME_SOAK_PREMATURE_EXIT",
+            format!(
+                "Soak child exited prematurely (code={exit_code}) before completing {}s soak window.",
+                cfg.duration_secs
+            ),
+            cap.cleaned_rows,
+        ));
+    }
     if let Err((code, mut summary)) = validate_soak_http(
         cap.health_status,
         &cap.health_body,
@@ -595,6 +606,7 @@ impl SoakRunner for LiveSoakRunner<'_> {
         let (started, limit) = (Instant::now(), Duration::from_secs(cfg.duration_secs));
         let (mut hc, mut hb, mut cfc, mut cfb) = (0u16, String::new(), 0u16, String::new());
         let (mut last_health_err, mut last_cf_err): (Option<String>, Option<String>) = (None, None);
+        let mut child_exited_early: Option<i32> = None;
         let h_req = format!(
             "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{port_s}\r\nConnection: close\r\n\r\n"
         );
@@ -604,7 +616,8 @@ impl SoakRunner for LiveSoakRunner<'_> {
             cf_payload.len()
         );
         while started.elapsed() < limit {
-            if matches!(guard.try_wait(), Ok(Some(_))) {
+            if let Ok(Some(status)) = guard.try_wait() {
+                child_exited_early = Some(status.code().unwrap_or(-1));
                 break;
             }
             if hc != 200 {
@@ -662,6 +675,7 @@ impl SoakRunner for LiveSoakRunner<'_> {
             cf_status: cfc,
             cf_body: cfb,
             cf_transport_err: last_cf_err,
+            child_exited_early,
             proc_logs: format!(
                 "{}\n{}",
                 String::from_utf8_lossy(&child_out.stdout),
@@ -792,7 +806,7 @@ fn apply_soak_outcome_to_audit_errors(
                 },
             )?;
             audit_errors.push(format!("[RUNTIME_SOAK_EXECUTION_ERROR] {msg}"));
-            Ok(None)
+            Ok(Some(fail_soak("RUNTIME_SOAK_EXECUTION_ERROR", msg, 0)))
         }
     }
 }
@@ -864,6 +878,7 @@ mod tests {
             cf_status: 403,
             cf_body: r#"{"error":"UNAUTHORIZED"}"#.into(),
             cf_transport_err: None,
+            child_exited_early: None,
             proc_logs: "INFO ready".into(),
             db_logs: "LOG ready".into(),
             live_prod_drift: 0,
@@ -999,7 +1014,15 @@ mod tests {
         );
         assert!(validate_soak_http(200, r#"{"status":"OK"}"#, 401, "{}").is_ok());
 
-        // 4. Log anomaly & DB drift detection
+        // 4. Premature exit, log anomaly & DB drift detection
+        assert_cap_blocked(
+            |c| c.child_exited_early = Some(1),
+            "RUNTIME_SOAK_PREMATURE_EXIT",
+        );
+        assert_cap_blocked(
+            |c| c.child_exited_early = Some(0),
+            "RUNTIME_SOAK_PREMATURE_EXIT",
+        );
         assert_cap_blocked(
             |c| c.proc_logs = "ClockDrift detected".into(),
             "RUNTIME_SOAK_ANOMALY_DETECTED",
@@ -1230,8 +1253,10 @@ mod tests {
             &mut errs,
         )
         .unwrap();
+        let blocked_err = res_err.expect("execution error must return explicit blocked report");
         assert!(
-            res_err.is_none()
+            !blocked_err.passed
+                && blocked_err.blocked_code.as_deref() == Some("RUNTIME_SOAK_EXECUTION_ERROR")
                 && errs.len() == 2
                 && errs[1].contains("RUNTIME_SOAK_EXECUTION_ERROR")
         );

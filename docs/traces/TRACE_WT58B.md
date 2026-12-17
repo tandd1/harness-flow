@@ -37,6 +37,10 @@
   2. Replaced `CARGO_TARGET_DIR` binary guessing with authoritative `cargo build --bin nautilus-rust-node --message-format=json-render-diagnostics` + `learning_release::parse_cargo_artifact_executable`.
   3. Captured and surfaced `health_transport_err` / `cf_transport_err` in `SoakCapture` and `evaluate_soak_with_runner` rather than swallowing transport errors.
   4. Added explicit pre-drop `assert!(is_pid_alive(pid))` alongside `try_wait().is_none()` in `test_soak_child_guard_drop_kills_and_reaps_process`.
+- Resolved remaining 2 real findings from C3 Round #3 (`codex / codex-c3`) under Owner-approved Option 1:
+  1. Added `child_exited_early: Option<i32>` check returning `RUNTIME_SOAK_PREMATURE_EXIT` whenever the soak child exits before the `15..=20s` window completes.
+  2. Made `apply_soak_outcome_to_audit_errors` return `Ok(Some(fail_soak("RUNTIME_SOAK_EXECUTION_ERROR", ...)))` on execution errors so callers never conflate errors with a skipped soak.
+  3. Deferred `c3_evaluator.rs` `INLINED_OR_DOCS_PATHS_OMITTED_FROM_DIFF` (`task_contract.json`) coverage fix + `is_release_metadata_only_path` update to `WT-59` per Owner Option 1, and ran final C3 review with Owner-approved `--provider agy-pro --allow-same-family-fallback`.
 
 ## [LESSON_CANDIDATES]
 - `[HARNESS_OS]` **Direct Child Spawn for RAII Drop Tests on Windows**: Spawning `cmd /c <subcmd>` in a Drop termination test leaves grandchild processes holding inherited stdout pipes even after killing `cmd.exe`. Always spawn the target sleeper executable (`ping -n 7 127.0.0.1` on Windows, `sleep 6` on Unix) directly so `SoakChildGuard::drop` pipe-closure assertions are 100% deterministic.
