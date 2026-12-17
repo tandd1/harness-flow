@@ -777,7 +777,15 @@ pub fn build_cargo_mutants_invocation(
         args.push("-E".to_string());
         args.push(expr.to_string());
     }
-    (args, out_dir.join("target"))
+    // For parallel `--jobs > 1`, use a relative `target` path so each cargo-mutants scratch
+    // worker build dir compiles into its own `<worker-dir>/target` (avoiding binary-overwrite
+    // races while still overriding any global `~/.cargo/config.toml` target-dir).
+    let target_dir = if bounded_jobs > 1 {
+        PathBuf::from("target")
+    } else {
+        out_dir.join("target")
+    };
+    (args, target_dir)
 }
 
 fn update_hasher_tagged_field(hasher: &mut Sha256, tag: &[u8], payload: &[u8]) {
@@ -916,31 +924,24 @@ fn collect_sorted_regular_files_under(
     Ok(())
 }
 
-/// Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`
-/// invariants (including `wt_id` and sorted `touched_rs` binding) (`SPEC_WT59` R4.1).
-/// Returns `None` on any mismatch, corruption, or override.
-pub fn try_load_verified_mutation_cache(
-    cache_path: &Path,
+fn validate_mutation_cache_receipt(
+    receipt: &MutationGateCacheReceipt,
     expected_wt_id: &str,
     expected_touched_rs: &[String],
     expected_key_sha256: &str,
     required_threshold: f64,
-    no_cache_override: bool,
-) -> Option<MutationGateCacheReceipt> {
-    if no_cache_override
-        || !required_threshold.is_finite()
+) -> bool {
+    if !required_threshold.is_finite()
         || expected_key_sha256.trim().is_empty()
         || expected_wt_id.trim().is_empty()
     {
-        return None;
+        return false;
     }
-    let raw = fs::read_to_string(cache_path).ok()?;
-    let receipt: MutationGateCacheReceipt = serde_json::from_str(&raw).ok()?;
     if receipt.schema_version != MUTATION_CACHE_SCHEMA_VERSION {
-        return None;
+        return false;
     }
     if receipt.wt_id != expected_wt_id {
-        return None;
+        return false;
     }
     let mut norm_expected: Vec<String> = expected_touched_rs
         .iter()
@@ -956,16 +957,16 @@ pub fn try_load_verified_mutation_cache(
     norm_receipt.sort();
     norm_receipt.dedup();
     if norm_receipt != norm_expected {
-        return None;
+        return false;
     }
     if receipt.cache_key_sha256 != expected_key_sha256 {
-        return None;
+        return false;
     }
     if !receipt.baseline_ok || !receipt.passed || !receipt.safety_branch_missed.is_empty() {
-        return None;
+        return false;
     }
     if !receipt.kill_rate.is_finite() || !receipt.required_threshold.is_finite() {
-        return None;
+        return false;
     }
     if receipt
         .caught
@@ -973,17 +974,45 @@ pub fn try_load_verified_mutation_cache(
         .saturating_add(receipt.missed)
         != receipt.total_viable
     {
-        return None;
+        return false;
     }
-    if receipt.required_threshold + 1e-12 < required_threshold {
-        return None;
+    if receipt.required_threshold < required_threshold {
+        return false;
     }
     let effective_threshold = required_threshold.max(receipt.required_threshold);
     if receipt.total_viable == 0 {
         if (receipt.kill_rate - 1.0).abs() >= 1e-9 {
-            return None;
+            return false;
         }
     } else if receipt.kill_rate < effective_threshold {
+        return false;
+    }
+    true
+}
+
+/// Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`
+/// invariants (including `wt_id` and sorted `touched_rs` binding) (`SPEC_WT59` R4.1).
+/// Returns `None` on any mismatch, corruption, or override.
+pub fn try_load_verified_mutation_cache(
+    cache_path: &Path,
+    expected_wt_id: &str,
+    expected_touched_rs: &[String],
+    expected_key_sha256: &str,
+    required_threshold: f64,
+    no_cache_override: bool,
+) -> Option<MutationGateCacheReceipt> {
+    if no_cache_override {
+        return None;
+    }
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let receipt: MutationGateCacheReceipt = serde_json::from_str(&raw).ok()?;
+    if !validate_mutation_cache_receipt(
+        &receipt,
+        expected_wt_id,
+        expected_touched_rs,
+        expected_key_sha256,
+        required_threshold,
+    ) {
         return None;
     }
     Some(receipt)
@@ -1244,7 +1273,9 @@ fn execute_cargo_mutants_once(
         jobs,
         scoped_filter,
     );
-    let _target_cleanup_guard = IsolatedTargetCleanupGuard(isolated_target_dir.clone());
+    let _target_cleanup_guard = isolated_target_dir
+        .is_absolute()
+        .then(|| IsolatedTargetCleanupGuard(isolated_target_dir.clone()));
 
     let mut cmd = Command::new(mutants_program);
     cmd.args(&mutants_args)
@@ -1978,6 +2009,30 @@ mod tests {
             "Cross-WT cache replay must fail closed"
         );
         assert!(
+            try_load_verified_mutation_cache(&cache_file, "   ", &touched, &k1, 0.85, false)
+                .is_none(),
+            "Empty expected_wt_id must fail closed"
+        );
+        // Direct in-memory non-finite f64 guard verification (JSON cannot represent NaN/Inf)
+        let mut r_nan_rate = valid_receipt.clone();
+        r_nan_rate.kill_rate = f64::NAN;
+        assert!(!validate_mutation_cache_receipt(
+            &r_nan_rate,
+            "WT-59",
+            &touched,
+            &k1,
+            0.85
+        ));
+        let mut r_nan_thresh = valid_receipt.clone();
+        r_nan_thresh.required_threshold = f64::INFINITY;
+        assert!(!validate_mutation_cache_receipt(
+            &r_nan_thresh,
+            "WT-59",
+            &touched,
+            &k1,
+            0.85
+        ));
+        assert!(
             try_load_verified_mutation_cache(
                 &cache_file,
                 "WT-59",
@@ -2185,8 +2240,9 @@ mod tests {
         // 3. build_cargo_mutants_invocation emits --jobs and optional unquoted -E expr
         let patch = Path::new("/tmp/wt/.harness/wt_diff.patch");
         let out_dir = Path::new("/tmp/wt/.harness/mutants_out");
-        let (scoped_args, _) =
+        let (scoped_args, scoped_target) =
             build_cargo_mutants_invocation(patch, out_dir, true, 4, Some("test(c3_evaluator::)"));
+        assert_eq!(scoped_target, PathBuf::from("target"));
         assert!(scoped_args.windows(2).any(|w| w == ["--jobs", "4"]));
         assert_eq!(
             &scoped_args[scoped_args.len() - 4..],

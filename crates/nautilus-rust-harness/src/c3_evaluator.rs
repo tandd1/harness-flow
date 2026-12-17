@@ -3041,17 +3041,25 @@ mod tests {
         git_ok(&root, &["commit", "-m", "feat: small contract and code"]);
 
         let small_bundle = build_clean_c3_context_bundle(&root, "WT-59", Some("main"))?;
+        let adv_pos = small_bundle
+            .payload
+            .find("\n\n=== ADVERSARIAL_PROMPT ===\n")
+            .expect("ADVERSARIAL_PROMPT header");
         let manifest_pos = small_bundle
             .payload
-            .find("=== REQUIRED_PATHS_CHECKED (3) ===")
+            .find("\n\n=== REQUIRED_PATHS_CHECKED (3) ===\n")
             .expect("REQUIRED_PATHS_CHECKED header");
+        let contract_pos = small_bundle
+            .payload
+            .find("\n\n=== TASK_CONTRACT (task_contract.json) ===\n")
+            .expect("TASK_CONTRACT header");
         let diff_pos = small_bundle
             .payload
-            .find("=== GIT_DIFF")
+            .find("\n\n=== GIT_DIFF")
             .expect("GIT_DIFF header");
         assert!(
-            manifest_pos < diff_pos,
-            "REQUIRED_PATHS_CHECKED must appear before GIT_DIFF so it can never be evicted"
+            adv_pos < manifest_pos && manifest_pos < contract_pos && contract_pos < diff_pos,
+            "REQUIRED_PATHS_CHECKED must appear immediately after ADVERSARIAL_PROMPT and before TASK_CONTRACT/GIT_DIFF"
         );
         assert!(
             small_bundle
