@@ -78,6 +78,8 @@ pub struct MutationOutcomeEvaluation {
     pub missed_details: Vec<String>,
     /// Subset of missed mutants located on safety/fail-closed branches (`L5_FAIL_CLOSED`).
     pub safety_branch_missed: Vec<String>,
+    /// True ONLY when `outcomes.json` explicitly recorded a passing `Baseline` scenario (`Summary::Success`).
+    pub baseline_ok: bool,
 }
 
 /// Fail-closed SHA-256 digest cache receipt persisted inside `<git-dir>/harness_state/` (`SPEC_WT59` R4.1).
@@ -525,6 +527,7 @@ pub fn parse_and_evaluate_mutants_outcomes(
     let mut unviable = 0usize;
     let mut missed_details = Vec::new();
     let mut safety_branch_missed = Vec::new();
+    let mut baseline_ok = false;
 
     for entry in outcomes_arr {
         if entry
@@ -541,6 +544,7 @@ pub fn parse_and_evaluate_mutants_outcomes(
                     "[MUTATION_BASELINE_FAILED] Baseline test suite failed in cargo-mutants (`summary={base_summary}`)."
                 );
             }
+            baseline_ok = true;
             continue;
         }
         let Some(mutant) = entry.get("scenario").and_then(|s| s.get("Mutant")) else {
@@ -626,6 +630,7 @@ pub fn parse_and_evaluate_mutants_outcomes(
         is_core_crate,
         missed_details,
         safety_branch_missed,
+        baseline_ok,
     })
 }
 
@@ -1123,7 +1128,8 @@ fn verify_scoped_filter_covers_all_modules(
 }
 
 fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
-    if !eval.safety_branch_missed.is_empty()
+    if !eval.baseline_ok
+        || !eval.safety_branch_missed.is_empty()
         || !eval.kill_rate.is_finite()
         || !eval.required_threshold.is_finite()
     {
@@ -1443,13 +1449,15 @@ pub fn run_diff_mutation_gate_using_programs(
     if blocked {
         clear_mutation_cache(cache_path.as_deref());
     } else {
-        if let Some(ref cp) = cache_path {
+        if eval.baseline_ok
+            && let Some(ref cp) = cache_path
+        {
             let receipt = MutationGateCacheReceipt {
                 schema_version: MUTATION_CACHE_SCHEMA_VERSION.to_string(),
                 wt_id: wt_id.to_string(),
                 cache_key_sha256,
                 touched_rs: touched_rs.clone(),
-                baseline_ok: true,
+                baseline_ok: eval.baseline_ok,
                 passed: true,
                 total_viable: eval.total_viable,
                 caught: eval.caught,
@@ -1462,6 +1470,8 @@ pub fn run_diff_mutation_gate_using_programs(
                 recorded_at: current_utc_rfc3339_stamp(),
             };
             save_verified_mutation_cache(cp, &receipt)?;
+        } else {
+            clear_mutation_cache(cache_path.as_deref());
         }
         findings.push(AuditFinding {
             severity: FindingSeverity::Verified,
@@ -2089,8 +2099,12 @@ mod tests {
             is_core_crate: true,
             missed_details: Vec::new(),
             safety_branch_missed: Vec::new(),
+            baseline_ok: true,
         };
         assert!(is_mutation_eval_passing(&eval_ok));
+        let mut eval_no_baseline = eval_ok.clone();
+        eval_no_baseline.baseline_ok = false;
+        assert!(!is_mutation_eval_passing(&eval_no_baseline));
         let mut eval_exact = eval_ok.clone();
         eval_exact.kill_rate = 0.85;
         assert!(is_mutation_eval_passing(&eval_exact));
@@ -2168,9 +2182,9 @@ mod tests {
                if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
                echo %* | findstr /C:\"-E\" >nul\r\n\
                if not errorlevel 1 (\r\n\
-                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
+                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
                ) else (\r\n\
-                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}}]}}\r\n\
+                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}}]}}\r\n\
                )\r\n\
                exit /b 0\r\n\
              )\r\n\

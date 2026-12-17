@@ -1325,7 +1325,8 @@ pub fn build_clean_c3_context_bundle(
 
     // 3b. Non-evictable REQUIRED_PATHS_CHECKED manifest placed immediately after ADVERSARIAL_PROMPT (`SPEC_WT59` R2)
     let required_manifest_body = if required_diff_paths.is_empty() {
-        "(none)".to_string()
+        "0 required non-docs code/config files in diff; inspect any reviewable paths shown in GIT_DIFF below."
+            .to_string()
     } else {
         let mut lines = Vec::with_capacity(required_diff_paths.len() + 1);
         lines.push(
@@ -1342,8 +1343,13 @@ pub fn build_clean_c3_context_bundle(
         }
         lines.join("\n")
     };
+    let prompt_insert_pos = fixed_sections
+        .iter()
+        .position(|(title, _)| title == "ADVERSARIAL_PROMPT")
+        .map(|i| i + 1)
+        .unwrap_or(0);
     fixed_sections.insert(
-        1,
+        prompt_insert_pos,
         (
             format!("REQUIRED_PATHS_CHECKED ({})", required_diff_paths.len()),
             required_manifest_body,
@@ -3008,11 +3014,9 @@ mod tests {
         git_ok(&root, &["commit", "-m", "docs: only"]);
         let empty_bundle = build_clean_c3_context_bundle(&root, "WT-59", Some("main"))?;
         assert!(empty_bundle.required_diff_paths.is_empty());
-        assert!(
-            empty_bundle
-                .payload
-                .contains("=== REQUIRED_PATHS_CHECKED (0) ===\n(none)")
-        );
+        assert!(empty_bundle.payload.contains(
+            "=== REQUIRED_PATHS_CHECKED (0) ===\n0 required non-docs code/config files in diff"
+        ));
         assert!(
             empty_bundle
                 .payload
