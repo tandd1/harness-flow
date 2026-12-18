@@ -1,30 +1,35 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT59",
-      "description": "Maintain DO-178C 6-section execution trace for WT-59",
-      "evidence_path": "docs/traces/TRACE_WT59.md",
+      "ac_id": "AC-TRACE-WT60",
+      "description": "Maintain DO-178C 6-section execution trace for WT-60",
+      "evidence_path": "docs/traces/TRACE_WT60.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT59.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-59"
+      "target_file": "docs/traces/TRACE_WT60.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-60"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT59",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-59",
+      "ac_id": "AC-DOCT-SSOT-WT60",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-60",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT60",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-60",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt60.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-60"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "Cargo.lock",
-    "rust-toolchain.toml",
-    ".config/nextest.toml",
-    "deny.toml",
     "crates/nautilus-rust-harness/**",
-    ".github/workflows/harness_flow_ci.yml",
+    "sql/**",
+    "configs/**",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -32,45 +37,52 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT59",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-59",
-      "evidence_path": "docs/reports/ac_behavior_wt59.log",
+      "ac_id": "AC-BEHAVIOR-WT60",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-60",
+      "evidence_path": "docs/reports/ac_behavior_wt60.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt59-nautilus-engineering-and-fast-gates",
-  "created_epoch_secs": 1797520409,
+  "branch_name": "feat/wt60-closed-loop-factory-learning-and-pruning-engine",
+  "created_epoch_secs": 1797573244,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-59 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-60 SPEC"
   },
   "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt59-nautilus-engineering-and-fast-gates/docs/plans/PLAN_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
+  "plan_path": ".worktrees/wt60-closed-loop-factory-learning-and-pruning-engine/docs/plans/PLAN_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797520409,
+    "epoch_secs": 1797573244,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt59-nautilus-engineering-and-fast-gates/docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
+  "spec_path": ".worktrees/wt60-closed-loop-factory-learning-and-pruning-engine/docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-59",
-  "work_package_id": "WT-59",
-  "worktree": "wt59-nautilus-engineering-and-fast-gates",
+  "task_id": "WT-60",
+  "work_package_id": "WT-60",
+  "worktree": "wt60-closed-loop-factory-learning-and-pruning-engine",
   "worktree_binding": {
-    "base_commit_sha": "95a0558401e404376951af68cabaf261fd24fdb5",
-    "branch_name": "feat/wt59-nautilus-engineering-and-fast-gates",
-    "worktree_root": "D:/harness-flow/.worktrees/wt59-nautilus-engineering-and-fast-gates"
+    "base_commit_sha": "6bc2c38606b8cfcd0d63257f2e6d20a2ea3cd2c7",
+    "branch_name": "feat/wt60-closed-loop-factory-learning-and-pruning-engine",
+    "worktree_root": "D:/harness-flow/.worktrees/wt60-closed-loop-factory-learning-and-pruning-engine"
   },
   "wt_kind": "feature"
 }

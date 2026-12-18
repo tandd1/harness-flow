@@ -19,6 +19,8 @@ pub mod doct_scanner;
 pub mod domain;
 /// Single Git and Worktree adapter for `--git-common-dir`, readiness guards, and merge ancestry.
 pub mod git_worktree;
+/// Closed-loop factory learning engine spine (`json_agg` PG `:5442` ledger export, fail-closed JIT contract injection, graduation).
+pub mod learning_loop_engine;
 /// Runtime registry, learning loop scorecards, cross-project governance sync, and release packaging.
 pub mod learning_release;
 /// Canonical single-path Harness lifecycle state engine (`prepare`, `close-prepare`, `owner-sign`, `cicd`, `seal`, `pipeline`, `reconcile`).

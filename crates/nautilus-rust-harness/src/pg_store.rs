@@ -494,52 +494,6 @@ impl StateStore {
         Ok(())
     }
 
-    /// Exports all active (`VALID`) lessons from PostgreSQL `harness.lessons_learned` to a Markdown ledger.
-    pub fn export_ledger_to_markdown(&self, project_id: &str) -> Result<PathBuf> {
-        let sql = build_export_ledger_query_sql(project_id);
-        let out = self.pg.exec_sql(&sql)?;
-        let mut md = String::new();
-        let filename = if project_id == "harness-flow" {
-            "HARNESS_OS_LESSONS_LEDGER.md"
-        } else {
-            "ENGINEERING_LESSONS_LEDGER.md"
-        };
-        md.push_str("# SỔ CÁI BÀI HỌC KỸ THUẬT (Exported from PostgreSQL :5442 SSOT)\n\n");
-        md.push_str("| Mã Bài Học | Phân Loại | Mức Độ | Tiêu Đề | Hiện Tượng / Tóm Tắt | Quy Tắc Phòng Tránh |\n");
-        md.push_str("| :---: | :---: | :---: | :--- | :--- | :--- |\n");
-        for line in out.lines() {
-            let parts: Vec<&str> = line.split(" | ").collect();
-            if parts.len() >= 6 {
-                crate::telemetry_soak_gate::validate_lesson_title_and_summary(parts[3], parts[4])
-                    .map_err(anyhow::Error::msg)?;
-                md.push_str(&format!(
-                    "| **`{}`** | `{}` | `{}` | {} | {} | {} |\n",
-                    parts[0].trim(),
-                    parts[1].trim(),
-                    parts[2].trim(),
-                    parts[3].trim(),
-                    parts[4].trim(),
-                    parts[5].trim()
-                ));
-            }
-        }
-        let target_path = self
-            .repo
-            .main_root
-            .join("docs")
-            .join("traces")
-            .join(filename);
-        if let Some(parent) = target_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&target_path, md)?;
-        println!(
-            "📄 [EXPORT LEDGER SUCCESS] Written to {}",
-            target_path.display()
-        );
-        Ok(target_path)
-    }
-
     /// Exports `docs/traces/TRACE_REGISTRY.md` strictly to `main_root` from the active authoritative backend.
     pub fn export_trace_registry_to_markdown(&self) -> Result<PathBuf> {
         let mut cards = self.load_cards()?;
@@ -570,94 +524,6 @@ impl StateStore {
             target_path.display()
         );
         Ok(target_path)
-    }
-
-    /// Queries Top-K active lessons for JIT injection from `harness.lessons_learned`,
-    /// prioritizing crate-scoped matches via `lesson_engineering_details.affected_crates` (GIN index)
-    /// and excluding any `SUPERSEDED`/`DEPRECATED` (graduated) lessons (`R9.1`).
-    pub fn fetch_jit_lessons(
-        &self,
-        project_id: &str,
-        allowed_crate_prefix: &str,
-        limit: usize,
-    ) -> Vec<(String, String, String)> {
-        if self.backend == StateBackend::FileOnly {
-            return default_jit_lessons();
-        }
-        let esc_proj = project_id.replace('\'', "''");
-        let crate_tokens: Vec<String> = allowed_crate_prefix
-            .split(',')
-            .filter_map(|p| {
-                let norm = p.trim().replace('\\', "/");
-                norm.strip_prefix("crates/")
-                    .and_then(|rest| rest.split('/').next())
-                    .filter(|c| !c.is_empty() && *c != "**" && *c != "*")
-                    .map(|c| c.replace('\'', "''"))
-            })
-            .collect();
-        let crate_boost = if crate_tokens.is_empty() {
-            "0".to_string()
-        } else {
-            let pg_arr = crate_tokens
-                .iter()
-                .map(|c| format!("'{c}'"))
-                .collect::<Vec<_>>()
-                .join(",");
-            format!(
-                "CASE WHEN COALESCE(e.affected_crates, ARRAY[]::text[]) && ARRAY[{pg_arr}]::text[] THEN 1 ELSE 0 END"
-            )
-        };
-        let scoped_sql = format!(
-            "SELECT l.lesson_id || ' | ' || l.title || ' | ' || l.rule_text \
-             FROM harness.lessons_learned l \
-             LEFT JOIN harness.lesson_engineering_details e ON l.lesson_id = e.lesson_id \
-             WHERE l.validity_state = 'VALID' AND (l.project_id = '{esc_proj}' OR l.project_id = 'shared') \
-             ORDER BY {crate_boost} DESC, l.effectiveness_score DESC, l.hit_count DESC LIMIT {limit};"
-        );
-        let fallback_sql = format!(
-            "SELECT lesson_id || ' | ' || title || ' | ' || rule_text FROM harness.v_active_lessons WHERE (project_id = '{esc_proj}' OR project_id = 'shared') ORDER BY effectiveness_score DESC, hit_count DESC LIMIT {limit};"
-        );
-        let out_res = self
-            .pg
-            .exec_sql(&scoped_sql)
-            .or_else(|_| self.pg.exec_sql(&fallback_sql));
-        if let Ok(out) = out_res {
-            let mut lessons = Vec::new();
-            for line in out.lines() {
-                let parts: Vec<&str> = line.split(" | ").collect();
-                if parts.len() >= 3 {
-                    lessons.push((
-                        parts[0].trim().to_string(),
-                        parts[1].trim().to_string(),
-                        parts[2].trim().to_string(),
-                    ));
-                }
-            }
-            if !lessons.is_empty() {
-                return lessons;
-            }
-        }
-        default_jit_lessons()
-    }
-
-    /// Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`)
-    /// so its prose is automatically excluded from future JIT prompt injection (`R9.2`).
-    pub fn mark_lesson_graduated(&self, lesson_id: &str, rule_id: &str) -> Result<()> {
-        let lid = lesson_id.trim();
-        let rid = rule_id.trim();
-        if lid.is_empty() || rid.is_empty() {
-            anyhow::bail!("[GRADUATE_INVALID] Both lesson_id and rule_id must be non-empty.");
-        }
-        if self.backend == StateBackend::FileOnly {
-            return Ok(());
-        }
-        let esc_lid = lid.replace('\'', "''");
-        let esc_reason = format!("GRADUATED_TO_GATE:{rid}").replace('\'', "''");
-        let sql = format!(
-            "UPDATE harness.lessons_learned SET validity_state = 'SUPERSEDED', deprecation_reason = '{esc_reason}', updated_at = NOW() WHERE lesson_id = '{esc_lid}';"
-        );
-        self.pg.exec_sql(&sql)?;
-        Ok(())
     }
 
     fn load_cards_from_postgres(&self) -> Result<Vec<WorktreeHarnessCardState>> {
@@ -773,26 +639,6 @@ fn resolve_live_tree_for_card(
     }
     let wt_dir = git_worktree::resolve_worktree_git_dir(repo_root, &card.worktree_dir_name);
     git_worktree::current_tree_digest(&wt_dir).ok()
-}
-
-fn default_jit_lessons() -> Vec<(String, String, String)> {
-    vec![
-        (
-            "LESSON-01".to_string(),
-            "Zero unwrap()/expect() in Production".to_string(),
-            "Always propagate Result/Option cleanly with ? or ok_or_else.".to_string(),
-        ),
-        (
-            "LESSON-02".to_string(),
-            "Mandatory 8-Tag @doct Header Parity".to_string(),
-            "Every crates/*/src/*.rs must declare all 8 column-0 //! @tag headers.".to_string(),
-        ),
-        (
-            "LESSON-03".to_string(),
-            "Fail-Closed NaN/Inf Numeric Guards".to_string(),
-            "Validate finite numeric boundaries before execution or persistence.".to_string(),
-        ),
-    ]
 }
 
 // ============================================================================
@@ -2114,14 +1960,6 @@ pub fn ensure_or_create_trace_template(
     Ok(())
 }
 
-/// Builds the canonical SQL query for exporting active (`VALID`) lessons to a Markdown ledger.
-pub fn build_export_ledger_query_sql(project_id: &str) -> String {
-    let esc_proj = project_id.replace('\'', "''");
-    format!(
-        "SELECT lesson_id || ' | ' || category || ' | ' || severity || ' | ' || title || ' | ' || summary || ' | ' || rule_text FROM harness.lessons_learned WHERE (project_id = '{esc_proj}' OR project_id = 'shared') AND validity_state = 'VALID' ORDER BY lesson_id;"
-    )
-}
-
 /// Fail-closed loader for `docs/reports/defect_and_bug_registry.json`.
 /// Returns `Ok(Vec::new())` only when the file does not exist; returns `Err` on I/O or corrupt JSON.
 pub fn try_load_defect_registry(repo_root: &Path) -> Result<Vec<DefectRegistryEntry>> {
@@ -2661,7 +2499,7 @@ mod tests {
         assert!(sync_sql.contains("- 'ci_proof' - 'ci_verdict'"));
 
         // R1.3: Markdown ledger export query must exclude SUPERSEDED/DEPRECATED lessons
-        let export_sql = build_export_ledger_query_sql("harness-flow");
+        let export_sql = crate::learning_loop_engine::build_export_ledger_query_sql("harness-flow");
         assert!(export_sql.contains("AND validity_state = 'VALID'"));
 
         // R1.5: Task execution ledger risk_lane uses canonical `standard`, never `normal`

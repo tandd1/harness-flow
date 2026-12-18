@@ -527,6 +527,287 @@ pub fn persist_c3_known_debt_candidates(
     Ok(items.len())
 }
 
+/// Checks if a repository-relative path represents code, config, or SQL tracked by the Stop Gate (`WT-54` R1).
+fn is_stop_gate_code_config_sql_path(rel_path: &str) -> bool {
+    let norm = rel_path.replace('\\', "/");
+    let trimmed = norm.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.starts_with("docs/")
+        || trimmed.starts_with(".harness/")
+        || trimmed.starts_with(".cloud-harness/")
+        || trimmed.starts_with("graphify-out/")
+        || trimmed.starts_with(".codegraph/")
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+/// Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.
+/// Runs `git rev-parse HEAD^{tree}` and `git status --porcelain` concurrently to minimize Windows spawn latency (`< 300ms`).
+/// Returns `(tree_digest, has_dirty_code_config_sql)`.
+pub fn compute_working_tree_digest(repo_root: &Path) -> Result<(String, bool)> {
+    use sha2::{Digest, Sha256};
+
+    let head_child = Command::new("git")
+        .current_dir(repo_root)
+        .args(["rev-parse", "HEAD^{tree}"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let status_child = Command::new("git")
+        .current_dir(repo_root)
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+
+    let head_tree_out = head_child.wait_with_output()?;
+    let status_out = status_child.wait_with_output()?;
+    if !head_tree_out.status.success() {
+        return Ok(("UNKNOWN_TREE".to_string(), false));
+    }
+    let head_tree = String::from_utf8_lossy(&head_tree_out.stdout)
+        .trim()
+        .to_string();
+
+    if !status_out.status.success() {
+        return Ok((head_tree, false));
+    }
+
+    let mut dirty_code_paths: Vec<String> = Vec::new();
+    for line in String::from_utf8_lossy(&status_out.stdout).lines() {
+        if line.len() < 4 {
+            continue;
+        }
+        let raw_rel = line[3..].trim().trim_matches('"');
+        let rel = if let Some((_, dst)) = raw_rel.rsplit_once(" -> ") {
+            dst.trim().trim_matches('"')
+        } else {
+            raw_rel
+        };
+        if is_stop_gate_code_config_sql_path(rel) {
+            let norm = rel.replace('\\', "/");
+            if !dirty_code_paths.contains(&norm) {
+                dirty_code_paths.push(norm);
+            }
+        }
+    }
+
+    if dirty_code_paths.is_empty() {
+        return Ok((head_tree, false));
+    }
+
+    dirty_code_paths.sort();
+    dirty_code_paths.dedup();
+    let mut hasher = Sha256::new();
+    hasher.update(format!("{head_tree}\n").as_bytes());
+    for rel in &dirty_code_paths {
+        hasher.update(format!("FILE:{rel}\n").as_bytes());
+        let full = repo_root.join(rel);
+        if full.is_file() {
+            let bytes = fs::read(&full)?;
+            hasher.update(&bytes);
+        } else {
+            hasher.update(b"<DELETED>");
+        }
+        hasher.update(b"\n");
+    }
+    let hex = format!("{:x}", hasher.finalize());
+    Ok((format!("dirty:{hex}"), true))
+}
+
+/// Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).
+pub fn write_last_verify_receipt(
+    repo_root: &Path,
+    wt_id: &str,
+    overall_verdict: &str,
+    c3_verified: bool,
+) -> Result<PathBuf> {
+    let (tree_digest, _) = compute_working_tree_digest(repo_root)?;
+    let harness_dir = repo_root.join(".harness");
+    fs::create_dir_all(&harness_dir)?;
+    let receipt_path = harness_dir.join("last_verify_receipt.json");
+    let epoch_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let payload = serde_json::json!({
+        "wt_id": wt_id,
+        "tree_digest": tree_digest,
+        "overall_verdict": overall_verdict,
+        "c3_verified": c3_verified,
+        "issued_at_utc": format!("epoch:{epoch_secs}"),
+    });
+    let tmp_path = harness_dir.join(format!("last_verify_receipt.{}.tmp", std::process::id()));
+    fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
+    fs::rename(&tmp_path, &receipt_path)?;
+    Ok(receipt_path)
+}
+
+/// Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1).
+pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
+    let allow = || "{\"decision\":\"allow\"}".to_string();
+    let trimmed = stdin_json.trim();
+    if trimmed.is_empty() {
+        return allow();
+    }
+    let Ok(payload) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        return allow();
+    };
+    let term_reason = payload
+        .get("terminationReason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("NO_TOOL_CALL");
+    if !term_reason.is_empty() && term_reason != "NO_TOOL_CALL" {
+        return allow();
+    }
+    let cont_active = payload
+        .get("continuationActive")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let exec_num = payload
+        .get("executionNum")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    if cont_active && exec_num >= 2 {
+        return allow();
+    }
+
+    let anchor_opt = payload
+        .get("cwd")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            payload
+                .get("workspacePaths")
+                .and_then(|v| v.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+        });
+    let Some(anchor) = anchor_opt else {
+        return allow();
+    };
+    let mut probe = PathBuf::from(anchor);
+    let git_root = loop {
+        if probe.join(".git").exists() {
+            break Some(probe);
+        }
+        if !probe.pop() {
+            break None;
+        }
+    };
+    let Some(git_root) = git_root else {
+        return allow();
+    };
+
+    let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
+    let receipt_exists = receipt_path.is_file();
+
+    let (current_digest, has_dirty_code) = if receipt_exists {
+        match compute_working_tree_digest(&git_root) {
+            Ok(pair) => pair,
+            Err(_) => return allow(),
+        }
+    } else {
+        let Ok(status_out) = Command::new("git")
+            .current_dir(&git_root)
+            .args(["status", "--porcelain", "--untracked-files=all"])
+            .output()
+        else {
+            return allow();
+        };
+        if !status_out.status.success() {
+            return allow();
+        }
+        let dirty = String::from_utf8_lossy(&status_out.stdout)
+            .lines()
+            .filter(|line| line.len() >= 4)
+            .any(|line| {
+                let raw_rel = line[3..].trim().trim_matches('"');
+                let rel = raw_rel
+                    .rsplit_once(" -> ")
+                    .map(|(_, dst)| dst.trim().trim_matches('"'))
+                    .unwrap_or(raw_rel);
+                is_stop_gate_code_config_sql_path(rel)
+            });
+        ("UNVERIFIED_DIRTY_TREE".to_string(), dirty)
+    };
+
+    let conv_id = payload
+        .get("conversationId")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let session_state_path = git_root.join(".harness").join("session_verify_state.json");
+    let session_mutated_code = fs::read_to_string(&session_state_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .is_some_and(|sess| {
+            let conv_match = conv_id.is_empty()
+                || sess
+                    .get("conversationId")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|id| id == conv_id);
+            conv_match
+                && sess
+                    .get("dirty_files")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str())
+                            .any(is_stop_gate_code_config_sql_path)
+                    })
+        });
+
+    if !has_dirty_code && !session_mutated_code {
+        return allow();
+    }
+
+    if receipt_exists
+        && let Ok(raw_receipt) = fs::read_to_string(&receipt_path)
+        && let Ok(rec) = serde_json::from_str::<serde_json::Value>(&raw_receipt)
+    {
+        let rec_digest = rec
+            .get("tree_digest")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let rec_verdict = rec
+            .get("overall_verdict")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        if rec_digest == current_digest
+            && matches!(rec_verdict, "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS")
+        {
+            return allow();
+        }
+    }
+
+    let wt_label = fs::read_to_string(git_root.join("task_contract.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| {
+            v.get("task_id")
+                .and_then(|s| s.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "<WT>".to_string());
+    let short_digest: String = current_digest.chars().take(24).collect();
+    let reason = format!(
+        "STOP_GATE_BLOCKED: Tree hien tai ({short_digest}) chua co bien lai verify ACCEPTED. Chay D:\\harness-flow\\harness-rust.cmd --audit-quality {wt_label} truoc khi bao hoan thanh."
+    );
+    serde_json::json!({
+        "decision": "continue",
+        "reason": reason
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 fn t_mk(s: &str, st: Option<&str>, bk: Option<&str>) -> DefectRegistryEntry {
     DefectRegistryEntry {
