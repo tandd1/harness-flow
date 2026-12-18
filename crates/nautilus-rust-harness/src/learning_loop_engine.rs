@@ -22,24 +22,21 @@ fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
     let nonce = ATOMIC_TMP_NONCE.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let tmp_name = format!(
-        ".{}.{}.{}.{}.tmp",
-        target
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("contract.json"),
-        std::process::id(),
-        nonce,
-        nanos
-    );
-    let tmp_path = target.with_file_name(tmp_name);
+        .context("System clock precedes UNIX_EPOCH during atomic write")?
+        .as_nanos();
+    let base = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .with_context(|| format!("Invalid non-UTF8 target filename `{}`", target.display()))?;
+    let tmp_path = target.with_file_name(format!(
+        ".{base}.{}.{nonce}.{nanos}.tmp",
+        std::process::id()
+    ));
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&tmp_path)
-        .with_context(|| format!("Failed creating atomic temp file `{}`", tmp_path.display()))?;
+        .with_context(|| format!("Failed creating atomic temp `{}`", tmp_path.display()))?;
     if let Err(err) = f.write_all(bytes).and_then(|()| f.sync_all()) {
         drop(f);
         let _cleaned = fs::remove_file(&tmp_path);
@@ -48,8 +45,7 @@ fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
     drop(f);
     if let Err(err) = fs::rename(&tmp_path, target) {
         let _cleaned = fs::remove_file(&tmp_path);
-        return Err(err)
-            .with_context(|| format!("Failed atomically replacing `{}`", target.display()));
+        return Err(err).with_context(|| format!("Failed replacing `{}`", target.display()));
     }
     Ok(())
 }
@@ -210,13 +206,11 @@ pub fn export_ledger_to_markdown(store: &StateStore, project_id: &str) -> Result
     let raw = store
         .pg
         .exec_sql(&build_export_ledger_query_sql(project_id))?;
-    let trimmed = raw.trim();
-    let rows: Vec<ExportedLessonRow> = if trimmed.is_empty() {
-        Vec::new()
-    } else {
-        serde_json::from_str(trimmed)
-            .with_context(|| format!("Failed parsing json_agg export payload for `{project_id}`"))?
-    };
+    let rows: Vec<ExportedLessonRow> = serde_json::from_str(raw.trim()).with_context(|| {
+        format!(
+            "Failed parsing json_agg export payload for `{project_id}` (empty/malformed response)"
+        )
+    })?;
     let md = render_exported_ledger_markdown(&rows)?;
     let target_path = store
         .repo
@@ -375,17 +369,12 @@ pub fn fetch_jit_lessons(
             store.pg.cfg.port
         )
     })?;
-    let trimmed = raw.trim();
-    let rows: Vec<JitQueryRow> = if trimmed.is_empty() {
-        Vec::new()
-    } else {
-        serde_json::from_str(trimmed).with_context(|| {
-            format!(
-                "[JIT_LESSONS_PARSE_FAILED] Corrupt json_agg payload from PostgreSQL :{}",
-                store.pg.cfg.port
-            )
-        })?
-    };
+    let rows: Vec<JitQueryRow> = serde_json::from_str(raw.trim()).with_context(|| {
+        format!(
+            "[JIT_LESSONS_PARSE_FAILED] Empty or corrupt json_agg payload from PostgreSQL :{}",
+            store.pg.cfg.port
+        )
+    })?;
     Ok(rows
         .into_iter()
         .map(|r| {
@@ -415,6 +404,15 @@ pub fn inject_jit_lessons_into_contract(
             contract_path.display()
         );
     };
+    if let Some(existing_jit) = obj.get("jit_lessons") {
+        let _validated: Vec<JitLessonEntry> =
+            serde_json::from_value(existing_jit.clone()).with_context(|| {
+                format!(
+                    "[CONTRACT_INVALID_JIT_FIELD] Existing `jit_lessons` in `{}` violates JitLessonEntry wire schema",
+                    contract_path.display()
+                )
+            })?;
+    }
     obj.remove("jit_lessons");
 
     let mut chosen: Vec<JitLessonEntry> = Vec::new();
@@ -477,7 +475,9 @@ pub fn mark_lesson_graduated(store: &StateStore, lesson_id: &str, rule_id: &str)
         anyhow::bail!("[GRADUATE_INVALID] Both lesson_id and rule_id must be non-empty.");
     }
     if store.backend == StateBackend::FileOnly {
-        return Ok(());
+        anyhow::bail!(
+            "[GRADUATE_FILE_ONLY] `mark-lesson-graduated` requires PostgreSQL :5442 backend."
+        );
     }
     let esc_lid = sql_escape(lid);
     let esc_reason = sql_escape(&format!("GRADUATED_TO_GATE:{rid}"));
@@ -821,9 +821,18 @@ mod tests {
             increment_jit_lesson_hit_counts(&fo_st, &["HL-001".into()])?,
             0
         );
+        let bad_jit_cp = tmp.join("bad_jit.json");
+        fs::write(&bad_jit_cp, r#"{"task_id":"WT-60","jit_lessons":"bad"}"#)?;
+        assert!(inject_jit_lessons_into_contract(&bad_jit_cp, &one).is_err());
         assert!(mark_lesson_graduated(&fo_st, "", "R1").is_err());
         assert!(mark_lesson_graduated(&fo_st, "HL-001", "").is_err());
-        mark_lesson_graduated(&fo_st, "HL-001", "R1")?;
+        assert!(
+            mark_lesson_graduated(&fo_st, "HL-001", "R1")
+                .err()
+                .context("grad fo")?
+                .to_string()
+                .contains("GRADUATE_FILE_ONLY")
+        );
 
         fs::remove_dir_all(&tmp)?;
         Ok(())

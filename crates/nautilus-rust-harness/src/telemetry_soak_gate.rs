@@ -808,27 +808,45 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
         }
     };
 
+    let validated_receipt = if receipt_exists {
+        let Ok(raw_receipt) = fs::read_to_string(&receipt_path) else {
+            return block(
+                "STOP_GATE_BLOCKED: Unreadable .harness/last_verify_receipt.json; refusing fail-open completion."
+                    .to_string(),
+            );
+        };
+        let Ok(rec) = serde_json::from_str::<serde_json::Value>(&raw_receipt) else {
+            return block(
+                "STOP_GATE_BLOCKED: Corrupt .harness/last_verify_receipt.json; refusing fail-open completion."
+                    .to_string(),
+            );
+        };
+        let (Some(rec_digest), Some(rec_verdict)) = (
+            rec.get("tree_digest").and_then(|v| v.as_str()),
+            rec.get("overall_verdict").and_then(|v| v.as_str()),
+        ) else {
+            return block(
+                "STOP_GATE_BLOCKED: Malformed .harness/last_verify_receipt.json missing required fields."
+                    .to_string(),
+            );
+        };
+        Some((rec_digest.to_string(), rec_verdict.to_string()))
+    } else {
+        None
+    };
+
     if !has_dirty_code && !session_mutated_code {
         return allow();
     }
 
-    if receipt_exists
-        && let Ok(raw_receipt) = fs::read_to_string(&receipt_path)
-        && let Ok(rec) = serde_json::from_str::<serde_json::Value>(&raw_receipt)
+    if let Some((rec_digest, rec_verdict)) = validated_receipt
+        && rec_digest == current_digest
+        && matches!(
+            rec_verdict.as_str(),
+            "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS"
+        )
     {
-        let rec_digest = rec
-            .get("tree_digest")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let rec_verdict = rec
-            .get("overall_verdict")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if rec_digest == current_digest
-            && matches!(rec_verdict, "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS")
-        {
-            return allow();
-        }
+        return allow();
     }
 
     let wt_label = fs::read_to_string(git_root.join("task_contract.json"))
@@ -1185,6 +1203,12 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
         &serde_json::json!({"cwd": tmp.to_string_lossy()}).to_string(),
     ))?;
     assert_eq!(cs_v["decision"], "continue");
+    fs::remove_file(p(sp))?;
+    wr(".harness/last_verify_receipt.json", "{corrupt-receipt")?;
+    let cr_v: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(
+        &serde_json::json!({"cwd": tmp.to_string_lossy()}).to_string(),
+    ))?;
+    assert_eq!(cr_v["decision"], "continue");
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }
