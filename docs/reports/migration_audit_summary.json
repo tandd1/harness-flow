@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 572,
+  "elapsed_ms": 2372,
   "rust_files_scanned": 20,
   "public_symbols_indexed": 446,
   "config_files_count": 1,
@@ -1177,8 +1177,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 840,
-      "executable_code_lines": 763,
+      "total_lines": 850,
+      "executable_code_lines": 773,
       "safety_guard_count": 21,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60_json_agg_export_fail_closed_jit_and_graduation",
@@ -2873,12 +2873,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2224,
-      "executable_code_lines": 2054,
+      "total_lines": 2243,
+      "executable_code_lines": 2072,
       "safety_guard_count": 6,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
-      "test_assertion_count": 58,
+      "test_assertion_count": 62,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3025,12 +3025,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1214,
-      "executable_code_lines": 1116,
-      "safety_guard_count": 30,
+      "total_lines": 1285,
+      "executable_code_lines": 1187,
+      "safety_guard_count": 31,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 84,
+      "test_assertion_count": 96,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {

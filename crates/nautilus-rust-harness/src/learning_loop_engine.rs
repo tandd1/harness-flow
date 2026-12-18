@@ -521,17 +521,15 @@ pub fn finalize_prepare_wt_jit_injection(
         }
         return Err(err);
     }
-    if !injected.is_empty() {
+    println!(
+        "📚 [JIT LESSONS FROM SSOT] (injected {} into task_contract.json):",
+        injected.len()
+    );
+    for entry in &injected {
         println!(
-            "📚 [JIT LESSONS FROM SSOT] (injected {} into task_contract.json):",
-            injected.len()
+            "   • [{}] ({}): {}",
+            entry.lesson_id, entry.title, entry.rule_summary
         );
-        for entry in &injected {
-            println!(
-                "   • [{}] ({}): {}",
-                entry.lesson_id, entry.title, entry.rule_summary
-            );
-        }
     }
     Ok(injected)
 }
@@ -824,8 +822,20 @@ mod tests {
         let bad_jit_cp = tmp.join("bad_jit.json");
         fs::write(&bad_jit_cp, r#"{"task_id":"WT-60","jit_lessons":"bad"}"#)?;
         assert!(inject_jit_lessons_into_contract(&bad_jit_cp, &one).is_err());
-        assert!(mark_lesson_graduated(&fo_st, "", "R1").is_err());
-        assert!(mark_lesson_graduated(&fo_st, "HL-001", "").is_err());
+        assert!(
+            mark_lesson_graduated(&fo_st, "", "R1")
+                .err()
+                .context("empty lid")?
+                .to_string()
+                .contains("GRADUATE_INVALID")
+        );
+        assert!(
+            mark_lesson_graduated(&fo_st, "HL-001", "")
+                .err()
+                .context("empty rid")?
+                .to_string()
+                .contains("GRADUATE_INVALID")
+        );
         assert!(
             mark_lesson_graduated(&fo_st, "HL-001", "R1")
                 .err()

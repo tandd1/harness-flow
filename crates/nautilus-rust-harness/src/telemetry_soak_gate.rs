@@ -1198,17 +1198,88 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
         &serde_json::json!({"cwd": non_git.to_string_lossy()}).to_string(),
     ))?;
     assert_eq!(ng_v["decision"], "continue");
-    wr(sp, "{corrupt-session")?;
-    let cs_v: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(
-        &serde_json::json!({"cwd": tmp.to_string_lossy()}).to_string(),
-    ))?;
-    assert_eq!(cs_v["decision"], "continue");
-    fs::remove_file(p(sp))?;
-    wr(".harness/last_verify_receipt.json", "{corrupt-receipt")?;
-    let cr_v: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(
-        &serde_json::json!({"cwd": tmp.to_string_lossy()}).to_string(),
-    ))?;
-    assert_eq!(cr_v["decision"], "continue");
+    let sg = p("sg_clean");
+    fs::create_dir_all(sg.join(".harness"))?;
+    for args in [
+        &["init"][..],
+        &["config", "user.email", "t@t.local"],
+        &["config", "user.name", "T"],
+        &["commit", "--allow-empty", "-m", "init"],
+    ] {
+        assert!(
+            Command::new("git")
+                .current_dir(&sg)
+                .args(args)
+                .status()?
+                .success()
+        );
+    }
+    let sg_sp = sg.join(".harness/session_verify_state.json");
+    let cw = sg.to_string_lossy().to_string();
+    let ev_j = |v: serde_json::Value| -> Result<String> {
+        let r: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(&v.to_string()))?;
+        Ok(r["decision"].as_str().unwrap_or("").to_string())
+    };
+    fs::write(&sg_sp, "{corrupt-session")?;
+    assert_eq!(ev_j(serde_json::json!({"cwd": &cw}))?, "continue");
+    fs::remove_file(&sg_sp)?;
+    fs::create_dir_all(&sg_sp)?;
+    assert_eq!(ev_j(serde_json::json!({"cwd": &cw}))?, "continue");
+    fs::remove_dir(&sg_sp)?;
+    assert!(!is_stop_gate_code_config_sql_path(
+        "graphify-out/graph.json"
+    ));
+    assert!(!is_stop_gate_code_config_sql_path(".codegraph/index.json"));
+    fs::write(
+        &sg_sp,
+        r#"{"conversationId":"c-m","dirty_files":["crates/a.rs"]}"#,
+    )?;
+    assert_eq!(
+        ev_j(serde_json::json!({"cwd": &cw, "conversationId": "c-m"}))?,
+        "continue"
+    );
+    assert_eq!(
+        ev_j(serde_json::json!({"cwd": &cw, "conversationId": "c-other"}))?,
+        "allow"
+    );
+    assert_eq!(
+        ev_j(serde_json::json!({"cwd": &cw, "conversationId": ""}))?,
+        "continue"
+    );
+    assert_eq!(
+        ev_j(
+            serde_json::json!({"cwd": &cw, "conversationId": "c-m", "terminationReason": "USER_CANCEL"})
+        )?,
+        "allow"
+    );
+    assert_eq!(
+        ev_j(serde_json::json!({"cwd": &cw, "conversationId": "c-m", "terminationReason": ""}))?,
+        "continue"
+    );
+    assert_eq!(
+        ev_j(
+            serde_json::json!({"cwd": &cw, "conversationId": "c-m", "continuationActive": false, "executionNum": 2})
+        )?,
+        "continue"
+    );
+    assert_eq!(
+        ev_j(serde_json::json!({"workspacePaths": [&cw], "conversationId": "c-other"}))?,
+        "allow"
+    );
+    fs::write(
+        &sg_sp,
+        r#"{"conversationId":"c-m","dirty_files":["docs/readme.md"]}"#,
+    )?;
+    assert_eq!(
+        ev_j(serde_json::json!({"cwd": &cw, "conversationId": "c-m"}))?,
+        "allow"
+    );
+    fs::remove_file(&sg_sp)?;
+    fs::write(
+        sg.join(".harness/last_verify_receipt.json"),
+        "{corrupt-receipt",
+    )?;
+    assert_eq!(ev_j(serde_json::json!({"cwd": &cw}))?, "continue");
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }

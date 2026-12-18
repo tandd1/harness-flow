@@ -6,7 +6,8 @@
 - **Fail-Closed JIT Injection (`L5_FAIL_CLOSED`)**: Deleted synthetic `default_jit_lessons()` (`LESSON-01..03`) fallback; `fetch_jit_lessons` returns `Err` on PostgreSQL failure in `StateBackend::Postgres`, caps `jit_lessons <= 1,400 B` and total `task_contract.json <= 5,800 B`, and increments `hit_count += 1` atomically.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- Zero runtime/logic defects logged (`defect_and_bug_registry.json` synced with 0 WT-60 entries). Pre-commit `cargo-mutants` caught 19 boundary/helper test gaps in `learning_loop_engine.rs`; all safety-domain and boundary mutants were hardened in-place before commit.
+- **`5e32b884c6ee2ef8` / `9f849464763c7fb2` (`MUTATION_SAFETY_BRANCH_MISSED` & `MUTATION_KILL_RATE_BELOW_THRESHOLD`)**: First `--close-prepare` diff-scoped `cargo-mutants` run hit `78.9% < 85%` (31 missed, 2 safety branches) primarily on moved Stop-Gate (`telemetry_soak_gate.rs`) and EARS (`semantic_gates.rs`) helpers plus an unobservable `if !injected.is_empty()` print guard in `learning_loop_engine.rs`. **Fix**: Removed redundant print guard, added `GRADUATE_INVALID` message assertions, added clean-repo stop-gate session/directory-I/O/receipt tests and EARS boundary/whole-word tests (`64/69 = 92.8%` targeted kill rate, `0` safety-branch missed).
+- **`412759f45847c04c` (`ACCOUNTABILITY_FOOTER_INCOMPLETE`)**: `SKIPPED`, `UNCHECKED`, and `RISKS` were initially placed under `EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION` instead of `## [ACCOUNTABILITY_FOOTER]`. **Fix**: Declared all three fields explicitly inside `## [ACCOUNTABILITY_FOOTER]`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - **T7 Line Ceilings**: `lifecycle.rs = 2,127 <= 2,150`; `pg_store.rs = 2,278 <= 2,300`; `telemetry_soak_gate.rs = 810 <= 1,300`; `semantic_gates.rs = 1,793 <= 1,900`; `learning_loop_engine.rs = 447 <= 900` prod lines.
@@ -28,4 +29,7 @@
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-60
 - Lifecycle: READY_FOR_CLOSE_PREPARE
-- Verified By: Pure-Rust Factory Gates + Live PG :5442 + Cross-Model Codex C3
+- Verified By: Pure-Rust Factory Gates + Live PG :5442 + C3 Adversarial Review
+- **SKIPPED**: `WT-60A` Stage 2 features (rubric anti-truncation, `--prune-stale-lessons`, Glicko-2 feedback, `--validate-trade-rec`) are explicitly deferred to locked `SPEC_WT60A_CLOSED_LOOP_RUBRIC_PRUNING_FEEDBACK_AND_TRADE_GATE.md` under Owner-approved 2-stage split.
+- **UNCHECKED**: Release binary packaging (`NRH-2.0.0`) is intentionally out of scope until `WT-60A` and `WT-60B` merge and Owner explicitly runs release packaging.
+- **RISKS**: Existing `NRH-1.5.12` host binary remains active during `WT-60`/`WT-60A`; `sql/07_harness_closed_loop_learning.sql` is strictly additive and backward-compatible with `NRH-1.5.12`.

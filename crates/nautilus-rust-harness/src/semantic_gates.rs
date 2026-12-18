@@ -1992,6 +1992,25 @@ pub fn live_handler() -> &'static str {
         assert!(is_high_risk_path(
             "crates/nautilus-rust-harness/src/learning_loop_engine.rs"
         ));
+        // EARS ambiguity boundary & whole-word checks (kills moved-function mutants)
+        assert!(
+            !audit_spec_ambiguity_zero_ears("[ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin").is_empty()
+        );
+        let ok_ears = "## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin: a\nUnits & Bounds: b\nFailure Behavior (IF): c\nAuth / Risk Boundary: d\nCross-Domain Impact: FOO_TBD\nab\n# Next\nTBD\n";
+        assert!(audit_spec_ambiguity_zero_ears(ok_ears).is_empty());
+        let start_tbd = "## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin\nUnits & Bounds\nTBD\nFailure Behavior (IF)\nAuth / Risk Boundary\nCross-Domain Impact\n";
+        let errs_start = audit_spec_ambiguity_zero_ears(start_tbd);
+        assert!(
+            errs_start
+                .iter()
+                .any(|e| e.contains("Line 4") && e.contains("TBD"))
+        );
+        let end_tbd = "## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin\nUnits & Bounds\nFailure Behavior (IF)\nAuth / Risk Boundary\nCross-Domain Impact: x TBD\n";
+        assert!(
+            audit_spec_ambiguity_zero_ears(end_tbd)
+                .iter()
+                .any(|e| e.contains("Line 6"))
+        );
     }
 
     #[test]
