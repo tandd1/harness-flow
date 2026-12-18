@@ -196,6 +196,28 @@ pub fn render_exported_ledger_markdown(rows: &[ExportedLessonRow]) -> Result<Str
     Ok(md)
 }
 
+fn resolve_export_ledger_path(main_root: &Path, project_id: &str) -> PathBuf {
+    main_root
+        .join("docs")
+        .join("traces")
+        .join(canonical_ledger_filename(project_id == "harness-flow"))
+}
+
+fn parse_and_verify_pg_update_count(raw: &str, expected: usize, tag: &str) -> Result<usize> {
+    let updated: usize = raw.trim().parse().with_context(|| {
+        format!(
+            "[{tag}_PARSE_FAILED] Unexpected PostgreSQL update count response: `{}`",
+            raw.trim()
+        )
+    })?;
+    if updated != expected {
+        anyhow::bail!(
+            "[{tag}_MISMATCH] Expected {expected} affected row(s), PostgreSQL updated {updated}."
+        );
+    }
+    Ok(updated)
+}
+
 /// Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).
 pub fn export_ledger_to_markdown(store: &StateStore, project_id: &str) -> Result<PathBuf> {
     if store.backend == StateBackend::FileOnly {
@@ -212,16 +234,11 @@ pub fn export_ledger_to_markdown(store: &StateStore, project_id: &str) -> Result
         )
     })?;
     let md = render_exported_ledger_markdown(&rows)?;
-    let target_path = store
-        .repo
-        .main_root
-        .join("docs")
-        .join("traces")
-        .join(canonical_ledger_filename(project_id == "harness-flow"));
+    let target_path = resolve_export_ledger_path(&store.repo.main_root, project_id);
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&target_path, md)?;
+    write_file_atomic(&target_path, md.as_bytes())?;
     println!(
         "📄 [EXPORT LEDGER SUCCESS] Exported {} active lesson(s) to {}",
         rows.len(),
@@ -273,13 +290,13 @@ fn load_file_only_jit_lessons(repo: &RepoContext, limit: usize) -> Result<Vec<Ji
         let lid_trimmed = lid.trim();
         if !(lid_trimmed.starts_with("HL-")
             || lid_trimmed.starts_with("L-")
-            || lid_trimmed.starts_with("LC-"))
+            || lid_trimmed.starts_with("LC-")
+            || lid_trimmed.starts_with("REC-"))
         {
             continue;
         }
-        // Fail-closed validity guard: canonical exported ledgers contain VALID rows only;
-        // exclude any row explicitly marked SUPERSEDED/DEPRECATED/GRADUATED_TO_GATE.
-        if cols.iter().any(|c| {
+        // Fail-closed validity guard on metadata columns (0..3) so prose mentioning DEPRECATED is kept.
+        if cols.iter().take(3).any(|c| {
             let u = c.to_ascii_uppercase();
             u.contains("SUPERSEDED") || u.contains("DEPRECATED") || u.contains("GRADUATED_TO_GATE")
         }) {
@@ -433,6 +450,13 @@ pub fn inject_jit_lessons_into_contract(
 
     obj.insert("jit_lessons".to_string(), serde_json::to_value(&chosen)?);
     let final_serialized = format!("{}\n", serde_json::to_string_pretty(&obj)?);
+    if final_serialized.len() > MAX_TASK_CONTRACT_BYTES {
+        anyhow::bail!(
+            "[CONTRACT_BUDGET_EXCEEDED] Base contract `{}` exceeds {MAX_TASK_CONTRACT_BYTES} bytes ({} B) even with empty `jit_lessons`.",
+            contract_path.display(),
+            final_serialized.len()
+        );
+    }
     write_file_atomic(contract_path, final_serialized.as_bytes())?;
     Ok(chosen)
 }
@@ -452,19 +476,7 @@ pub fn increment_jit_lesson_hit_counts(store: &StateStore, lesson_ids: &[String]
          ) SELECT COUNT(*) FROM updated;"
     );
     let raw = store.pg.exec_sql(&sql)?;
-    let updated: usize = raw.trim().parse().with_context(|| {
-        format!(
-            "[JIT_HIT_COUNT_PARSE_FAILED] Unexpected hit_count update response: `{}`",
-            raw.trim()
-        )
-    })?;
-    if updated != lesson_ids.len() {
-        anyhow::bail!(
-            "[JIT_HIT_COUNT_MISMATCH] Expected {} active lesson(s) incremented, PostgreSQL updated {updated}.",
-            lesson_ids.len()
-        );
-    }
-    Ok(updated)
+    parse_and_verify_pg_update_count(&raw, lesson_ids.len(), "JIT_HIT_COUNT")
 }
 
 /// Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).
@@ -482,20 +494,26 @@ pub fn mark_lesson_graduated(store: &StateStore, lesson_id: &str, rule_id: &str)
     let esc_lid = sql_escape(lid);
     let esc_reason = sql_escape(&format!("GRADUATED_TO_GATE:{rid}"));
     let sql = format!(
-        "UPDATE harness.lessons_learned SET validity_state = 'SUPERSEDED', \
-         deprecation_reason = '{esc_reason}', updated_at = NOW() WHERE lesson_id = '{esc_lid}';"
+        "WITH updated AS (\
+             UPDATE harness.lessons_learned SET validity_state = 'SUPERSEDED', \
+             deprecation_reason = '{esc_reason}', deprecated_at = COALESCE(deprecated_at, NOW()), \
+             updated_at = NOW() WHERE lesson_id = '{esc_lid}' RETURNING lesson_id\
+         ) SELECT COUNT(*) FROM updated;"
     );
-    store.pg.exec_sql(&sql)?;
+    let raw = store.pg.exec_sql(&sql)?;
+    let _ = parse_and_verify_pg_update_count(&raw, 1, "GRADUATE_ROW")?;
     Ok(())
 }
 
-/// Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).
-pub fn finalize_prepare_wt_jit_injection(
-    store: &StateStore,
-    project_id: &str,
-    allowed_crate_prefix: &str,
+fn finalize_jit_injection_with<F, I>(
     contract_path: &Path,
-) -> Result<Vec<JitLessonEntry>> {
+    fetch_fn: F,
+    increment_fn: I,
+) -> Result<Vec<JitLessonEntry>>
+where
+    F: FnOnce() -> Result<Vec<JitLessonEntry>>,
+    I: FnOnce(&[String]) -> Result<usize>,
+{
     if !contract_path.is_file() {
         anyhow::bail!(
             "[JIT_CONTRACT_MISSING] Fail-closed: cannot inject JIT lessons because `{}` does not exist.",
@@ -508,11 +526,10 @@ pub fn finalize_prepare_wt_jit_injection(
             contract_path.display()
         )
     })?;
-    let candidates =
-        fetch_jit_lessons(store, project_id, allowed_crate_prefix, MAX_JIT_CANDIDATES)?;
+    let candidates = fetch_fn()?;
     let injected = inject_jit_lessons_into_contract(contract_path, &candidates)?;
     let ids: Vec<String> = injected.iter().map(|e| e.lesson_id.clone()).collect();
-    if let Err(err) = increment_jit_lesson_hit_counts(store, &ids) {
+    if let Err(err) = increment_fn(&ids) {
         if let Err(rb_err) = write_file_atomic(contract_path, &original_contract) {
             return Err(err.context(format!(
                 "[JIT_ROLLBACK_FAILED] Additionally failed restoring `{}`: {rb_err}",
@@ -532,6 +549,20 @@ pub fn finalize_prepare_wt_jit_injection(
         );
     }
     Ok(injected)
+}
+
+/// Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).
+pub fn finalize_prepare_wt_jit_injection(
+    store: &StateStore,
+    project_id: &str,
+    allowed_crate_prefix: &str,
+    contract_path: &Path,
+) -> Result<Vec<JitLessonEntry>> {
+    finalize_jit_injection_with(
+        contract_path,
+        || fetch_jit_lessons(store, project_id, allowed_crate_prefix, MAX_JIT_CANDIDATES),
+        |ids| increment_jit_lesson_hit_counts(store, ids),
+    )
 }
 
 #[cfg(test)]
@@ -843,6 +874,43 @@ mod tests {
                 .to_string()
                 .contains("GRADUATE_FILE_ONLY")
         );
+        // Pure helper seams: export path parity, PG update count verification, base budget exceeded, atomic rollback
+        assert!(
+            resolve_export_ledger_path(&tmp, "harness-flow")
+                .ends_with("HARNESS_OS_LESSONS_LEDGER.md")
+        );
+        assert!(
+            resolve_export_ledger_path(&tmp, "nautilus-rust-v2")
+                .ends_with("ENGINEERING_LESSONS_LEDGER.md")
+        );
+        assert_eq!(parse_and_verify_pg_update_count(" 2 \n", 2, "T")?, 2);
+        assert!(parse_and_verify_pg_update_count("1", 2, "T").is_err());
+        assert!(parse_and_verify_pg_update_count("bad", 1, "T").is_err());
+        let huge_cp = tmp.join("huge.json");
+        fs::write(
+            &huge_cp,
+            serde_json::json!({"task_id": "WT-60", "pad": "x".repeat(MAX_TASK_CONTRACT_BYTES)})
+                .to_string(),
+        )?;
+        assert!(
+            inject_jit_lessons_into_contract(&huge_cp, &one)
+                .err()
+                .context("huge")?
+                .to_string()
+                .contains("CONTRACT_BUDGET_EXCEEDED")
+        );
+        let rb_cp = tmp.join("rb.json");
+        let orig_body = r#"{"task_id":"WT-60"}"#;
+        fs::write(&rb_cp, orig_body)?;
+        assert!(
+            finalize_jit_injection_with(
+                &rb_cp,
+                || Ok(one.clone()),
+                |_| anyhow::bail!("[JIT_HIT_COUNT_MISMATCH] simulated")
+            )
+            .is_err()
+        );
+        assert_eq!(fs::read_to_string(&rb_cp)?, orig_body);
 
         fs::remove_dir_all(&tmp)?;
         Ok(())

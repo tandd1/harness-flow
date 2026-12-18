@@ -733,7 +733,7 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
     };
 
     let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
-    let receipt_exists = receipt_path.is_file();
+    let receipt_exists = receipt_path.symlink_metadata().is_ok();
 
     let (current_digest, has_dirty_code) = if receipt_exists {
         match compute_working_tree_digest(&git_root) {
