@@ -1,0 +1,129 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60",
+  "reviewed_head_sha": "7cb6f537e50c193ce0b1f384ffe57a1b221cbe12",
+  "reviewed_tree_sha": "e3192757abd60d12c7e99eace057da4df2ee0285",
+  "maker_model": "gemini",
+  "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "fd1221a4-1fcc-43a0-a975-98c3d2c5f891",
+  "reviewer_transcript_sha256": "3ec80658fa922ccfb59d57b394dc6dcab7188b5b286d816f23cc8407284dc496",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "sql/07_harness_closed_loop_learning.sql:17",
+        "sql/07_harness_closed_loop_learning.sql:21",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:80",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:165",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:337",
+        "configs/gates/harness_invariants.json:73"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/pg_store.rs:644",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:200",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:352",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:471",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:572"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:21",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:393",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:442",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:493",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:660",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:811",
+        "sql/07_harness_closed_loop_learning.sql:6"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:24",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:251",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:258",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1363",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1444",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:64",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1703",
+        "configs/gates/harness_invariants.json:73"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:575",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1190",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1992",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2502"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md:25",
+        "docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md:28",
+        "sql/07_harness_closed_loop_learning.sql:42",
+        "sql/07_harness_closed_loop_learning.sql:77"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "sql/07_harness_closed_loop_learning.sql",
+    "configs/gates/harness_invariants.json",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:484",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "mark_lesson_graduated runs an unchecked UPDATE without RETURNING row-count verification and does not populate the newly added deprecated_at column, allowing a nonexistent lesson_id to succeed silently with 0 updated rows.",
+      "remediation": "Wrap the graduation UPDATE in a WITH updated AS (... SET deprecated_at = NOW() ... RETURNING lesson_id) SELECT COUNT(*) FROM updated CTE and return an error if the updated row count is not 1."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:282",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "load_file_only_jit_lessons filters out any Markdown row where any cell (including title/summary/rule prose) contains SUPERSEDED, DEPRECATED, or GRADUATED_TO_GATE, and omits the REC- prefix documented on JitLessonEntry::lesson_id.",
+      "remediation": "Scope validity-state exclusion to dedicated metadata columns (or explicit status tokens) so valid prose mentioning deprecation is not dropped, and include REC- when Stage 2 trade recommendations are wired."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:434",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "inject_jit_lessons_into_contract unconditionally inserts an empty jit_lessons array even if doing so pushes a near-limit base task_contract.json past MAX_TASK_CONTRACT_BYTES (5,800 B), and export_ledger_to_markdown (line 224) uses fs::write instead of write_file_atomic.",
+      "remediation": "Omit inserting an empty jit_lessons field if adding it exceeds MAX_TASK_CONTRACT_BYTES, and write the exported Markdown ledger through write_file_atomic."
+    }
+  ],
+  "known_debt_candidates": [
+    {
+      "severity": "KNOWN_DEBT",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:642",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "Pre-existing write_last_verify_receipt (moved verbatim from lifecycle.rs) still uses .unwrap_or(0) on SystemTime::duration_since(UNIX_EPOCH) and writes a non-fsynced PID-only temp file.",
+      "remediation": "Propagate clock errors via ? and reuse a create_new + sync_all + rename atomic write helper in a follow-up hardening worktree."
+    }
+  ],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797582380",
+  "harness_hmac_sha256": "7d8a508f6c99b952260107ef5010637b9cc241cfb6fd56a42473ed054827cf4e"
+}
