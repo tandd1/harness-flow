@@ -1322,5 +1322,41 @@
     "preflight_spec_hash": "bea173372394ff2d",
     "owner_signed_tree_hash": "b00fd88c4bf430fd328aff7ee2c83985d044a311",
     "sealed_head_sha": "3bbc6380715e460006625cb1f23fce566c9f6849"
+  },
+  {
+    "wt_id": "WT-60",
+    "worktree_dir_name": "wt60-closed-loop-factory-learning-and-pruning-engine",
+    "branch_name": "feat/wt60-closed-loop-factory-learning-and-pruning-engine",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,sql/**,configs/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 3,
+    "owner_signature_hash": "399f864f88dc97caaf8613cf10657d5e80145e0eb1fa5a5d67c5db9f4c55a986e50c37f2b734054d578f6f1e8f039052c143d768bf08f974bb286b09963e8a08",
+    "merged_main_sha": "ba46997c8230250aa619aa5eae4bb7df6567ebd6",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE",
+    "spec_path": "docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md",
+    "plan_path": "docs/plans/PLAN_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md",
+    "trace_path": "docs/traces/TRACE_WT60.md",
+    "rubric_score": 0,
+    "decisions_count": 3,
+    "dbtest_proof": {
+      "tree_digest": "bd3c1f62abcbb66695ff9806abc01e7f513c97d4",
+      "head_sha": "352b879a0ba95ba52324fc5d7233f5f88f1b2f2d",
+      "verified_at": "timestamp-1797596051"
+    },
+    "ci_proof": {
+      "tree_digest": "bd3c1f62abcbb66695ff9806abc01e7f513c97d4",
+      "head_sha": "352b879a0ba95ba52324fc5d7233f5f88f1b2f2d",
+      "verified_at": "timestamp-1797602528"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "bd3c1f62abcbb66695ff9806abc01e7f513c97d4",
+    "preflight_spec_hash": "24b315dd2c2a56bc",
+    "owner_signed_tree_hash": "bd3c1f62abcbb66695ff9806abc01e7f513c97d4",
+    "sealed_head_sha": "352b879a0ba95ba52324fc5d7233f5f88f1b2f2d"
   }
 ]
