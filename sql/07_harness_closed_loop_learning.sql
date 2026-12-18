@@ -6,6 +6,15 @@
 -- lesson_engineering_details (lesson_trade_contexts stores REC-* trade lessons populated in WT-60A).
 BEGIN;
 
+DO $$
+BEGIN
+    IF to_regclass('harness.lessons_learned') IS NULL
+       OR to_regclass('harness.lesson_engineering_details') IS NULL
+       OR to_regclass('harness.lesson_trade_contexts') IS NULL THEN
+        RAISE EXCEPTION '[MIGRATION_PREREQ_MISSING] Apply sql/02_harness_master_schema.sql before sql/07_harness_closed_loop_learning.sql';
+    END IF;
+END $$;
+
 DROP VIEW IF EXISTS harness.v_active_lessons;
 
 ALTER TABLE harness.lessons_learned

@@ -12,7 +12,47 @@ use crate::pg_store::StateStore;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static ATOMIC_TMP_NONCE: AtomicU64 = AtomicU64::new(0);
+
+fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
+    let nonce = ATOMIC_TMP_NONCE.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_name = format!(
+        ".{}.{}.{}.{}.tmp",
+        target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("contract.json"),
+        std::process::id(),
+        nonce,
+        nanos
+    );
+    let tmp_path = target.with_file_name(tmp_name);
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp_path)
+        .with_context(|| format!("Failed creating atomic temp file `{}`", tmp_path.display()))?;
+    if let Err(err) = f.write_all(bytes).and_then(|()| f.sync_all()) {
+        drop(f);
+        let _cleaned = fs::remove_file(&tmp_path);
+        return Err(err.into());
+    }
+    drop(f);
+    if let Err(err) = fs::rename(&tmp_path, target) {
+        let _cleaned = fs::remove_file(&tmp_path);
+        return Err(err)
+            .with_context(|| format!("Failed atomically replacing `{}`", target.display()));
+    }
+    Ok(())
+}
 
 /// Maximum serialized byte budget for `task_contract.json.jit_lessons` (`SPEC_WT60` R4.2).
 pub const MAX_JIT_LESSONS_BYTES: usize = 1_400;
@@ -243,6 +283,14 @@ fn load_file_only_jit_lessons(repo: &RepoContext, limit: usize) -> Result<Vec<Ji
         {
             continue;
         }
+        // Fail-closed validity guard: canonical exported ledgers contain VALID rows only;
+        // exclude any row explicitly marked SUPERSEDED/DEPRECATED/GRADUATED_TO_GATE.
+        if cols.iter().any(|c| {
+            let u = c.to_ascii_uppercase();
+            u.contains("SUPERSEDED") || u.contains("DEPRECATED") || u.contains("GRADUATED_TO_GATE")
+        }) {
+            continue;
+        }
         let (title, rule) = if cols.len() >= 6 {
             (cols[3].clone(), cols[5].clone())
         } else {
@@ -387,35 +435,7 @@ pub fn inject_jit_lessons_into_contract(
 
     obj.insert("jit_lessons".to_string(), serde_json::to_value(&chosen)?);
     let final_serialized = format!("{}\n", serde_json::to_string_pretty(&obj)?);
-    let tmp_name = format!(
-        ".{}.{}.tmp",
-        contract_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("task_contract.json"),
-        std::process::id()
-    );
-    let tmp_path = contract_path.with_file_name(tmp_name);
-    {
-        use std::io::Write;
-        let mut f = fs::File::create(&tmp_path).with_context(|| {
-            format!(
-                "Failed creating atomic temp contract `{}`",
-                tmp_path.display()
-            )
-        })?;
-        f.write_all(final_serialized.as_bytes())?;
-        f.sync_all()?;
-    }
-    if let Err(err) = fs::rename(&tmp_path, contract_path) {
-        let _cleaned = fs::remove_file(&tmp_path);
-        return Err(err).with_context(|| {
-            format!(
-                "Failed atomically replacing contract `{}`",
-                contract_path.display()
-            )
-        });
-    }
+    write_file_atomic(contract_path, final_serialized.as_bytes())?;
     Ok(chosen)
 }
 
@@ -482,11 +502,25 @@ pub fn finalize_prepare_wt_jit_injection(
             contract_path.display()
         );
     }
+    let original_contract = fs::read(contract_path).with_context(|| {
+        format!(
+            "[JIT_CONTRACT_READ_FAILED] Unable to snapshot `{}` before JIT injection",
+            contract_path.display()
+        )
+    })?;
     let candidates =
         fetch_jit_lessons(store, project_id, allowed_crate_prefix, MAX_JIT_CANDIDATES)?;
     let injected = inject_jit_lessons_into_contract(contract_path, &candidates)?;
     let ids: Vec<String> = injected.iter().map(|e| e.lesson_id.clone()).collect();
-    increment_jit_lesson_hit_counts(store, &ids)?;
+    if let Err(err) = increment_jit_lesson_hit_counts(store, &ids) {
+        if let Err(rb_err) = write_file_atomic(contract_path, &original_contract) {
+            return Err(err.context(format!(
+                "[JIT_ROLLBACK_FAILED] Additionally failed restoring `{}`: {rb_err}",
+                contract_path.display()
+            )));
+        }
+        return Err(err);
+    }
     if !injected.is_empty() {
         println!(
             "📚 [JIT LESSONS FROM SSOT] (injected {} into task_contract.json):",
@@ -602,7 +636,7 @@ mod tests {
                 .repo_root
                 .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
             format!(
-                "# Ledger\n{dl}\n| **`HL-010`** | `HARNESS` | CompactTitle | CompactRule |\n| **`LC-001`** | `TRADE` | `HIGH` | ThirdTitle | ThirdSum | ThirdRule |\n"
+                "# Ledger\n{dl}\n| **`HL-008`** | `HARNESS` | `DEPRECATED` | StaleTitle | StaleSum | StaleRule |\n| **`HL-010`** | `HARNESS` | CompactTitle | CompactRule |\n| **`LC-001`** | `TRADE` | `HIGH` | ThirdTitle | ThirdSum | ThirdRule |\n"
             ),
         )?;
         let mut bad_pg = PgConnectionConfig::from_env();
@@ -707,20 +741,29 @@ mod tests {
             .context("rem")?;
         pe.anchors = vec!["x".repeat(rem.checked_sub(2).context("q")?)];
         exact.push(pe);
+        let exact_len = exact.len();
         assert_eq!(serde_json::to_string(&exact)?.len(), MAX_JIT_LESSONS_BYTES);
         assert_eq!(
             inject_jit_lessons_into_contract(&ej_cp, &exact)?.len(),
-            exact.len()
+            exact_len
         );
         let mut over = exact;
         if let Some(last) = over.last_mut() {
             last.anchors[0].push('z');
         }
-        over.push(mk_e("HL-902", "S", "R", Vec::new()));
         assert_eq!(
-            inject_jit_lessons_into_contract(&ej_cp, &over)?
-                .last()
-                .map(|e| e.lesson_id.as_str()),
+            serde_json::to_string(&over)?.len(),
+            MAX_JIT_LESSONS_BYTES + 1
+        );
+        assert_eq!(
+            inject_jit_lessons_into_contract(&ej_cp, &over)?.len(),
+            exact_len - 1
+        );
+        over.push(mk_e("HL-902", "S", "R", Vec::new()));
+        let over_cont = inject_jit_lessons_into_contract(&ej_cp, &over)?;
+        assert_eq!(over_cont.len(), exact_len);
+        assert_eq!(
+            over_cont.last().map(|e| e.lesson_id.as_str()),
             Some("HL-902")
         );
 
