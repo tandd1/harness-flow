@@ -1,0 +1,118 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60",
+  "reviewed_head_sha": "51c71907bb4cb1d056b0707dc3e1c58a8bba9eb7",
+  "reviewed_tree_sha": "aaf8d935cb88a11a88bb049c7c1e7f2759ccc81e",
+  "maker_model": "gemini",
+  "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "88b9123c-40f6-4316-acd4-5a3bd49b8733",
+  "reviewer_transcript_sha256": "d145a80af31c118f78f3af884c339be066b3580d0b355607acf460998277ccf9",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:80",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:165",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:323",
+        "sql/07_harness_closed_loop_learning.sql:17",
+        "sql/07_harness_closed_loop_learning.sql:73",
+        "configs/gates/harness_invariants.json:72"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:369",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:222",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2502",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:554"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:21",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:410",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:483",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:508",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:660",
+        "sql/07_harness_closed_loop_learning.sql:6"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:23",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:50",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:251",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1362",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1444",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:64",
+        "configs/gates/harness_invariants.json:72"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:604",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1992",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1189"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md:25",
+        "docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md:28",
+        "task_contract.json:28",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1703"
+      ]
+    }
+  },
+  "paths_checked": [
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "sql/07_harness_closed_loop_learning.sql",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:645",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "write_last_verify_receipt (moved verbatim from lifecycle.rs) still uses .unwrap_or(0) on SystemTime::duration_since(UNIX_EPOCH) and writes via PID-only temp file without create_new(true)/sync_all().",
+      "remediation": "Propagate clock error and use a nonce-based create_new(true) + sync_all() + rename atomic write helper matching learning_loop_engine::write_file_atomic in a follow-up."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:795",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "In evaluate_stop_gate_json, if session_verify_state.json is valid JSON but has a non-array dirty_files field, session_mutated_code silently evaluates to false rather than blocking as a malformed state file.",
+      "remediation": "Deserialize session_verify_state.json into a strict #[serde(deny_unknown_fields)] struct or explicitly block when dirty_files is present with a non-array type."
+    }
+  ],
+  "known_debt_candidates": [
+    {
+      "severity": "KNOWN_DEBT",
+      "file_line": "crates/nautilus-rust-harness/src/c3_evaluator.rs:1",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "Pre-existing 120KB Clean Context Bundle ceiling truncated the tail of learning_loop_engine.rs #[cfg(test)] (27974/36895B) and the SSOT sql/07 preview; production code and diff mutation gate evidence (95.5% kill rate) remained intact.",
+      "remediation": "Implement rubric anti-truncation in c3_evaluator.rs as planned in Stage 2 (WT-60A) so C3 bundles achieve 0% truncation."
+    }
+  ],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797595858",
+  "harness_hmac_sha256": "4040581980cd2e6f4b05a254650e0b016f37e96576d2c84b03c091d527b17f62"
+}

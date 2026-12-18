@@ -63,11 +63,22 @@
       "source_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "target_symbols": [
         "pre_sign_tree_hash",
-        "preflight_spec_hash",
-        "mark_lesson_graduated"
+        "preflight_spec_hash"
       ],
       "mode": "all",
-      "message": "PostgreSQL StateStore must persist pre_sign_tree_hash and preflight_spec_hash in settled_state_card JSONB and support mark_lesson_graduated"
+      "message": "PostgreSQL StateStore must persist pre_sign_tree_hash and preflight_spec_hash in settled_state_card JSONB"
+    },
+    {
+      "rule_id": "HARNESS-LEARNING-LOOP-EDGE",
+      "source_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+      "target_symbols": [
+        "mark_lesson_graduated",
+        "export_ledger_to_markdown",
+        "fetch_jit_lessons",
+        "inject_jit_lessons_into_contract"
+      ],
+      "mode": "all",
+      "message": "Closed-loop learning engine spine must unify graduation, json_agg ledger export, and fail-closed JIT contract injection"
     },
     {
       "rule_id": "HARNESS-SEMANTIC-GATES-EDGE",

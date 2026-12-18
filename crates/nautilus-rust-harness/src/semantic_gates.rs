@@ -61,6 +61,7 @@ pub fn is_high_risk_path(rel_path: &str) -> bool {
         "crates/nautilus-rust-harness/src/universal_gates.rs",
         "crates/nautilus-rust-harness/src/semantic_gates.rs",
         "crates/nautilus-rust-harness/src/runtime_gates.rs",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
         "crates/nautilus-rust-harness/src/learning_release.rs",
         "crates/nautilus-rust-harness/src/git_worktree.rs",
     ];
@@ -1696,6 +1697,100 @@ pub fn audit_syn_ast_semantic_gates(
     audit_unwired_enum_and_pub_crate_symbols(repo_root, added_lines, untracked_rs, findings);
 }
 
+/// Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).
+/// Requires all 5 ambiguity axes (`Origin`, `Units/Bounds`, `Failure Behavior`, `Auth/Risk Boundary`, `Cross-Domain Impact`)
+/// and zero unresolved `TBD` / `UNKNOWN` / `OPEN_QUESTION` markers.
+pub fn audit_spec_ambiguity_zero_ears(spec_text: &str) -> Vec<String> {
+    let mut errs = Vec::new();
+    let lines: Vec<&str> = spec_text.lines().collect();
+    let section_start = lines.iter().position(|line| {
+        let trimmed = line.trim();
+        trimmed.starts_with("##")
+            && trimmed
+                .to_ascii_uppercase()
+                .contains("[ASSUMPTIONS_AND_OPEN_QUESTIONS]")
+    });
+    let Some(start_idx) = section_start else {
+        errs.push(
+            "[UNRESOLVED_SPEC_AMBIGUITY] SPEC missing mandatory `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section with 5 ambiguity-lock axes."
+                .to_string(),
+        );
+        return errs;
+    };
+
+    let mut section_lines: Vec<(usize, &str)> = Vec::new();
+    for (offset, line) in lines.iter().enumerate().skip(start_idx + 1) {
+        let trimmed = line.trim();
+        if trimmed.starts_with("## ") || trimmed.starts_with("# ") {
+            break;
+        }
+        section_lines.push((offset + 1, *line));
+    }
+
+    let section_lower = section_lines
+        .iter()
+        .map(|(_, l)| l.to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let required_axes: [(&str, &[&str]); 5] = [
+        ("Origin", &["origin"]),
+        ("Units & Bounds", &["units", "bounds"]),
+        ("Failure Behavior (IF)", &["failure behavior", "(if)"]),
+        ("Auth / Risk Boundary", &["auth", "risk boundary"]),
+        (
+            "Cross-Domain Impact",
+            &["cross-domain impact", "cross-domain"],
+        ),
+    ];
+    for (axis_label, needles) in required_axes {
+        let present = needles.iter().any(|n| section_lower.contains(n));
+        if !present {
+            errs.push(format!(
+                "[UNRESOLVED_SPEC_AMBIGUITY] Section `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` missing required axis `{axis_label}`."
+            ));
+        }
+    }
+
+    let is_token_boundary = |b: u8| !(b.is_ascii_alphanumeric() || b == b'_');
+    let contains_whole_word = |haystack: &str, needle: &str| -> bool {
+        let h = haystack.as_bytes();
+        let n = needle.as_bytes();
+        if n.is_empty() || h.len() < n.len() {
+            return false;
+        }
+        let mut i = 0usize;
+        while i + n.len() <= h.len() {
+            if &h[i..i + n.len()] == n {
+                let left_ok = i == 0 || is_token_boundary(h[i - 1]);
+                let right_ok = i + n.len() == h.len() || is_token_boundary(h[i + n.len()]);
+                if left_ok && right_ok {
+                    return true;
+                }
+            }
+            i += 1;
+        }
+        false
+    };
+
+    for (line_no, raw_line) in &section_lines {
+        let upper = raw_line.to_ascii_uppercase();
+        if upper.contains("RESOLVED") {
+            continue;
+        }
+        for marker in ["TBD", "UNKNOWN", "OPEN_QUESTION"] {
+            if contains_whole_word(&upper, marker) {
+                errs.push(format!(
+                    "[UNRESOLVED_SPEC_AMBIGUITY] Line {line_no} in `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` still contains unresolved `{marker}` without `RESOLVED` status."
+                ));
+                break;
+            }
+        }
+    }
+
+    errs
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1894,6 +1989,28 @@ pub fn live_handler() -> &'static str {
         assert!(is_high_risk_path(
             "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
         ));
+        assert!(is_high_risk_path(
+            "crates/nautilus-rust-harness/src/learning_loop_engine.rs"
+        ));
+        // EARS ambiguity boundary & whole-word checks (kills moved-function mutants)
+        assert!(
+            !audit_spec_ambiguity_zero_ears("[ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin").is_empty()
+        );
+        let ok_ears = "## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin: a\nUnits & Bounds: b\nFailure Behavior (IF): c\nAuth / Risk Boundary: d\nCross-Domain Impact: FOO_TBD\nab\n# Next\nTBD\n";
+        assert!(audit_spec_ambiguity_zero_ears(ok_ears).is_empty());
+        let start_tbd = "## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin\nUnits & Bounds\nTBD\nFailure Behavior (IF)\nAuth / Risk Boundary\nCross-Domain Impact\n";
+        let errs_start = audit_spec_ambiguity_zero_ears(start_tbd);
+        assert!(
+            errs_start
+                .iter()
+                .any(|e| e.contains("Line 4") && e.contains("TBD"))
+        );
+        let end_tbd = "## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\nOrigin\nUnits & Bounds\nFailure Behavior (IF)\nAuth / Risk Boundary\nCross-Domain Impact: x TBD\n";
+        assert!(
+            audit_spec_ambiguity_zero_ears(end_tbd)
+                .iter()
+                .any(|e| e.contains("Line 6"))
+        );
     }
 
     #[test]

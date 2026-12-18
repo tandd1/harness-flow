@@ -47,7 +47,11 @@ use crate::runtime_gates::{
 };
 use crate::runtime_soak_gate::enforce_soak_gate_for_audit;
 use crate::semantic_gates::{
-    any_high_risk_path, audit_global_ssot_symbol_uniqueness, normalize_risk_lane,
+    any_high_risk_path, audit_global_ssot_symbol_uniqueness, audit_spec_ambiguity_zero_ears,
+    normalize_risk_lane,
+};
+use crate::telemetry_soak_gate::{
+    compute_working_tree_digest, evaluate_stop_gate_json, write_last_verify_receipt,
 };
 use crate::universal_gates;
 use crate::vault_crypto::{
@@ -244,21 +248,16 @@ pub fn run_prepare_wt(
         }
     );
 
-    let jit_lessons =
-        store.fetch_jit_lessons(&config.repo.project_id, &cards[idx].allowed_crate_prefix, 5);
-    if !jit_lessons.is_empty() {
-        println!("📚 [JIT LESSONS FROM SSOT]:");
-        for (lid, ctx, rule) in &jit_lessons {
-            println!("   • [{lid}] ({ctx}): {rule}");
-        }
-    }
+    let _jit_lessons = crate::learning_loop_engine::finalize_prepare_wt_jit_injection(
+        store,
+        &config.repo.project_id,
+        &cards[idx].allowed_crate_prefix,
+        &contract_path,
+    )?;
 
-    let ledger_path = config
-        .repo
-        .main_root
-        .join("docs")
-        .join("traces")
-        .join("ENGINEERING_LESSONS_LEDGER.md");
+    let ledger_path = config.repo.main_root.join("docs").join("traces").join(
+        crate::learning_loop_engine::canonical_ledger_filename(config.repo.is_harness_flow),
+    );
     if let Ok(ledger) = fs::read_to_string(&ledger_path) {
         let matched: Vec<&str> = ledger
             .lines()
@@ -316,382 +315,6 @@ pub fn run_prepare_wt(
     }
     println!("================================================================================");
     Ok(cards[idx].clone())
-}
-
-/// Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).
-/// Requires all 5 ambiguity axes (`Origin`, `Units/Bounds`, `Failure Behavior`, `Auth/Risk Boundary`, `Cross-Domain Impact`)
-/// and zero unresolved `TBD` / `UNKNOWN` / `OPEN_QUESTION` markers.
-pub fn audit_spec_ambiguity_zero_ears(spec_text: &str) -> Vec<String> {
-    let mut errs = Vec::new();
-    let lines: Vec<&str> = spec_text.lines().collect();
-    let section_start = lines.iter().position(|line| {
-        let trimmed = line.trim();
-        trimmed.starts_with("##")
-            && trimmed
-                .to_ascii_uppercase()
-                .contains("[ASSUMPTIONS_AND_OPEN_QUESTIONS]")
-    });
-    let Some(start_idx) = section_start else {
-        errs.push(
-            "[UNRESOLVED_SPEC_AMBIGUITY] SPEC missing mandatory `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section with 5 ambiguity-lock axes."
-                .to_string(),
-        );
-        return errs;
-    };
-
-    let mut section_lines: Vec<(usize, &str)> = Vec::new();
-    for (offset, line) in lines.iter().enumerate().skip(start_idx + 1) {
-        let trimmed = line.trim();
-        if trimmed.starts_with("## ") || trimmed.starts_with("# ") {
-            break;
-        }
-        section_lines.push((offset + 1, *line));
-    }
-
-    let section_lower = section_lines
-        .iter()
-        .map(|(_, l)| l.to_ascii_lowercase())
-        .collect::<Vec<_>>()
-        .join("\n");
-
-    let required_axes: [(&str, &[&str]); 5] = [
-        ("Origin", &["origin"]),
-        ("Units & Bounds", &["units", "bounds"]),
-        ("Failure Behavior (IF)", &["failure behavior", "(if)"]),
-        ("Auth / Risk Boundary", &["auth", "risk boundary"]),
-        (
-            "Cross-Domain Impact",
-            &["cross-domain impact", "cross-domain"],
-        ),
-    ];
-    for (axis_label, needles) in required_axes {
-        let present = needles.iter().any(|n| section_lower.contains(n));
-        if !present {
-            errs.push(format!(
-                "[UNRESOLVED_SPEC_AMBIGUITY] Section `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` missing required axis `{axis_label}`."
-            ));
-        }
-    }
-
-    let is_token_boundary = |b: u8| !(b.is_ascii_alphanumeric() || b == b'_');
-    let contains_whole_word = |haystack: &str, needle: &str| -> bool {
-        let h = haystack.as_bytes();
-        let n = needle.as_bytes();
-        if n.is_empty() || h.len() < n.len() {
-            return false;
-        }
-        let mut i = 0usize;
-        while i + n.len() <= h.len() {
-            if &h[i..i + n.len()] == n {
-                let left_ok = i == 0 || is_token_boundary(h[i - 1]);
-                let right_ok = i + n.len() == h.len() || is_token_boundary(h[i + n.len()]);
-                if left_ok && right_ok {
-                    return true;
-                }
-            }
-            i += 1;
-        }
-        false
-    };
-
-    for (line_no, raw_line) in &section_lines {
-        let upper = raw_line.to_ascii_uppercase();
-        if upper.contains("RESOLVED") {
-            continue;
-        }
-        for marker in ["TBD", "UNKNOWN", "OPEN_QUESTION"] {
-            if contains_whole_word(&upper, marker) {
-                errs.push(format!(
-                    "[UNRESOLVED_SPEC_AMBIGUITY] Line {line_no} in `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` still contains unresolved `{marker}` without `RESOLVED` status."
-                ));
-                break;
-            }
-        }
-    }
-
-    errs
-}
-
-/// Checks if a repository-relative path represents code, config, or SQL tracked by the Stop Gate (`WT-54` R1).
-fn is_stop_gate_code_config_sql_path(rel_path: &str) -> bool {
-    let norm = rel_path.replace('\\', "/");
-    let trimmed = norm.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    if trimmed.starts_with("docs/")
-        || trimmed.starts_with(".harness/")
-        || trimmed.starts_with(".cloud-harness/")
-        || trimmed.starts_with("graphify-out/")
-        || trimmed.starts_with(".codegraph/")
-    {
-        return false;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"]
-        .iter()
-        .any(|ext| lower.ends_with(ext))
-}
-
-/// Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.
-/// Runs `git rev-parse HEAD^{tree}` and `git status --porcelain` concurrently to minimize Windows spawn latency (`< 300ms`).
-/// Returns `(tree_digest, has_dirty_code_config_sql)`.
-pub fn compute_working_tree_digest(repo_root: &Path) -> Result<(String, bool)> {
-    use sha2::{Digest, Sha256};
-
-    let head_child = std::process::Command::new("git")
-        .current_dir(repo_root)
-        .args(["rev-parse", "HEAD^{tree}"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-    let status_child = std::process::Command::new("git")
-        .current_dir(repo_root)
-        .args(["status", "--porcelain", "--untracked-files=all"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
-
-    let head_tree_out = head_child.wait_with_output()?;
-    let status_out = status_child.wait_with_output()?;
-    if !head_tree_out.status.success() {
-        return Ok(("UNKNOWN_TREE".to_string(), false));
-    }
-    let head_tree = String::from_utf8_lossy(&head_tree_out.stdout)
-        .trim()
-        .to_string();
-
-    if !status_out.status.success() {
-        return Ok((head_tree, false));
-    }
-
-    let mut dirty_code_paths: Vec<String> = Vec::new();
-    for line in String::from_utf8_lossy(&status_out.stdout).lines() {
-        if line.len() < 4 {
-            continue;
-        }
-        let raw_rel = line[3..].trim().trim_matches('"');
-        let rel = if let Some((_, dst)) = raw_rel.rsplit_once(" -> ") {
-            dst.trim().trim_matches('"')
-        } else {
-            raw_rel
-        };
-        if is_stop_gate_code_config_sql_path(rel) {
-            let norm = rel.replace('\\', "/");
-            if !dirty_code_paths.contains(&norm) {
-                dirty_code_paths.push(norm);
-            }
-        }
-    }
-
-    if dirty_code_paths.is_empty() {
-        return Ok((head_tree, false));
-    }
-
-    dirty_code_paths.sort();
-    dirty_code_paths.dedup();
-    let mut hasher = Sha256::new();
-    hasher.update(format!("{head_tree}\n").as_bytes());
-    for rel in &dirty_code_paths {
-        hasher.update(format!("FILE:{rel}\n").as_bytes());
-        let full = repo_root.join(rel);
-        if full.is_file() {
-            let bytes = fs::read(&full)?;
-            hasher.update(&bytes);
-        } else {
-            hasher.update(b"<DELETED>");
-        }
-        hasher.update(b"\n");
-    }
-    let hex = format!("{:x}", hasher.finalize());
-    Ok((format!("dirty:{hex}"), true))
-}
-
-/// Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).
-pub fn write_last_verify_receipt(
-    repo_root: &Path,
-    wt_id: &str,
-    overall_verdict: &str,
-    c3_verified: bool,
-) -> Result<PathBuf> {
-    let (tree_digest, _) = compute_working_tree_digest(repo_root)?;
-    let harness_dir = repo_root.join(".harness");
-    fs::create_dir_all(&harness_dir)?;
-    let receipt_path = harness_dir.join("last_verify_receipt.json");
-    let epoch_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let payload = serde_json::json!({
-        "wt_id": wt_id,
-        "tree_digest": tree_digest,
-        "overall_verdict": overall_verdict,
-        "c3_verified": c3_verified,
-        "issued_at_utc": format!("epoch:{epoch_secs}"),
-    });
-    let tmp_path = harness_dir.join(format!("last_verify_receipt.{}.tmp", std::process::id()));
-    fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
-    fs::rename(&tmp_path, &receipt_path)?;
-    Ok(receipt_path)
-}
-
-/// Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1).
-pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
-    let allow = || "{\"decision\":\"allow\"}".to_string();
-    let trimmed = stdin_json.trim();
-    if trimmed.is_empty() {
-        return allow();
-    }
-    let Ok(payload) = serde_json::from_str::<serde_json::Value>(trimmed) else {
-        return allow();
-    };
-    let term_reason = payload
-        .get("terminationReason")
-        .and_then(|v| v.as_str())
-        .unwrap_or("NO_TOOL_CALL");
-    if !term_reason.is_empty() && term_reason != "NO_TOOL_CALL" {
-        return allow();
-    }
-    let cont_active = payload
-        .get("continuationActive")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let exec_num = payload
-        .get("executionNum")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    if cont_active && exec_num >= 2 {
-        return allow();
-    }
-
-    let anchor_opt = payload
-        .get("cwd")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| {
-            payload
-                .get("workspacePaths")
-                .and_then(|v| v.as_array())
-                .and_then(|arr| arr.first())
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.trim().is_empty())
-        });
-    let Some(anchor) = anchor_opt else {
-        return allow();
-    };
-    let mut probe = PathBuf::from(anchor);
-    let git_root = loop {
-        if probe.join(".git").exists() {
-            break Some(probe);
-        }
-        if !probe.pop() {
-            break None;
-        }
-    };
-    let Some(git_root) = git_root else {
-        return allow();
-    };
-
-    let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
-    let receipt_exists = receipt_path.is_file();
-
-    let (current_digest, has_dirty_code) = if receipt_exists {
-        match compute_working_tree_digest(&git_root) {
-            Ok(pair) => pair,
-            Err(_) => return allow(),
-        }
-    } else {
-        // Fast path: when no verify receipt exists, only 1 `git status` call is needed
-        let Ok(status_out) = std::process::Command::new("git")
-            .current_dir(&git_root)
-            .args(["status", "--porcelain", "--untracked-files=all"])
-            .output()
-        else {
-            return allow();
-        };
-        if !status_out.status.success() {
-            return allow();
-        }
-        let dirty = String::from_utf8_lossy(&status_out.stdout)
-            .lines()
-            .filter(|line| line.len() >= 4)
-            .any(|line| {
-                let raw_rel = line[3..].trim().trim_matches('"');
-                let rel = raw_rel
-                    .rsplit_once(" -> ")
-                    .map(|(_, dst)| dst.trim().trim_matches('"'))
-                    .unwrap_or(raw_rel);
-                is_stop_gate_code_config_sql_path(rel)
-            });
-        ("UNVERIFIED_DIRTY_TREE".to_string(), dirty)
-    };
-
-    let conv_id = payload
-        .get("conversationId")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let session_state_path = git_root.join(".harness").join("session_verify_state.json");
-    let session_mutated_code = fs::read_to_string(&session_state_path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .is_some_and(|sess| {
-            let conv_match = conv_id.is_empty()
-                || sess
-                    .get("conversationId")
-                    .and_then(|v| v.as_str())
-                    .is_some_and(|id| id == conv_id);
-            conv_match
-                && sess
-                    .get("dirty_files")
-                    .and_then(|v| v.as_array())
-                    .is_some_and(|arr| {
-                        arr.iter()
-                            .filter_map(|x| x.as_str())
-                            .any(is_stop_gate_code_config_sql_path)
-                    })
-        });
-
-    if !has_dirty_code && !session_mutated_code {
-        return allow();
-    }
-
-    if receipt_exists
-        && let Ok(raw_receipt) = fs::read_to_string(&receipt_path)
-        && let Ok(rec) = serde_json::from_str::<serde_json::Value>(&raw_receipt)
-    {
-        let rec_digest = rec
-            .get("tree_digest")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let rec_verdict = rec
-            .get("overall_verdict")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if rec_digest == current_digest
-            && matches!(rec_verdict, "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS")
-        {
-            return allow();
-        }
-    }
-
-    let wt_label = fs::read_to_string(git_root.join("task_contract.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|v| {
-            v.get("task_id")
-                .and_then(|s| s.as_str())
-                .map(str::to_string)
-        })
-        .unwrap_or_else(|| "<WT>".to_string());
-    let short_digest: String = current_digest.chars().take(24).collect();
-    let reason = format!(
-        "STOP_GATE_BLOCKED: Tree hien tai ({short_digest}) chua co bien lai verify ACCEPTED. Chay D:\\harness-flow\\harness-rust.cmd --audit-quality {wt_label} truoc khi bao hoan thanh."
-    );
-    serde_json::json!({
-        "decision": "continue",
-        "reason": reason
-    })
-    .to_string()
 }
 
 /// Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic Pre-Flight + Ambiguity-Zero EARS checklist before `G-4 IMPLEMENT` (`R1`, `WT-54` R2).
@@ -1736,7 +1359,8 @@ pub fn try_handle_fast_cli_command(
         .iter()
         .any(|a| a == "export-ledger" || a == "--export-ledger")
     {
-        let out = store.export_ledger_to_markdown(&config.repo.project_id)?;
+        let out =
+            crate::learning_loop_engine::export_ledger_to_markdown(store, &config.repo.project_id)?;
         println!(
             "✅ [EXPORT_LEDGER] Exported lessons ledger to {}",
             out.display()
@@ -1817,7 +1441,7 @@ pub fn try_handle_fast_cli_command(
                 "[GRADUATE_INVALID] `--mark-lesson-graduated <LESSON_ID>` requires `--rule-id <RULE_ID>`."
             )
         })?;
-        store.mark_lesson_graduated(&lesson_id, &rule_id)?;
+        crate::learning_loop_engine::mark_lesson_graduated(store, &lesson_id, &rule_id)?;
         println!(
             "🎓 [LESSON_GRADUATED] Marked `{lesson_id}` as `SUPERSEDED` (GRADUATED_TO_GATE:{rule_id}); prose excluded from future JIT prompts."
         );
