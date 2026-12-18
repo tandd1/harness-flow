@@ -538,5 +538,32 @@
     "root_cause": "TRACE used non-canonical headers, maybe_run_runtime_soak_for_diff had extra wrapper, and poll loop sat inline in LiveSoakRunner",
     "fix_applied": "Restored 6 canonical TRACE headings, wired maybe_run_runtime_soak_for_diff directly, extracted run_soak_poll_loop, killed all 6 safety mutants (87.4% kill rate)",
     "lesson_candidate": "Keep pure poll loops decoupled from live I/O shells so incremental cargo-mutants stays >=85% with 0 safety missed"
+  },
+  {
+    "wt_id": "WT-59",
+    "failure_signature_hash": "f0ed1c1f4ee5bd7c",
+    "attempt_count": 1,
+    "symptom": "Outer NEXTEST_PROFILE=ci leaked into nested cargo-mutants subprocess causing MUTATION_BASELINE_FAILED on fixture repos without .config/nextest.toml",
+    "root_cause": "Command::new inherited parent NEXTEST_PROFILE and HARNESS_MUTATION_* env vars",
+    "fix_applied": "Scrubbed NEXTEST_PROFILE and HARNESS_MUTATION_* env vars via .env_remove in mutation_freeze_gate.rs",
+    "lesson_candidate": "HL-055: Always strip NEXTEST_PROFILE and HARNESS_MUTATION_* before spawning nested cargo nextest/mutants"
+  },
+  {
+    "wt_id": "WT-59",
+    "failure_signature_hash": "89ff080cbfb18dc7",
+    "attempt_count": 1,
+    "symptom": "cargo-deny Job 2 flagged 3 patchable CVEs in serde_json 1.0.154 (RUSTSEC-2026-0649/0650/0659) and 1 nightly-only advisory RUSTSEC-2026-0620 in curve25519-dalek 4.1.3",
+    "root_cause": "Stale serde_json 1.0.154 in Cargo.lock and ed25519-dalek 2.2.0 locking curve25519-dalek ^4",
+    "fix_applied": "Owner-approved cargo update -p serde_json to 1.0.157 and documented stable-1.88.0 ignore for RUSTSEC-2026-0620 in deny.toml",
+    "lesson_candidate": "Enforce cargo-deny in CI Job 2 to catch supply-chain CVEs early"
+  },
+  {
+    "wt_id": "WT-59",
+    "failure_signature_hash": "3e765fb7f431b09b",
+    "attempt_count": 1,
+    "symptom": "Parallel cargo-mutants --jobs 4 with shared absolute CARGO_TARGET_DIR caused workers to overwrite each other's test binaries",
+    "root_cause": "All 4 parallel workers compiled into the same out_dir/target path",
+    "fix_applied": "Return relative PathBuf::from(target) when jobs > 1 in build_cargo_mutants_invocation so each scratch worker dir isolates its own target dir",
+    "lesson_candidate": "HL-057: Use relative CARGO_TARGET_DIR=target for cargo-mutants --jobs > 1"
   }
 ]

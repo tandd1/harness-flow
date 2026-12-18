@@ -32,17 +32,27 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
 
+      - name: Install Pinned cargo-nextest (0.9.150)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.150
+
       - name: Verify Rustfmt Formatting Parity
         run: cargo fmt --all -- --check
 
       - name: Verify Clippy Zero Warnings
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run Rust Harness Unit Tests
-        run: cargo test --workspace --lib --bins
+      - name: Verify Rustdoc Zero Warnings
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --no-deps --workspace
+
+      - name: Run Rust Harness Unit Tests (nextest CI profile)
+        run: cargo nextest run --workspace --lib --bins --profile ci
 
   lint-and-aerospace-governance:
-    name: "Job 2: Pure-Rust Living Doct & Always-On Rules Governance"
+    name: "Job 2: Pure-Rust Living Doct, Cargo-Deny & Always-On Rules Governance"
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -57,6 +67,11 @@ jobs:
 
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
+
+      - name: Verify Supply-Chain & License Policy (cargo-deny)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
 
       - name: Verify Living Doct & Markdown Integrity
         run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify
@@ -84,5 +99,10 @@ jobs:
       - name: Rust Cache
         uses: Swatinem/rust-cache@v2
 
-      - name: Run Pure-Rust Lifecycle E2E Canary Suite
-        run: cargo test --test lifecycle_e2e_test
+      - name: Install Pinned cargo-nextest (0.9.150)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.150
+
+      - name: Run Pure-Rust Lifecycle E2E Canary Suite (nextest CI profile)
+        run: cargo nextest run --test lifecycle_e2e_test --profile ci

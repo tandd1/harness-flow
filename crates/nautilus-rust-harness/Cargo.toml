@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+publish = false
 description = "Centralized Rust Harness OS Engine (NRH) managing multi-project governance, Living Doct verification, and 8-Stage Worktree Pipelines from D:\\harness-flow"
 
 [lib]

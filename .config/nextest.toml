@@ -1,0 +1,16 @@
+[profile.default]
+retries = 0
+fail-fast = false
+test-threads = 4
+slow-timeout = { period = "30s", terminate-after = 2 }
+status-level = "pass"
+final-status-level = "flaky"
+
+[profile.ci]
+retries = 0
+fail-fast = false
+test-threads = 4
+slow-timeout = { period = "30s", terminate-after = 2 }
+status-level = "retry"
+final-status-level = "fail"
+failure-output = "immediate-final"

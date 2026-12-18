@@ -1,0 +1,52 @@
+# PLAN_WT59 — `nautilus_engineering` Pure-Rust Standards, C3 Diff-Coverage Manifest, Release Gate 3 Parity & Fast Cached Mutation Gate
+
+- **Spec**: [`SPEC_WT59`](../specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md)
+- **Risk Lane**: `high_risk` | **Governed Files**: `8` (`.rs`/`.toml`) + `1` CI `.yml` + `1` `.md` prompt (`<= 10` advisory cap, `0` waivers) | **New Deps**: `0` | **SQL DDL**: `0` | **`lifecycle.rs` & `universal_gates.rs`**: untouched.
+
+---
+
+## 1. 5-Layer ICD Impact Analysis & Exact Code Mapping
+
+| Layer | Files / Symbols | Concrete Implementation & SSOT Proof |
+| :---: | :--- | :--- |
+| **L1 (AST & Code / Toolchain)** | `rust-toolchain.toml`, `.config/nextest.toml`, `deny.toml`, `crates/nautilus-rust-harness/Cargo.toml`, `doct_scanner.rs` (`ALLOWED_ROOT_DIRS`), `mutation_freeze_gate.rs` | Pin `1.88.0` toolchain (`rustfmt`, `clippy`, `minimal`), nextest `[profile.default]`/`[profile.ci]`, `cargo-deny` v2 policy with verified `53`-package (`52` external + `1` internal) SPDX allowlist + `publish = false` on internal `Proprietary` crate; whitelist `".config"` in `ALLOWED_ROOT_DIRS` (`18` entries, `doct_scanner.rs` stays `<= 2,450/2,500`). |
+| **L2 (CI / Process / Cache Env)** | `.github/workflows/harness_flow_ci.yml`, `mutation_freeze_gate.rs` (`resolve_mutants_jobs`, `derive_scoped_nextest_filter`, `build_cargo_mutants_invocation`, `resolve_mutation_cache_path`) | CI upgrades all 3 jobs to pinned `cargo-nextest@0.9.150` (`taiki-e/install-action@v2`), `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`, and `EmbarkStudios/cargo-deny-action@v2`. Mutation gate runs `--jobs <N>` (`HARNESS_MUTANTS_JOBS` in `1..=8`, default `2..=4`), monotonic 4-segment leaf-module `-E` filter (preflight-verified for non-empty `stdout` via `cargo nextest list`, auto-fallback to full `-- --lib` on scoped failure), and stores SHA-256 digest cache strictly under `<git-dir>/harness_state/mutation_cache_<wt_slug>.json`. |
+| **L3 (DB Schema)** | None | Zero `sql/` DDL changes; PostgreSQL `:5442` schema parity unchanged (`--no-db-test` on `--prepare-wt WT-59`). |
+| **L4 (JSON Wire & Contracts)** | `c3_evaluator.rs` (`build_clean_c3_context_bundle`), `templates/c3_adversarial_prompt.md`, `learning_release.rs` (`is_release_metadata_only_path`), `mutation_freeze_gate.rs` (`MutationGateCacheReceipt`) | Emit non-evictable `=== REQUIRED_PATHS_CHECKED (<N>) ===` fixed section (`[INLINED_ABOVE]` vs `[IN_GIT_DIFF]`, inlining `task_contract.json` only when `!contract_truncated`) and restrict omission note to `DOCS_PATHS_OMITTED_FROM_DIFF`; align `c3_adversarial_prompt.md:84`; allow ONLY `"docs/reports/defect_and_bug_registry.json"` in Release Gate 3 metadata allowlist (keeping `"task_contract.json"` strictly blocked); strict `#[serde(deny_unknown_fields)]` on `MutationGateCacheReceipt`. |
+| **L5 (`L5_FAIL_CLOSED`)** | All touched Rust modules | Zero weakened checks: C3 Step 4 `C3_INCOMPLETE_DIFF_COVERAGE` stays 100% strict; Release Gate 3 still blocks `task_contract.json` and all code/SQL/config/hook/unlisted JSON; mutation cache hits ONLY on byte-for-byte SHA-256 match (incl. `rust-toolchain.toml`/`.cargo/*`) + `passed && baseline_ok && safety_missed.is_empty() && kill_rate >= threshold` and invalidates on every error branch; scoped nextest filter is mathematically monotonic ($\text{kill\_rate}(T_{\text{scoped}}) \le \text{kill\_rate}(T_{\text{full}})$) with automatic full-suite fallback on failure; all new `pub` symbols wired in production (`0` `[UNWIRED_DEAD_ARTIFACT]`); invalid `HARNESS_MUTANTS_JOBS` fails closed (`[MUTATION_INVALID_JOBS]`). |
+
+---
+
+## 2. Detailed Checklist (Code + Evidence + SSOT)
+
+- [ ] **CHK-01 (`R1.1` Toolchain SSOT)**: Create `rust-toolchain.toml` (`channel = "1.88.0"`, `components = ["rustfmt", "clippy"]`, `profile = "minimal"`). Verify parity with `Cargo.toml` (`rust-version = "1.88.0"`) and `rustc --version`.
+- [ ] **CHK-02 (`R1.2` Nextest Profile + Living Doct Parity)**: Create `.config/nextest.toml` (`default` + `ci` profiles) and add `".config"` to `doct_scanner.rs::ALLOWED_ROOT_DIRS` + unit test `test_allowed_root_dirs_includes_cloud_harness_and_codegraph` (or dedicated `test_wt59_allowed_root_dirs_includes_dot_config`). Verify `cargo nextest run --workspace --lib --bins --profile ci` & `--verify`.
+- [ ] **CHK-03 (`R1.3` Cargo-Deny Policy + Private Crate)**: Create `deny.toml` (all `53` `Cargo.lock`/workspace packages verified) and add `publish = false` to `crates/nautilus-rust-harness/Cargo.toml`. Verify in Remote CI Job 2 via `EmbarkStudios/cargo-deny-action@v2`.
+- [ ] **CHK-04 (`R1.4` CI Workflow Upgrade)**: Update `.github/workflows/harness_flow_ci.yml` with `taiki-e/install-action@v2` (`tool: cargo-nextest@0.9.150`), `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`, `EmbarkStudios/cargo-deny-action@v2`, and `cargo nextest run --profile ci` in Jobs 1 & 3. Verify locally (`RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`) and Remote CI 3/3 GREEN.
+- [ ] **CHK-05 (`R2` C3 Diff-Coverage Manifest Fix)**: Update `c3_evaluator.rs::build_clean_c3_context_bundle()` to inline `task_contract.json` into `already_inlined_rel` only when `!contract_truncated`, emit `=== REQUIRED_PATHS_CHECKED (<N>) ===`, and scope omission note strictly to `DOCS_PATHS_OMITTED_FROM_DIFF`; update `templates/c3_adversarial_prompt.md:84`. Add unit tests proving `required_diff_paths ⊆ REQUIRED_PATHS_CHECKED`, untruncated `task_contract.json` tagged `[INLINED_ABOVE]` (truncated `> 6 KB` stays `[IN_GIT_DIFF]`) and absent from `OMITTED`.
+- [ ] **CHK-06 (`R3` Release Gate 3 Metadata Parity)**: Add ONLY `"docs/reports/defect_and_bug_registry.json"` to `learning_release.rs::is_release_metadata_only_path()`. Add positive & negative fail-closed unit tests (explicitly asserting `is_release_metadata_only_path("task_contract.json") == false`).
+- [ ] **CHK-07 (`R4` Fast Cached Mutation Gate)**: Implement in `mutation_freeze_gate.rs` (wiring every new `pub` symbol into `run_diff_mutation_gate_using_programs` so `0` `[UNWIRED_DEAD_ARTIFACT]`):
+  1. `MutationGateCacheReceipt`, `compute_mutation_cache_key_sha256` (incl. `rust-toolchain.toml` & `.cargo/*`), `resolve_mutation_cache_path`, `try_load_verified_mutation_cache`, `save_verified_mutation_cache` / `clear_mutation_cache` (invoked on all failure/error branches);
+  2. `resolve_mutants_jobs` (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`);
+  3. `derive_scoped_nextest_filter` (strict 4-segment `crates/<pkg>/src/<stem>.rs`, unquoted `test(<stem>::)`) + `verify_scoped_filter_covers_all_modules` (non-empty `stdout` check on `cargo nextest list`) + automatic single full `-- --lib` fallback on scoped failure before emitting `Blocked` or recording `gate_history`;
+  4. `RC-0A` in-place upgrade of `build_cargo_mutants_invocation` (5 args) + update single call-site in `test_wt58_build_cargo_mutants_invocation_lib_and_isolated_target` preserving 100% existing assertions + comprehensive `WT-59` unit tests covering every negative/edge branch (`>= 85%` mutation kill rate, `0` safety misses).
+- [ ] **CHK-08 (6-Block Trace & Clean Gate Closure)**: Author `docs/traces/TRACE_WT59.md` (6 canonical blocks + concrete lesson candidates), pass `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace`, `cargo nextest run --workspace --profile ci`, `--sync --verify`, `--audit-rules-entropy`, Graphify rebuild, `--run-c3-review WT-59` (`APPROVED`), Remote CI 3/3 GREEN, `--close-prepare WT-59` (`ACCEPTED`, `🛑 [AWAITING_OWNER_APPROVAL]`).
+
+---
+
+## 3. Execution Checkpoints (Starts ONLY After Owner Approves SPEC & PLAN)
+
+- [ ] **CP-0 (HALT Gate — Current)**: Owner reviews and approves `SPEC_WT59` + `PLAN_WT59` (including RC-0A single-signature upgrade of `build_cargo_mutants_invocation`).
+- [ ] **CP-1**: `--prepare-wt WT-59 --risk-lane high_risk --no-db-test` -> copy SPEC/PLAN into worktree & clean untracked `SPEC_WT59`/`PLAN_WT59` copies on `main` -> `--preflight-wt WT-59` (`PASS`).
+- [ ] **CP-2**: Execute `CHK-01`..`CHK-07` inside `.worktrees/wt59-*/` strictly within `allowed_paths`, write unit tests + `TRACE_WT59.md`.
+- [ ] **CP-3**: Local full verification (`fmt`, `clippy -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc`, `nextest --profile ci`, `--sync --verify`, `--audit-rules-entropy`), commit, rebuild Graphify (`rmdir /s /q graphify-out; graphify update .`), `--preflight-wt WT-59` (`PASS`).
+- [ ] **CP-4**: `--run-c3-review WT-59` (`APPROVED`, `0%` truncation) -> commit attestation -> `git push` -> Remote CI 3/3 GREEN (including `cargo-deny` + `nextest` + `rustdoc`) -> clean temp reports -> `--close-prepare WT-59` (`ACCEPTED`) -> Owner `\vault\sign WT-59` -> `--complete-seal WT-59` -> merge `--no-ff` -> `--reconcile-main` -> push `origin/main` -> cleanup & re-index -> proceed to `WT-60` (Closed-Loop Factory Learning & Pruning Engine).
+
+---
+
+## 4. Explicitly Deferred to `WT-60` & `WT-Quant-Next` (Zero Scope Creep)
+
+- **`WT-60` (`D:\harness-flow`, next immediately after `WT-59`)**: Dedicated `learning_loop_engine.rs` — real PostgreSQL `harness.lessons_learned` + `lesson_engineering_details` upsert (fixing split-brain/truncation), thin delegation freeing `lifecycle.rs` T7 line ceiling, active JIT injection into `task_contract.json` + C3 bundle, AST/Graphify stale-lesson detection & pruning/deprecation lifecycle, real `v_defect_escape_scorecard` scoring, auto-wired `--graduate-lessons`, and `--validate-trade-rec` (`REC-*.json` Evidence Gate). *(Leaves `.agents/skills/*` untouched so 0 file overlap with `WT-60B`.)*
+- **`WT-60B` (`D:\harness-flow`, `READY_AFTER_WT60`)**: Pure-`std` `error_sanitizer.rs` (wired into production error paths to satisfy `UNWIRED_DEAD_ARTIFACT`) + `post_tool_lint.ps1` `Sanitize-HookMessage` + 7-file `.agents/` Python/`nautilus-v2` SSOT drift purge + `skill_ssot_hygiene_test.rs`.
+- **`NRH-2.0.0`**: Owner-authorized release packaging (`--release-id NRH-2.0.0`) & multi-repo sync after `WT-60` + `WT-60B`.
+- **`D:\nautilus-rust-v2` (`WT-69 -> WT-70 -> WT-71 -> WT-72`)**: `WT-70` (after `NRH-2.0.0`, can adopt `.config/nextest.toml` cleanly) -> `WT-71` (Always-On slimming + Cross-Domain SSOT + Cầu 5 lossless skill checks) -> `WT-72` (`WT-Quant-Next` Trade Learning Loop closure: `hsm8_recommendations` key fix, `DD-01..DD-06` & `BayesianSkillScore` prod wiring, `REC-*.json` + `safe_actuation_audit` `|Δθ| <= 15%`, post-change credit feedback).

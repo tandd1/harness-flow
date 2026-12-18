@@ -1,0 +1,123 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-59",
+  "reviewed_head_sha": "ef1d9f43b59c142a30ddd208aa79ecbf429dece8",
+  "reviewed_tree_sha": "5eec3648058bc8b1dfc5fe80c9cb79ceef8b70e2",
+  "maker_model": "gemini",
+  "maker_conversation_id": "a8501f89-ce24-4877-ae83-795152c3994b",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "f343ae63-cfbb-4bbc-a40d-30b4bbda5899",
+  "reviewer_transcript_sha256": "a0c602daf4086093149390de222e8debc2ad2abb0f407b76d2a3a7b18be9abbf",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "rust-toolchain.toml:2",
+        ".config/nextest.toml:1",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:43",
+        "deny.toml:1",
+        "crates/nautilus-rust-harness/Cargo.toml:8",
+        ".github/workflows/harness_flow_ci.yml:38",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:23",
+        "Cargo.lock:386"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1271",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:996",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1163",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1482"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:977",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:927",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1022",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1046",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1536"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1351",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1391",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1445",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1488",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1591"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:2989",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3073",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2560",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1862",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1900",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2198",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2365"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md:127",
+        "task_contract.json:20",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1409",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:745",
+        ".github/workflows/harness_flow_ci.yml:72"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".config/nextest.toml",
+    ".github/workflows/harness_flow_ci.yml",
+    "Cargo.lock",
+    "crates/nautilus-rust-harness/Cargo.toml",
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "deny.toml",
+    "rust-toolchain.toml",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1570",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "When `!is_mutation_eval_passing(&eval)` is true via defensive invariant checks (non-finite kill_rate or count mismatch, currently unreachable from `parse_and_evaluate_mutants_outcomes`), the branch clears the cache and omits `DIFF_MUTATION_GATE_PASSED` without emitting a catch-all `Blocked` finding.",
+      "remediation": "Track whether any `Blocked` finding was pushed for `eval` and emit a fallback `FindingSeverity::Blocked` (`MUTATION_EVAL_INVARIANT_VIOLATION`) inside `if !is_mutation_eval_passing(&eval)` if none was emitted."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1139",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "`save_verified_mutation_cache` writes directly with `fs::write` rather than atomic write-to-temp plus rename; while torn reads already fail closed on JSON parse, atomic replacement avoids transient corrupt cache files under concurrent runs.",
+      "remediation": "Write the serialized JSON to a sibling temporary file in the same directory and `fs::rename` it onto `cache_path`."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2363",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "`test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e` is gated to `#[cfg(windows)]` because it creates `.cmd` fake scripts, so Linux CI (`ubuntu-latest`) skips the E2E cache-hit and scoped-fallback path.",
+      "remediation": "Add a `#[cfg(unix)]` POSIX `#!/bin/sh` script builder variant so `ubuntu-latest` CI executes the same E2E cache-hit and scoped-fallback assertions."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797555624",
+  "harness_hmac_sha256": "b9c22f94014d4ce819d19f722656c150ea11a16d0d5b535709c86bac8089f696"
+}
