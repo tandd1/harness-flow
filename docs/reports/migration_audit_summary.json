@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 496,
+  "elapsed_ms": 500,
   "rust_files_scanned": 20,
-  "public_symbols_indexed": 445,
+  "public_symbols_indexed": 446,
   "config_files_count": 1,
   "sql_files_count": 7,
   "markdown_links_verified": 239,
@@ -1177,12 +1177,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 808,
-      "executable_code_lines": 720,
-      "safety_guard_count": 12,
+      "total_lines": 788,
+      "executable_code_lines": 715,
+      "safety_guard_count": 14,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60_json_agg_export_fail_closed_jit_and_graduation",
-      "test_assertion_count": 50,
+      "test_assertion_count": 53,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -1211,86 +1211,93 @@
           "is_associated_item": false
         },
         {
+          "kind": "const",
+          "name": "MAX_JIT_CANDIDATES",
+          "line": 24,
+          "doc_summary": "Maximum candidate lessons fetched per JIT query (`SPEC_WT60` R4.2).",
+          "is_associated_item": false
+        },
+        {
           "kind": "struct",
           "name": "JitLessonEntry",
-          "line": 26,
+          "line": 29,
           "doc_summary": "Compact JIT lesson entry injected into `task_contract.json.jit_lessons` (`L4_JSON_WIRE`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ExportedLessonRow",
-          "line": 41,
+          "line": 44,
           "doc_summary": "Strict row deserialized from `json_agg(row_to_json(t))` when exporting active lessons (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "canonical_ledger_filename",
-          "line": 67,
+          "line": 70,
           "doc_summary": "Returns the single canonical Markdown ledger filename for the repository plane (`R3.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "split_markdown_table_cells",
-          "line": 100,
+          "line": 103,
           "doc_summary": "Splits a Markdown table row into cells while preserving escaped `\\|` sequences (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_export_ledger_query_sql",
-          "line": 126,
+          "line": 129,
           "doc_summary": "Builds the canonical `json_agg` SQL query for exporting active (`VALID`) lessons (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "render_exported_ledger_markdown",
-          "line": 138,
+          "line": 141,
           "doc_summary": "Renders structured [`ExportedLessonRow`] items to Markdown, escaping `|` only in cell output (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 161,
+          "line": 164,
           "doc_summary": "Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "fetch_jit_lessons",
-          "line": 306,
-          "doc_summary": "Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`).",
+          "line": 310,
+          "doc_summary": "Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`, clamped to `MAX_JIT_CANDIDATES`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "inject_jit_lessons_into_contract",
-          "line": 351,
+          "line": 356,
           "doc_summary": "Injects top-K active JIT lessons into `task_contract.json.jit_lessons`, strictly capping",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "increment_jit_lesson_hit_counts",
-          "line": 390,
-          "doc_summary": "Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` for injected lessons (`R4.2`).",
+          "line": 424,
+          "doc_summary": "Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` and returns the",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "mark_lesson_graduated",
-          "line": 404,
+          "line": 453,
           "doc_summary": "Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "finalize_prepare_wt_jit_injection",
-          "line": 424,
+          "line": 473,
           "doc_summary": "Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).",
           "is_associated_item": false
         }
@@ -3018,12 +3025,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1157,
-      "executable_code_lines": 1060,
-      "safety_guard_count": 28,
+      "total_lines": 1190,
+      "executable_code_lines": 1093,
+      "safety_guard_count": 30,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 81,
+      "test_assertion_count": 83,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {

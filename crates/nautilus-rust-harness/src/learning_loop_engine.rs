@@ -20,6 +20,9 @@ pub const MAX_JIT_LESSONS_BYTES: usize = 1_400;
 /// Maximum serialized byte budget for total `task_contract.json` (`< 6 KB` C3 inline limit).
 pub const MAX_TASK_CONTRACT_BYTES: usize = 5_800;
 
+/// Maximum candidate lessons fetched per JIT query (`SPEC_WT60` R4.2).
+pub const MAX_JIT_CANDIDATES: usize = 10;
+
 /// Compact JIT lesson entry injected into `task_contract.json.jit_lessons` (`L4_JSON_WIRE`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -263,6 +266,7 @@ fn build_jit_lessons_query_sql(
     allowed_crate_prefix: &str,
     limit: usize,
 ) -> String {
+    let capped_limit = limit.min(MAX_JIT_CANDIDATES);
     let esc_proj = sql_escape(project_id);
     let crate_tokens: Vec<String> = allowed_crate_prefix
         .split(',')
@@ -296,12 +300,12 @@ fn build_jit_lessons_query_sql(
                      (COALESCE(l.bayesian_skill_mu, 1500.0) - 2.0 * COALESCE(l.bayesian_uncertainty_sigma, 350.0)) DESC, \
                      CASE l.severity WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 ELSE 1 END DESC, \
                      l.hit_count DESC, l.lesson_id ASC \
-            LIMIT {limit}\
+            LIMIT {capped_limit}\
          ) t;"
     )
 }
 
-/// Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`).
+/// Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`, clamped to `MAX_JIT_CANDIDATES`).
 /// Fails closed (`Err`) on DB/parse error in `StateBackend::Postgres` (zero synthetic `LESSON-01..03` fallback).
 pub fn fetch_jit_lessons(
     store: &StateStore,
@@ -312,10 +316,11 @@ pub fn fetch_jit_lessons(
     if limit == 0 {
         return Ok(Vec::new());
     }
+    let capped_limit = limit.min(MAX_JIT_CANDIDATES);
     if store.backend == StateBackend::FileOnly {
-        return load_file_only_jit_lessons(&store.repo, limit);
+        return load_file_only_jit_lessons(&store.repo, capped_limit);
     }
-    let sql = build_jit_lessons_query_sql(project_id, allowed_crate_prefix, limit);
+    let sql = build_jit_lessons_query_sql(project_id, allowed_crate_prefix, capped_limit);
     let raw = store.pg.exec_sql(&sql).with_context(|| {
         format!(
             "[JIT_LESSONS_DB_FAILED] Fail-closed: unable to query active JIT lessons from PostgreSQL :{} for `{project_id}`",
@@ -382,22 +387,66 @@ pub fn inject_jit_lessons_into_contract(
 
     obj.insert("jit_lessons".to_string(), serde_json::to_value(&chosen)?);
     let final_serialized = format!("{}\n", serde_json::to_string_pretty(&obj)?);
-    fs::write(contract_path, final_serialized)?;
+    let tmp_name = format!(
+        ".{}.{}.tmp",
+        contract_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("task_contract.json"),
+        std::process::id()
+    );
+    let tmp_path = contract_path.with_file_name(tmp_name);
+    {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp_path).with_context(|| {
+            format!(
+                "Failed creating atomic temp contract `{}`",
+                tmp_path.display()
+            )
+        })?;
+        f.write_all(final_serialized.as_bytes())?;
+        f.sync_all()?;
+    }
+    if let Err(err) = fs::rename(&tmp_path, contract_path) {
+        let _cleaned = fs::remove_file(&tmp_path);
+        return Err(err).with_context(|| {
+            format!(
+                "Failed atomically replacing contract `{}`",
+                contract_path.display()
+            )
+        });
+    }
     Ok(chosen)
 }
 
-/// Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` for injected lessons (`R4.2`).
+/// Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` and returns the
+/// verified affected row count from PostgreSQL (`0` with zero DB I/O in `StateBackend::FileOnly`) (`R4.2`).
 pub fn increment_jit_lesson_hit_counts(store: &StateStore, lesson_ids: &[String]) -> Result<usize> {
     if lesson_ids.is_empty() || store.backend == StateBackend::FileOnly {
         return Ok(0);
     }
     let arr = sql_text_array(lesson_ids);
     let sql = format!(
-        "UPDATE harness.lessons_learned SET hit_count = hit_count + 1, updated_at = NOW() \
-         WHERE lesson_id = ANY({arr}) AND validity_state = 'VALID';"
+        "WITH updated AS (\
+             UPDATE harness.lessons_learned SET hit_count = hit_count + 1, updated_at = NOW() \
+             WHERE lesson_id = ANY({arr}) AND validity_state = 'VALID' \
+             RETURNING lesson_id\
+         ) SELECT COUNT(*) FROM updated;"
     );
-    store.pg.exec_sql(&sql)?;
-    Ok(lesson_ids.len())
+    let raw = store.pg.exec_sql(&sql)?;
+    let updated: usize = raw.trim().parse().with_context(|| {
+        format!(
+            "[JIT_HIT_COUNT_PARSE_FAILED] Unexpected hit_count update response: `{}`",
+            raw.trim()
+        )
+    })?;
+    if updated != lesson_ids.len() {
+        anyhow::bail!(
+            "[JIT_HIT_COUNT_MISMATCH] Expected {} active lesson(s) incremented, PostgreSQL updated {updated}.",
+            lesson_ids.len()
+        );
+    }
+    Ok(updated)
 }
 
 /// Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).
@@ -433,7 +482,8 @@ pub fn finalize_prepare_wt_jit_injection(
             contract_path.display()
         );
     }
-    let candidates = fetch_jit_lessons(store, project_id, allowed_crate_prefix, 10)?;
+    let candidates =
+        fetch_jit_lessons(store, project_id, allowed_crate_prefix, MAX_JIT_CANDIDATES)?;
     let injected = inject_jit_lessons_into_contract(contract_path, &candidates)?;
     let ids: Vec<String> = injected.iter().map(|e| e.lesson_id.clone()).collect();
     increment_jit_lesson_hit_counts(store, &ids)?;
@@ -457,33 +507,19 @@ mod tests {
     use super::*;
     use crate::config::{HarnessRuntimeConfig, PgConnectionConfig};
 
-    fn make_temp_dir(tag: &str) -> PathBuf {
-        let ns = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let dir = std::env::temp_dir().join(format!("wt60_s1_{tag}_{}_{}", std::process::id(), ns));
-        assert!(fs::create_dir_all(&dir).is_ok());
-        dir
-    }
-
-    fn make_repo(root: &Path, is_harness_flow: bool) -> RepoContext {
-        let hf = root.join("harness-flow");
-        let nr = root.join("nautilus-rust-v2");
-        let active = if is_harness_flow {
-            hf.clone()
-        } else {
-            nr.clone()
-        };
+    fn mk_repo(root: &Path, is_hf: bool) -> RepoContext {
+        let (hf, nr) = (root.join("harness-flow"), root.join("nautilus-rust-v2"));
+        let active = if is_hf { hf.clone() } else { nr.clone() };
         RepoContext {
             repo_root: active.clone(),
             main_root: active,
-            project_id: if is_harness_flow {
-                "harness-flow".to_string()
+            project_id: if is_hf {
+                "harness-flow"
             } else {
-                "nautilus-rust-v2".to_string()
-            },
-            is_harness_flow,
+                "nautilus-rust-v2"
+            }
+            .into(),
+            is_harness_flow: is_hf,
             is_worktree: false,
             legacy_python_root: root.join("nautilus-v2"),
             harness_flow_root: hf,
@@ -492,9 +528,17 @@ mod tests {
         }
     }
 
+    fn mk_e(id: &str, t: &str, r: &str, a: Vec<String>) -> JitLessonEntry {
+        JitLessonEntry {
+            lesson_id: id.into(),
+            title: t.into(),
+            rule_summary: r.into(),
+            anchors: a,
+        }
+    }
+
     #[test]
     fn test_wt60_json_agg_export_fail_closed_jit_and_graduation() -> Result<()> {
-        // 1. Canonical ledger filename & json_agg SQL builder with literal `|` preservation
         assert_eq!(
             canonical_ledger_filename(true),
             "HARNESS_OS_LESSONS_LEDGER.md"
@@ -510,297 +554,233 @@ mod tests {
         assert_eq!(sql_escape("a'b"), "a''b");
         assert_eq!(sql_text_array(&[]), "ARRAY[]::text[]");
         assert_eq!(
-            sql_text_array(&["a'b".to_string(), "c".to_string()]),
+            sql_text_array(&["a'b".into(), "c".into()]),
             "ARRAY['a''b', 'c']::text[]"
         );
-        let jit_q = build_jit_lessons_query_sql(
+        let jq = build_jit_lessons_query_sql(
             "harness-flow",
             "crates/nautilus-rust-harness/**,crates/**,crates/*,crates/",
-            5,
+            99,
         );
-        assert!(jit_q.contains("ARRAY['nautilus-rust-harness']::text[]"));
-        assert!(jit_q.contains("l.hit_count DESC, l.lesson_id ASC"));
-        assert!(!jit_q.contains("'**'") && !jit_q.contains("'*'") && !jit_q.contains("''"));
+        assert!(jq.contains("ARRAY['nautilus-rust-harness']::text[]"));
+        assert!(jq.contains("l.hit_count DESC, l.lesson_id ASC"));
+        assert!(jq.contains("LIMIT 10"));
+        assert!(!jq.contains("'**'"));
+        assert!(!jq.contains("'*'"));
+        assert!(!jq.contains("''"));
         assert!(build_jit_lessons_query_sql("harness-flow", "crates/**", 5).contains("ORDER BY 0"));
 
-        let rows = vec![ExportedLessonRow {
-            lesson_id: "L-038".to_string(),
-            category: "QUANT_MATH".to_string(),
-            severity: "HIGH".to_string(),
-            title: "Preserve |e| absolute error pipe".to_string(),
-            summary: "Nguyên nhân: Lỗi tách cột |e| khi export pipe thô.".to_string(),
-            rule_text: "Luôn dùng `json_agg` và escape `|` khi in bảng Markdown.".to_string(),
-        }];
-        let md = render_exported_ledger_markdown(&rows)?;
+        let row = ExportedLessonRow {
+            lesson_id: "L-038".into(),
+            category: "QUANT_MATH".into(),
+            severity: "HIGH".into(),
+            title: "Preserve |e| absolute error pipe".into(),
+            summary: "Nguyên nhân: Lỗi tách cột |e| khi export pipe thô.".into(),
+            rule_text: "Luôn dùng `json_agg` và escape `|` khi in bảng Markdown.".into(),
+        };
+        let md = render_exported_ledger_markdown(std::slice::from_ref(&row))?;
         assert!(md.contains("\\|e\\|"));
-        let data_line = md.lines().find(|l| l.contains("L-038")).context("L-038")?;
-        let parsed_cells = split_markdown_table_cells(data_line);
-        assert_eq!(parsed_cells.len(), 6);
-        assert!(parsed_cells[3].contains("|e|"));
+        let dl = md.lines().find(|l| l.contains("L-038")).context("L-038")?;
+        let cells = split_markdown_table_cells(dl);
+        assert_eq!(cells.len(), 6);
+        assert!(cells[3].contains("|e|"));
         assert!(split_markdown_table_cells("not a table").is_empty());
+        let mut bad_row = row;
+        bad_row.title = "HIGH".into();
+        assert!(render_exported_ledger_markdown(&[bad_row]).is_err());
 
-        // Invalid title/summary must fail closed in render_exported_ledger_markdown
-        let bad_rows = vec![ExportedLessonRow {
-            lesson_id: "HL-99".to_string(),
-            category: "HARNESS_OS".to_string(),
-            severity: "HIGH".to_string(),
-            title: "HIGH".to_string(),
-            summary: "Valid summary".to_string(),
-            rule_text: "Valid rule".to_string(),
-        }];
-        assert!(render_exported_ledger_markdown(&bad_rows).is_err());
-
-        // 2. Fail-closed Postgres JIT fetch & FileOnly local-ledger read (no LESSON-01..03)
-        let tmp = make_temp_dir("jit");
-        let hf_repo = make_repo(&tmp, true);
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir().join(format!("wt60_s1_{}_{ns}", std::process::id()));
+        fs::create_dir_all(&tmp)?;
+        let hf_repo = mk_repo(&tmp, true);
         fs::create_dir_all(hf_repo.repo_root.join("docs/traces"))?;
         fs::write(
             hf_repo
                 .repo_root
                 .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
             format!(
-                "# Ledger\n{data_line}\n| **`HL-010`** | `HARNESS` | CompactTitle | CompactRule |\n| **`LC-001`** | `TRADE` | `HIGH` | ThirdTitle | ThirdSum | ThirdRule |\n"
+                "# Ledger\n{dl}\n| **`HL-010`** | `HARNESS` | CompactTitle | CompactRule |\n| **`LC-001`** | `TRADE` | `HIGH` | ThirdTitle | ThirdSum | ThirdRule |\n"
             ),
         )?;
         let mut bad_pg = PgConnectionConfig::from_env();
-        bad_pg.docker_container = "nonexistent_pg_wt60".to_string();
+        bad_pg.docker_container = "nonexistent_pg_wt60".into();
         bad_pg.port = 1;
-        let pg_cfg = HarnessRuntimeConfig {
-            repo: hf_repo.clone(),
+        let mk_cfg = |r, b| HarnessRuntimeConfig {
+            repo: r,
             pg: bad_pg.clone(),
-            state_backend: StateBackend::Postgres,
+            state_backend: b,
             config_errors: Vec::new(),
         };
-        let pg_store = StateStore::new(&pg_cfg);
+        let pg_cfg = mk_cfg(hf_repo.clone(), StateBackend::Postgres);
+        let pg_st = StateStore::new(&pg_cfg);
         assert!(
-            fetch_jit_lessons(
-                &pg_store,
-                "harness-flow",
-                "crates/nautilus-rust-harness/**",
-                5
-            )
-            .is_err()
+            fetch_jit_lessons(&pg_st, "harness-flow", "crates/nautilus-rust-harness/**", 5)
+                .is_err()
         );
-        assert!(fetch_jit_lessons(&pg_store, "harness-flow", "crates/**", 0)?.is_empty());
-        let pg_exp_err = export_ledger_to_markdown(&pg_store, "harness-flow")
-            .err()
-            .context("pg export err")?
-            .to_string();
-        assert!(!pg_exp_err.contains("EXPORT_LEDGER_FILE_ONLY"));
-        assert!(increment_jit_lesson_hit_counts(&pg_store, &["HL-001".to_string()]).is_err());
-        assert_eq!(increment_jit_lesson_hit_counts(&pg_store, &[])?, 0);
+        assert!(fetch_jit_lessons(&pg_st, "harness-flow", "crates/**", 0)?.is_empty());
+        assert!(
+            !export_ledger_to_markdown(&pg_st, "harness-flow")
+                .err()
+                .context("pg")?
+                .to_string()
+                .contains("EXPORT_LEDGER_FILE_ONLY")
+        );
+        assert!(increment_jit_lesson_hit_counts(&pg_st, &["HL-001".into()]).is_err());
+        assert_eq!(increment_jit_lesson_hit_counts(&pg_st, &[])?, 0);
 
-        let fo_cfg = HarnessRuntimeConfig {
-            repo: hf_repo.clone(),
-            pg: bad_pg,
-            state_backend: StateBackend::FileOnly,
-            config_errors: Vec::new(),
-        };
-        let fo_store = StateStore::new(&fo_cfg);
-        let fo_exp_err = export_ledger_to_markdown(&fo_store, "harness-flow")
-            .err()
-            .context("fo export err")?
-            .to_string();
-        assert!(fo_exp_err.contains("EXPORT_LEDGER_FILE_ONLY"));
-        let fo_lessons = fetch_jit_lessons(&fo_store, "harness-flow", "crates/**", 2)?;
-        assert_eq!(fo_lessons.len(), 2);
-        assert_eq!(fo_lessons[0].lesson_id, "L-038");
-        assert_eq!(fo_lessons[0].title, "Preserve |e| absolute error pipe");
-        assert_eq!(fo_lessons[1].lesson_id, "HL-010");
-        assert_eq!(fo_lessons[1].title, "CompactTitle");
-        assert_eq!(fo_lessons[1].rule_summary, "CompactRule");
+        let fo_cfg = mk_cfg(hf_repo.clone(), StateBackend::FileOnly);
+        let fo_st = StateStore::new(&fo_cfg);
+        assert!(
+            export_ledger_to_markdown(&fo_st, "harness-flow")
+                .err()
+                .context("fo")?
+                .to_string()
+                .contains("EXPORT_LEDGER_FILE_ONLY")
+        );
+        let fl = fetch_jit_lessons(&fo_st, "harness-flow", "crates/**", 2)?;
+        assert_eq!(fl.len(), 2);
+        assert_eq!(fl[0].lesson_id, "L-038");
+        assert_eq!(fl[0].title, "Preserve |e| absolute error pipe");
+        assert_eq!(fl[1].lesson_id, "HL-010");
+        assert_eq!(fl[1].title, "CompactTitle");
+        assert_eq!(fl[1].rule_summary, "CompactRule");
+        assert_eq!(
+            compact_jit_entry(&mk_e(
+                " HL-1 ",
+                " T ",
+                " R ",
+                vec![" ".into(), "src/a.rs".into()]
+            ))
+            .anchors,
+            vec!["src/a.rs".to_string()]
+        );
 
-        // Compact anchor filtering drops empty/blank entries and keeps non-empty
-        let compacted = compact_jit_entry(&JitLessonEntry {
-            lesson_id: " HL-1 ".to_string(),
-            title: " T ".to_string(),
-            rule_summary: " R ".to_string(),
-            anchors: vec![" ".to_string(), "src/a.rs".to_string()],
-        });
-        assert_eq!(compacted.anchors, vec!["src/a.rs".to_string()]);
-
-        // 3. Bounded JIT contract injection (<= 1,400 B jit_lessons & <= 5,800 B total)
-        let contract_path = hf_repo.repo_root.join("task_contract.json");
-        fs::write(
-            &contract_path,
-            serde_json::json!({"task_id": "WT-60"}).to_string(),
-        )?;
-        let many_lessons: Vec<JitLessonEntry> = (1..=20)
-            .map(|i| JitLessonEntry {
-                lesson_id: format!("HL-{i:03}"),
-                title: format!("Guardrail title number {i} with sufficient bytes for cap test"),
-                rule_summary: format!(
-                    "Always enforce deterministic fail-closed validation #{i} in production."
-                ),
-                anchors: vec![format!("crates/nautilus-rust-harness/src/mod_{i}.rs")],
+        let cp = hf_repo.repo_root.join("task_contract.json");
+        fs::write(&cp, r#"{"task_id":"WT-60"}"#)?;
+        let many: Vec<JitLessonEntry> = (1..=20)
+            .map(|i| {
+                mk_e(
+                    &format!("HL-{i:03}"),
+                    &format!("Guardrail title number {i} with sufficient bytes for cap test"),
+                    &format!(
+                        "Always enforce deterministic fail-closed validation #{i} in production."
+                    ),
+                    vec![format!("crates/nautilus-rust-harness/src/mod_{i}.rs")],
+                )
             })
             .collect();
-        let injected = inject_jit_lessons_into_contract(&contract_path, &many_lessons)?;
-        assert!(!injected.is_empty() && injected.len() < many_lessons.len());
-        assert!(serde_json::to_string(&injected)?.len() <= MAX_JIT_LESSONS_BYTES);
-        assert!(fs::read_to_string(&contract_path)?.len() <= MAX_TASK_CONTRACT_BYTES);
-
-        // Total contract cap (5,800 B) triggers before 1,400 B jit_lessons cap
-        let big_contract = tmp.join("big_contract.json");
+        let inj = inject_jit_lessons_into_contract(&cp, &many)?;
+        assert!(!inj.is_empty());
+        assert!(inj.len() < many.len());
+        assert!(serde_json::to_string(&inj)?.len() <= MAX_JIT_LESSONS_BYTES);
+        assert!(fs::read_to_string(&cp)?.len() <= MAX_TASK_CONTRACT_BYTES);
+        let big_cp = tmp.join("big.json");
         fs::write(
-            &big_contract,
+            &big_cp,
             serde_json::json!({"task_id": "WT-60", "pad": "a".repeat(5_450)}).to_string(),
         )?;
-        let big_injected = inject_jit_lessons_into_contract(&big_contract, &many_lessons)?;
-        assert!(big_injected.len() <= 2);
-        assert!(fs::read_to_string(&big_contract)?.len() <= MAX_TASK_CONTRACT_BYTES);
+        assert!(inject_jit_lessons_into_contract(&big_cp, &many)?.len() <= 2);
+        assert!(fs::read_to_string(&big_cp)?.len() <= MAX_TASK_CONTRACT_BYTES);
 
-        // Exact boundary checks (accepted at limit, rejected 1 byte over; smaller entry still fits after oversized)
-        let exact_jit_path = tmp.join("exact_jit.json");
-        fs::write(&exact_jit_path, r#"{"task_id":"WT-60"}"#)?;
-        let mut exact_entries = Vec::new();
-        let mut pad_entry = JitLessonEntry {
-            lesson_id: "HL-900".to_string(),
-            title: "B".repeat(72),
-            rule_summary: "R".repeat(180),
-            anchors: vec!["a".repeat(20)],
-        };
-        let mut cur_len = 2usize; // `[]`
-        while cur_len + 420 <= MAX_JIT_LESSONS_BYTES {
-            exact_entries.push(pad_entry.clone());
-            cur_len = serde_json::to_string(&exact_entries)?.len();
-        }
-        pad_entry.title = "T".to_string();
-        pad_entry.rule_summary = "R".to_string();
-        pad_entry.anchors = Vec::new();
-        let mut probe_list = exact_entries.clone();
-        probe_list.push(pad_entry.clone());
-        let remain = MAX_JIT_LESSONS_BYTES
-            .checked_sub(serde_json::to_string(&probe_list)?.len())
-            .context("exact jit remain")?;
-        pad_entry.anchors = vec!["x".repeat(remain.checked_sub(2).context("quote bytes")?)];
-        exact_entries.push(pad_entry);
-        assert_eq!(
-            serde_json::to_string(&exact_entries)?.len(),
-            MAX_JIT_LESSONS_BYTES
+        let ej_cp = tmp.join("ej.json");
+        fs::write(&ej_cp, r#"{"task_id":"WT-60"}"#)?;
+        let mut exact = Vec::new();
+        let mut pe = mk_e(
+            "HL-900",
+            &"B".repeat(72),
+            &"R".repeat(180),
+            vec!["a".repeat(20)],
         );
-        let exact_res = inject_jit_lessons_into_contract(&exact_jit_path, &exact_entries)?;
-        assert_eq!(exact_res.len(), exact_entries.len());
-
-        // One byte over MAX_JIT_LESSONS_BYTES skips oversized entry and continues to smaller entry
-        let mut over_jit_entries = exact_entries.clone();
-        if let Some(last) = over_jit_entries.last_mut() {
+        while serde_json::to_string(&exact)?.len() + 420 <= MAX_JIT_LESSONS_BYTES {
+            exact.push(pe.clone());
+        }
+        pe.title = "T".into();
+        pe.rule_summary = "R".into();
+        pe.anchors = Vec::new();
+        let mut probe = exact.clone();
+        probe.push(pe.clone());
+        let rem = MAX_JIT_LESSONS_BYTES
+            .checked_sub(serde_json::to_string(&probe)?.len())
+            .context("rem")?;
+        pe.anchors = vec!["x".repeat(rem.checked_sub(2).context("q")?)];
+        exact.push(pe);
+        assert_eq!(serde_json::to_string(&exact)?.len(), MAX_JIT_LESSONS_BYTES);
+        assert_eq!(
+            inject_jit_lessons_into_contract(&ej_cp, &exact)?.len(),
+            exact.len()
+        );
+        let mut over = exact;
+        if let Some(last) = over.last_mut() {
             last.anchors[0].push('z');
         }
-        over_jit_entries.push(JitLessonEntry {
-            lesson_id: "HL-902".to_string(),
-            title: "S".to_string(),
-            rule_summary: "R".to_string(),
-            anchors: Vec::new(),
-        });
-        let over_res = inject_jit_lessons_into_contract(&exact_jit_path, &over_jit_entries)?;
+        over.push(mk_e("HL-902", "S", "R", Vec::new()));
         assert_eq!(
-            over_res.last().map(|e| e.lesson_id.as_str()),
+            inject_jit_lessons_into_contract(&ej_cp, &over)?
+                .last()
+                .map(|e| e.lesson_id.as_str()),
             Some("HL-902")
         );
 
-        // Exact MAX_TASK_CONTRACT_BYTES acceptance vs +1 byte rejection via exact serialization path
-        let exact_tot_path = tmp.join("exact_tot.json");
-        let one_entry = vec![JitLessonEntry {
-            lesson_id: "HL-901".to_string(),
-            title: "T".to_string(),
-            rule_summary: "R".to_string(),
-            anchors: Vec::new(),
-        }];
+        let et_cp = tmp.join("et.json");
+        let one = vec![mk_e("HL-901", "T", "R", Vec::new())];
+        fs::write(&et_cp, r#"{"task_id":"WT-60","pad":""}"#)?;
+        let _ = inject_jit_lessons_into_contract(&et_cp, &one)?;
+        let pn = MAX_TASK_CONTRACT_BYTES
+            .checked_sub(fs::read_to_string(&et_cp)?.len())
+            .context("pad")?;
         fs::write(
-            &exact_tot_path,
-            serde_json::json!({"task_id": "WT-60", "pad": ""}).to_string(),
+            &et_cp,
+            serde_json::json!({"task_id": "WT-60", "pad": "p".repeat(pn)}).to_string(),
         )?;
-        let _ = inject_jit_lessons_into_contract(&exact_tot_path, &one_entry)?;
-        let baseline_len = fs::read_to_string(&exact_tot_path)?.len();
-        let pad_need = MAX_TASK_CONTRACT_BYTES
-            .checked_sub(baseline_len)
-            .context("exact total pad_need")?;
+        assert_eq!(inject_jit_lessons_into_contract(&et_cp, &one)?.len(), 1);
+        assert_eq!(fs::read_to_string(&et_cp)?.len(), MAX_TASK_CONTRACT_BYTES);
         fs::write(
-            &exact_tot_path,
-            serde_json::json!({"task_id": "WT-60", "pad": "p".repeat(pad_need)}).to_string(),
+            &et_cp,
+            serde_json::json!({"task_id": "WT-60", "pad": "p".repeat(pn + 1)}).to_string(),
         )?;
-        let exact_tot_res = inject_jit_lessons_into_contract(&exact_tot_path, &one_entry)?;
-        assert_eq!(exact_tot_res.len(), 1);
-        assert_eq!(
-            fs::read_to_string(&exact_tot_path)?.len(),
-            MAX_TASK_CONTRACT_BYTES
-        );
-        fs::write(
-            &exact_tot_path,
-            serde_json::json!({"task_id": "WT-60", "pad": "p".repeat(pad_need + 1)}).to_string(),
-        )?;
-        let over_tot_res = inject_jit_lessons_into_contract(&exact_tot_path, &one_entry)?;
-        assert!(over_tot_res.is_empty());
+        assert!(inject_jit_lessons_into_contract(&et_cp, &one)?.is_empty());
 
-        // Non-object JSON contract and missing contract fail closed
-        let arr_contract = tmp.join("arr.json");
-        fs::write(&arr_contract, "[]")?;
-        assert!(inject_jit_lessons_into_contract(&arr_contract, &many_lessons).is_err());
+        let arr_cp = tmp.join("arr.json");
+        fs::write(&arr_cp, "[]")?;
+        assert!(inject_jit_lessons_into_contract(&arr_cp, &many).is_err());
         assert!(
             finalize_prepare_wt_jit_injection(
-                &fo_store,
+                &fo_st,
                 "harness-flow",
-                "crates/nautilus-rust-harness/**",
-                &tmp.join("missing_contract.json"),
+                "crates/**",
+                &tmp.join("no.json")
             )
             .is_err()
         );
-
-        // FileOnly unreadable ledger (directory) fails closed; absent ledger returns empty
-        let io_err_repo = make_repo(&tmp.join("io_err"), true);
+        let io_repo = mk_repo(&tmp.join("io_err"), true);
         fs::create_dir_all(
-            io_err_repo
+            io_repo
                 .repo_root
                 .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
         )?;
-        let io_err_cfg = HarnessRuntimeConfig {
-            repo: io_err_repo,
-            pg: PgConnectionConfig::from_env(),
-            state_backend: StateBackend::FileOnly,
-            config_errors: Vec::new(),
-        };
+        let io_cfg = mk_cfg(io_repo, StateBackend::FileOnly);
         assert!(
-            fetch_jit_lessons(
-                &StateStore::new(&io_err_cfg),
-                "harness-flow",
-                "crates/**",
-                5
-            )
-            .is_err()
+            fetch_jit_lessons(&StateStore::new(&io_cfg), "harness-flow", "crates/**", 5).is_err()
         );
-        let absent_repo = make_repo(&tmp.join("absent_ledger"), true);
-        let absent_cfg = HarnessRuntimeConfig {
-            repo: absent_repo,
-            pg: PgConnectionConfig::from_env(),
-            state_backend: StateBackend::FileOnly,
-            config_errors: Vec::new(),
-        };
+        let abs_cfg = mk_cfg(mk_repo(&tmp.join("abs"), true), StateBackend::FileOnly);
         assert!(
-            fetch_jit_lessons(
-                &StateStore::new(&absent_cfg),
-                "harness-flow",
-                "crates/**",
-                5
-            )?
-            .is_empty()
+            fetch_jit_lessons(&StateStore::new(&abs_cfg), "harness-flow", "crates/**", 5)?
+                .is_empty()
         );
-
-        // 4. finalize_prepare_wt_jit_injection & mark_lesson_graduated fail-closed validation
-        let prep_injected = finalize_prepare_wt_jit_injection(
-            &fo_store,
-            "harness-flow",
-            "crates/nautilus-rust-harness/**",
-            &contract_path,
-        )?;
-        assert_eq!(prep_injected.len(), 3);
         assert_eq!(
-            increment_jit_lesson_hit_counts(&fo_store, &["HL-001".to_string()])?,
+            finalize_prepare_wt_jit_injection(&fo_st, "harness-flow", "crates/**", &cp)?.len(),
+            3
+        );
+        assert_eq!(
+            increment_jit_lesson_hit_counts(&fo_st, &["HL-001".into()])?,
             0
         );
-        assert!(mark_lesson_graduated(&fo_store, "", "R1").is_err());
-        assert!(mark_lesson_graduated(&fo_store, "HL-001", "").is_err());
-        mark_lesson_graduated(&fo_store, "HL-001", "R1")?;
+        assert!(mark_lesson_graduated(&fo_st, "", "R1").is_err());
+        assert!(mark_lesson_graduated(&fo_st, "HL-001", "").is_err());
+        mark_lesson_graduated(&fo_st, "HL-001", "R1")?;
 
         fs::remove_dir_all(&tmp)?;
         Ok(())

@@ -668,7 +668,10 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
     };
     let trimmed = stdin_json.trim();
     if trimmed.is_empty() {
-        return allow();
+        return block(
+            "STOP_GATE_BLOCKED: Empty stop-gate JSON payload; cannot verify repository state."
+                .to_string(),
+        );
     }
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(trimmed) else {
         return block(
@@ -708,7 +711,10 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
                 .filter(|s| !s.trim().is_empty())
         });
     let Some(anchor) = anchor_opt else {
-        return allow();
+        return block(
+            "STOP_GATE_BLOCKED: Missing cwd/workspacePaths in stop-gate payload; cannot verify repository state."
+                .to_string(),
+        );
     };
     let mut probe = PathBuf::from(anchor);
     let git_root = loop {
@@ -720,7 +726,10 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
         }
     };
     let Some(git_root) = git_root else {
-        return allow();
+        return block(
+            "STOP_GATE_BLOCKED: Workspace path is not inside a verifiable Git repository root."
+                .to_string(),
+        );
     };
 
     let receipt_path = git_root.join(".harness").join("last_verify_receipt.json");
@@ -768,10 +777,14 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let session_state_path = git_root.join(".harness").join("session_verify_state.json");
-    let session_mutated_code = fs::read_to_string(&session_state_path)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .is_some_and(|sess| {
+    let session_mutated_code = match fs::read_to_string(&session_state_path) {
+        Ok(raw) => {
+            let Ok(sess) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                return block(
+                    "STOP_GATE_BLOCKED: Malformed .harness/session_verify_state.json; refusing fail-open completion."
+                        .to_string(),
+                );
+            };
             let conv_match = conv_id.is_empty()
                 || sess
                     .get("conversationId")
@@ -786,7 +799,14 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
                             .filter_map(|x| x.as_str())
                             .any(is_stop_gate_code_config_sql_path)
                     })
-        });
+        }
+        Err(err) if err.kind() == ErrorKind::NotFound => false,
+        Err(err) => {
+            return block(format!(
+                "STOP_GATE_BLOCKED: Unable to read .harness/session_verify_state.json ({err})."
+            ));
+        }
+    };
 
     if !has_dirty_code && !session_mutated_code {
         return allow();
@@ -1148,10 +1168,23 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
             assert!(state_raw.contains("inside.ps1"));
         }
     }
-    // WT-60 C3 fail-closed stop-gate hardening: malformed JSON blocks; failed git rev-parse propagates Err
-    let malformed: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json("{not-json"))?;
-    assert_eq!(malformed["decision"], "continue");
-    assert!(compute_working_tree_digest(&p("non_git_empty")).is_err());
+    // WT-60 C3 fail-closed stop-gate hardening: empty/malformed JSON, missing cwd, non-git dir, corrupt session state block; failed git propagates Err
+    for bad_in in ["", "{not-json", r#"{"terminationReason":"NO_TOOL_CALL"}"#] {
+        let v: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(bad_in))?;
+        assert_eq!(v["decision"], "continue");
+    }
+    let non_git = p("non_git_empty");
+    fs::create_dir_all(&non_git)?;
+    assert!(compute_working_tree_digest(&non_git).is_err());
+    let ng_v: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(
+        &serde_json::json!({"cwd": non_git.to_string_lossy()}).to_string(),
+    ))?;
+    assert_eq!(ng_v["decision"], "continue");
+    wr(sp, "{corrupt-session")?;
+    let cs_v: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json(
+        &serde_json::json!({"cwd": tmp.to_string_lossy()}).to_string(),
+    ))?;
+    assert_eq!(cs_v["decision"], "continue");
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }

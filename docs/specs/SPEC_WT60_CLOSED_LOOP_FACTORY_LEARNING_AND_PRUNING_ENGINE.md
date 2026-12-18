@@ -17,45 +17,42 @@ target_files:
   - docs/traces/TRACE_WT60.md
 ---
 
-# SPEC_WT60 — T7 Liberation, PostgreSQL `:5442` `VARCHAR(64)` Schema, `json_agg` Ledger SSOT & Fail-Closed JIT Injection (Stage 1 of 2)
+# SPEC_WT60 — T7 Liberation, PG `:5442` `VARCHAR(64)`, `json_agg` Ledger & Fail-Closed JIT (Stage 1/2)
 
-- **Plan**: [`PLAN_WT60`](../plans/PLAN_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md)
-- **Staged Split (Owner-Approved Atomic Scope `<= 90 KB` Diff for 0% C3 Truncation)**:
-  - **`WT-60` (Stage 1 — this WT)**: T7 ceiling liberation (`lifecycle.rs`, `pg_store.rs` -> `telemetry_soak_gate.rs`, `semantic_gates.rs`, `learning_loop_engine.rs`), forward-only `sql/07_harness_closed_loop_learning.sql` (`VARCHAR(64)` + `HL-001..HL-014`/`HL-048..HL-057` backfill), `json_agg` ledger export (fixing `|` corruption & single-ledger repo parity), and fail-closed top-K JIT contract injection (`<= 1,400 B` / total contract `<= 5,800 B`) + atomic `hit_count += 1` + `mark_lesson_graduated`.
-  - **`WT-60A` (Stage 2 — immediately after `WT-60` merges)**: Move rubric/sync/graduation from `learning_release.rs` into `learning_loop_engine.rs`, anti-truncation rubric + `v_defect_escape_scorecard`, real Trace->PG upsert, `--prune-stale-lessons`, closed-loop effectiveness/Glicko-2 feedback, and `--validate-trade-rec` (`TradeRecommendationWire`).
-- **Budget**: `6` `.rs` + `1` `.sql` + `1` `.json` = **`8 <= 10` governed files** (`0` waivers, `0` new deps, `universal_gates.rs` / `c3_evaluator.rs` / `learning_release.rs` / `.agents/skills/*` untouched). Live `--dbtest-verify WT-60` required.
+- **Plan**: [`PLAN_WT60`](../plans/PLAN_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md) | **Stage 2 (`WT-60A`)**: rubric anti-truncation, Trace->PG sync, `--prune-stale-lessons`, Glicko-2 feedback, `--validate-trade-rec`.
+- **Budget**: `6` `.rs` + `1` `.sql` + `1` `.json` = **`8 <= 10` governed files** (`0` waivers, `0` new deps, `universal_gates.rs`/`c3_evaluator.rs`/`learning_release.rs`/`.agents/skills/*` untouched). Live `--dbtest-verify WT-60` required.
 
 ## 1. Normative Requirements (`L1`..`L5_FAIL_CLOSED`)
 
-### R1 — Root-Cause T7 Ceiling Liberation & Single-Owner Moves (`RC-0A`, `L1`)
-1. **MOVE** Stop-Gate & Working-Tree Digest helpers (`is_stop_gate_code_config_sql_path`, `compute_working_tree_digest`, `write_last_verify_receipt`, `evaluate_stop_gate_json`) from `lifecycle.rs` -> `telemetry_soak_gate.rs` (keeping pre-existing tests in `lifecycle.rs` intact, zero duplicate wrappers).
-2. **MOVE** EARS Spec Ambiguity Validator (`audit_spec_ambiguity_zero_ears`) from `lifecycle.rs` -> `semantic_gates.rs`, and register `"crates/nautilus-rust-harness/src/learning_loop_engine.rs"` in `semantic_gates.rs::core_harness_files`.
-3. **MOVE** PG lesson functions (`export_ledger_to_markdown`, `fetch_jit_lessons`, `mark_lesson_graduated`, `default_jit_lessons` [deleted], `build_export_ledger_query_sql`) from `pg_store.rs` -> new `crates/nautilus-rust-harness/src/learning_loop_engine.rs` (`8` `@tag:` headers, `///` docs, `TIER_3_PRODUCTION_VERIFIED`), exported via `pub mod learning_loop_engine;` in `lib.rs`.
-4. Update `configs/gates/harness_invariants.json`: keep `HARNESS-PG-TOCTOU-PERSISTENCE` verifying `pre_sign_tree_hash` + `preflight_spec_hash` in `pg_store.rs`, and add `HARNESS-LEARNING-LOOP-EDGE` verifying `mark_lesson_graduated`, `export_ledger_to_markdown`, `fetch_jit_lessons`, and `inject_jit_lessons_into_contract` in `learning_loop_engine.rs`.
+### R1 — T7 Ceiling Liberation & Single-Owner Moves (`RC-0A`, `L1`)
+1. **MOVE** Stop-Gate helpers (`is_stop_gate_code_config_sql_path`, `compute_working_tree_digest`, `write_last_verify_receipt`, `evaluate_stop_gate_json`) from `lifecycle.rs` -> `telemetry_soak_gate.rs` (hardened fail-closed on empty/malformed JSON, missing `cwd`/non-git root, failed git, and corrupt `.harness/session_verify_state.json`; pre-existing tests kept in `lifecycle.rs`).
+2. **MOVE** `audit_spec_ambiguity_zero_ears` from `lifecycle.rs` -> `semantic_gates.rs`; register `crates/nautilus-rust-harness/src/learning_loop_engine.rs` in `semantic_gates.rs::core_harness_files`.
+3. **MOVE** PG lesson functions (`export_ledger_to_markdown`, `fetch_jit_lessons`, `mark_lesson_graduated`, `build_export_ledger_query_sql`; delete `default_jit_lessons`) from `pg_store.rs` -> `learning_loop_engine.rs` (`8` `@tag:` headers, `TIER_3_PRODUCTION_VERIFIED`, `pub mod learning_loop_engine;` in `lib.rs`).
+4. Update `configs/gates/harness_invariants.json`: keep `HARNESS-PG-TOCTOU-PERSISTENCE` in `pg_store.rs`; add `HARNESS-LEARNING-LOOP-EDGE` covering `mark_lesson_graduated`, `export_ledger_to_markdown`, `fetch_jit_lessons`, and `inject_jit_lessons_into_contract` in `learning_loop_engine.rs`.
 
-### R2 — Forward-Only PostgreSQL `:5442` Migration & Full-Fidelity Backfill (`L3`, `L5`)
-1. Create idempotent `sql/07_harness_closed_loop_learning.sql` inside `BEGIN; ... COMMIT;`:
-   - Drop & recreate `harness.v_active_lessons` atomically around `ALTER COLUMN` widening `lesson_id` from `VARCHAR(32)` to `VARCHAR(64)` across `harness.lessons_learned`, `harness.lesson_engineering_details`, and `harness.lesson_trade_contexts`, and widening `superseded_by` to `VARCHAR(64)` on `harness.lessons_learned` (the sole table defining `superseded_by`).
-   - Add idempotent columns `deprecated_at TIMESTAMPTZ`, `source_anchors TEXT[] NOT NULL DEFAULT '{}'`, `last_verified_sha VARCHAR(40)` (plus `bayesian_*`/`last_scored_at` `IF NOT EXISTS`) and GIN index `idx_harness_lessons_source_anchors`.
-   - Idempotently backfill the `24` untruncated Harness OS engineering lessons (`HL-001..HL-014`, `HL-048..HL-057`) into `harness.lessons_learned` + `harness.lesson_engineering_details`, preserving existing `SUPERSEDED`/`DEPRECATED` `validity_state` on re-runs (`harness.lesson_trade_contexts` is widened for `REC-*` trade lessons populated by `WT-60A` / `nautilus-rust-v2`).
+### R2 — Forward-Only PG `:5442` Migration & Backfill (`L3`, `L5`)
+1. Create idempotent `sql/07_harness_closed_loop_learning.sql` (applied after `sql/02_harness_master_schema.sql`) inside `BEGIN; ... COMMIT;`:
+   - Atomically `DROP`/`CREATE VIEW harness.v_active_lessons` around `ALTER COLUMN` widening `lesson_id` to `VARCHAR(64)` across `harness.lessons_learned`, `harness.lesson_engineering_details`, and `harness.lesson_trade_contexts`, and widening `superseded_by` to `VARCHAR(64)` on `harness.lessons_learned` (the sole table defining it).
+   - Add `deprecated_at`, `source_anchors TEXT[]`, `last_verified_sha VARCHAR(40)`, `bayesian_*`/`last_scored_at` (`IF NOT EXISTS`) and GIN index `idx_harness_lessons_source_anchors`.
+   - Backfill the `24` untruncated engineering lessons (`HL-001..HL-014`, `HL-048..HL-057`) into `lessons_learned` + `lesson_engineering_details`, preserving existing `SUPERSEDED`/`DEPRECATED` states (`lesson_trade_contexts` holds `REC-*` trade lessons populated in `WT-60A`).
 
-### R3 — `json_agg` Ledger Export & Single-Ledger Repo Parity (`L3`, `L4`)
-1. Replace `|| ' | ' ||` SQL splitting in `build_export_ledger_query_sql` / `export_ledger_to_markdown` with `SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text` deserialized into `#[serde(deny_unknown_fields)] pub struct ExportedLessonRow`, escaping `|` ONLY when rendering Markdown table cells (`|e|` preserved).
-2. Enforce single-ledger selector `canonical_ledger_filename(is_harness_flow)`: `harness-flow` uses `HARNESS_OS_LESSONS_LEDGER.md`; downstream repos use `ENGINEERING_LESSONS_LEDGER.md` (including `--prepare-wt` highlights in `lifecycle.rs`).
+### R3 — `json_agg` Ledger Export & Single-Ledger Parity (`L3`, `L4`)
+1. Replace `|| ' | ' ||` splitting with `SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text` -> `#[serde(deny_unknown_fields)] pub struct ExportedLessonRow`, escaping `|` only in Markdown output.
+2. `canonical_ledger_filename(is_harness_flow)` selects `HARNESS_OS_LESSONS_LEDGER.md` (`harness-flow`) vs `ENGINEERING_LESSONS_LEDGER.md` (downstream).
 
-### R4 — Fail-Closed Active JIT Injection Into `task_contract.json` (`L4`, `L5`)
-1. Delete silent `default_jit_lessons()` (`LESSON-01..03`) fallback: `fetch_jit_lessons` MUST fail closed (`Err`) on DB/parse error in `StateBackend::Postgres`; in `StateBackend::FileOnly`, return `Ok(Vec::new())` only when the canonical ledger file is `NotFound` and propagate any other I/O error as `Err`.
-2. During `--prepare-wt`: rank `VALID` lessons by `(crate_overlap_boost, effectiveness_score, bayesian_skill_mu - 2*bayesian_uncertainty_sigma, severity_weight, hit_count, lesson_id)`, fetch up to 10 ordered candidates, inject compact `#[serde(deny_unknown_fields)] pub struct JitLessonEntry` into `task_contract.json.jit_lessons` (skipping an oversized entry via `continue` so smaller lower-ranked entries can still fit) strictly capped at `<= 1,400 bytes` AND total `task_contract.json <= 5,800 bytes` (`< 6 KB` C3 inline ceiling), fail closed if `task_contract.json` is missing, and atomically increment `hit_count = hit_count + 1` in PG `:5442` strictly for entries written to `task_contract.json`.
+### R4 — Fail-Closed Active JIT Injection (`L4`, `L5`)
+1. Delete `default_jit_lessons()` (`LESSON-01..03`): `fetch_jit_lessons` clamps `limit <= MAX_JIT_CANDIDATES (10)`, fails closed (`Err`) on PG/parse error in `StateBackend::Postgres`, and in `StateBackend::FileOnly` returns `Ok(Vec::new())` only on `NotFound` while propagating other I/O errors as `Err`.
+2. `--prepare-wt` ranks `VALID` lessons by `(crate_overlap_boost, effectiveness_score, mu - 2*sigma, severity_weight, hit_count, lesson_id)` (up to `10` candidates), skips oversized entries via `continue`, writes `task_contract.json.jit_lessons` (`<= 1,400 B`; total `<= 5,800 B`) atomically via sibling temp file + `sync_all` + `rename`, fails closed if `task_contract.json` is missing, and increments `hit_count += 1` via `WITH updated AS (UPDATE ... RETURNING lesson_id) SELECT COUNT(*) FROM updated` verifying exact updated count in PG mode (zero DB I/O in `FileOnly`).
 
 ## 2. [ASSUMPTIONS_AND_OPEN_QUESTIONS]
-1. **Origin**: Audited directly against `D:\harness-flow` HEAD `6bc2c38`, live PostgreSQL `:5442`, git `3811d9a7~1`, and Owner-approved 2-stage atomic split (`WT-60` + `WT-60A`) after C3 Round #2 (`RESOLVED`).
-2. **Units & Bounds**: `lifecycle.rs <= 2,150`, `pg_store.rs <= 2,300`, `telemetry_soak_gate.rs <= 1,300`, `semantic_gates.rs <= 1,900`, `learning_loop_engine.rs <= 900` prod lines; `jit_lessons <= 1,400 B`; `task_contract.json <= 5,800 B`; `lesson_id VARCHAR(64)`; total `GIT_DIFF <= 95 KB` (`0%` C3 truncation) (`RESOLVED`).
-3. **Failure Behavior (IF)**: PG unreachable in `StateBackend::Postgres` -> fail-closed `Err` (never synthetic `LESSON-01..03`); invalid/empty `mark_lesson_graduated` args -> `Err([GRADUATE_INVALID])`; corrupt JSON contract -> `Err` (`RESOLVED`).
-4. **Auth / Risk Boundary**: `high_risk` lane (`sql/07`, core lifecycle/PG modules, `harness_invariants.json`); `StateBackend::FileOnly` performs zero `:5442` I/O; zero secrets (`RESOLVED`).
-5. **Cross-Domain Impact**: `VARCHAR(64)` matches `D:\nautilus-rust-v2` `public.hsm8_recommendations.recommendation_id` (`WT-63 X-07`); `WT-60A` immediately adds rubric/sync/pruning/feedback/`REC-*` on top; `WT-60B` remains zero-overlap (`RESOLVED`).
+1. **Origin**: `D:\harness-flow` `6bc2c38`, live PG `:5442`, Owner-approved 2-stage split (`WT-60` + `WT-60A`) (`RESOLVED`).
+2. **Units & Bounds**: `lifecycle.rs <= 2,150`, `pg_store.rs <= 2,300`, `telemetry_soak_gate.rs <= 1,300`, `semantic_gates.rs <= 1,900`, `learning_loop_engine.rs <= 900` prod lines; `MAX_JIT_CANDIDATES = 10`; `jit_lessons <= 1,400 B`; `task_contract.json <= 5,800 B`; `lesson_id VARCHAR(64)` (`RESOLVED`).
+3. **Failure Behavior (IF)**: PG unreachable -> `Err`; missing/corrupt contract -> `Err`; non-`NotFound` FileOnly read -> `Err`; hit-count mismatch -> `Err`; invalid stop-gate input/git/session state -> `continue` (`RESOLVED`).
+4. **Auth / Risk Boundary**: `high_risk` lane; `StateBackend::FileOnly` performs zero `:5442` I/O; zero secrets (`RESOLVED`).
+5. **Cross-Domain Impact**: `VARCHAR(64)` aligns with `nautilus-rust-v2` `hsm8_recommendations.recommendation_id`; `WT-60A`/`WT-60B` zero-overlap (`RESOLVED`).
 
 ## 3. Acceptance Criteria
-1. **AC-WT60-01**: `lifecycle.rs <= 2,150` & `pg_store.rs <= 2,300` prod lines; `learning_loop_engine.rs` `TIER_3_PRODUCTION_VERIFIED` registered in `semantic_gates.rs::core_harness_files` & `harness_invariants.json`; `0` duplicate wrappers.
-2. **AC-WT60-02**: `sql/07_harness_closed_loop_learning.sql` applies twice idempotently on `:5442` (`--dbtest-verify WT-60` PASS); `lesson_id` is `VARCHAR(64)`; `24` untruncated `HL-*` rows backfilled; `json_agg` export preserves literal `|` (`|e|`) cleanly.
-3. **AC-WT60-03**: Unit tests prove `StateBackend::Postgres` fails closed on unreachable DB (no `LESSON-01..03`), `jit_lessons <= 1,400 B` and total `task_contract.json <= 5,800 B`, and `mark_lesson_graduated` rejects empty args.
-4. **AC-WT60-04**: `cargo fmt --check`, `clippy --all-targets -- -D warnings`, `rustdoc -D warnings`, `nextest --profile ci`, `--dbtest-verify WT-60`, `--sync --verify`, `cargo-mutants` (`>= 85%`, `0` safety missed), cross-model `codex-c3` (`0%` truncation, `APPROVED`), Remote CI GREEN, and `--close-prepare WT-60` (`ACCEPTED`) all PASS.
+1. **AC-WT60-01**: T7 prod ceilings met; `learning_loop_engine.rs` `TIER_3_PRODUCTION_VERIFIED` registered in `semantic_gates.rs` & `harness_invariants.json`; `0` duplicate wrappers.
+2. **AC-WT60-02**: `sql/07` applies twice idempotently on `:5442` (`--dbtest-verify WT-60` PASS); `VARCHAR(64)` verified; `24` `HL-*` rows backfilled; `json_agg` preserves `|e|`.
+3. **AC-WT60-03**: Unit tests prove fail-closed PG & FileOnly I/O, `limit <= 10` clamp, exact `1,400 B`/`5,800 B` acceptance + `+1 B` rejection, atomic contract write, missing contract error, and fail-closed stop-gate.
+4. **AC-WT60-04**: `fmt`, `clippy -D warnings`, `rustdoc -D warnings`, `nextest --profile ci`, `--dbtest-verify`, `--sync --verify`, `cargo-mutants` (`>= 85%`, `0` safety missed), cross-model `codex-c3` (`0%` truncation, `APPROVED`), Remote CI GREEN, `--close-prepare` (`ACCEPTED`).
