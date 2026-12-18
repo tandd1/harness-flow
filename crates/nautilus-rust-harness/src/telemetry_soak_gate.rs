@@ -570,14 +570,20 @@ pub fn compute_working_tree_digest(repo_root: &Path) -> Result<(String, bool)> {
     let head_tree_out = head_child.wait_with_output()?;
     let status_out = status_child.wait_with_output()?;
     if !head_tree_out.status.success() {
-        return Ok(("UNKNOWN_TREE".to_string(), false));
+        anyhow::bail!(
+            "[STOP_GATE_GIT_FAILED] `git rev-parse HEAD^{{tree}}` failed in `{}`",
+            repo_root.display()
+        );
     }
     let head_tree = String::from_utf8_lossy(&head_tree_out.stdout)
         .trim()
         .to_string();
 
     if !status_out.status.success() {
-        return Ok((head_tree, false));
+        anyhow::bail!(
+            "[STOP_GATE_GIT_FAILED] `git status --porcelain` failed in `{}`",
+            repo_root.display()
+        );
     }
 
     let mut dirty_code_paths: Vec<String> = Vec::new();
@@ -650,15 +656,25 @@ pub fn write_last_verify_receipt(
     Ok(receipt_path)
 }
 
-/// Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1).
+/// Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).
 pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
     let allow = || "{\"decision\":\"allow\"}".to_string();
+    let block = |reason: String| {
+        serde_json::json!({
+            "decision": "continue",
+            "reason": reason
+        })
+        .to_string()
+    };
     let trimmed = stdin_json.trim();
     if trimmed.is_empty() {
         return allow();
     }
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(trimmed) else {
-        return allow();
+        return block(
+            "STOP_GATE_BLOCKED: Malformed stop-gate JSON payload; cannot verify repository state."
+                .to_string(),
+        );
     };
     let term_reason = payload
         .get("terminationReason")
@@ -713,7 +729,11 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
     let (current_digest, has_dirty_code) = if receipt_exists {
         match compute_working_tree_digest(&git_root) {
             Ok(pair) => pair,
-            Err(_) => return allow(),
+            Err(err) => {
+                return block(format!(
+                    "STOP_GATE_BLOCKED: Failed computing git working-tree digest ({err})."
+                ));
+            }
         }
     } else {
         let Ok(status_out) = Command::new("git")
@@ -721,10 +741,13 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
             .args(["status", "--porcelain", "--untracked-files=all"])
             .output()
         else {
-            return allow();
+            return block(
+                "STOP_GATE_BLOCKED: Unable to spawn `git status` to verify working tree."
+                    .to_string(),
+            );
         };
         if !status_out.status.success() {
-            return allow();
+            return block("STOP_GATE_BLOCKED: `git status --porcelain` failed; refusing fail-open completion.".to_string());
         }
         let dirty = String::from_utf8_lossy(&status_out.stdout)
             .lines()
@@ -801,11 +824,7 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
     let reason = format!(
         "STOP_GATE_BLOCKED: Tree hien tai ({short_digest}) chua co bien lai verify ACCEPTED. Chay D:\\harness-flow\\harness-rust.cmd --audit-quality {wt_label} truoc khi bao hoan thanh."
     );
-    serde_json::json!({
-        "decision": "continue",
-        "reason": reason
-    })
-    .to_string()
+    block(reason)
 }
 
 #[cfg(test)]
@@ -1129,6 +1148,10 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
             assert!(state_raw.contains("inside.ps1"));
         }
     }
+    // WT-60 C3 fail-closed stop-gate hardening: malformed JSON blocks; failed git rev-parse propagates Err
+    let malformed: serde_json::Value = serde_json::from_str(&evaluate_stop_gate_json("{not-json"))?;
+    assert_eq!(malformed["decision"], "continue");
+    assert!(compute_working_tree_digest(&p("non_git_empty")).is_err());
     fs::remove_dir_all(&tmp)?;
     Ok(())
 }

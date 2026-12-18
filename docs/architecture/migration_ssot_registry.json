@@ -1163,12 +1163,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 720,
-    "executable_code_lines": 637,
-    "safety_guard_count": 8,
+    "total_lines": 808,
+    "executable_code_lines": 720,
+    "safety_guard_count": 12,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60_json_agg_export_fail_closed_jit_and_graduation",
-    "test_assertion_count": 44,
+    "test_assertion_count": 50,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1248,36 +1248,36 @@
       {
         "kind": "fn",
         "name": "fetch_jit_lessons",
-        "line": 297,
+        "line": 306,
         "doc_summary": "Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "inject_jit_lessons_into_contract",
-        "line": 342,
+        "line": 351,
         "doc_summary": "Injects top-K active JIT lessons into `task_contract.json.jit_lessons`, strictly capping",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "increment_jit_lesson_hit_counts",
-        "line": 381,
+        "line": 390,
         "doc_summary": "Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` for injected lessons (`R4.2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mark_lesson_graduated",
-        "line": 395,
+        "line": 404,
         "doc_summary": "Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "finalize_prepare_wt_jit_injection",
-        "line": 415,
-        "doc_summary": "Executes Stage 1 `--prepare-wt` JIT fetch, contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).",
+        "line": 424,
+        "doc_summary": "Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).",
         "is_associated_item": false
       }
     ],
@@ -3004,12 +3004,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1134,
-    "executable_code_lines": 1038,
+    "total_lines": 1157,
+    "executable_code_lines": 1060,
     "safety_guard_count": 28,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 79,
+    "test_assertion_count": 81,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3173,15 +3173,15 @@
       {
         "kind": "fn",
         "name": "write_last_verify_receipt",
-        "line": 626,
+        "line": 632,
         "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_stop_gate_json",
-        "line": 654,
-        "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1).",
+        "line": 660,
+        "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
         "is_associated_item": false
       }
     ],

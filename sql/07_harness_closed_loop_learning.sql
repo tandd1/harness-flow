@@ -1,4 +1,9 @@
 -- sql/07_harness_closed_loop_learning.sql (WT-60, Forward-Only Idempotent DDL on :5442)
+-- WT-60 Stage 1: Idempotent PostgreSQL :5442 closed-loop learning schema upgrade & backfill.
+-- Widens lesson_id to VARCHAR(64) across lessons_learned, lesson_engineering_details, and
+-- lesson_trade_contexts (and superseded_by on lessons_learned, the only table defining it).
+-- Backfills the 24 engineering lessons (HL-001..HL-014, HL-048..HL-057) into lessons_learned and
+-- lesson_engineering_details (lesson_trade_contexts stores REC-* trade lessons populated in WT-60A).
 BEGIN;
 
 DROP VIEW IF EXISTS harness.v_active_lessons;

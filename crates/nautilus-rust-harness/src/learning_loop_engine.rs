@@ -208,14 +208,23 @@ fn compact_jit_entry(entry: &JitLessonEntry) -> JitLessonEntry {
     }
 }
 
-fn load_file_only_jit_lessons(repo: &RepoContext, limit: usize) -> Vec<JitLessonEntry> {
+fn load_file_only_jit_lessons(repo: &RepoContext, limit: usize) -> Result<Vec<JitLessonEntry>> {
     let ledger_path = repo
         .main_root
         .join("docs")
         .join("traces")
         .join(canonical_ledger_filename(repo.is_harness_flow));
-    let Ok(raw) = fs::read_to_string(&ledger_path) else {
-        return Vec::new();
+    let raw = match fs::read_to_string(&ledger_path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => {
+            return Err(err).with_context(|| {
+                format!(
+                    "[JIT_LESSONS_FILE_READ_FAILED] Fail-closed: unable to read FileOnly ledger `{}`",
+                    ledger_path.display()
+                )
+            });
+        }
     };
     let mut entries = Vec::new();
     for line in raw.lines() {
@@ -246,7 +255,7 @@ fn load_file_only_jit_lessons(repo: &RepoContext, limit: usize) -> Vec<JitLesson
             break;
         }
     }
-    entries
+    Ok(entries)
 }
 
 fn build_jit_lessons_query_sql(
@@ -286,7 +295,7 @@ fn build_jit_lessons_query_sql(
             ORDER BY {crate_boost} DESC, l.effectiveness_score DESC, \
                      (COALESCE(l.bayesian_skill_mu, 1500.0) - 2.0 * COALESCE(l.bayesian_uncertainty_sigma, 350.0)) DESC, \
                      CASE l.severity WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3 WHEN 'MEDIUM' THEN 2 ELSE 1 END DESC, \
-                     l.lesson_id ASC \
+                     l.hit_count DESC, l.lesson_id ASC \
             LIMIT {limit}\
          ) t;"
     )
@@ -304,7 +313,7 @@ pub fn fetch_jit_lessons(
         return Ok(Vec::new());
     }
     if store.backend == StateBackend::FileOnly {
-        return Ok(load_file_only_jit_lessons(&store.repo, limit));
+        return load_file_only_jit_lessons(&store.repo, limit);
     }
     let sql = build_jit_lessons_query_sql(project_id, allowed_crate_prefix, limit);
     let raw = store.pg.exec_sql(&sql).with_context(|| {
@@ -361,12 +370,12 @@ pub fn inject_jit_lessons_into_contract(
         let mut trial = chosen.clone();
         trial.push(compacted.clone());
         if serde_json::to_string(&trial)?.len() > MAX_JIT_LESSONS_BYTES {
-            break;
+            continue;
         }
         obj.insert("jit_lessons".to_string(), serde_json::to_value(&trial)?);
         let total_serialized = format!("{}\n", serde_json::to_string_pretty(&obj)?);
         if total_serialized.len() > MAX_TASK_CONTRACT_BYTES {
-            break;
+            continue;
         }
         chosen.push(compacted);
     }
@@ -411,19 +420,21 @@ pub fn mark_lesson_graduated(store: &StateStore, lesson_id: &str, rule_id: &str)
     Ok(())
 }
 
-/// Executes Stage 1 `--prepare-wt` JIT fetch, contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).
+/// Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).
 pub fn finalize_prepare_wt_jit_injection(
     store: &StateStore,
     project_id: &str,
     allowed_crate_prefix: &str,
     contract_path: &Path,
 ) -> Result<Vec<JitLessonEntry>> {
-    let jit_lessons = fetch_jit_lessons(store, project_id, allowed_crate_prefix, 5)?;
-    let injected = if contract_path.is_file() {
-        inject_jit_lessons_into_contract(contract_path, &jit_lessons)?
-    } else {
-        jit_lessons
-    };
+    if !contract_path.is_file() {
+        anyhow::bail!(
+            "[JIT_CONTRACT_MISSING] Fail-closed: cannot inject JIT lessons because `{}` does not exist.",
+            contract_path.display()
+        );
+    }
+    let candidates = fetch_jit_lessons(store, project_id, allowed_crate_prefix, 10)?;
+    let injected = inject_jit_lessons_into_contract(contract_path, &candidates)?;
     let ids: Vec<String> = injected.iter().map(|e| e.lesson_id.clone()).collect();
     increment_jit_lesson_hit_counts(store, &ids)?;
     if !injected.is_empty() {
@@ -508,6 +519,7 @@ mod tests {
             5,
         );
         assert!(jit_q.contains("ARRAY['nautilus-rust-harness']::text[]"));
+        assert!(jit_q.contains("l.hit_count DESC, l.lesson_id ASC"));
         assert!(!jit_q.contains("'**'") && !jit_q.contains("'*'") && !jit_q.contains("''"));
         assert!(build_jit_lessons_query_sql("harness-flow", "crates/**", 5).contains("ORDER BY 0"));
 
@@ -638,7 +650,7 @@ mod tests {
         assert!(big_injected.len() <= 2);
         assert!(fs::read_to_string(&big_contract)?.len() <= MAX_TASK_CONTRACT_BYTES);
 
-        // Exact boundary checks (== MAX_JIT_LESSONS_BYTES and == MAX_TASK_CONTRACT_BYTES accepted)
+        // Exact boundary checks (accepted at limit, rejected 1 byte over; smaller entry still fits after oversized)
         let exact_jit_path = tmp.join("exact_jit.json");
         fs::write(&exact_jit_path, r#"{"task_id":"WT-60"}"#)?;
         let mut exact_entries = Vec::new();
@@ -658,9 +670,10 @@ mod tests {
         pad_entry.anchors = Vec::new();
         let mut probe_list = exact_entries.clone();
         probe_list.push(pad_entry.clone());
-        let remain =
-            MAX_JIT_LESSONS_BYTES.saturating_sub(serde_json::to_string(&probe_list)?.len());
-        pad_entry.anchors = vec!["x".repeat(remain.saturating_sub(2))];
+        let remain = MAX_JIT_LESSONS_BYTES
+            .checked_sub(serde_json::to_string(&probe_list)?.len())
+            .context("exact jit remain")?;
+        pad_entry.anchors = vec!["x".repeat(remain.checked_sub(2).context("quote bytes")?)];
         exact_entries.push(pad_entry);
         assert_eq!(
             serde_json::to_string(&exact_entries)?.len(),
@@ -669,6 +682,24 @@ mod tests {
         let exact_res = inject_jit_lessons_into_contract(&exact_jit_path, &exact_entries)?;
         assert_eq!(exact_res.len(), exact_entries.len());
 
+        // One byte over MAX_JIT_LESSONS_BYTES skips oversized entry and continues to smaller entry
+        let mut over_jit_entries = exact_entries.clone();
+        if let Some(last) = over_jit_entries.last_mut() {
+            last.anchors[0].push('z');
+        }
+        over_jit_entries.push(JitLessonEntry {
+            lesson_id: "HL-902".to_string(),
+            title: "S".to_string(),
+            rule_summary: "R".to_string(),
+            anchors: Vec::new(),
+        });
+        let over_res = inject_jit_lessons_into_contract(&exact_jit_path, &over_jit_entries)?;
+        assert_eq!(
+            over_res.last().map(|e| e.lesson_id.as_str()),
+            Some("HL-902")
+        );
+
+        // Exact MAX_TASK_CONTRACT_BYTES acceptance vs +1 byte rejection via exact serialization path
         let exact_tot_path = tmp.join("exact_tot.json");
         let one_entry = vec![JitLessonEntry {
             lesson_id: "HL-901".to_string(),
@@ -676,12 +707,15 @@ mod tests {
             rule_summary: "R".to_string(),
             anchors: Vec::new(),
         }];
-        let mut base_obj = serde_json::Map::new();
-        base_obj.insert("task_id".to_string(), serde_json::json!("WT-60"));
-        base_obj.insert("pad".to_string(), serde_json::json!(""));
-        base_obj.insert("jit_lessons".to_string(), serde_json::to_value(&one_entry)?);
-        let base_len = format!("{}\n", serde_json::to_string_pretty(&base_obj)?).len();
-        let pad_need = MAX_TASK_CONTRACT_BYTES - base_len;
+        fs::write(
+            &exact_tot_path,
+            serde_json::json!({"task_id": "WT-60", "pad": ""}).to_string(),
+        )?;
+        let _ = inject_jit_lessons_into_contract(&exact_tot_path, &one_entry)?;
+        let baseline_len = fs::read_to_string(&exact_tot_path)?.len();
+        let pad_need = MAX_TASK_CONTRACT_BYTES
+            .checked_sub(baseline_len)
+            .context("exact total pad_need")?;
         fs::write(
             &exact_tot_path,
             serde_json::json!({"task_id": "WT-60", "pad": "p".repeat(pad_need)}).to_string(),
@@ -692,11 +726,65 @@ mod tests {
             fs::read_to_string(&exact_tot_path)?.len(),
             MAX_TASK_CONTRACT_BYTES
         );
+        fs::write(
+            &exact_tot_path,
+            serde_json::json!({"task_id": "WT-60", "pad": "p".repeat(pad_need + 1)}).to_string(),
+        )?;
+        let over_tot_res = inject_jit_lessons_into_contract(&exact_tot_path, &one_entry)?;
+        assert!(over_tot_res.is_empty());
 
-        // Non-object JSON contract fails closed
+        // Non-object JSON contract and missing contract fail closed
         let arr_contract = tmp.join("arr.json");
         fs::write(&arr_contract, "[]")?;
         assert!(inject_jit_lessons_into_contract(&arr_contract, &many_lessons).is_err());
+        assert!(
+            finalize_prepare_wt_jit_injection(
+                &fo_store,
+                "harness-flow",
+                "crates/nautilus-rust-harness/**",
+                &tmp.join("missing_contract.json"),
+            )
+            .is_err()
+        );
+
+        // FileOnly unreadable ledger (directory) fails closed; absent ledger returns empty
+        let io_err_repo = make_repo(&tmp.join("io_err"), true);
+        fs::create_dir_all(
+            io_err_repo
+                .repo_root
+                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+        )?;
+        let io_err_cfg = HarnessRuntimeConfig {
+            repo: io_err_repo,
+            pg: PgConnectionConfig::from_env(),
+            state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
+        };
+        assert!(
+            fetch_jit_lessons(
+                &StateStore::new(&io_err_cfg),
+                "harness-flow",
+                "crates/**",
+                5
+            )
+            .is_err()
+        );
+        let absent_repo = make_repo(&tmp.join("absent_ledger"), true);
+        let absent_cfg = HarnessRuntimeConfig {
+            repo: absent_repo,
+            pg: PgConnectionConfig::from_env(),
+            state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
+        };
+        assert!(
+            fetch_jit_lessons(
+                &StateStore::new(&absent_cfg),
+                "harness-flow",
+                "crates/**",
+                5
+            )?
+            .is_empty()
+        );
 
         // 4. finalize_prepare_wt_jit_injection & mark_lesson_graduated fail-closed validation
         let prep_injected = finalize_prepare_wt_jit_injection(

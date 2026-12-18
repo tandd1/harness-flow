@@ -35,17 +35,17 @@ target_files:
 
 ### R2 — Forward-Only PostgreSQL `:5442` Migration & Full-Fidelity Backfill (`L3`, `L5`)
 1. Create idempotent `sql/07_harness_closed_loop_learning.sql` inside `BEGIN; ... COMMIT;`:
-   - Drop & recreate `harness.v_active_lessons` atomically around `ALTER COLUMN` widening `lesson_id` & `superseded_by` from `VARCHAR(32)` to `VARCHAR(64)` across `harness.lessons_learned`, `harness.lesson_engineering_details`, and `harness.lesson_trade_contexts`.
+   - Drop & recreate `harness.v_active_lessons` atomically around `ALTER COLUMN` widening `lesson_id` from `VARCHAR(32)` to `VARCHAR(64)` across `harness.lessons_learned`, `harness.lesson_engineering_details`, and `harness.lesson_trade_contexts`, and widening `superseded_by` to `VARCHAR(64)` on `harness.lessons_learned` (the sole table defining `superseded_by`).
    - Add idempotent columns `deprecated_at TIMESTAMPTZ`, `source_anchors TEXT[] NOT NULL DEFAULT '{}'`, `last_verified_sha VARCHAR(40)` (plus `bayesian_*`/`last_scored_at` `IF NOT EXISTS`) and GIN index `idx_harness_lessons_source_anchors`.
-   - Idempotently backfill untruncated `HL-001..HL-014` and `HL-048..HL-057` (+ `lesson_engineering_details`), preserving existing `SUPERSEDED`/`DEPRECATED` `validity_state` on re-runs.
+   - Idempotently backfill the `24` untruncated Harness OS engineering lessons (`HL-001..HL-014`, `HL-048..HL-057`) into `harness.lessons_learned` + `harness.lesson_engineering_details`, preserving existing `SUPERSEDED`/`DEPRECATED` `validity_state` on re-runs (`harness.lesson_trade_contexts` is widened for `REC-*` trade lessons populated by `WT-60A` / `nautilus-rust-v2`).
 
 ### R3 — `json_agg` Ledger Export & Single-Ledger Repo Parity (`L3`, `L4`)
 1. Replace `|| ' | ' ||` SQL splitting in `build_export_ledger_query_sql` / `export_ledger_to_markdown` with `SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text` deserialized into `#[serde(deny_unknown_fields)] pub struct ExportedLessonRow`, escaping `|` ONLY when rendering Markdown table cells (`|e|` preserved).
 2. Enforce single-ledger selector `canonical_ledger_filename(is_harness_flow)`: `harness-flow` uses `HARNESS_OS_LESSONS_LEDGER.md`; downstream repos use `ENGINEERING_LESSONS_LEDGER.md` (including `--prepare-wt` highlights in `lifecycle.rs`).
 
 ### R4 — Fail-Closed Active JIT Injection Into `task_contract.json` (`L4`, `L5`)
-1. Delete silent `default_jit_lessons()` (`LESSON-01..03`) fallback: `fetch_jit_lessons` MUST fail closed (`Err`) on DB/parse error in `StateBackend::Postgres`, and read local canonical ledger (or empty `Vec`) in `StateBackend::FileOnly`.
-2. During `--prepare-wt`: rank `VALID` lessons by `(crate_overlap_boost, effectiveness_score, bayesian_skill_mu - 2*bayesian_uncertainty_sigma, severity_weight)`, inject compact `#[serde(deny_unknown_fields)] pub struct JitLessonEntry` into `task_contract.json.jit_lessons` strictly capped at `<= 1,400 bytes` AND total `task_contract.json <= 5,800 bytes` (`< 6 KB` C3 inline ceiling), and atomically increment `hit_count = hit_count + 1` in PG `:5442`.
+1. Delete silent `default_jit_lessons()` (`LESSON-01..03`) fallback: `fetch_jit_lessons` MUST fail closed (`Err`) on DB/parse error in `StateBackend::Postgres`; in `StateBackend::FileOnly`, return `Ok(Vec::new())` only when the canonical ledger file is `NotFound` and propagate any other I/O error as `Err`.
+2. During `--prepare-wt`: rank `VALID` lessons by `(crate_overlap_boost, effectiveness_score, bayesian_skill_mu - 2*bayesian_uncertainty_sigma, severity_weight, hit_count, lesson_id)`, fetch up to 10 ordered candidates, inject compact `#[serde(deny_unknown_fields)] pub struct JitLessonEntry` into `task_contract.json.jit_lessons` (skipping an oversized entry via `continue` so smaller lower-ranked entries can still fit) strictly capped at `<= 1,400 bytes` AND total `task_contract.json <= 5,800 bytes` (`< 6 KB` C3 inline ceiling), fail closed if `task_contract.json` is missing, and atomically increment `hit_count = hit_count + 1` in PG `:5442` strictly for entries written to `task_contract.json`.
 
 ## 2. [ASSUMPTIONS_AND_OPEN_QUESTIONS]
 1. **Origin**: Audited directly against `D:\harness-flow` HEAD `6bc2c38`, live PostgreSQL `:5442`, git `3811d9a7~1`, and Owner-approved 2-stage atomic split (`WT-60` + `WT-60A`) after C3 Round #2 (`RESOLVED`).
