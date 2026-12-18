@@ -1291,5 +1291,36 @@
     "preflight_spec_hash": "5e0139d816b937d0",
     "owner_signed_tree_hash": "d95259510ba02d391f5c725428fda6ce277855b0",
     "sealed_head_sha": "918115635dcc5ef78af6c41dff1875e94a049a17"
+  },
+  {
+    "wt_id": "WT-59",
+    "worktree_dir_name": "wt59-nautilus-engineering-and-fast-gates",
+    "branch_name": "feat/wt59-nautilus-engineering-and-fast-gates",
+    "allowed_crate_prefix": "task_contract.json,rust-toolchain.toml,.config/nextest.toml,deny.toml,crates/nautilus-rust-harness/**,.github/workflows/harness_flow_ci.yml,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 3,
+    "owner_signature_hash": "8c4735009203a4ba7cdd099f5c481bdb7e1fe3d52909ead8a3076b9edbffb542197de930c2891ab363ad6156932887be36a00aa2ae9a082d6f8714d753caeb08",
+    "merged_main_sha": "2fbd074a05f7d7e626258dcf3aec58e4b660f518",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "NAUTILUS_ENGINEERING_AND_FAST_GATES",
+    "spec_path": "docs/specs/SPEC_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
+    "plan_path": "docs/plans/PLAN_WT59_NAUTILUS_ENGINEERING_AND_FAST_GATES.md",
+    "trace_path": "docs/traces/TRACE_WT59.md",
+    "rubric_score": 0,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "b00fd88c4bf430fd328aff7ee2c83985d044a311",
+      "head_sha": "3bbc6380715e460006625cb1f23fce566c9f6849",
+      "verified_at": "timestamp-1797565818"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "b00fd88c4bf430fd328aff7ee2c83985d044a311",
+    "preflight_spec_hash": "bea173372394ff2d",
+    "owner_signed_tree_hash": "b00fd88c4bf430fd328aff7ee2c83985d044a311",
+    "sealed_head_sha": "3bbc6380715e460006625cb1f23fce566c9f6849"
   }
 ]
