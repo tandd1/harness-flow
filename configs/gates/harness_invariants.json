@@ -75,10 +75,13 @@
         "mark_lesson_graduated",
         "export_ledger_to_markdown",
         "fetch_jit_lessons",
-        "inject_jit_lessons_into_contract"
+        "inject_jit_lessons_into_contract",
+        "sync_lessons_and_handover_from_trace",
+        "prune_stale_lessons",
+        "validate_trade_recommendation_wire"
       ],
       "mode": "all",
-      "message": "Closed-loop learning engine spine must unify graduation, json_agg ledger export, and fail-closed JIT contract injection"
+      "message": "Closed-loop learning engine spine must unify graduation, json_agg ledger export, fail-closed JIT injection, Trace->PG sync, stale-lesson pruning, and trade recommendation validation"
     },
     {
       "rule_id": "HARNESS-SEMANTIC-GATES-EDGE",

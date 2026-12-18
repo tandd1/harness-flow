@@ -55,16 +55,16 @@
       "file": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 838,
-      "safety_guard_count": 25,
-      "test_assertion_count": 66
+      "executable_code_lines": 2540,
+      "safety_guard_count": 57,
+      "test_assertion_count": 90
     },
     "crates/nautilus-rust-harness/src/learning_release.rs": {
       "file": "crates/nautilus-rust-harness/src/learning_release.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2284,
-      "safety_guard_count": 39,
+      "executable_code_lines": 1648,
+      "safety_guard_count": 36,
       "test_assertion_count": 49
     },
     "crates/nautilus-rust-harness/src/lib.rs": {
@@ -79,17 +79,17 @@
       "file": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 2423,
-      "safety_guard_count": 45,
+      "executable_code_lines": 2275,
+      "safety_guard_count": 42,
       "test_assertion_count": 37
     },
     "crates/nautilus-rust-harness/src/main.rs": {
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 178,
+      "executable_code_lines": 192,
       "safety_guard_count": 6,
-      "test_assertion_count": 8
+      "test_assertion_count": 9
     },
     "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs": {
       "file": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
@@ -143,7 +143,7 @@
       "file": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1187,
+      "executable_code_lines": 1190,
       "safety_guard_count": 31,
       "test_assertion_count": 96
     },
