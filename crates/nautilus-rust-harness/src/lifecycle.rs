@@ -2696,18 +2696,30 @@ mod tests {
             LifecycleState::PreparedLessonsInjected.as_str()
         );
 
-        // 2. Non-`[LEDGER_MISSING]` error (invalid UTF-8 bytes in existing ledger file) MUST fail closed
+        // 2. Non-`[LEDGER_MISSING]` error inside `evaluate_and_save_learning_scorecards` (corrupt defect_and_bug_registry.json) MUST fail closed
         fs::write(
             main_dir
                 .join("docs")
                 .join("traces")
                 .join("HARNESS_OS_LESSONS_LEDGER.md"),
-            [0xFFu8, 0xFEu8, 0x00u8],
+            "# Harness Lessons\n",
+        )?;
+        fs::write(
+            main_dir
+                .join("docs")
+                .join("reports")
+                .join("defect_and_bug_registry.json"),
+            "{not-valid-json",
         )?;
         let err = run_prepare_wt(&cfg, &store, "WT-98", &args).unwrap_err();
+        let err_msg = err.to_string();
         assert!(
-            !err.to_string().contains("[LEDGER_MISSING]"),
-            "Expected non-[LEDGER_MISSING] I/O error to propagate fail-closed, got: {err}"
+            err_msg.contains("Corrupt JSON in defect registry"),
+            "Expected evaluate_and_save_learning_scorecards defect-registry parse error to propagate fail-closed, got: {err_msg}"
+        );
+        assert!(
+            !err_msg.contains("[LEDGER_MISSING]"),
+            "Expected non-[LEDGER_MISSING] scorecard error to propagate fail-closed, got: {err_msg}"
         );
 
         fs::remove_dir_all(&root)?;

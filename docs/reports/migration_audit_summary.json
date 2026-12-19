@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 2519,
+  "elapsed_ms": 415,
   "rust_files_scanned": 20,
   "public_symbols_indexed": 447,
   "config_files_count": 1,
@@ -1589,12 +1589,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2716,
-      "executable_code_lines": 2501,
+      "total_lines": 2728,
+      "executable_code_lines": 2513,
       "safety_guard_count": 46,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-      "test_assertion_count": 41,
+      "test_assertion_count": 42,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
