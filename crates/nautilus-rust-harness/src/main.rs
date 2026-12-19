@@ -82,8 +82,8 @@ fn main() -> Result<()> {
     }
     let store = StateStore::new(&config);
 
-    // 3. Fast-path dispatch for utility & learning CLI commands (--sync-lessons, --prune-stale-lessons,
-    //    --validate-trade-rec, etc.) that bypass the Doct scan
+    // 3. Fast-path dispatch for utility & learning CLI commands (--score-learning, --export-ledger,
+    //    --log-defect, --graduate-lessons, --mark-lesson-graduated, --sync-lessons) bypassing Doct scan
     if !cli_requires_doct_scan(&args)
         && (try_handle_learning_cli_command(&config, &store, &args)?
             || try_handle_fast_cli_command(&config, &store, &args)?)
@@ -215,9 +215,13 @@ mod tests {
             "WT-56".to_string()
         ]));
         for learning_flag in [
+            "--score-learning",
+            "export-ledger",
+            "--export-ledger",
+            "--log-defect",
+            "--graduate-lessons",
+            "--mark-lesson-graduated",
             "--sync-lessons",
-            "--prune-stale-lessons",
-            "--validate-trade-rec",
         ] {
             assert!(!cli_requires_doct_scan(&[
                 "bin".to_string(),

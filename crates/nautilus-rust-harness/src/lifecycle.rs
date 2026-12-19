@@ -24,7 +24,7 @@ use crate::git_worktree::{
 };
 use crate::learning_loop_engine::{
     finalize_prepare_wt_jit_injection, print_prepare_wt_learning_context,
-    run_post_audit_learning_loop, try_handle_learning_cli_command,
+    sync_lessons_and_handover_from_trace, try_handle_learning_cli_command,
 };
 use crate::learning_release::{
     append_harness_escalation_ticket, audit_always_on_rules_entropy,
@@ -763,22 +763,13 @@ pub fn run_pre_sign_audit(
         &audit_errors,
     )?;
 
-    let new_lessons = match run_post_audit_learning_loop(
+    let new_lessons = sync_lessons_and_handover_from_trace(
         config,
-        store,
         wt_id,
-        &target_git_dir,
         tier3_cnt,
         wt_defects.len(),
         watchdog_rep.c_h_score,
-        audit_errors.is_empty() && quality_pass,
-    ) {
-        Ok(summary) => summary.appended_lessons,
-        Err(err) => {
-            eprintln!("⚠️ [HANDOVER_SYNC_WARN] Unable to sync trace lessons for `{wt_id}`: {err}");
-            0
-        }
-    };
+    )?;
 
     let local_ci_parity_label = if quality_pass && doct_outcome.overall_pass {
         "PASS"
@@ -1106,22 +1097,13 @@ pub fn run_complete_seal(
         &wt_defects,
     )?;
 
-    let new_lessons = match run_post_audit_learning_loop(
+    let new_lessons = sync_lessons_and_handover_from_trace(
         config,
-        store,
         wt_id,
-        &target_git_dir,
         verified_tier3_files,
         cards[card_idx].defects_logged,
         c_h_score,
-        true,
-    ) {
-        Ok(summary) => summary.appended_lessons,
-        Err(err) => {
-            eprintln!("⚠️ [SEAL_HANDOVER_WARN] Unable to sync lessons for `{wt_id}`: {err}");
-            0
-        }
-    };
+    )?;
 
     println!("================================================================================");
     println!("✅ [COMPLETE & SEALED] {wt_id} is now CLOSED_WITH_EVIDENCE!");

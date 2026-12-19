@@ -1163,12 +1163,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2707,
-    "executable_code_lines": 2485,
-    "safety_guard_count": 57,
+    "total_lines": 1844,
+    "executable_code_lines": 1701,
+    "safety_guard_count": 35,
     "stub_violation_count": 0,
-    "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_rubric_trace_pg_pruning_bayesian_and_trade_rec",
-    "test_assertion_count": 99,
+    "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli",
+    "test_assertion_count": 111,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1176,331 +1176,205 @@
       "@module": "NAUTILUS_RUST_NODE",
       "@pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Closed-Loop Factory Learning Engine owning PG :5442 json_agg export, Trace->PG upsert, anti-truncation rubric, stale-lesson pruning, Bayesian feedback, JIT injection, graduation, and REC-* gate",
-      "@q2_coupling": "Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs, syn, PostgreSQL :5442)",
-      "@q3_bounds": "jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; effectiveness & regret finite in [0.0, 1.0]; truncated/unbalanced rubric <= 40 (NEEDS_REPAIR); zero DELETE on harness.lessons_learned",
-      "@q4_test": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_rubric_trace_pg_pruning_bayesian_and_trade_rec"
+      "@q1_owner": "Closed-Loop Factory Learning Engine owning PG :5442 json_agg export, fail-closed JIT injection, ledger scoring, Trace->ledger sync, defect logging, graduation, and fast CLI learning dispatch",
+      "@q2_coupling": "Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs, PostgreSQL :5442)",
+      "@q3_bounds": "jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; rubric 4x25=100; missing `TRACE_WT*.md` fails closed `TRACE_NOT_FOUND`; single-ledger repo parity",
+      "@q4_test": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli"
     },
     "symbols": [
       {
         "kind": "const",
         "name": "MAX_JIT_LESSONS_BYTES",
-        "line": 65,
+        "line": 64,
         "doc_summary": "Maximum serialized byte budget for `task_contract.json.jit_lessons` (`SPEC_WT60` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_TASK_CONTRACT_BYTES",
-        "line": 68,
+        "line": 67,
         "doc_summary": "Maximum serialized byte budget for total `task_contract.json` (`< 6 KB` C3 inline limit).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_JIT_CANDIDATES",
-        "line": 71,
+        "line": 70,
         "doc_summary": "Maximum candidate lessons fetched per JIT query (`SPEC_WT60` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "JitLessonEntry",
-        "line": 76,
+        "line": 75,
         "doc_summary": "Compact JIT lesson entry injected into `task_contract.json.jit_lessons` (`L4_JSON_WIRE`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ExportedLessonRow",
-        "line": 91,
+        "line": 90,
         "doc_summary": "Strict row deserialized from `json_agg(row_to_json(t))` when exporting active lessons (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "canonical_ledger_filename",
-        "line": 117,
+        "line": 116,
         "doc_summary": "Returns the single canonical Markdown ledger filename for the repository plane (`R3.2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "split_markdown_table_cells",
-        "line": 150,
+        "line": 149,
         "doc_summary": "Splits a Markdown table row into cells while preserving escaped `\\|` sequences (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_export_ledger_query_sql",
-        "line": 176,
+        "line": 175,
         "doc_summary": "Builds the canonical `json_agg` SQL query for exporting active (`VALID`) lessons (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "render_exported_ledger_markdown",
-        "line": 188,
+        "line": 187,
         "doc_summary": "Renders structured [`ExportedLessonRow`] items to Markdown, escaping `|` only in cell output (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "export_ledger_to_markdown",
-        "line": 233,
+        "line": 232,
         "doc_summary": "Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "fetch_jit_lessons",
-        "line": 380,
+        "line": 379,
         "doc_summary": "Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`, clamped to `MAX_JIT_CANDIDATES`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "inject_jit_lessons_into_contract",
-        "line": 421,
+        "line": 420,
         "doc_summary": "Injects top-K active JIT lessons into `task_contract.json.jit_lessons`, strictly capping",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "increment_jit_lesson_hit_counts",
-        "line": 477,
+        "line": 476,
         "doc_summary": "Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` and returns the",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mark_lesson_graduated",
-        "line": 494,
+        "line": 493,
         "doc_summary": "Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "finalize_prepare_wt_jit_injection",
-        "line": 566,
+        "line": 565,
         "doc_summary": "Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LessonScoreItem",
-        "line": 581,
-        "doc_summary": "Lesson rubric score (`0..100`, `<= 40`/`NEEDS_REPAIR` on integrity defects).",
+        "line": 580,
+        "doc_summary": "Lesson rubric score (`4 x 25 = 100`) (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LearningLoopScorecard",
-        "line": 602,
-        "doc_summary": "Per-plane Learning Loop Scorecard.",
+        "line": 601,
+        "doc_summary": "Per-plane Learning Loop Scorecard (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RuleGraduationCandidate",
-        "line": 625,
-        "doc_summary": "Recurring defect class eligible for gate graduation (`R1`, `R3.2`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "PruneCandidateLesson",
-        "line": 648,
-        "doc_summary": "Active lesson row for stale-anchor pruning (`R3.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "StaleLessonDecision",
-        "line": 664,
-        "doc_summary": "Staleness verdict from `--prune-stale-lessons` (`R3.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "PostAuditLearningSummary",
-        "line": 679,
-        "doc_summary": "Post-audit closed-loop summary (`R3.2`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "TradeRecommendationWire",
-        "line": 691,
-        "doc_summary": "Strict wire contract matching `public.hsm8_recommendations` (`R4`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "AnchorIndex",
-        "line": 724,
-        "doc_summary": "3-source anchor index over disk, Graphify, and `syn` AST (`R3.1`).",
+        "line": 624,
+        "doc_summary": "Recurring defect class eligible for gate graduation (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "score_single_lesson_row",
-        "line": 793,
-        "doc_summary": "Evaluates a ledger row on the anti-truncation `4 x 25 = 100` rubric (`R2.2`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "compute_scoped_defect_penalty",
-        "line": 876,
-        "doc_summary": "Computes per-lesson scoped recurrence penalty from defects + live `escape_rate_pct` (`R2.2`).",
+        "line": 647,
+        "doc_summary": "Evaluates a single Markdown ledger row on the `4 x 25 = 100` rubric (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_and_save_learning_scorecards",
-        "line": 1020,
-        "doc_summary": "Evaluates Learning Loop Scorecards respecting single-ledger repo parity (`R2.2`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "evaluate_and_save_learning_scorecards_with_store",
-        "line": 1025,
-        "doc_summary": "Evaluates scorecards enriched with live `harness.v_defect_escape_scorecard` (`R2.2`).",
+        "line": 761,
+        "doc_summary": "Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "should_auto_escalate_harness_lesson",
-        "line": 1036,
-        "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "extract_source_anchors_from_text",
-        "line": 1049,
-        "doc_summary": "Extracts concrete file path and Rust symbol anchors from backticked spans (`R2.1`, `R3.1`).",
+        "line": 801,
+        "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 1267,
-        "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, updates ledgers additively, and upserts PG `:5442` (`R2.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "build",
-        "line": 1460,
-        "doc_summary": "Builds 3-source anchor index over disk, Graphify, and `syn` AST (`R3.1`).",
-        "is_associated_item": true
-      },
-      {
-        "kind": "fn",
-        "name": "contains_anchor",
-        "line": 1489,
-        "doc_summary": "Returns `true` iff `anchor` resolves on disk, in `syn` AST, or in Graphify (`R3.1`).",
-        "is_associated_item": true
-      },
-      {
-        "kind": "fn",
-        "name": "resolve_authoritative_anchors",
-        "line": 1505,
-        "doc_summary": "Evaluates explicit `row.source_anchors` authoritatively (C3 P2 #2), else prose (`R3.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "evaluate_stale_lesson",
-        "line": 1523,
-        "doc_summary": "Evaluates whether ALL anchors of a lesson are missing from the codebase (`R3.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "build_soft_deprecate_lesson_sql",
-        "line": 1542,
-        "doc_summary": "Builds soft-deprecation SQL (`validity_state = 'DEPRECATED'`, zero `DELETE`) (`R3.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "prune_stale_lessons",
-        "line": 1555,
-        "doc_summary": "Verifies `VALID` lessons in PG `:5442` against disk/Graphify/`syn` AST and soft-deprecates stale rows (`R3.1`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "compute_bayesian_effectiveness_update",
-        "line": 1597,
-        "doc_summary": "Computes bounded Glicko-2 effectiveness update (`[0.0, 1.0]`, fail-closed on `NaN`/`Inf`) (`R3.2`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "build_update_lesson_effectiveness_sql",
-        "line": 1621,
-        "doc_summary": "Builds fail-closed SQL updating Bayesian effectiveness on `harness.lessons_learned` (`R3.2`).",
+        "line": 889,
+        "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, updates ledgers/handover additively, and fails closed when trace is missing (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "analyze_rule_graduation_candidates",
-        "line": 1775,
-        "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1`, `R3.2`).",
+        "line": 1001,
+        "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "run_post_audit_learning_loop",
-        "line": 1783,
-        "doc_summary": "Auto-wired post-audit closed-loop hook invoked by `--close-prepare` & `--complete-seal` (`R3.2`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "validate_trade_recommendation_wire",
-        "line": 1836,
-        "doc_summary": "Validates [`TradeRecommendationWire`] against `public.hsm8_recommendations` bounds (`R4`).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "validate_trade_rec_json_str",
-        "line": 1885,
-        "doc_summary": "Parses and validates a JSON object or non-empty JSON array of [`TradeRecommendationWire`] (`R4`).",
+        "name": "extract_defect_class_key",
+        "line": 1101,
+        "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_prepare_wt_learning_context",
-        "line": 1907,
+        "line": 1128,
         "doc_summary": "Prints ledger highlights, handover brief, escalations, and scorecards for `--prepare-wt` (`R1.2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_log_defect",
-        "line": 1937,
-        "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`).",
+        "line": 1162,
+        "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 1996,
-        "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.3`).",
+        "line": 1218,
+        "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
       "test_wt60_json_agg_export_fail_closed_jit_and_graduation",
-      "test_wt60a_rubric_trace_pg_pruning_bayesian_and_trade_rec"
+      "test_wt60a_single_owner_consolidation_and_fast_cli"
     ]
   },
   {
@@ -1722,9 +1596,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2470,
-    "executable_code_lines": 2275,
-    "safety_guard_count": 42,
+    "total_lines": 2452,
+    "executable_code_lines": 2257,
+    "safety_guard_count": 40,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
     "test_assertion_count": 37,
@@ -1786,42 +1660,42 @@
       {
         "kind": "fn",
         "name": "run_owner_sign",
-        "line": 852,
+        "line": 843,
         "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_post_sign_ci",
-        "line": 912,
+        "line": 903,
         "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_complete_seal",
-        "line": 957,
+        "line": 948,
         "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pipeline",
-        "line": 1170,
+        "line": 1152,
         "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reconcile_merged_cards_on_main",
-        "line": 1216,
+        "line": 1198,
         "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_fast_cli_command",
-        "line": 1255,
+        "line": 1237,
         "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
         "is_associated_item": false
       }
@@ -1836,8 +1710,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 232,
-    "executable_code_lines": 192,
+    "total_lines": 236,
+    "executable_code_lines": 196,
     "safety_guard_count": 6,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_thin_cli_shell_doct_and_cicd_parity",

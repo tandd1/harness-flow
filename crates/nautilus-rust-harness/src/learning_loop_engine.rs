@@ -2,10 +2,10 @@
 //! @pillar: P3_PERSISTENCE_AND_STATE_STORAGE
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
-//! @q1_owner: Closed-Loop Factory Learning Engine owning PG :5442 json_agg export, Trace->PG upsert, anti-truncation rubric, stale-lesson pruning, Bayesian feedback, JIT injection, graduation, and REC-* gate
-//! @q2_coupling: Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs, syn, PostgreSQL :5442)
-//! @q3_bounds: jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; effectiveness & regret finite in [0.0, 1.0]; truncated/unbalanced rubric <= 40 (NEEDS_REPAIR); zero DELETE on harness.lessons_learned
-//! @q4_test: crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_rubric_trace_pg_pruning_bayesian_and_trade_rec
+//! @q1_owner: Closed-Loop Factory Learning Engine owning PG :5442 json_agg export, fail-closed JIT injection, ledger scoring, Trace->ledger sync, defect logging, graduation, and fast CLI learning dispatch
+//! @q2_coupling: Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs, PostgreSQL :5442)
+//! @q3_bounds: jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; rubric 4x25=100; missing `TRACE_WT*.md` fails closed `TRACE_NOT_FOUND`; single-ledger repo parity
+//! @q4_test: crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli
 
 use crate::config::{HarnessRuntimeConfig, RepoContext, StateBackend, get_arg_value};
 use crate::domain::{DefectRegistryEntry, WorktreeHarnessCardState};
@@ -19,12 +19,11 @@ use crate::pg_store::{
 };
 use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static ATOMIC_TMP_NONCE: AtomicU64 = AtomicU64::new(0);
@@ -576,394 +575,172 @@ pub fn finalize_prepare_wt_jit_injection(
     )
 }
 
-/// Lesson rubric score (`0..100`, `<= 40`/`NEEDS_REPAIR` on integrity defects).
+/// Lesson rubric score (`4 x 25 = 100`) (`R1.1`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LessonScoreItem {
-    /// Lesson ID.
+    /// Lesson ID (`HL-*`, `L-*`, `LC-*`, `REC-*`).
     pub lesson_id: String,
-    /// Scope tag.
+    /// Target scope tag.
     pub scope: String,
-    /// Root cause (`0..25`).
+    /// Root-cause score (`0..=25`).
     pub root_cause_score: u32,
-    /// Guard (`0..25`).
+    /// Actionable guardrail score (`0..=25`).
     pub actionable_guard_score: u32,
-    /// Artifact (`0..25`).
+    /// Concrete artifact binding score (`0..=25`).
     pub artifact_binding_score: u32,
-    /// Recurrence (`0..25`).
+    /// Recurrence prevention score (`0..=25`).
     pub recurrence_prevention_score: u32,
-    /// Total (`0..100`).
+    /// Total rubric score (`0..=100`).
     pub total_score: u32,
-    /// Grade tier.
+    /// Tier label (`TIER_A_HARDENED`, `TIER_B_VERIFIED`, `TIER_C_ADVISORY`).
     pub grade_tier: String,
 }
 
-/// Per-plane Learning Loop Scorecard.
+/// Per-plane Learning Loop Scorecard (`R1.1`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LearningLoopScorecard {
-    /// Plane owner.
+    /// Owning plane (`CENTRAL_HARNESS_OS` or `TARGET_PROJECT`).
     pub plane_owner: String,
-    /// Repo root.
+    /// Canonical repository root path.
     pub repository_root: String,
-    /// Ledger path.
+    /// Relative ledger path scored.
     pub ledger_file: String,
-    /// Lesson count.
+    /// Total lesson rows scored.
     pub total_lessons_count: usize,
-    /// Average score.
+    /// Mean rubric score across all rows (`0.0..=100.0`).
     pub average_score: f64,
-    /// Tier-A count.
+    /// Count of `TIER_A_HARDENED` rows.
     pub tier_a_hardened_count: usize,
-    /// Open items.
+    /// Count of open escalations or recurring defects.
     pub open_escalations_or_defects: usize,
-    /// Loop status.
+    /// Aggregate loop status (`EXEMPLARY_SSOT`, `HEALTHY`, `NEEDS_REFINEMENT`).
     pub loop_status: String,
-    /// Scored rows.
+    /// Scored lesson rows.
     pub lessons: Vec<LessonScoreItem>,
 }
 
-/// Recurring defect class eligible for gate graduation (`R1`, `R3.2`).
+/// Recurring defect class eligible for gate graduation (`R1.1`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleGraduationCandidate {
-    /// Proposed rule ID.
+    /// Deterministic proposed `GRAD-*` rule identifier.
     pub proposed_rule_id: String,
-    /// Defect class.
+    /// Normalized defect class key.
     pub defect_class: String,
-    /// Distinct WTs.
+    /// Distinct worktree IDs hitting this class (`>= 2`).
     pub distinct_wt_ids: Vec<String>,
-    /// Occurrence count.
+    /// Total weighted occurrence count.
     pub occurrence_count: usize,
-    /// Sample symptom.
+    /// Representative defect symptom.
     pub sample_symptom: String,
-    /// Sample remedy.
+    /// Representative remediation candidate.
     pub sample_remedy: String,
-    /// Recommended gate type.
+    /// Recommended deterministic gate mechanism.
     pub recommended_gate_type: String,
-    /// Linked lessons.
+    /// Linked lesson IDs mentioned in defect entries.
     #[serde(default)]
     pub linked_lesson_ids: Vec<String>,
 }
 
-/// Active lesson row for stale-anchor pruning (`R3.1`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PruneCandidateLesson {
-    /// Lesson ID.
-    pub lesson_id: String,
-    /// Title.
-    pub title: String,
-    /// Summary.
-    pub summary: String,
-    /// Rule text.
-    pub rule_text: String,
-    /// Authoritative explicit anchors.
-    #[serde(default)]
-    pub source_anchors: Vec<String>,
-}
+const LESSON_PREFIXES: [&str; 4] = ["L-", "HL-", "LC-", "REC-"];
 
-/// Staleness verdict from `--prune-stale-lessons` (`R3.1`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StaleLessonDecision {
-    /// Lesson ID.
-    pub lesson_id: String,
-    /// Checked anchors.
-    pub checked_anchors: Vec<String>,
-    /// Missing anchors.
-    pub missing_anchors: Vec<String>,
-    /// True iff all checked anchors are missing.
-    pub is_stale: bool,
-    /// Reason (`STALE_ANCHOR:...`).
-    pub deprecation_reason: Option<String>,
-}
-
-/// Post-audit closed-loop summary (`R3.2`).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PostAuditLearningSummary {
-    /// Appended rows.
-    pub appended_lessons: usize,
-    /// Bayesian updates.
-    pub effectiveness_updates: usize,
-    /// Graduation candidates.
-    pub graduation_candidates: usize,
-}
-
-/// Strict wire contract matching `public.hsm8_recommendations` (`R4`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TradeRecommendationWire {
-    /// PK (`1..=64`).
-    pub recommendation_id: String,
-    /// Strategy (`1..=16`).
-    pub strategy_id: String,
-    /// Symbol (`1..=32`).
-    pub symbol: String,
-    /// Severity allowlist.
-    pub severity: String,
-    /// Category (`1..=32`).
-    pub category: String,
-    /// Title (`1..=128`).
-    pub title: String,
-    /// Non-empty body.
-    pub recommendation: String,
-    /// Status allowlist.
-    pub status: String,
-    /// Finite regret in `[0.0, 1.0]`.
-    #[serde(default)]
-    pub regret_score: Option<f64>,
-    /// Evidence.
-    #[serde(default)]
-    pub evidence: Option<String>,
-    /// Intent (`1..=64`).
-    #[serde(default)]
-    pub intent_id: Option<String>,
-    /// Version (`1..=32`).
-    #[serde(default)]
-    pub strategy_version: Option<String>,
-}
-
-/// 3-source anchor index over disk, Graphify, and `syn` AST (`R3.1`).
-#[derive(Debug, Clone, Default)]
-pub struct AnchorIndex {
-    /// Root.
-    pub repo_root: PathBuf,
-    /// Relative files.
-    pub rel_files: BTreeSet<String>,
-    /// Basenames.
-    pub file_basenames: BTreeSet<String>,
-    /// `syn` AST symbols.
-    pub ast_symbols: BTreeSet<String>,
-    /// Graphify symbols.
-    pub graph_symbols: BTreeSet<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BayesRow {
-    lesson_id: String,
-    bayesian_skill_mu: f64,
-    bayesian_uncertainty_sigma: f64,
-    volatility_decay: f64,
-}
-
-struct TraceRec {
-    id: String,
-    cat: &'static str,
-    sev: &'static str,
-    title: String,
-    body: String,
-    anc: Vec<String>,
-    cr: Vec<String>,
-    rc: String,
-    row: String,
-}
-
-const LP: [&str; 4] = ["L-", "HL-", "LC-", "REC-"];
-const GLICKO_SCALE: f64 = 173.7178;
-// g(phi_opp = 350 / 173.7178) = 1 / sqrt(1 + 3 * phi_opp^2 / pi^2)
-const GLICKO_G_OPP: f64 = 0.669_395_439_972_235_2;
-
-fn pg_json_agg<T: DeserializeOwned>(st: &StateStore, q: &str, tag: &str) -> Result<Vec<T>> {
-    let s = format!("SELECT COALESCE(json_agg(row_to_json(t)),'[]'::json)::text FROM ({q}) t;");
-    serde_json::from_str(st.pg.exec_sql(&s)?.trim()).with_context(|| format!("[{tag}_PARSE]"))
-}
-
-fn sig(x: f64) -> f64 {
-    1.0 / (1.0 + (-x).exp())
-}
-
-fn cch(s: &str, ch: char) -> usize {
-    s.chars().filter(|c| *c == ch).count()
-}
-
-fn trunc_prose(s: &str) -> bool {
-    let t = s.trim();
-    t.chars().count() < 15
-        || t.ends_with("...")
-        || t.ends_with('…')
-        || cch(t, '(') != cch(t, ')')
-        || cch(t, '[') != cch(t, ']')
-}
-
-fn norm_ws(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
-}
-
-/// Evaluates a ledger row on the anti-truncation `4 x 25 = 100` rubric (`R2.2`).
+/// Evaluates a single Markdown ledger row on the `4 x 25 = 100` rubric (`R1.1`).
 pub fn score_single_lesson_row(line: &str, penalty: u32) -> Option<LessonScoreItem> {
-    let c = split_markdown_table_cells(line);
-    if c.len() < 4 {
+    let cols = split_markdown_table_cells(line);
+    let lesson_id = cols.first()?.replace(['*', '`'], "").trim().to_string();
+    if cols.len() < 4 || !LESSON_PREFIXES.iter().any(|p| lesson_id.starts_with(p)) {
         return None;
     }
-    let id = c[0].replace(['*', '`'], "").trim().to_string();
-    if !LP.iter().any(|p| id.starts_with(p)) {
-        return None;
-    }
-    let scope = c[1].replace('`', "").trim().to_string();
-    let (ti, ca, gu, bad_t) = if c.len() >= 6 {
-        let e =
-            crate::telemetry_soak_gate::validate_lesson_title_and_summary(&c[3], &c[4]).is_err();
-        (c[3].as_str(), c[4].as_str(), c[5].as_str(), e)
+    let scope = cols[1].replace('`', "").trim().to_string();
+    let (cause, guard, bad_title) = if cols.len() >= 6 {
+        let valid =
+            crate::telemetry_soak_gate::validate_lesson_title_and_summary(&cols[3], &cols[4]);
+        (cols[4].as_str(), cols[5].as_str(), valid.is_err())
     } else {
-        ("", c[2].as_str(), c[3].as_str(), false)
+        (cols[2].as_str(), cols[3].as_str(), false)
     };
-    let unb = [ti, ca, gu].iter().any(|s| cch(s, '`') % 2 == 1);
-    let nc = norm_ws(ca);
-    let dup = !nc.is_empty() && nc == norm_ws(gu);
-    let rep = bad_t || unb || dup || trunc_prose(ca) || trunc_prose(gu);
-    const CK: [&str; 6] = ["Nguyên nhân", "lỗi", "Do ", "Trích xuất", "Symptom", "Root"];
-    const GK: [&str; 9] = [
-        "Luôn",
-        "Bắt buộc",
-        "Chuyển",
-        "Dùng",
-        "Áp dụng",
-        "Cấm",
-        "Gán",
-        "Lưu",
-        "Thiết lập",
-    ];
-    const AK: [&str; 5] = ["`", ".rs", ".md", ".json", "--"];
-    let rc = if bad_t || unb || dup {
+    let has = |s: &str, keys: &str| keys.split('|').any(|k| s.contains(k));
+    let root_cause_score = if bad_title {
         0
-    } else if ca.len() >= 45 && CK.iter().any(|k| ca.contains(k)) {
+    } else if cause.len() >= 45 && has(cause, "Nguyên nhân|lỗi|Do |Trích xuất|Symptom|Root")
+    {
         25
-    } else if ca.len() >= 20 {
+    } else if cause.len() >= 20 {
         20
     } else {
         12
     };
-    let ag = if unb || dup {
-        0
-    } else if gu.len() >= 35 && GK.iter().any(|k| gu.contains(k)) {
+    let actionable_guard_score = if guard.len() >= 35
+        && has(
+            guard,
+            "Luôn|Bắt buộc|Chuyển|Dùng|Áp dụng|Cấm|Gán|Lưu|Thiết lập",
+        ) {
         25
-    } else if gu.len() >= 20 {
+    } else if guard.len() >= 20 {
         20
     } else {
         12
     };
-    let ab = if unb {
-        0
-    } else if AK.iter().any(|k| ca.contains(k) || gu.contains(k)) {
-        25
+    let artifact_binding_score =
+        if has(cause, "`|.rs|.md|.json|--") || has(guard, "`|.rs|.md|.json|--") {
+            25
+        } else {
+            15
+        };
+    let recurrence_prevention_score = 25u32.saturating_sub(penalty.min(25));
+    let total_score = root_cause_score
+        + actionable_guard_score
+        + artifact_binding_score
+        + recurrence_prevention_score;
+    let grade_tier = if total_score >= 85 {
+        "TIER_A_HARDENED"
+    } else if total_score >= 70 {
+        "TIER_B_VERIFIED"
     } else {
-        15
-    };
-    let rp = 25u32.saturating_sub(penalty.min(25));
-    let raw = rc + ag + ab + rp;
-    let (tot, tier) = if rep {
-        (raw.min(40), "NEEDS_REPAIR")
-    } else if raw >= 85 {
-        (raw, "TIER_A_HARDENED")
-    } else if raw >= 70 {
-        (raw, "TIER_B_VERIFIED")
-    } else {
-        (raw, "TIER_C_ADVISORY")
+        "TIER_C_ADVISORY"
     };
     Some(LessonScoreItem {
-        lesson_id: id,
+        lesson_id,
         scope,
-        root_cause_score: rc,
-        actionable_guard_score: ag,
-        artifact_binding_score: ab,
-        recurrence_prevention_score: rp,
-        total_score: tot,
-        grade_tier: tier.into(),
+        root_cause_score,
+        actionable_guard_score,
+        artifact_binding_score,
+        recurrence_prevention_score,
+        total_score,
+        grade_tier: grade_tier.into(),
     })
-}
-
-/// Computes per-lesson scoped recurrence penalty from defects + live `escape_rate_pct` (`R2.2`).
-pub fn compute_scoped_defect_penalty(
-    id: &str,
-    scope: &str,
-    row: &str,
-    defs: &[DefectRegistryEntry],
-    esc: f64,
-) -> u32 {
-    let lid = id.trim().to_ascii_lowercase();
-    let sc = scope.trim().trim_matches(['[', ']']).to_ascii_lowercase();
-    let ancs: Vec<String> = extract_source_anchors_from_text(row)
-        .into_iter()
-        .map(|a| a.to_ascii_lowercase())
-        .collect();
-    let mut pen = 0u32;
-    for d in defs.iter().filter(|d| d.attempt_count > 1) {
-        let b =
-            format!("{} {} {}", d.symptom, d.root_cause, d.lesson_candidate).to_ascii_lowercase();
-        let hit = (!lid.is_empty() && b.contains(&lid))
-            || (sc.starts_with("wt-") && d.wt_id.trim().eq_ignore_ascii_case(&sc))
-            || ancs.iter().any(|a| a.len() >= 6 && b.contains(a));
-        if hit {
-            pen = pen.saturating_add(((d.attempt_count - 1) as u32).saturating_mul(10));
-        }
-    }
-    if esc.is_finite() && esc > 0.0 {
-        pen = pen.saturating_add((esc / 5.0).ceil().clamp(0.0, 15.0) as u32);
-    }
-    pen.min(25)
-}
-
-fn fetch_escape_pct(st: &StateStore, pid: &str) -> Result<f64> {
-    if st.backend == StateBackend::FileOnly {
-        return Ok(0.0);
-    }
-    let ep = sql_escape(pid);
-    let q = format!(
-        "SELECT COALESCE(escape_rate_pct::text,'0') FROM harness.v_defect_escape_scorecard WHERE project_id='{ep}' LIMIT 1;"
-    );
-    let raw = st.pg.exec_sql(&q)?;
-    let t = raw.trim();
-    if t.is_empty() {
-        return Ok(0.0);
-    }
-    let v: f64 = t
-        .parse()
-        .with_context(|| format!("[ESCAPE_RATE_PARSE] `{t}`"))?;
-    if !v.is_finite() || v < 0.0 {
-        anyhow::bail!("[L5_FAIL_CLOSED] bad escape_rate_pct `{v}`");
-    }
-    Ok(v)
 }
 
 fn build_scorecard(
     plane: &str,
     root: &Path,
     rel: &str,
-    defs: &[DefectRegistryEntry],
+    penalty: u32,
     open: usize,
-    esc: f64,
 ) -> Result<LearningLoopScorecard> {
-    let mut ls = Vec::new();
-    let p = root.join(rel);
-    if p.exists() {
-        for l in fs::read_to_string(&p)?.lines() {
-            let c = split_markdown_table_cells(l);
-            if c.len() < 4 {
-                continue;
-            }
-            let id = c[0].replace(['*', '`'], "");
-            let sc = c[1].replace('`', "");
-            let pen = compute_scoped_defect_penalty(&id, &sc, l, defs, esc);
-            if let Some(it) = score_single_lesson_row(l, pen) {
-                ls.push(it);
+    let mut lessons = Vec::new();
+    let path = root.join(rel);
+    if path.exists() {
+        for line in fs::read_to_string(&path)?.lines() {
+            if let Some(item) = score_single_lesson_row(line, penalty) {
+                lessons.push(item);
             }
         }
     }
-    let n = ls.len();
-    let sum: f64 = ls.iter().map(|i| f64::from(i.total_score)).sum();
-    let avg = if n > 0 {
-        (sum / (n as f64) * 100.0).round() / 100.0
+    let count = lessons.len();
+    let sum: f64 = lessons.iter().map(|i| f64::from(i.total_score)).sum();
+    let average_score = if count > 0 {
+        (sum / count as f64 * 100.0).round() / 100.0
     } else {
         100.0
     };
-    let st = if ls.iter().any(|i| i.grade_tier == "NEEDS_REPAIR") {
-        "NEEDS_REFINEMENT"
-    } else if avg >= 90.0 && open == 0 {
+    let loop_status = if average_score >= 90.0 && open == 0 {
         "EXEMPLARY_SSOT"
-    } else {
+    } else if average_score >= 75.0 {
         "HEALTHY"
+    } else {
+        "NEEDS_REFINEMENT"
     };
-    let ta = ls
+    let tier_a_hardened_count = lessons
         .iter()
         .filter(|i| i.grade_tier == "TIER_A_HARDENED")
         .count();
@@ -971,299 +748,144 @@ fn build_scorecard(
         plane_owner: plane.into(),
         repository_root: root.to_string_lossy().replace('\\', "/"),
         ledger_file: rel.into(),
-        total_lessons_count: n,
-        average_score: avg,
-        tier_a_hardened_count: ta,
+        total_lessons_count: count,
+        average_score,
+        tier_a_hardened_count,
         open_escalations_or_defects: open,
-        loop_status: st.into(),
-        lessons: ls,
+        loop_status: loop_status.into(),
+        lessons,
     })
 }
 
-fn eval_scorecards(repo: &RepoContext, h_esc: f64, p_esc: f64) -> Result<(f64, f64)> {
+/// Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).
+pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, f64)> {
     let hr = &repo.harness_flow_root;
-    let (oe, _) = count_open_harness_escalations(repo);
-    let hrel = format!("docs/traces/{}", canonical_ledger_filename(true));
-    let hs = build_scorecard(
-        "CENTRAL_HARNESS_OS",
-        hr,
-        &hrel,
-        &load_defect_registry(hr),
-        oe,
-        h_esc,
-    )?;
+    let (open_esc, _) = count_open_harness_escalations(repo);
+    let h_rel = format!("docs/traces/{}", canonical_ledger_filename(true));
+    let h_defs = load_defect_registry(hr);
+    let h_pen = (h_defs.iter().filter(|d| d.attempt_count > 1).count() as u32)
+        .saturating_mul(5)
+        .min(25);
+    let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, open_esc)?;
     if hr.exists() {
-        let d = hr.join("docs/reports");
-        fs::create_dir_all(&d)?;
-        let b = serde_json::to_string_pretty(&hs)?;
-        write_file_atomic(&d.join("harness_learning_scorecard.json"), b.as_bytes())?;
+        let dir = hr.join("docs/reports");
+        fs::create_dir_all(&dir)?;
+        write_file_atomic(
+            &dir.join("harness_learning_scorecard.json"),
+            serde_json::to_string_pretty(&hs)?.as_bytes(),
+        )?;
     }
     if repo.is_harness_flow {
         return Ok((hs.average_score, hs.average_score));
     }
     let defs = load_defect_registry(&repo.repo_root);
-    let op = defs.iter().filter(|d| d.attempt_count > 2).count();
-    let prel = format!("docs/traces/{}", canonical_ledger_filename(false));
-    let mut ps = build_scorecard("TARGET_PROJECT", &repo.repo_root, &prel, &defs, op, p_esc)?;
-    let mr = resolve_main_root(&repo.repo_root);
-    ps.repository_root = mr.to_string_lossy().replace('\\', "/");
-    let js = serde_json::to_string_pretty(&ps)?;
-    for t in collect_intra_project_targets(&repo.repo_root) {
-        let d = t.join("docs/reports");
-        fs::create_dir_all(&d)?;
-        write_file_atomic(&d.join("learning_loop_scorecard.json"), js.as_bytes())?;
+    let open_defs = defs.iter().filter(|d| d.attempt_count > 2).count();
+    let p_pen = (defs.iter().filter(|d| d.attempt_count > 1).count() as u32)
+        .saturating_mul(5)
+        .min(25);
+    let p_rel = format!("docs/traces/{}", canonical_ledger_filename(false));
+    let mut ps = build_scorecard("TARGET_PROJECT", &repo.repo_root, &p_rel, p_pen, open_defs)?;
+    ps.repository_root = resolve_main_root(&repo.repo_root)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let json = serde_json::to_string_pretty(&ps)?;
+    for target in collect_intra_project_targets(&repo.repo_root) {
+        let dir = target.join("docs/reports");
+        fs::create_dir_all(&dir)?;
+        write_file_atomic(&dir.join("learning_loop_scorecard.json"), json.as_bytes())?;
     }
     Ok((hs.average_score, ps.average_score))
 }
 
-/// Evaluates Learning Loop Scorecards respecting single-ledger repo parity (`R2.2`).
-pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, f64)> {
-    eval_scorecards(repo, 0.0, 0.0)
-}
-
-/// Evaluates scorecards enriched with live `harness.v_defect_escape_scorecard` (`R2.2`).
-pub fn evaluate_and_save_learning_scorecards_with_store(store: &StateStore) -> Result<(f64, f64)> {
-    let h = fetch_escape_pct(store, "harness-flow")?;
-    let p = if store.repo.is_harness_flow {
-        h
-    } else {
-        fetch_escape_pct(store, &store.repo.project_id)?
-    };
-    eval_scorecards(&store.repo, h, p)
-}
-
-/// Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only).
+/// Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).
 pub fn should_auto_escalate_harness_lesson(clean_item: &str, is_harness_flow: bool) -> bool {
     !is_harness_flow && clean_item.contains("[HARNESS_OS]")
 }
 
-fn is_file_anchor(t: &str) -> bool {
-    let lo = t.to_ascii_lowercase();
-    const EX: [&str; 10] = [
-        ".rs", ".sql", ".json", ".jsonl", ".toml", ".md", ".ps1", ".yaml", ".yml", ".cmd",
-    ];
-    EX.iter().any(|e| lo.ends_with(e)) || (t.contains('/') && !t.starts_with("http"))
-}
-
-/// Extracts concrete file path and Rust symbol anchors from backticked spans (`R2.1`, `R3.1`).
-pub fn extract_source_anchors_from_text(text: &str) -> Vec<String> {
-    let (mut out, mut seen, mut it) = (Vec::new(), BTreeSet::new(), text.char_indices());
-    while let Some((i, ch)) = it.next() {
-        if ch != '`' {
-            continue;
-        }
-        let Some((end, _)) = it.find(|(_, c)| *c == '`') else {
-            break;
-        };
-        let w = text[i + 1..end].split_whitespace().next().unwrap_or("");
-        let r = w
-            .trim_matches([',', ';', ':', '(', ')', '[', ']'])
-            .replace('\\', "/");
-        if r.is_empty() || r.contains('*') || r.contains('<') {
-            continue;
-        }
-        let n = if is_file_anchor(&r) {
-            r.trim_start_matches("./").split(':').next().unwrap_or(&r)
-        } else {
-            let sk = r.len() < 4
-                || r.starts_with('-')
-                || LP.iter().any(|p| r.starts_with(p))
-                || r.starts_with("WT-")
-                || r.starts_with("NRH-");
-            let c = r.trim_end_matches("()").rsplit("::").next().unwrap_or(&r);
-            let lo = c.chars().any(|x| x.is_ascii_lowercase());
-            let cm = c.chars().next().is_some_and(|x| x.is_ascii_uppercase())
-                && lo
-                && c.chars().skip(1).any(|x| x.is_ascii_uppercase());
-            if sk
-                || c.len() < 4
-                || !c.chars().all(|x| x.is_ascii_alphanumeric() || x == '_')
-                || !((lo && c.contains('_')) || cm)
-            {
-                continue;
-            }
-            c
-        };
-        if !n.is_empty() && seen.insert(n.to_string()) {
-            out.push(n.to_string());
-        }
-    }
-    out
-}
-
-fn parse_trace_bullet(
-    tr: &str,
-    cl: &str,
+fn parse_trace_lesson_row(
+    trimmed: &str,
+    clean: &str,
     wt: &str,
     slug: &str,
-    is_hf: bool,
-) -> Result<Option<TraceRec>> {
-    let Some(s) = ["`HL-", "`LC-", "`L-"]
+) -> Result<Option<(String, String)>> {
+    let Some(start) = ["`HL-", "`LC-", "`L-"]
         .iter()
-        .filter_map(|p| tr.find(p))
+        .filter_map(|p| trimmed.find(p))
         .min()
     else {
         return Ok(None);
     };
-    let rest = &tr[s + 1..];
-    let Some(e) = rest.find('`') else {
+    let Some(end) = trimmed[start + 1..].find('`') else {
         return Ok(None);
     };
-    let id = rest[..e].trim().to_string();
+    let id = trimmed[start + 1..start + 1 + end].trim().to_string();
     if id.is_empty() {
         return Ok(None);
     }
-    crate::telemetry_soak_gate::validate_trace_lesson_candidate(cl)?;
-    let sc = if tr.contains("[HARNESS_OS]") {
-        "[HARNESS_OS]".into()
-    } else if tr.contains("[ALL]") {
-        "[ALL]".into()
+    crate::telemetry_soak_gate::validate_trace_lesson_candidate(clean)?;
+    let scope = if trimmed.contains("[HARNESS_OS]") {
+        "[HARNESS_OS]".to_string()
+    } else if trimmed.contains("[ALL]") {
+        "[ALL]".to_string()
     } else {
         format!("[{wt}]")
     };
-    let cat = if is_hf || id.starts_with("HL-") || sc == "[HARNESS_OS]" {
-        "HARNESS_OS"
-    } else if id.starts_with("LC-") {
-        "QUANT_STRATEGY"
-    } else {
-        "RUST_CORE"
-    };
-    let sev = ["CRITICAL", "MEDIUM", "LOW"]
-        .iter()
-        .find(|k| tr.contains(&format!("[{k}]")))
-        .copied()
-        .unwrap_or("HIGH");
-    let (t_raw, body): (String, String) = match cl.split_once("**:").or_else(|| cl.split_once(':'))
-    {
-        Some((l, r)) => (l.replace(['*', '`'], ""), r.trim().to_string()),
-        None => (id.clone(), cl.to_string()),
-    };
-    let tt = t_raw.trim();
-    let up = tt.to_ascii_uppercase();
-    let title: String =
-        if tt.len() >= 4 && !matches!(up.as_str(), "HIGH" | "MEDIUM" | "LOW" | "CRITICAL") {
-            tt.chars().take(120).collect()
-        } else {
-            format!("{id} Guardrail")
-        };
-    let anc = extract_source_anchors_from_text(cl);
-    let mut cr: BTreeSet<String> = anc
-        .iter()
-        .filter_map(|a| a.strip_prefix("crates/").and_then(|r| r.split('/').next()))
-        .filter(|c| !c.is_empty())
-        .map(str::to_string)
-        .collect();
-    if cr.is_empty() && is_hf {
-        cr.insert("nautilus-rust-harness".into());
-    }
     let row = format!(
-        "| **`{id}`** | `{sc}` | Trích xuất tự động từ `TRACE_{slug}.md`: {cl} | Áp dụng bắt buộc từ `{wt}` trở đi (Auto-Synced by `NRH` Learning Loop). |"
+        "| **`{id}`** | `{scope}` | Trích xuất tự động từ `TRACE_{slug}.md`: {clean} | Áp dụng bắt buộc từ `{wt}` trở đi (Auto-Synced by `NRH` Learning Loop). |"
     );
-    let rc = extract_defect_class_key(cl, &body, &id)
-        .chars()
-        .take(48)
-        .collect();
-    Ok(Some(TraceRec {
-        id,
-        cat,
-        sev,
-        title,
-        body,
-        anc,
-        cr: cr.into_iter().collect(),
-        rc,
-        row,
-    }))
+    Ok(Some((id, row)))
 }
 
-fn build_upsert_trace_sql(pid: &str, wt: &str, slug: &str, ls: &[TraceRec]) -> String {
-    if ls.is_empty() {
-        return String::new();
-    }
-    let p = if matches!(pid, "harness-flow" | "nautilus-rust-v2" | "shared") {
-        pid
-    } else {
-        "shared"
-    };
-    let (ep, ew, et) = (
-        sql_escape(p),
-        sql_escape(wt),
-        sql_escape(&format!("TRACE_{slug}")),
-    );
-    let mut sql = String::from("BEGIN;\n");
-    for l in ls {
-        let dom = if l.id.starts_with("LC-") {
-            "QUANT_STRATEGY"
-        } else {
-            "ENGINEERING"
-        };
-        let (eid, ti) = (sql_escape(&l.id), sql_escape(&l.title));
-        let sm = sql_escape(&format!(
-            "Nguyên nhân (trích từ `TRACE_{slug}.md`): {}",
-            l.body
-        ));
-        let ru = sql_escape(&format!("Áp dụng bắt buộc từ `{wt}` trở đi: {}", l.body));
-        let (an, cr, rc) = (
-            sql_text_array(&l.anc),
-            sql_text_array(&l.cr),
-            sql_escape(&l.rc),
-        );
-        sql.push_str(&format!("INSERT INTO harness.lessons_learned (lesson_id,domain,project_id,category,severity,title,summary,rule_text,validity_state,lesson_tier,effectiveness_score,source_anchors) VALUES ('{eid}','{dom}','{ep}','{}','{}','{ti}','{sm}','{ru}','VALID','TIER_A_HARDENED',0.90,{an}) ON CONFLICT (lesson_id) DO UPDATE SET domain=EXCLUDED.domain,project_id=EXCLUDED.project_id,category=EXCLUDED.category,severity=EXCLUDED.severity,title=EXCLUDED.title,summary=EXCLUDED.summary,rule_text=EXCLUDED.rule_text,validity_state=CASE WHEN harness.lessons_learned.validity_state='VALID' THEN EXCLUDED.validity_state ELSE harness.lessons_learned.validity_state END,source_anchors=CASE WHEN COALESCE(array_length(EXCLUDED.source_anchors,1),0)>0 THEN EXCLUDED.source_anchors ELSE harness.lessons_learned.source_anchors END,updated_at=NOW();\nINSERT INTO harness.lesson_engineering_details (lesson_id,affected_crates,task_id,trace_id,root_cause_class,remedy_recipe) VALUES ('{eid}',{cr},'{ew}','{et}','{rc}','{ru}') ON CONFLICT (lesson_id) DO UPDATE SET affected_crates=EXCLUDED.affected_crates,task_id=EXCLUDED.task_id,trace_id=EXCLUDED.trace_id,root_cause_class=EXCLUDED.root_cause_class,remedy_recipe=EXCLUDED.remedy_recipe;\n", l.cat, l.sev));
-    }
-    sql.push_str("COMMIT;");
-    sql
-}
-
-fn merge_table_rows(
-    tgts: &[PathBuf],
+fn merge_rows(
+    targets: &[PathBuf],
     rel: &str,
-    pfx: &str,
+    prefix: &str,
     wrap: fn(&str) -> String,
     init: Vec<(String, String)>,
 ) -> Result<usize> {
     let mut seen: BTreeSet<String> = init.iter().map(|(k, _)| k.clone()).collect();
-    let (mut union, mut texts) = (init, Vec::new());
-    for r in tgts {
-        let p = r.join(rel);
-        if !p.exists() {
+    let (mut union, mut files) = (init, Vec::new());
+    for root in targets {
+        let path = root.join(rel);
+        if !path.exists() {
             continue;
         }
-        let txt = fs::read_to_string(&p)?;
-        for l in txt.lines().map(str::trim) {
-            if l.starts_with(pfx)
-                && let Some(rest) = l.strip_prefix("| **`")
-                && let Some(e) = rest.find("`**")
+        let text = fs::read_to_string(&path)?;
+        for line in text.lines().map(str::trim) {
+            if line.starts_with(prefix)
+                && let Some(rest) = line.strip_prefix("| **`")
+                && let Some(end) = rest.find("`**")
             {
-                let k = rest[..e].trim().to_string();
-                if !k.is_empty() && seen.insert(k.clone()) {
-                    union.push((k, l.to_string()));
+                let key = rest[..end].trim().to_string();
+                if !key.is_empty() && seen.insert(key.clone()) {
+                    union.push((key, line.to_string()));
                 }
             }
         }
-        texts.push((p, txt));
+        files.push((path, text));
     }
     let mut added = 0;
-    for (p, mut txt) in texts {
+    for (path, mut text) in files {
         let mut dirty = false;
-        for (k, row) in &union {
-            if !txt.contains(&wrap(k)) {
-                if !txt.ends_with('\n') {
-                    txt.push('\n');
+        for (key, row) in &union {
+            if !text.contains(&wrap(key)) {
+                if !text.ends_with('\n') {
+                    text.push('\n');
                 }
-                txt.push_str(row);
-                txt.push('\n');
+                text.push_str(row);
+                text.push('\n');
                 dirty = true;
                 added += 1;
             }
         }
         if dirty {
-            fs::write(&p, &txt)?;
+            fs::write(&path, &text)?;
         }
     }
     Ok(added)
 }
 
-/// Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, updates ledgers additively, and upserts PG `:5442` (`R2.1`).
+/// Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, updates ledgers/handover additively, and fails closed when trace is missing (`R1.1`, `R1.3`).
 pub fn sync_lessons_and_handover_from_trace(
     config: &HarnessRuntimeConfig,
     wt_id: &str,
@@ -1271,460 +893,157 @@ pub fn sync_lessons_and_handover_from_trace(
     defects: usize,
     c_h: f64,
 ) -> Result<usize> {
-    let (_, wt_up, slug) = normalize_wt_id_parts(wt_id);
+    let (_, wt, slug) = normalize_wt_id_parts(wt_id);
     let tr_rel = format!("docs/traces/TRACE_{slug}.md");
     let wt_tr = config.repo.repo_root.join(&tr_rel);
-    let tr_p = if wt_tr.exists() {
+    let tr_path = if wt_tr.exists() {
         wt_tr
     } else {
         config.repo.main_root.join(&tr_rel)
     };
-    if !tr_p.exists() {
-        return Ok(0);
+    if !tr_path.exists() {
+        anyhow::bail!(
+            "[TRACE_NOT_FOUND] Missing `{}` for `{wt}`.",
+            tr_path.display()
+        );
     }
-    let (mut sec, mut parsed, mut dirs, mut escs) = (0u8, Vec::new(), Vec::new(), Vec::new());
-    for t in fs::read_to_string(&tr_p)?.lines().map(str::trim) {
-        if t.starts_with("## [LESSON_CANDIDATES]") {
-            sec = 1;
-        } else if t.starts_with("## [HARNESS_ESCALATION]") {
-            sec = 2;
-        } else if t.starts_with("## [") {
-            sec = 0;
+    let (mut sec, mut lrows, mut dirs, mut escs) = (0u8, Vec::new(), Vec::new(), Vec::new());
+    for t in fs::read_to_string(&tr_path)?.lines().map(str::trim) {
+        if t.starts_with("## [") {
+            sec = if t.starts_with("## [LESSON_CANDIDATES]") {
+                1
+            } else if t.starts_with("## [HARNESS_ESCALATION]") {
+                2
+            } else {
+                0
+            };
         } else if sec == 2 && (t.starts_with("- ") || t.starts_with("* ")) {
-            let c = t[2..].trim();
-            if !c.is_empty() && !c.eq_ignore_ascii_case("NONE") {
-                escs.push(c.to_string());
+            let item = t[2..].trim();
+            if !item.is_empty() && !item.eq_ignore_ascii_case("NONE") {
+                escs.push(item.to_string());
             }
         } else if sec == 1 && (t.starts_with("- **") || t.starts_with("* **")) {
-            let c = t[2..].replace('|', "\\|");
-            if should_auto_escalate_harness_lesson(&c, config.repo.is_harness_flow) {
-                escs.push(c.clone());
+            let clean = t[2..].replace('|', "\\|");
+            if should_auto_escalate_harness_lesson(&clean, config.repo.is_harness_flow) {
+                escs.push(clean.clone());
             }
-            dirs.push(c.clone());
-            if let Some(p) = parse_trace_bullet(t, &c, &wt_up, &slug, config.repo.is_harness_flow)?
-            {
-                parsed.push(p);
+            dirs.push(clean.clone());
+            if let Some(pair) = parse_trace_lesson_row(t, &clean, &wt, &slug)? {
+                lrows.push(pair);
             }
         }
     }
-    let mr = resolve_main_root(&config.repo.repo_root);
-    let pn = mr.file_name().and_then(|n| n.to_str()).unwrap_or("project");
-    for e in &escs {
-        append_harness_escalation_ticket(&config.repo, &format!("{pn} / {wt_up}"), e)?;
+    let main_root = resolve_main_root(&config.repo.repo_root);
+    let proj_name = main_root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("project");
+    for esc in &escs {
+        append_harness_escalation_ticket(&config.repo, &format!("{proj_name} / {wt}"), esc)?;
     }
-    let tgts = collect_intra_project_targets(&config.repo.repo_root);
-    let lrel = format!(
+    let targets = collect_intra_project_targets(&config.repo.repo_root);
+    let ledger_rel = format!(
         "docs/traces/{}",
         canonical_ledger_filename(config.repo.is_harness_flow)
     );
-    let lrows = parsed
-        .iter()
-        .map(|l| (l.id.clone(), l.row.clone()))
-        .collect();
-    let app = merge_table_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows)?;
-    let joined = if dirs.is_empty() {
-        "Tuân thủ 4 Red Lines và `--pipeline`.".into()
+    let appended = merge_rows(&targets, &ledger_rel, "| **`", |k| format!("`{k}`"), lrows)?;
+    let directives = if dirs.is_empty() {
+        "Tuân thủ 4 Red Lines và `--pipeline`.".to_string()
     } else {
         dirs.join("<br>")
     };
-    let hrow = format!(
-        "| **`{wt_up}`** | `{defects}` defects (`TRACE_{slug}.md`). | `0` lạ (`{tier3}` Tier-3). | `C_h={c_h:.4}`. | {joined} |"
+    let handover_row = format!(
+        "| **`{wt}`** | `{defects}` defects (`TRACE_{slug}.md`). | `0` lạ (`{tier3}` Tier-3). | `C_h={c_h:.4}`. | {directives} |"
     );
-    let hrel = "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md";
-    let _ha = merge_table_rows(
-        &tgts,
-        hrel,
+    let _handover_added = merge_rows(
+        &targets,
+        "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md",
         "| **`WT-",
         |k| format!("| **`{k}`**"),
-        vec![(wt_up.clone(), hrow)],
+        vec![(wt.clone(), handover_row)],
     )?;
-    if wt_up == "WT-6" {
-        let bl = format!(
-            "# POST_RELEASE_MAINTENANCE_BACKLOG\n\n| **`WT-6`** | {joined} | `OWNER_FINAL_ACCEPTANCE` |\n"
+    if wt == "WT-6" {
+        let backlog = format!(
+            "# POST_RELEASE_MAINTENANCE_BACKLOG\n\n| **`WT-6`** | {directives} | `OWNER_FINAL_ACCEPTANCE` |\n"
         );
-        for r in &tgts {
-            let d = r.join("docs/plans");
-            fs::create_dir_all(&d)?;
-            fs::write(d.join("POST_RELEASE_MAINTENANCE_BACKLOG.md"), &bl)?;
+        for root in &targets {
+            let dir = root.join("docs/plans");
+            fs::create_dir_all(&dir)?;
+            fs::write(dir.join("POST_RELEASE_MAINTENANCE_BACKLOG.md"), &backlog)?;
         }
     }
-    let st = StateStore::new(config);
     if config.state_backend == StateBackend::Postgres {
-        let up = build_upsert_trace_sql(&config.repo.project_id, &wt_up, &slug, &parsed);
-        if !up.is_empty() {
-            let _u = st.pg.exec_sql(&up)?;
-        }
-        let fb = WorktreeHarnessCardState {
-            wt_id: wt_up.clone(),
+        let store = StateStore::new(config);
+        let fallback = WorktreeHarnessCardState {
+            wt_id: wt.clone(),
             project_id: config.repo.project_id.clone(),
             defects_logged: defects,
             trace_path: tr_rel,
             ..Default::default()
         };
-        let card = st
-            .load_cards()
-            .ok()
-            .and_then(|cs| cs.into_iter().find(|c| c.wt_id == wt_up))
-            .unwrap_or(fb);
-        let _h = st
-            .pg
-            .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &joined))?;
-        evaluate_and_save_learning_scorecards_with_store(&st)?;
-    } else {
-        evaluate_and_save_learning_scorecards(&config.repo)?;
+        let card = store
+            .load_cards()?
+            .into_iter()
+            .find(|c| c.wt_id == wt)
+            .unwrap_or(fallback);
+        let _synced = store.pg.exec_sql(&build_sync_session_handover_sql(
+            &card,
+            tier3,
+            c_h,
+            &directives,
+        ))?;
     }
-    Ok(app)
+    evaluate_and_save_learning_scorecards(&config.repo)?;
+    Ok(appended)
 }
 
-#[allow(clippy::wildcard_enum_match_arm)]
-fn collect_syn_symbols(items: &[syn::Item], out: &mut BTreeSet<String>) {
-    for it in items {
-        let id = match it {
-            syn::Item::Fn(i) => Some(&i.sig.ident),
-            syn::Item::Struct(i) => Some(&i.ident),
-            syn::Item::Enum(i) => Some(&i.ident),
-            syn::Item::Trait(i) => Some(&i.ident),
-            syn::Item::Const(i) => Some(&i.ident),
-            syn::Item::Type(i) => Some(&i.ident),
-            syn::Item::Mod(i) => {
-                if let Some((_, s)) = &i.content {
-                    collect_syn_symbols(s, out);
-                }
-                Some(&i.ident)
-            }
-            syn::Item::Impl(i) => {
-                for m in &i.items {
-                    let mi = match m {
-                        syn::ImplItem::Fn(f) => Some(&f.sig.ident),
-                        syn::ImplItem::Const(c) => Some(&c.ident),
-                        syn::ImplItem::Type(t) => Some(&t.ident),
-                        _ => None,
-                    };
-                    if let Some(x) = mi {
-                        out.insert(x.to_string());
-                    }
-                }
-                None
-            }
-            _ => None,
-        };
-        if let Some(i) = id {
-            out.insert(i.to_string());
-        }
-    }
-}
-
-fn walk_index(dir: &Path, root: &Path, idx: &mut AnchorIndex) {
-    const SK: [&str; 6] = [
-        ".git",
-        "target",
-        ".worktrees",
-        "node_modules",
-        "graphify-out",
-        ".codegraph",
-    ];
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for p in rd.flatten().map(|e| e.path()) {
-        let nm = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if p.is_dir() {
-            if !SK.contains(&nm) {
-                walk_index(&p, root, idx);
-            }
-            continue;
-        }
-        if !p.is_file() {
-            continue;
-        }
-        let rel = p
-            .strip_prefix(root)
-            .unwrap_or(&p)
-            .to_string_lossy()
-            .replace('\\', "/");
-        idx.rel_files.insert(rel.clone());
-        if !nm.is_empty() {
-            idx.file_basenames.insert(nm.into());
-        }
-        let is_rs =
-            rel.starts_with("crates/") && p.extension().and_then(|x| x.to_str()) == Some("rs");
-        if is_rs
-            && let Ok(src) = fs::read_to_string(&p)
-            && let Ok(ast) = syn::parse_file(&src)
-        {
-            collect_syn_symbols(&ast.items, &mut idx.ast_symbols);
-        }
-    }
-}
-
-impl AnchorIndex {
-    /// Builds 3-source anchor index over disk, Graphify, and `syn` AST (`R3.1`).
-    pub fn build(repo_root: &Path) -> Self {
-        let mut idx = Self {
-            repo_root: repo_root.to_path_buf(),
-            ..Self::default()
-        };
-        walk_index(repo_root, repo_root, &mut idx);
-        let gp = repo_root.join("graphify-out/graph.json");
-        if let Ok(raw) = fs::read_to_string(&gp)
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-            && let Some(nodes) = val.get("nodes").and_then(|n| n.as_array())
-        {
-            for n in nodes {
-                if let Some(l) = n.get("label").and_then(|v| v.as_str()).map(str::trim)
-                    && !l.is_empty()
-                {
-                    idx.graph_symbols.insert(l.into());
-                }
-                if let Some(s) = n.get("source_file").and_then(|v| v.as_str()) {
-                    let sf = s.trim().replace('\\', "/");
-                    if !sf.is_empty() && repo_root.join(&sf).is_file() {
-                        idx.rel_files.insert(sf);
-                    }
-                }
-            }
-        }
-        idx
-    }
-
-    /// Returns `true` iff `anchor` resolves on disk, in `syn` AST, or in Graphify (`R3.1`).
-    pub fn contains_anchor(&self, anchor: &str) -> bool {
-        let n = anchor.trim().replace('\\', "/");
-        if n.is_empty() {
-            return false;
-        }
-        if is_file_anchor(&n) {
-            return self.repo_root.join(&n).exists()
-                || self.rel_files.contains(&n)
-                || (!n.contains('/') && self.file_basenames.contains(&n));
-        }
-        let sym = n.trim_end_matches("()").rsplit("::").next().unwrap_or(&n);
-        self.ast_symbols.contains(sym) || self.graph_symbols.contains(sym)
-    }
-}
-
-/// Evaluates explicit `row.source_anchors` authoritatively (C3 P2 #2), else prose (`R3.1`).
-pub fn resolve_authoritative_anchors(row: &PruneCandidateLesson) -> Vec<String> {
-    let ex: Vec<String> = row
-        .source_anchors
-        .iter()
-        .map(|s| s.trim().replace('\\', "/"))
-        .filter(|s| !s.is_empty())
-        .collect();
-    if !ex.is_empty() {
-        ex
-    } else {
-        extract_source_anchors_from_text(&format!(
-            "{} {} {}",
-            row.title, row.summary, row.rule_text
-        ))
-    }
-}
-
-/// Evaluates whether ALL anchors of a lesson are missing from the codebase (`R3.1`).
-pub fn evaluate_stale_lesson(row: &PruneCandidateLesson, idx: &AnchorIndex) -> StaleLessonDecision {
-    let checked = resolve_authoritative_anchors(row);
-    let missing: Vec<String> = checked
-        .iter()
-        .filter(|a| !idx.contains_anchor(a))
-        .cloned()
-        .collect();
-    let is_stale = !checked.is_empty() && missing.len() == checked.len();
-    let deprecation_reason = is_stale.then(|| format!("STALE_ANCHOR:{}", missing.join(",")));
-    StaleLessonDecision {
-        lesson_id: row.lesson_id.clone(),
-        checked_anchors: checked,
-        missing_anchors: missing,
-        is_stale,
-        deprecation_reason,
-    }
-}
-
-/// Builds soft-deprecation SQL (`validity_state = 'DEPRECATED'`, zero `DELETE`) (`R3.1`).
-pub fn build_soft_deprecate_lesson_sql(lesson_id: &str, reason: &str, head_sha: &str) -> String {
-    let sha: String = head_sha.trim().chars().take(40).collect();
-    let (er, es, el) = (
-        sql_escape(reason.trim()),
-        sql_escape(&sha),
-        sql_escape(lesson_id.trim()),
-    );
-    format!(
-        "WITH updated AS (UPDATE harness.lessons_learned SET validity_state='DEPRECATED',deprecation_reason='{er}',deprecated_at=COALESCE(deprecated_at,NOW()),last_verified_sha='{es}',updated_at=NOW() WHERE lesson_id='{el}' AND validity_state='VALID' RETURNING lesson_id) SELECT COUNT(*) FROM updated;"
-    )
-}
-
-/// Verifies `VALID` lessons in PG `:5442` against disk/Graphify/`syn` AST and soft-deprecates stale rows (`R3.1`).
-pub fn prune_stale_lessons(store: &StateStore, pid: &str) -> Result<Vec<StaleLessonDecision>> {
-    if store.backend == StateBackend::FileOnly {
-        anyhow::bail!("[PRUNE_FILE_ONLY] requires PG :5442.");
-    }
-    let ep = sql_escape(pid);
-    let q = format!(
-        "SELECT lesson_id,title,summary,rule_text,COALESCE(source_anchors,ARRAY[]::text[]) AS source_anchors FROM harness.lessons_learned WHERE validity_state='VALID' AND (project_id='{ep}' OR project_id='shared') ORDER BY lesson_id"
-    );
-    let rows: Vec<PruneCandidateLesson> = pg_json_agg(store, &q, "PRUNE")?;
-    let idx = AnchorIndex::build(&store.repo.main_root);
-    let mut cmd = Command::new("git");
-    cmd.arg("-C")
-        .arg(&store.repo.main_root)
-        .args(["rev-parse", "HEAD"]);
-    let sha: String = cmd
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().chars().take(40).collect())
-        .filter(|s: &String| !s.is_empty())
-        .unwrap_or_else(|| "0".repeat(40));
-    let es = sql_escape(&sha);
-    let mut out = Vec::with_capacity(rows.len());
-    for row in &rows {
-        let dec = evaluate_stale_lesson(row, &idx);
-        if let Some(ref r) = dec.deprecation_reason {
-            let raw =
-                store
-                    .pg
-                    .exec_sql(&build_soft_deprecate_lesson_sql(&dec.lesson_id, r, &sha))?;
-            let _n = parse_and_verify_pg_update_count(&raw, 1, "PRUNE_STALE_ROW")?;
-        } else {
-            let el = sql_escape(&dec.lesson_id);
-            let _t = store.pg.exec_sql(&format!("UPDATE harness.lessons_learned SET last_verified_sha='{es}',updated_at=NOW() WHERE lesson_id='{el}' AND validity_state='VALID';"))?;
-        }
-        out.push(dec);
-    }
-    Ok(out)
-}
-
-/// Computes bounded Glicko-2 effectiveness update (`[0.0, 1.0]`, fail-closed on `NaN`/`Inf`) (`R3.2`).
-pub fn compute_bayesian_effectiveness_update(
-    mu: f64,
-    sigma: f64,
-    vol: f64,
-    clean: bool,
-) -> Result<(f64, f64, f64)> {
-    if !(mu.is_finite() && sigma.is_finite() && vol.is_finite() && sigma > 0.0 && vol > 0.0) {
-        anyhow::bail!("[L5_FAIL_CLOSED] Invalid Bayesian params.");
-    }
-    let phi = sigma / GLICKO_SCALE;
-    let exp = sig(GLICKO_G_OPP * (mu - 1500.0) / GLICKO_SCALE);
-    let inv_v = (GLICKO_G_OPP.powi(2) * exp * (1.0 - exp)).max(1e-6);
-    let np_sq = 1.0 / (1.0 / (phi.powi(2) + vol.powi(2)) + inv_v);
-    let score = if clean { 1.0 } else { 0.0 };
-    let nmu = (mu + GLICKO_SCALE * np_sq * GLICKO_G_OPP * (score - exp)).clamp(500.0, 2500.0);
-    let nsg = (np_sq.sqrt() * GLICKO_SCALE).clamp(30.0, 350.0);
-    let eff = sig((nmu - 1500.0) / 300.0).clamp(0.0, 1.0);
-    if !(nmu.is_finite() && nsg.is_finite() && eff.is_finite()) {
-        anyhow::bail!("[L5_FAIL_CLOSED]");
-    }
-    Ok((nmu, nsg, eff))
-}
-
-/// Builds fail-closed SQL updating Bayesian effectiveness on `harness.lessons_learned` (`R3.2`).
-pub fn build_update_lesson_effectiveness_sql(
-    lid: &str,
-    mu: f64,
-    sg: f64,
-    eff: f64,
-) -> Result<String> {
-    let id = lid.trim();
-    if id.is_empty()
-        || !mu.is_finite()
-        || !sg.is_finite()
-        || !eff.is_finite()
-        || !(0.0..=1.0).contains(&eff)
-    {
-        anyhow::bail!("[L5_FAIL_CLOSED] Invalid update `{id}`.");
-    }
-    let eid = sql_escape(id);
-    Ok(format!(
-        "UPDATE harness.lessons_learned SET bayesian_skill_mu={mu:.6},bayesian_uncertainty_sigma={sg:.6},effectiveness_score={eff:.6},last_scored_at=NOW(),updated_at=NOW() WHERE lesson_id='{eid}' AND validity_state='VALID';"
-    ))
-}
-
-fn apply_bayesian_feedback(store: &StateStore, cp: &Path, clean: bool) -> Result<usize> {
-    if store.backend == StateBackend::FileOnly {
-        return Ok(0);
-    }
-    let Ok(raw) = fs::read_to_string(cp) else {
-        return Ok(0);
-    };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Ok(0);
-    };
-    let jit = val
-        .get("jit_lessons")
-        .cloned()
-        .unwrap_or(serde_json::Value::Null);
-    let ids: Vec<String> = serde_json::from_value::<Vec<JitLessonEntry>>(jit)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|i| i.lesson_id)
-        .collect();
-    if ids.is_empty() {
-        return Ok(0);
-    }
-    let q = format!(
-        "SELECT lesson_id,bayesian_skill_mu,bayesian_uncertainty_sigma,volatility_decay FROM harness.lessons_learned WHERE lesson_id=ANY({}) AND validity_state='VALID'",
-        sql_text_array(&ids)
-    );
-    let rows: Vec<BayesRow> = pg_json_agg(store, &q, "BAYESIAN")?;
-    for r in &rows {
-        let (m, s, e) = compute_bayesian_effectiveness_update(
-            r.bayesian_skill_mu,
-            r.bayesian_uncertainty_sigma,
-            r.volatility_decay,
-            clean,
-        )?;
-        let _u = store.pg.exec_sql(&build_update_lesson_effectiveness_sql(
-            &r.lesson_id,
-            m,
-            s,
-            e,
-        )?)?;
-    }
-    Ok(rows.len())
-}
-
-fn analyze_graduation_with_roots(
-    scan: &Path,
-    out: &Path,
-    pid: &str,
+/// Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).
+pub fn analyze_rule_graduation_candidates(
+    repo: &RepoContext,
 ) -> Result<Vec<RuleGraduationCandidate>> {
-    let mut ex = BTreeSet::new();
-    if let Ok(Some((_, m))) = crate::universal_gates::load_repo_invariant_manifest(out) {
-        m.forbidden_patterns.iter().for_each(|r| {
-            ex.insert(r.rule_id.to_ascii_uppercase());
-        });
-        m.required_call_edges.iter().for_each(|r| {
-            ex.insert(r.rule_id.to_ascii_uppercase());
-        });
+    let mut existing = BTreeSet::new();
+    if let Some((_, manifest)) =
+        crate::universal_gates::load_repo_invariant_manifest(&repo.repo_root)?
+    {
+        for rule in &manifest.forbidden_patterns {
+            existing.insert(rule.rule_id.to_ascii_uppercase());
+        }
+        for rule in &manifest.required_call_edges {
+            existing.insert(rule.rule_id.to_ascii_uppercase());
+        }
     }
-    type Grp = (BTreeSet<String>, usize, String, String, BTreeSet<String>);
-    let mut grp: BTreeMap<String, Grp> = BTreeMap::new();
-    for d in &load_defect_registry(scan) {
-        let k = extract_defect_class_key(&d.symptom, &d.root_cause, &d.failure_signature_hash);
-        let e = grp.entry(k).or_insert_with(|| {
+    type Group = (BTreeSet<String>, usize, String, String, BTreeSet<String>);
+    let mut groups: BTreeMap<String, Group> = BTreeMap::new();
+    for defect in &try_load_defect_registry(&repo.repo_root)? {
+        let key = extract_defect_class_key(
+            &defect.symptom,
+            &defect.root_cause,
+            &defect.failure_signature_hash,
+        );
+        let entry = groups.entry(key).or_insert_with(|| {
             (
                 BTreeSet::new(),
                 0,
-                d.symptom.clone(),
-                d.lesson_candidate.clone(),
+                defect.symptom.clone(),
+                defect.lesson_candidate.clone(),
                 BTreeSet::new(),
             )
         });
-        e.0.insert(d.wt_id.clone());
-        e.1 += d.attempt_count.max(1);
-        let blob = format!("{} {}", d.symptom, d.lesson_candidate);
+        entry.0.insert(defect.wt_id.clone());
+        entry.1 += defect.attempt_count.max(1);
+        let blob = format!("{} {}", defect.symptom, defect.lesson_candidate);
         for tok in blob.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_') {
-            if tok.len() >= 4 && LP.iter().any(|p| tok.starts_with(p)) {
-                e.4.insert(tok.into());
+            if tok.len() >= 4 && LESSON_PREFIXES.iter().any(|p| tok.starts_with(p)) {
+                entry.4.insert(tok.into());
             }
         }
     }
-    let mut cands = Vec::new();
-    for (ck, (wts, cnt, sym, rem, linked)) in grp {
+    let mut candidates = Vec::new();
+    for (defect_class, (wts, count, sym, rem, linked)) in groups {
         if wts.len() < 2 {
             continue;
         }
-        let rs: String = ck
+        let slug: String = defect_class
             .chars()
             .map(|c| {
                 if c.is_ascii_alphanumeric() {
@@ -1734,83 +1053,52 @@ fn analyze_graduation_with_roots(
                 }
             })
             .collect();
-        let rid = format!(
+        let proposed_rule_id = format!(
             "GRAD-{}",
-            rs.trim_matches('-').chars().take(36).collect::<String>()
+            slug.trim_matches('-').chars().take(36).collect::<String>()
         );
-        if ex.contains(&rid) {
+        if existing.contains(&proposed_rule_id) {
             continue;
         }
-        let lo = sym.to_ascii_lowercase();
-        let gate = if ["unwrap", "fallback", "hardcod", "python"]
+        let lower = sym.to_ascii_lowercase();
+        let recommended_gate_type = if ["unwrap", "fallback", "hardcod", "python"]
             .iter()
-            .any(|k| lo.contains(k))
+            .any(|k| lower.contains(k))
         {
             "harness_invariants.json::forbidden_patterns"
-        } else if lo.contains("unwired") || lo.contains("call") {
+        } else if lower.contains("unwired") || lower.contains("call") {
             "harness_invariants.json::required_call_edges"
         } else {
             "semantic_gates_or_structural_test"
         };
-        cands.push(RuleGraduationCandidate {
-            proposed_rule_id: rid,
-            defect_class: ck,
+        candidates.push(RuleGraduationCandidate {
+            proposed_rule_id,
+            defect_class,
             distinct_wt_ids: wts.into_iter().collect(),
-            occurrence_count: cnt,
+            occurrence_count: count,
             sample_symptom: sym,
             sample_remedy: rem,
-            recommended_gate_type: gate.into(),
+            recommended_gate_type: recommended_gate_type.into(),
             linked_lesson_ids: linked.into_iter().collect(),
         });
     }
-    let dir = out.join("docs/reports");
+    let dir = repo.repo_root.join("docs/reports");
     fs::create_dir_all(&dir)?;
-    let pay = serde_json::json!({"schema_version":"1.0.0","project_id":pid,"candidate_count":cands.len(),"candidates":cands});
-    let jb = serde_json::to_string_pretty(&pay)?;
-    write_file_atomic(&dir.join("rule_graduation_candidates.json"), jb.as_bytes())?;
-    Ok(cands)
-}
-
-/// Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1`, `R3.2`).
-pub fn analyze_rule_graduation_candidates(
-    repo: &RepoContext,
-) -> Result<Vec<RuleGraduationCandidate>> {
-    analyze_graduation_with_roots(&repo.repo_root, &repo.repo_root, &repo.project_id)
-}
-
-/// Auto-wired post-audit closed-loop hook invoked by `--close-prepare` & `--complete-seal` (`R3.2`).
-#[allow(clippy::too_many_arguments)]
-pub fn run_post_audit_learning_loop(
-    config: &HarnessRuntimeConfig,
-    store: &StateStore,
-    wt_id: &str,
-    wt_dir: &Path,
-    tier3: usize,
-    defects: usize,
-    c_h: f64,
-    clean: bool,
-) -> Result<PostAuditLearningSummary> {
-    let app = sync_lessons_and_handover_from_trace(config, wt_id, tier3, defects, c_h)?;
-    let cp = wt_dir.join("task_contract.json");
-    let eff = apply_bayesian_feedback(store, &cp, clean && defects == 0).unwrap_or_else(|e| {
-        eprintln!("⚠️ [BAYESIAN_WARN] {e}");
-        0
+    let payload = serde_json::json!({
+        "schema_version": "1.0.0",
+        "project_id": repo.project_id,
+        "candidate_count": candidates.len(),
+        "candidates": candidates,
     });
-    let mr = &config.repo.main_root;
-    let grad = analyze_graduation_with_roots(mr, mr, &config.repo.project_id)
-        .map(|c| c.len())
-        .unwrap_or_else(|e| {
-            eprintln!("⚠️ [GRAD_WARN] {e}");
-            0
-        });
-    Ok(PostAuditLearningSummary {
-        appended_lessons: app,
-        effectiveness_updates: eff,
-        graduation_candidates: grad,
-    })
+    write_file_atomic(
+        &dir.join("rule_graduation_candidates.json"),
+        serde_json::to_string_pretty(&payload)?.as_bytes(),
+    )?;
+    Ok(candidates)
 }
 
-fn extract_defect_class_key(sym: &str, rc: &str, sig: &str) -> String {
+/// Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).
+pub fn extract_defect_class_key(sym: &str, rc: &str, sig: &str) -> String {
     if let Some(s) = sym.find('[')
         && let Some(e) = sym[s + 1..].find(']')
     {
@@ -1822,110 +1110,47 @@ fn extract_defect_class_key(sym: &str, rc: &str, sig: &str) -> String {
             return tag.replace([' ', ':'], "_");
         }
     }
-    let cl: String = rc
+    let cleaned: String = rc
         .trim()
         .to_ascii_lowercase()
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == ' ')
         .collect();
-    let norm = cl.split_whitespace().take(5).collect::<Vec<_>>().join("_");
+    let norm = cleaned
+        .split_whitespace()
+        .take(5)
+        .collect::<Vec<_>>()
+        .join("_");
     if norm.len() >= 8 { norm } else { sig.into() }
-}
-
-/// Validates [`TradeRecommendationWire`] against `public.hsm8_recommendations` bounds (`R4`).
-pub fn validate_trade_recommendation_wire(rec: &TradeRecommendationWire) -> Result<()> {
-    const SEVS: [&str; 5] = ["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"];
-    const STATS: [&str; 7] = [
-        "PENDING_REVIEW",
-        "QUEUED",
-        "IN_TESTING",
-        "APPLIED",
-        "REJECTED",
-        "SUPERSEDED",
-        "DEPRECATED",
-    ];
-    let chk = |f: &str, v: &str, max: usize| -> Result<()> {
-        let t = v.trim();
-        let n = t.chars().count();
-        if n == 0 || n > max || t.chars().any(char::is_control) {
-            anyhow::bail!("[TRADE_REC_INVALID] `{f}`");
-        }
-        Ok(())
-    };
-    for (f, v, m) in [
-        ("recommendation_id", &rec.recommendation_id, 64),
-        ("strategy_id", &rec.strategy_id, 16),
-        ("symbol", &rec.symbol, 32),
-        ("category", &rec.category, 32),
-        ("title", &rec.title, 128),
-    ] {
-        chk(f, v, m)?;
-    }
-    if rec.recommendation.trim().is_empty()
-        || !SEVS.contains(&rec.severity.trim())
-        || !STATS.contains(&rec.status.trim())
-    {
-        anyhow::bail!("[TRADE_REC_INVALID] body/severity/status");
-    }
-    if let Some(s) = rec.regret_score
-        && (!s.is_finite() || !(0.0..=1.0).contains(&s))
-    {
-        anyhow::bail!("[TRADE_REC_INVALID] regret_score");
-    }
-    if let Some(ref i) = rec.intent_id {
-        chk("intent_id", i, 64)?;
-    }
-    if let Some(ref v) = rec.strategy_version {
-        chk("strategy_version", v, 32)?;
-    }
-    Ok(())
-}
-
-/// Parses and validates a JSON object or non-empty JSON array of [`TradeRecommendationWire`] (`R4`).
-pub fn validate_trade_rec_json_str(raw: &str) -> Result<Vec<TradeRecommendationWire>> {
-    let t = raw.trim();
-    if t.is_empty() {
-        anyhow::bail!("[TRADE_REC_INVALID] empty");
-    }
-    let recs: Vec<TradeRecommendationWire> = if t.starts_with('[') {
-        let l: Vec<TradeRecommendationWire> =
-            serde_json::from_str(t).map_err(|e| anyhow::anyhow!("[TRADE_REC_INVALID] {e}"))?;
-        if l.is_empty() {
-            anyhow::bail!("[TRADE_REC_INVALID] empty array");
-        }
-        l
-    } else {
-        vec![serde_json::from_str(t).map_err(|e| anyhow::anyhow!("[TRADE_REC_INVALID] {e}"))?]
-    };
-    for r in &recs {
-        validate_trade_recommendation_wire(r)?;
-    }
-    Ok(recs)
 }
 
 /// Prints ledger highlights, handover brief, escalations, and scorecards for `--prepare-wt` (`R1.2`).
 pub fn print_prepare_wt_learning_context(repo: &RepoContext, wt_id: &str) {
-    let lf = canonical_ledger_filename(repo.is_harness_flow);
-    if let Ok(raw) = fs::read_to_string(repo.main_root.join("docs/traces").join(lf)) {
+    let ledger = canonical_ledger_filename(repo.is_harness_flow);
+    if let Ok(raw) = fs::read_to_string(repo.main_root.join("docs/traces").join(ledger)) {
         let tag = format!("[{wt_id}]");
-        raw.lines()
+        for row in raw
+            .lines()
             .filter(|l| l.contains("[ALL]") || l.contains(&tag))
             .take(12)
-            .for_each(|r| println!("   {r}"));
+        {
+            println!("   {row}");
+        }
     }
-    let bp = repo
+    let brief = repo
         .main_root
         .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md");
-    if let Ok(br) = fs::read_to_string(&bp) {
-        br.lines()
-            .filter(|l| l.starts_with("| **"))
-            .take(8)
-            .for_each(|r| println!("   {r}"));
+    if let Ok(text) = fs::read_to_string(&brief) {
+        for row in text.lines().filter(|l| l.starts_with("| **")).take(8) {
+            println!("   {row}");
+        }
     }
     let (cnt, rows) = count_open_harness_escalations(repo);
     if cnt > 0 {
         println!("🚨 [OPEN_HARNESS_ESCALATION_DETECTED]: {cnt}");
-        rows.iter().for_each(|r| println!("   {r}"));
+        for row in rows {
+            println!("   {row}");
+        }
     }
     match evaluate_and_save_learning_scorecards(repo) {
         Ok((h, p)) => println!("📈 [DUAL LEARNING LOOP SCORECARDS] Harness: {h:.2} | Proj: {p:.2}"),
@@ -1933,7 +1158,7 @@ pub fn print_prepare_wt_learning_context(repo: &RepoContext, wt_id: &str) {
     }
 }
 
-/// Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`).
+/// Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`, `R1.3`).
 pub fn handle_log_defect(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -1941,30 +1166,29 @@ pub fn handle_log_defect(
     args: &[String],
 ) -> Result<()> {
     let arg = |k: &str, d: &str| get_arg_value(args, k).unwrap_or_else(|| d.into());
-    let (sym, rc, fix, lc) = (
-        arg("--symptom", "Unspecified symptom"),
-        arg("--cause", "Unspecified cause"),
-        arg("--fix", "Pending fix"),
-        arg("--lesson", "Document in TRACE_WT*.md"),
+    let (sym, rc) = (
+        arg("--symptom", "Unspecified"),
+        arg("--cause", "Unspecified"),
     );
+    let (fix, lc) = (arg("--fix", "Pending"), arg("--lesson", "TRACE_WT*.md"));
     let sig = compute_fnv1a64_hex(format!("{wt_id}|{sym}|{rc}").as_bytes());
     let root = store
         .load_cards()
         .ok()
-        .and_then(|cs| cs.into_iter().find(|c| c.wt_id == wt_id))
+        .and_then(|v| v.into_iter().find(|c| c.wt_id == wt_id))
         .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
         .unwrap_or_else(|| config.repo.repo_root.clone());
     let mut entries = try_load_defect_registry(&root)?;
-    let upd = if let Some(ex) = entries
+    let updated = if let Some(existing) = entries
         .iter_mut()
         .find(|e| e.wt_id == wt_id && e.failure_signature_hash == sig)
     {
-        ex.attempt_count += 1;
-        ex.fix_applied = fix;
-        ex.lesson_candidate = lc;
-        ex.clone()
+        existing.attempt_count += 1;
+        existing.fix_applied = fix;
+        existing.lesson_candidate = lc;
+        existing.clone()
     } else {
-        let e = DefectRegistryEntry {
+        let entry = DefectRegistryEntry {
             wt_id: wt_id.into(),
             failure_signature_hash: sig.clone(),
             attempt_count: 1,
@@ -1975,32 +1199,30 @@ pub fn handle_log_defect(
             detected_stage: None,
             root_cause_bucket: None,
         };
-        entries.push(e.clone());
-        e
+        entries.push(entry.clone());
+        entry
     };
     save_defect_registry(&root, &entries)?;
-    let dsql = build_sync_defect_registry_sql(&config.repo.project_id, &upd);
-    if config.state_backend == StateBackend::Postgres
-        && let Err(e) = store.pg.exec_sql(&dsql)
-    {
-        eprintln!("⚠️ [DEFECT_PG_SYNC_WARN] {e}");
+    if config.state_backend == StateBackend::Postgres {
+        let q = build_sync_defect_registry_sql(&config.repo.project_id, &updated);
+        let _synced = store.pg.exec_sql(&q)?;
     }
     println!(
         "📝 [DEFECT_LOGGED] `{wt_id}` sig=`{sig}` attempts={}",
-        upd.attempt_count
+        updated.attempt_count
     );
     Ok(())
 }
 
-/// Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.3`).
+/// Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).
 pub fn try_handle_learning_cli_command(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
     args: &[String],
 ) -> Result<bool> {
-    let has = |f: &str| args.iter().any(|a| a == f);
+    let has = |flag: &str| args.iter().any(|a| a == flag);
     if has("--score-learning") {
-        let (h, p) = evaluate_and_save_learning_scorecards_with_store(store)?;
+        let (h, p) = evaluate_and_save_learning_scorecards(&config.repo)?;
         println!("📈 [SCORECARDS] {h:.2} | {p:.2}");
     } else if has("export-ledger") || has("--export-ledger") {
         let p = export_ledger_to_markdown(store, &config.repo.project_id)?;
@@ -2012,7 +1234,7 @@ pub fn try_handle_learning_cli_command(
         println!("🎓 [GRAD] {n}");
     } else if let Some(lid) = get_arg_value(args, "--mark-lesson-graduated") {
         let rid = get_arg_value(args, "--rule-id")
-            .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID]"))?;
+            .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID] Missing --rule-id"))?;
         mark_lesson_graduated(store, &lid, &rid)?;
     } else if has("--sync-lessons") {
         let wt = get_arg_value(args, "--sync-lessons")
@@ -2020,20 +1242,6 @@ pub fn try_handle_learning_cli_command(
             .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_WT_REQUIRED]"))?;
         let n = sync_lessons_and_handover_from_trace(config, &wt, 0, 0, 0.0)?;
         println!("🔄 [SYNC_LESSONS] `{wt}` (+{n}).");
-    } else if has("--prune-stale-lessons") {
-        let ds = prune_stale_lessons(store, &config.repo.project_id)?;
-        println!(
-            "🧹 [PRUNE] eval={} dep={}",
-            ds.len(),
-            ds.iter().filter(|d| d.is_stale).count()
-        );
-    } else if has("--validate-trade-rec") {
-        let fp = get_arg_value(args, "--file")
-            .or_else(|| get_arg_value(args, "--validate-trade-rec"))
-            .ok_or_else(|| anyhow::anyhow!("[TRADE_REC_INVALID]"))?;
-        let raw = fs::read_to_string(&fp).with_context(|| format!("[TRADE_REC_INVALID] `{fp}`"))?;
-        let n = validate_trade_rec_json_str(&raw)?.len();
-        println!("✅ [TRADE_REC_VALID] {n}");
     } else {
         return Ok(false);
     }
@@ -2392,177 +1600,76 @@ mod tests {
     }
 
     #[test]
-    fn test_wt60a_rubric_trace_pg_pruning_bayesian_and_trade_rec() -> Result<()> {
-        let sc = score_single_lesson_row;
-        let cp = compute_scoped_defect_penalty;
-        let tr = validate_trade_rec_json_str;
-        for b in [
-            "| **`HL-90`** | `H` | `HIGH` | Ok | Nguyên nhân: `unclosed | Luôn đóng `a.rs` |",
-            "| **`HL-91`** | `H` | `HIGH` | Ok | Luôn kiểm tra `main.rs` nhé | Luôn kiểm tra `main.rs` nhé |",
-            "| **`HL-92`** | `H` | `HIGH` | Ok | Nguyên nhân: cắt ngang... | Luôn giữ đủ trong `main.rs` |",
-            "| **`HL-93`** | `H` | `HIGH` | Ok | Nguyên nhân: thiếu (ngoặc | Luôn đóng trong `main.rs` |",
-        ] {
-            let s = sc(b, 0).context("b")?;
-            assert!(s.total_score <= 40 && s.grade_tier == "NEEDS_REPAIR");
-        }
-        let ok = "| **`LC-001`** | `QUANT` | `HIGH` | Ok | Nguyên nhân: lỗi trượt giá `order_router.rs` khi thị trường biến động mạnh | Luôn kiểm tra giới hạn trượt giá trong `order_router.rs` |";
-        let so = sc(ok, 0).context("ok")?;
-        let sm = sc(
-            "| **`L-10`** | `ALL` | Generic cause text >= 20 | Generic guard text >= 20 |",
-            10,
-        )
-        .context("m")?;
-        let sl = sc(
-            "| **`L-11`** | `ALL` | Short cause OK! | Short guard OK! |",
-            25,
-        )
-        .context("l")?;
+    fn test_wt60a_single_owner_consolidation_and_fast_cli() -> Result<()> {
+        let good = "| **`LC-001`** | `QUANT` | `HIGH` | Clean | Nguyên nhân: lỗi trượt giá `order_router.rs` khi thị trường biến động mạnh | Luôn kiểm tra giới hạn trượt giá trong `order_router.rs` |";
+        let med = "| **`L-10`** | `ALL` | Generic cause text >= 20 | Generic guard text >= 20 |";
+        let low = "| **`L-11`** | `ALL` | Short cause | Short guard |";
+        let bad_t = "| **`HL-90`** | `H` | `HIGH` | `HIGH` | `HIGH` | Luôn dùng `a.rs` |";
+        assert!(score_single_lesson_row("| bad | row |", 0).is_none());
+        assert!(score_single_lesson_row("| **`OTHER-1`** | `ALL` | c | g |", 0).is_none());
+        let sg = score_single_lesson_row(good, 0).context("good")?;
+        let sm = score_single_lesson_row(med, 10).context("med")?;
+        let sl = score_single_lesson_row(low, 25).context("low")?;
+        let sb = score_single_lesson_row(bad_t, 0).context("bad_t")?;
+        assert_eq!(sg.lesson_id, "LC-001");
+        assert_eq!(sg.total_score, 100);
+        assert_eq!(sg.grade_tier, "TIER_A_HARDENED");
+        assert_eq!(sm.root_cause_score, 20);
+        assert_eq!(sm.actionable_guard_score, 20);
+        assert_eq!(sm.artifact_binding_score, 15);
+        assert_eq!(sm.recurrence_prevention_score, 15);
+        assert_eq!(sm.grade_tier, "TIER_B_VERIFIED");
+        assert_eq!(sl.root_cause_score, 12);
+        assert_eq!(sl.actionable_guard_score, 12);
+        assert_eq!(sl.recurrence_prevention_score, 0);
+        assert_eq!(sl.grade_tier, "TIER_C_ADVISORY");
+        assert_eq!(sb.root_cause_score, 0);
+
+        assert!(should_auto_escalate_harness_lesson("[HARNESS_OS] x", false));
+        assert!(!should_auto_escalate_harness_lesson("[HARNESS_OS] x", true));
+        assert!(!should_auto_escalate_harness_lesson("[ALL] x", false));
+
         assert_eq!(
-            (
-                so.total_score,
-                sm.root_cause_score,
-                sm.actionable_guard_score
-            ),
-            (100, 20, 20)
+            extract_defect_class_key("[FAIL_OPEN:SQL] bad", "cause", "sig"),
+            "FAIL_OPEN_SQL"
         );
         assert_eq!(
-            (
-                sm.grade_tier.as_str(),
-                sl.root_cause_score,
-                sl.grade_tier.as_str()
-            ),
-            ("TIER_B_VERIFIED", 12, "TIER_C_ADVISORY")
+            extract_defect_class_key("no tag", "Missing panic guard on parse", "sig"),
+            "missing_panic_guard_on_parse"
         );
-        let d0 = DefectRegistryEntry {
-            wt_id: "WT-60".into(),
-            failure_signature_hash: "s1".into(),
-            attempt_count: 3,
-            symptom: "[FAIL_OPEN] HL-099 `order_router.rs`".into(),
-            root_cause: "missing check".into(),
-            fix_applied: "ok".into(),
-            lesson_candidate: "Guard `HL-099`".into(),
-            detected_stage: None,
-            root_cause_bucket: None,
-        };
-        let ds = vec![d0.clone()];
-        assert_eq!(cp("HL-099", "[ALL]", "", &ds, 0.0), 20);
-        assert_eq!(cp("HL-8", "[WT-60]", "", &ds, 0.0), 20);
-        assert_eq!(
-            (
-                cp("HL-7", "[WT-1]", "x", &ds, 10.0),
-                cp("HL-7", "[WT-1]", "x", &ds, f64::NAN)
-            ),
-            (2, 0)
-        );
-        let ancs = extract_source_anchors_from_text(
-            "Fix `crates/a/src/m.rs` & `run_preflight_wt()` not `HL-001`",
-        );
-        assert_eq!(ancs, vec!["crates/a/src/m.rs", "run_preflight_wt"]);
-        let b = "**`LC-010`** [CRITICAL]: Guard `crates/m/src/r.rs` via `check_slippage`.";
-        let pl =
-            parse_trace_bullet(&format!("- {b}"), b, "WT-60A", "WT60A", false)?.context("lc")?;
-        let up = build_upsert_trace_sql("nautilus-rust-v2", "WT-60A", "WT60A", &[pl]);
-        assert!(
-            up.starts_with("BEGIN;")
-                && up.ends_with("COMMIT;")
-                && up.contains("lesson_engineering_details")
-        );
-        assert!(build_upsert_trace_sql("harness-flow", "WT-60A", "WT60A", &[]).is_empty());
+        assert_eq!(extract_defect_class_key("no", "tiny", "sig99"), "sig99");
 
         let ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
-        let tmp = std::env::temp_dir().join(format!("wt60a_{}_{ns}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("wt60a_r1_{}_{ns}", std::process::id()));
         let hf = mk_repo(&tmp, true);
-        for d in [
-            "crates/demo/src",
-            "graphify-out",
-            "docs/traces",
-            "docs/reports",
-        ] {
-            fs::create_dir_all(hf.repo_root.join(d))?;
+        let nr = mk_repo(&tmp, false);
+        for r in [&hf, &nr] {
+            fs::create_dir_all(r.repo_root.join("docs/traces"))?;
+            fs::create_dir_all(r.repo_root.join("docs/reports"))?;
         }
-        let rs = "pub fn live_fn() {}\npub struct LiveS;\npub enum LiveE { A }\npub trait LiveT {}\npub const LC: u8 = 1;\npub type LT = u8;\nimpl LiveS { pub fn lm(&self) {} }\n";
-        fs::write(hf.repo_root.join("crates/demo/src/live.rs"), rs)?;
-        let gj = r#"{"nodes":[{"label":"GraphSym","source_file":"crates/demo/src/live.rs"}]}"#;
-        fs::write(hf.repo_root.join("graphify-out/graph.json"), gj)?;
-        let idx = AnchorIndex::build(&hf.repo_root);
-        for a in [
-            "crates/demo/src/live.rs",
-            "live.rs",
-            "live_fn",
-            "LiveS",
-            "LiveE",
-            "LiveT",
-            "LC",
-            "LT",
-            "lm",
-            "GraphSym",
-        ] {
-            assert!(idx.contains_anchor(a));
-        }
-        assert!(!idx.contains_anchor("") && !idx.contains_anchor("arch_doc_sync.rs"));
-        let mc = |id: &str, r: &str, a: &[&str]| PruneCandidateLesson {
-            lesson_id: id.into(),
-            title: "T".into(),
-            summary: "S".into(),
-            rule_text: r.into(),
-            source_anchors: a.iter().map(|x| (*x).into()).collect(),
-        };
-        let cases: &[(&str, &str, &[&str], bool)] = &[
-            (
-                "HL-001",
-                "Use `crates/demo/src/live.rs`",
-                &["arch_doc_sync.rs"],
-                true,
-            ),
-            (
-                "HL-004",
-                "Fix",
-                &["execute_pipeline_ssot", "save_worktree_states"],
-                true,
-            ),
-            (
-                "HL-008",
-                "Split",
-                &[
-                    "worktree_active_state.json",
-                    "worktree_archive_ledger.jsonl",
-                ],
-                true,
-            ),
-            (
-                "HL-010",
-                "Keep",
-                &["crates/demo/src/live.rs", "gone"],
-                false,
-            ),
-            (
-                "HL-011",
-                "Calls `live_fn` in `crates/demo/src/live.rs`",
-                &[],
-                false,
-            ),
-            ("HL-012", "No anchors", &[], false),
-        ];
-        for (id, r, a, exp) in cases {
-            assert_eq!(evaluate_stale_lesson(&mc(id, r, a), &idx).is_stale, *exp);
-        }
-        let dsql = build_soft_deprecate_lesson_sql(
-            "HL-001",
-            "STALE_ANCHOR:arch_doc_sync.rs",
-            &"a".repeat(40),
-        );
-        assert!(
-            dsql.contains("DEPRECATED")
-                && dsql.contains("STALE_ANCHOR:")
-                && !dsql.contains("DELETE")
-        );
         fs::write(
             hf.repo_root
                 .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-            format!("# L\n{ok}\n"),
+            format!("# H\n{good}\n"),
         )?;
+        fs::write(
+            nr.repo_root
+                .join("docs/traces/ENGINEERING_LESSONS_LEDGER.md"),
+            format!("# E\n{med}\n"),
+        )?;
+        fs::write(
+            hf.repo_root
+                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+            "# B\n| **`WT-60`** | ok |\n",
+        )?;
+        fs::write(
+            nr.repo_root
+                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+            "# B\n",
+        )?;
+
         print_prepare_wt_learning_context(&hf, "WT-60A");
         assert!(
             hf.repo_root
@@ -2574,131 +1681,161 @@ mod tests {
                 .join("docs/reports/learning_loop_scorecard.json")
                 .exists()
         );
-
-        let (mu_u, sg_u, ef_u) = compute_bayesian_effectiveness_update(1500.0, 350.0, 0.06, true)?;
-        let (mu_d, _, ef_d) = compute_bayesian_effectiveness_update(1500.0, 350.0, 0.06, false)?;
+        let (h_avg, p_avg) = evaluate_and_save_learning_scorecards(&nr)?;
+        assert!((h_avg - 100.0).abs() < 1e-6);
+        assert!((p_avg - 80.0).abs() < 1e-6);
         assert!(
-            mu_u > 1500.0
-                && mu_d < 1500.0
-                && sg_u < 350.0
-                && (0.0..=1.0).contains(&ef_u)
-                && ef_u > ef_d
+            nr.repo_root
+                .join("docs/reports/learning_loop_scorecard.json")
+                .is_file()
         );
-        for (m, s, v) in [
-            (f64::NAN, 100.0, 0.06),
-            (1500.0, f64::INFINITY, 0.06),
-            (1500.0, 0.0, 0.06),
-            (1500.0, 100.0, 0.0),
-        ] {
-            assert!(compute_bayesian_effectiveness_update(m, s, v, true).is_err());
-        }
-        assert!(
-            build_update_lesson_effectiveness_sql("HL-010", mu_u, sg_u, ef_u)?
-                .contains("effectiveness_score")
-        );
-        assert!(build_update_lesson_effectiveness_sql("HL-010", 1500.0, 100.0, 1.5).is_err());
-        assert!(build_update_lesson_effectiveness_sql("", 1500.0, 100.0, 0.5).is_err());
 
-        let wt_sub = tmp.join("wt_iso");
-        fs::create_dir_all(&wt_sub)?;
-        let d2 = vec![
-            d0.clone(),
-            DefectRegistryEntry {
-                wt_id: "WT-61".into(),
-                ..d0
-            },
-        ];
-        fs::write(
-            hf.main_root
-                .join("docs/reports/defect_and_bug_registry.json"),
-            serde_json::to_string(&d2)?,
-        )?;
         let mut pg = PgConnectionConfig::from_env();
         pg.docker_container = "no_pg_60a".into();
-        let cfg = HarnessRuntimeConfig {
-            repo: hf.clone(),
-            pg,
+        let mk_cfg = |r| HarnessRuntimeConfig {
+            repo: r,
+            pg: pg.clone(),
             state_backend: StateBackend::FileOnly,
             config_errors: Vec::new(),
         };
-        let st = StateStore::new(&cfg);
+        let hf_cfg = mk_cfg(hf.clone());
+        let hf_st = StateStore::new(&hf_cfg);
+        let missing_err = sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 1, 0, 0.1)
+            .err()
+            .context("missing trace")?;
+        assert!(missing_err.to_string().contains("TRACE_NOT_FOUND"));
+
+        fs::write(
+            hf.repo_root.join("docs/traces/TRACE_WT60A.md"),
+            "# T\n## [LESSON_CANDIDATES]\n- **`HL-099`** [ALL]: Guard `main.rs` fast dispatch.\n## [HARNESS_ESCALATION]\n- NONE\n",
+        )?;
         assert_eq!(
-            run_post_audit_learning_loop(&cfg, &st, "WT-60A", &wt_sub, 1, 0, 0.1, true)?
-                .graduation_candidates,
+            sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 19, 0, 0.12)?,
+            1
+        );
+        assert_eq!(
+            sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 19, 0, 0.12)?,
+            0
+        );
+        let ledger_txt = fs::read_to_string(
+            hf.repo_root
+                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+        )?;
+        assert!(ledger_txt.contains("HL-099"));
+        let brief_txt = fs::read_to_string(
+            hf.repo_root
+                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+        )?;
+        assert!(brief_txt.contains("WT-60A"));
+
+        let nr_cfg = mk_cfg(nr.clone());
+        fs::write(
+            nr.repo_root.join("docs/traces/TRACE_WT6.md"),
+            "# T\n## [LESSON_CANDIDATES]\n- **`L-099`** [HARNESS_OS]: Escalate `lifecycle.rs` issue.\n## [HARNESS_ESCALATION]\n- Explicit escalation item\n",
+        )?;
+        assert_eq!(
+            sync_lessons_and_handover_from_trace(&nr_cfg, "WT-6", 5, 1, 0.05)?,
             1
         );
         assert!(
-            hf.main_root
+            nr.repo_root
+                .join("docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md")
+                .is_file()
+        );
+        assert_eq!(count_open_harness_escalations(&nr).0, 2);
+
+        let d = |wt: &str, sym: &str, lc: &str| DefectRegistryEntry {
+            wt_id: wt.into(),
+            failure_signature_hash: "h".into(),
+            attempt_count: 2,
+            symptom: sym.into(),
+            root_cause: "rc".into(),
+            fix_applied: "fx".into(),
+            lesson_candidate: lc.into(),
+            detected_stage: None,
+            root_cause_bucket: None,
+        };
+        let defs = vec![
+            d("WT-60", "[UNWRAP_ERR] unwrap panic", "See HL-099"),
+            d("WT-61", "[UNWRAP_ERR] unwrap panic", "See HL-099"),
+            d("WT-60", "[UNWIRED_HOOK] call missing", "See L-010"),
+            d("WT-61", "[UNWIRED_HOOK] call missing", "See L-010"),
+            d("WT-60", "[OTHER_BUG] misc failure", "See L-020"),
+            d("WT-61", "[OTHER_BUG] misc failure", "See L-020"),
+            d("WT-60", "[SINGLE_WT] only once", "None"),
+        ];
+        fs::write(
+            hf.repo_root
+                .join("docs/reports/defect_and_bug_registry.json"),
+            serde_json::to_string(&defs)?,
+        )?;
+        let cands = analyze_rule_graduation_candidates(&hf)?;
+        assert_eq!(cands.len(), 3);
+        assert!(cands.iter().any(|c| {
+            c.proposed_rule_id == "GRAD-UNWRAP-ERR"
+                && c.recommended_gate_type == "harness_invariants.json::forbidden_patterns"
+                && c.linked_lesson_ids == vec!["HL-099".to_string()]
+        }));
+        assert!(cands.iter().any(|c| {
+            c.proposed_rule_id == "GRAD-UNWIRED-HOOK"
+                && c.recommended_gate_type == "harness_invariants.json::required_call_edges"
+        }));
+        assert!(cands.iter().any(|c| {
+            c.proposed_rule_id == "GRAD-OTHER-BUG"
+                && c.recommended_gate_type == "semantic_gates_or_structural_test"
+        }));
+        assert!(
+            hf.repo_root
                 .join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
-        assert!(
-            !wt_sub
-                .join("docs/reports/rule_graduation_candidates.json")
-                .exists()
-        );
-        assert!(
-            prune_stale_lessons(&st, "harness-flow")
-                .err()
-                .context("fo")?
-                .to_string()
-                .contains("PRUNE_FILE_ONLY")
-        );
 
-        let vj = r#"{"recommendation_id":"REC-MAE-SOL","strategy_id":"v11","symbol":"SOLUSDT","severity":"HIGH","category":"RISK","title":"Tighten","recommendation":"Reduce MAE 15%.","status":"PENDING_REVIEW","regret_score":0.42}"#;
-        let recs = tr(vj)?;
-        assert_eq!((recs.len(), tr(&format!("[{vj}]"))?.len()), (1, 1));
-        for bad in [
-            "",
-            "[]",
-            &vj.replace("}", r#","x":1}"#),
-            &vj.replace("REC-MAE-SOL", &"R".repeat(65)),
-            &vj.replace("v11", &"s".repeat(17)),
-            &vj.replace("SOLUSDT", &"S".repeat(33)),
-            &vj.replace("RISK", &"C".repeat(33)),
-            &vj.replace("Tighten", &"T".repeat(129)),
-            &vj.replace("HIGH", "BAD"),
-            &vj.replace("PENDING_REVIEW", "BAD"),
-            &vj.replace("0.42", "1.01"),
-            &vj.replace("0.42", "-0.01"),
-            &vj.replace("Reduce MAE 15%.", " "),
+        for cmd in [
+            "b --score-learning",
+            "b --log-defect WT-60A --symptom [T]",
+            "b --log-defect WT-60A --symptom [T]",
+            "b --sync-lessons WT-60A",
+            "b --graduate-lessons",
         ] {
-            assert!(tr(bad).is_err());
-        }
-        let mut nr = recs[0].clone();
-        nr.regret_score = Some(f64::NAN);
-        assert!(validate_trade_recommendation_wire(&nr).is_err());
-        nr.regret_score = Some(0.0);
-        nr.intent_id = Some("I".repeat(65));
-        assert!(validate_trade_recommendation_wire(&nr).is_err());
-        nr.intent_id = Some("I".repeat(64));
-        nr.strategy_version = Some("V".repeat(33));
-        assert!(validate_trade_recommendation_wire(&nr).is_err());
-        nr.strategy_version = Some("V".repeat(32));
-        assert!(validate_trade_recommendation_wire(&nr).is_ok());
-
-        let rf = tmp.join("rec.json");
-        fs::write(&rf, vj)?;
-        let rfs = rf.to_str().context("rf")?;
-        for argv in [
-            vec!["b", "--validate-trade-rec", "--file", rfs],
-            vec!["b", "--score-learning"],
-            vec!["b", "--log-defect", "WT-60A", "--symptom", "[T] x"],
-            vec!["b", "--log-defect", "WT-60A", "--symptom", "[T] x"],
-            vec!["b", "--sync-lessons", "WT-60A"],
-            vec!["b", "--graduate-lessons"],
-        ] {
-            let a: Vec<String> = argv.into_iter().map(Into::into).collect();
-            assert!(try_handle_learning_cli_command(&cfg, &st, &a)?);
+            let argv: Vec<String> = cmd.split_whitespace().map(Into::into).collect();
+            assert!(try_handle_learning_cli_command(&hf_cfg, &hf_st, &argv)?);
         }
         assert!(
             load_defect_registry(&hf.repo_root)
                 .iter()
-                .any(|d| d.wt_id == "WT-60A" && d.attempt_count == 2)
+                .any(|e| e.wt_id == "WT-60A" && e.attempt_count == 2)
+        );
+        assert!(
+            try_handle_learning_cli_command(
+                &hf_cfg,
+                &hf_st,
+                &["b".into(), "--export-ledger".into()]
+            )
+            .is_err()
+        );
+        assert!(
+            try_handle_learning_cli_command(
+                &hf_cfg,
+                &hf_st,
+                &[
+                    "b".into(),
+                    "--mark-lesson-graduated".into(),
+                    "HL-001".into()
+                ]
+            )
+            .is_err()
+        );
+        assert!(
+            try_handle_learning_cli_command(
+                &hf_cfg,
+                &hf_st,
+                &["b".into(), "--sync-lessons".into()]
+            )
+            .is_err()
         );
         assert!(!try_handle_learning_cli_command(
-            &cfg,
-            &st,
+            &hf_cfg,
+            &hf_st,
             &["b".into(), "--wt-status".into()]
         )?);
         fs::remove_dir_all(&tmp)?;
