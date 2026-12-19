@@ -773,7 +773,9 @@ fn save_sc_file(root: &Path, name: &str, sc: &LearningLoopScorecard) -> Result<(
 }
 
 /// Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).
-pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, Option<f64>)> {
+pub fn evaluate_and_save_learning_scorecards(
+    repo: &RepoContext,
+) -> Result<(Option<f64>, Option<f64>)> {
     let hr = &repo.harness_flow_root;
     let (oe, _) = count_open_harness_escalations(repo);
     let h_rel = format!("docs/traces/{}", canonical_ledger_filename(true));
@@ -786,14 +788,14 @@ pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64,
     if repo.is_harness_flow {
         let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, oe)?;
         save_sc_file(hr, "harness_learning_scorecard.json", &hs)?;
-        return Ok((hs.average_score, None));
+        return Ok((Some(hs.average_score), None));
     }
     let h_avg = if hr.join(&h_rel).is_file() {
         let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, oe)?;
         save_sc_file(hr, "harness_learning_scorecard.json", &hs)?;
-        hs.average_score
+        Some(hs.average_score)
     } else {
-        0.0
+        None
     };
     let defs = try_load_defect_registry(&repo.repo_root)?;
     let od = defs.iter().filter(|d| d.attempt_count > 2).count();
@@ -927,19 +929,20 @@ pub fn sync_lessons_and_handover_from_trace(
     let (_, wt, slug) = normalize_wt_id_parts(wt_id);
     let tr_rel = format!("docs/traces/TRACE_{slug}.md");
     let wt_tr = config.repo.repo_root.join(&tr_rel);
-    let tr_path = if wt_tr.exists() {
+    let tr_path = if wt_tr.is_file() {
         wt_tr
     } else {
         config.repo.main_root.join(&tr_rel)
     };
-    if !tr_path.exists() {
-        anyhow::bail!(
-            "[TRACE_NOT_FOUND] Missing `{}` for `{wt}`.",
-            tr_path.display()
-        );
+    if !tr_path.is_file() {
+        anyhow::bail!("[TRACE_NOT_FOUND] `{}`", tr_path.display());
+    }
+    let raw_tr = fs::read_to_string(&tr_path)?;
+    if raw_tr.trim().is_empty() || !raw_tr.lines().any(|l| l.trim_start().starts_with('#')) {
+        anyhow::bail!("[TRACE_MALFORMED] `{}`", tr_path.display());
     }
     let (mut sec, mut lrows, mut dirs, mut escs) = (0u8, Vec::new(), Vec::new(), Vec::new());
-    for t in fs::read_to_string(&tr_path)?.lines().map(str::trim) {
+    for t in raw_tr.lines().map(str::trim) {
         if t.starts_with("## [") {
             sec = if t.starts_with("## [LESSON_CANDIDATES]") {
                 1
@@ -1175,8 +1178,10 @@ pub fn print_prepare_wt_learning_context(repo: &RepoContext, wt_id: &str) {
         rows.iter().for_each(|r| println!("   {r}"));
     }
     match evaluate_and_save_learning_scorecards(repo) {
-        Ok((h, Some(p))) => println!("📈 [DUAL SCORECARDS] Harness: {h:.2} | Proj: {p:.2}"),
-        Ok((h, None)) => println!("📈 [HARNESS SCORECARD] Harness: {h:.2}"),
+        Ok((Some(h), Some(p))) => println!("📈 [DUAL SCORECARDS] Harness: {h:.2} | Proj: {p:.2}"),
+        Ok((Some(h), None)) => println!("📈 [HARNESS SCORECARD] Harness: {h:.2}"),
+        Ok((None, Some(p))) => println!("📈 [PROJECT SCORECARD] Proj: {p:.2}"),
+        Ok((None, None)) => {}
         Err(e) => eprintln!("⚠️ [SCORECARD_WARN] {e}"),
     }
 }
@@ -1353,12 +1358,16 @@ where
 {
     match primary_learning_command(args)? {
         Some("--score-learning") => match evaluate_and_save_learning_scorecards(&config.repo)? {
-            (h, Some(p)) => println!("📈 [SCORECARDS] Harness: {h:.2} | Proj: {p:.2}"),
-            (h, None) => println!("📈 [HARNESS_SCORECARD] Harness: {h:.2}"),
+            (Some(h), Some(p)) => println!("📈 [SCORECARDS] {h:.2} | {p:.2}"),
+            (Some(h), None) => println!("📈 [HARNESS_SCORECARD] {h:.2}"),
+            (None, Some(p)) => println!("📈 [PROJECT_SCORECARD] {p:.2}"),
+            (None, None) => {}
         },
         Some("--export-ledger") => {
-            let p = export_fn(store, &config.repo.project_id)?;
-            println!("✅ [EXPORT_LEDGER] {}", p.display());
+            println!(
+                "✅ [EXPORT_LEDGER] {}",
+                export_fn(store, &config.repo.project_id)?.display()
+            );
         }
         Some("--log-defect") => {
             let wt = get_arg_value(args, "--log-defect")
@@ -1366,23 +1375,27 @@ where
             handle_log_defect(config, store, &wt, args)?;
         }
         Some("--graduate-lessons") => {
-            let n = analyze_rule_graduation_candidates(&config.repo)?.len();
-            println!("🎓 [GRAD] {n}");
+            println!(
+                "🎓 [GRAD] {}",
+                analyze_rule_graduation_candidates(&config.repo)?.len()
+            );
         }
         Some("--mark-lesson-graduated") => {
             let lid = get_arg_value(args, "--mark-lesson-graduated")
                 .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID]"))?;
             let rid = get_arg_value(args, "--rule-id")
-                .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID] Missing --rule-id"))?;
+                .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID]"))?;
             graduate_fn(store, &lid, &rid)?;
         }
         Some("--sync-lessons") => {
             let wt = get_arg_value(args, "--sync-lessons")
                 .or_else(|| get_arg_value(args, "--wt"))
                 .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_WT_REQUIRED]"))?;
-            let (tier3, defects, c_h) = resolve_sync_lessons_telemetry(config, store, &wt, args)?;
-            let n = sync_lessons_and_handover_from_trace(config, &wt, tier3, defects, c_h)?;
-            println!("🔄 [SYNC_LESSONS] `{wt}` (+{n}).");
+            let (t3, df, ch) = resolve_sync_lessons_telemetry(config, store, &wt, args)?;
+            println!(
+                "🔄 [SYNC_LESSONS] `{wt}` (+{}).",
+                sync_lessons_and_handover_from_trace(config, &wt, t3, df, ch)?
+            );
         }
         _ => return Ok(false),
     }
@@ -1842,9 +1855,12 @@ mod tests {
                 .exists()
         );
         let (hf_h, hf_p) = evaluate_and_save_learning_scorecards(&hf)?;
-        assert!((hf_h - 100.0).abs() < 1e-6 && hf_p.is_none());
+        assert!((hf_h.context("hf")? - 100.0).abs() < 1e-6 && hf_p.is_none());
         let (h_avg, p_avg) = evaluate_and_save_learning_scorecards(&nr)?;
-        assert!((h_avg - 100.0).abs() < 1e-6 && (p_avg.context("nr")? - 80.0).abs() < 1e-6);
+        assert!(
+            (h_avg.context("h")? - 100.0).abs() < 1e-6
+                && (p_avg.context("nr")? - 80.0).abs() < 1e-6
+        );
         assert!(
             nr.repo_root
                 .join("docs/reports/learning_loop_scorecard.json")

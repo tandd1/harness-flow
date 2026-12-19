@@ -1163,8 +1163,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2073,
-    "executable_code_lines": 1919,
+    "total_lines": 2089,
+    "executable_code_lines": 1935,
     "safety_guard_count": 47,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli",
@@ -1325,49 +1325,49 @@
       {
         "kind": "fn",
         "name": "should_auto_escalate_harness_lesson",
-        "line": 812,
+        "line": 814,
         "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 920,
+        "line": 922,
         "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, updates ledgers/handover additively, and fails closed when trace is missing (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "analyze_rule_graduation_candidates",
-        "line": 1035,
+        "line": 1038,
         "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_defect_class_key",
-        "line": 1125,
+        "line": 1128,
         "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_prepare_wt_learning_context",
-        "line": 1152,
+        "line": 1155,
         "doc_summary": "Prints ledger highlights, handover brief, escalations, and scorecards for `--prepare-wt` (`R1.2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_log_defect",
-        "line": 1185,
+        "line": 1190,
         "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 1393,
+        "line": 1406,
         "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).",
         "is_associated_item": false
       }
@@ -1380,8 +1380,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1879,
-    "executable_code_lines": 1648,
+    "total_lines": 1881,
+    "executable_code_lines": 1650,
     "safety_guard_count": 36,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
@@ -1535,21 +1535,21 @@
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1323,
+        "line": 1325,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1339,
+        "line": 1341,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1394,
+        "line": 1396,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }

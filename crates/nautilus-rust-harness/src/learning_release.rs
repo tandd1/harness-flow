@@ -1294,8 +1294,10 @@ pub fn execute_build_release_binary(
     // Auto-sync governance and 4 Red Lines across projects
     sync_governance_to_all_projects(&config.repo)?;
     let resolved_esc = resolve_all_open_harness_escalations(&config.repo, &release_id)?;
-    let (h_score, _) =
+    let (h_score_opt, _) =
         crate::learning_loop_engine::evaluate_and_save_learning_scorecards(&config.repo)?;
+    let h_score = h_score_opt
+        .ok_or_else(|| anyhow::anyhow!("[LEDGER_MISSING] Missing harness scorecard average"))?;
 
     println!("================================================================================");
     println!("🚀 [{release_id} RELEASE PACKAGED & AUTO-SYNCED TO CENTRAL VAULT]");
