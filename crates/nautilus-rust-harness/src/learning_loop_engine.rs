@@ -757,7 +757,13 @@ pub fn score_single_lesson_row(line: &str, penalty: u32) -> Option<LessonScoreIt
     };
     let unbalanced_bt = ca.bytes().filter(|&b| b == b'`').count() % 2 != 0
         || gu.bytes().filter(|&b| b == b'`').count() % 2 != 0;
-    let dup_prose = !ca.trim().is_empty() && ca.trim().to_lowercase() == gu.trim().to_lowercase();
+    let norm_ws = |s: &str| {
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let dup_prose = !ca.trim().is_empty() && norm_ws(ca) == norm_ws(gu);
     let truncated = ca.trim_end().ends_with("...")
         || ca.trim_end().ends_with('…')
         || gu.trim_end().ends_with("...")
@@ -1613,11 +1619,20 @@ fn walk_repo_files(
     root: &Path,
     out: &mut BTreeSet<String>,
     rs_files: &mut Vec<PathBuf>,
-) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
+) -> Result<()> {
+    let entries = fs::read_dir(dir).with_context(|| {
+        format!(
+            "[PRUNE_WALK_ERR] Failed reading directory `{}`",
+            dir.display()
+        )
+    })?;
+    for entry_res in entries {
+        let entry = entry_res.with_context(|| {
+            format!(
+                "[PRUNE_WALK_ERR] Failed reading directory entry under `{}`",
+                dir.display()
+            )
+        })?;
         let p = entry.path();
         let name = entry.file_name();
         let name_s = name.to_string_lossy();
@@ -1628,7 +1643,7 @@ fn walk_repo_files(
             continue;
         }
         if p.is_dir() {
-            walk_repo_files(&p, root, out, rs_files);
+            walk_repo_files(&p, root, out, rs_files)?;
         } else {
             if let Ok(rel) = p.strip_prefix(root) {
                 let norm = rel.to_string_lossy().replace('\\', "/");
@@ -1640,13 +1655,14 @@ fn walk_repo_files(
             }
         }
     }
+    Ok(())
 }
 
 /// Collects live repo paths, `syn` AST symbol names (`crates/**/*.rs`), and `graphify-out/graph.json` nodes (`R3.1`).
 pub fn collect_repo_live_symbols(repo_root: &Path) -> Result<BTreeSet<String>> {
     let mut live = BTreeSet::new();
     let mut rs_files = Vec::new();
-    walk_repo_files(repo_root, repo_root, &mut live, &mut rs_files);
+    walk_repo_files(repo_root, repo_root, &mut live, &mut rs_files)?;
     for rs in rs_files {
         let rel = rs
             .strip_prefix(repo_root)
@@ -1658,9 +1674,9 @@ pub fn collect_repo_live_symbols(repo_root: &Path) -> Result<BTreeSet<String>> {
         }
         let src = fs::read_to_string(&rs)
             .with_context(|| format!("[PRUNE_READ_ERR] Failed reading `{}`", rs.display()))?;
-        if let Ok(parsed) = syn::parse_file(&src) {
-            collect_syn_item_names(&parsed.items, &mut live);
-        }
+        let parsed = syn::parse_file(&src)
+            .with_context(|| format!("[PRUNE_SYN_PARSE_ERR] Failed parsing `{}`", rs.display()))?;
+        collect_syn_item_names(&parsed.items, &mut live);
     }
     let graph_path = repo_root.join("graphify-out").join("graph.json");
     if graph_path.is_file() {
@@ -1742,6 +1758,34 @@ fn evaluate_stale_lesson_candidates(
         .collect()
 }
 
+fn resolve_head_sha_fail_closed(repo_root: &Path) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .with_context(|| {
+            format!(
+                "[PRUNE_GIT_HEAD_FAILED] Unable to spawn `git rev-parse HEAD` in `{}`",
+                repo_root.display()
+            )
+        })?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "[PRUNE_GIT_HEAD_FAILED] `git rev-parse HEAD` failed in `{}`: {}",
+            repo_root.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if sha.is_empty() {
+        anyhow::bail!(
+            "[PRUNE_GIT_HEAD_FAILED] Empty HEAD SHA returned in `{}`",
+            repo_root.display()
+        );
+    }
+    Ok(sha)
+}
+
 /// Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).
 pub fn prune_stale_lessons(store: &StateStore, dry_run: bool) -> Result<Vec<StaleLessonDecision>> {
     if store.backend == StateBackend::FileOnly {
@@ -1760,16 +1804,8 @@ pub fn prune_stale_lessons(store: &StateStore, dry_run: bool) -> Result<Vec<Stal
     })?;
     let live = collect_repo_live_symbols(&store.repo.main_root)?;
     let decisions = evaluate_stale_lesson_candidates(&store.repo.main_root, &rows, &live);
-    let head_sha = Command::new("git")
-        .current_dir(&store.repo.main_root)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "UNKNOWN_HEAD".to_string());
     if !dry_run {
+        let head_sha = resolve_head_sha_fail_closed(&store.repo.main_root)?;
         for dec in decisions.iter().filter(|d| d.stale) {
             let sql =
                 build_deprecate_stale_lesson_sql(&dec.lesson_id, &dec.checked_anchors, &head_sha);
@@ -1873,6 +1909,13 @@ fn build_glicko2_batch_update_sql(
     Ok(upd_sql)
 }
 
+fn main_root_scoped_repo(repo: &RepoContext) -> RepoContext {
+    let mut scoped = repo.clone();
+    scoped.repo_root = repo.main_root.clone();
+    scoped.is_worktree = false;
+    scoped
+}
+
 /// Runs post-audit closed-loop learning: Trace->PG sync, Glicko-2 feedback for injected JIT lessons,
 /// and `main_root`-scoped graduation candidate analysis (`R3.2`, `G6`, `G7`).
 #[allow(clippy::too_many_arguments)]
@@ -1914,10 +1957,7 @@ pub fn run_post_audit_learning_loop(
             }
         }
     }
-    let mut main_repo = cfg.repo.clone();
-    main_repo.repo_root = cfg.repo.main_root.clone();
-    main_repo.is_worktree = false;
-    let _cands = analyze_rule_graduation_candidates(&main_repo)?;
+    let _cands = analyze_rule_graduation_candidates(&main_root_scoped_repo(&cfg.repo))?;
     Ok(new_lessons)
 }
 
@@ -1994,13 +2034,13 @@ pub fn validate_trade_recommendation_wire(rec: &TradeRecommendationWire) -> Resu
     if rec.recommendation.trim().is_empty() {
         anyhow::bail!("[TRADE_REC_INVALID] Field `recommendation` must be non-empty.");
     }
-    if !VALID_TRADE_REC_SEVERITIES.contains(&rec.severity.trim()) {
+    if !VALID_TRADE_REC_SEVERITIES.contains(&rec.severity.as_str()) {
         anyhow::bail!(
             "[TRADE_REC_INVALID] Unsupported severity `{}`.",
             rec.severity
         );
     }
-    if !VALID_TRADE_REC_STATUSES.contains(&rec.status.trim()) {
+    if !VALID_TRADE_REC_STATUSES.contains(&rec.status.as_str()) {
         anyhow::bail!("[TRADE_REC_INVALID] Unsupported status `{}`.", rec.status);
     }
     if let Some(intent_id) = &rec.intent_id {
@@ -2187,7 +2227,7 @@ pub fn try_handle_learning_cli_command(
         return Ok(true);
     }
     if has_flag("--graduate-lessons") {
-        let cands = analyze_rule_graduation_candidates(&config.repo)?;
+        let cands = analyze_rule_graduation_candidates(&main_root_scoped_repo(&config.repo))?;
         println!(
             "🎓 [RULE_GRADUATION] Detected {} candidate(s) eligible for graduation.",
             cands.len()
@@ -2993,7 +3033,7 @@ mod tests {
         }
         let unbal_gu = "| **`HL-701B`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: lỗi rõ ràng trong `ok.rs` khi chạy test | Luôn kiểm tra `unclosed_gu thiếu dấu |";
         let ellip_gu = "| **`HL-704`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: lỗi đầy đủ rõ ràng trong `a.rs` khi chạy | Luôn kiểm tra kỹ càng trước khi… |";
-        let dup_ci = "| **`HL-705`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: Cùng Một Câu Lặp Lại Cho Đủ Độ Dài | nguyên nhân: cùng một câu lặp lại cho đủ độ dài |";
+        let dup_ci = "| **`HL-705`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: Cùng   Một  Câu Lặp Lại Cho Đủ Độ Dài | nguyên nhân: cùng một câu lặp lại cho đủ độ dài |";
         for row in [unbal_gu, ellip_gu, dup_ci] {
             let sc = score_single_lesson_row(row, 0).context("anti-trunc2")?;
             assert!(sc.needs_repair && sc.total_score <= 40 && sc.grade_tier == "TIER_C_CANDIDATE");
@@ -3248,9 +3288,38 @@ mod tests {
         assert!(decs[2].stale); // prose fallback detects stale anchors
         assert!(!decs[3].stale); // 0 anchors never falsely deprecated
 
-        // Corrupt graph.json fails closed
+        // Corrupt graph.json, unreadable repo_root, corrupt .rs AST, and non-git HEAD all fail closed
         fs::write(tmp.join("graphify-out/graph.json"), "{corrupt")?;
         assert!(collect_repo_live_symbols(&tmp).is_err());
+        assert!(
+            collect_repo_live_symbols(&tmp.join("missing_root"))
+                .err()
+                .context("missing root")?
+                .to_string()
+                .contains("PRUNE_WALK_ERR")
+        );
+        fs::remove_file(tmp.join("graphify-out/graph.json"))?;
+        fs::write(tmp.join("crates/demo/src/bad.rs"), "fn broken( {")?;
+        assert!(
+            collect_repo_live_symbols(&tmp)
+                .err()
+                .context("bad syn")?
+                .to_string()
+                .contains("PRUNE_SYN_PARSE_ERR")
+        );
+        assert!(
+            resolve_head_sha_fail_closed(&tmp)
+                .err()
+                .context("non git")?
+                .to_string()
+                .contains("PRUNE_GIT_HEAD_FAILED")
+        );
+        let real_repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .context("workspace root")?
+            .to_path_buf();
+        assert!(resolve_head_sha_fail_closed(&real_repo_root)?.len() >= 7);
 
         // 5. Glicko-2 exact numerical verification (kills all 164 arithmetic operator mutants) + L5_FAIL_CLOSED bounds
         let (mu_win, sig_win, vol_win, eff_win) =
@@ -3338,6 +3407,12 @@ mod tests {
         edge.regret_score = Some(1.0);
         validate_trade_recommendation_wire(&edge)?;
         let mut bad_rec = parsed_rec.clone();
+        bad_rec.severity = " HIGH ".into();
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
+        bad_rec.status = " APPLIED ".into();
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
         bad_rec.severity = "UNKNOWN".into();
         assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
         bad_rec = parsed_rec.clone();
