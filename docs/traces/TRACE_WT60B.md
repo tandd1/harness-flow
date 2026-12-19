@@ -41,3 +41,6 @@
 - Worktree: `WT-60B` (`feat/wt60B-skill-ssot-hygiene-and-error-sanitizer`)
 - Risk Lane: `high_risk` (`requires_db_test = false`, `requires_independent_reviewer = true`)
 - Acceptance Criteria: `AC-WT60B-01`, `AC-WT60B-02`, `AC-WT60B-03`, `AC-WT60B-04`, `AC-WT60B-05`
+- **SKIPPED**: None (`0` skipped tests; `134/134` workspace nextest CI profile + `skill_ssot_hygiene_test` + PowerShell hook sanitizer test + `cargo-mutants` `>= 93%` kill rate, `0` safety missed).
+- **UNCHECKED**: Live DBTest canary (`requires_db_test = false`, zero SQL DDL changes); Stage 2b CLI flags (`WT-60A2`) and `nautilus_engineering` supply-chain cooldown (`WT-61`) explicitly deferred per `SPEC_WT60B` `R6`.
+- **RISKS**: Two non-blocking C3 P2 backlog items (`http://` in `error_sanitizer.rs::DSN_SCHEMES` and `$MaxChars -le 0` early return in `post_tool_lint.ps1::Sanitize-HookMessage`) plus pre-existing `learning_loop_engine.rs:357` `ORDER BY 0 DESC` tracked for `WT-60A2`; fast mutation engine takes effect across downstream WTs after Owner-approved release build (`NRH-1.5.14`).
