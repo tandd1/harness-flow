@@ -677,23 +677,27 @@ pub fn score_single_lesson_row(line: &str, penalty: u32) -> Option<LessonScoreIt
     } else {
         12
     };
-    let actionable_guard_score = if guard.len() >= 35
+    let actionable_guard_score = if bad_title {
+        0
+    } else if guard.len() >= 35
         && has(
             guard,
             "Luôn|Bắt buộc|Chuyển|Dùng|Áp dụng|Cấm|Gán|Lưu|Thiết lập",
-        ) {
+        )
+    {
         25
     } else if guard.len() >= 20 {
         20
     } else {
         12
     };
-    let artifact_binding_score =
-        if has(cause, "`|.rs|.md|.json|--") || has(guard, "`|.rs|.md|.json|--") {
-            25
-        } else {
-            15
-        };
+    let artifact_binding_score = if bad_title {
+        0
+    } else if has(cause, "`|.rs|.md|.json|--") || has(guard, "`|.rs|.md|.json|--") {
+        25
+    } else {
+        15
+    };
     let recurrence_prevention_score = 25u32.saturating_sub(penalty.min(25));
     let total_score = root_cause_score
         + actionable_guard_score
@@ -770,7 +774,8 @@ fn build_scorecard(
 }
 
 /// Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).
-pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, f64)> {
+/// Returns `(harness_avg, None)` in `harness-flow` single-ledger mode, or `(harness_avg, Some(project_avg))` in downstream repos.
+pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, Option<f64>)> {
     let hr = &repo.harness_flow_root;
     let (open_esc, _) = count_open_harness_escalations(repo);
     let h_rel = format!("docs/traces/{}", canonical_ledger_filename(true));
@@ -788,7 +793,7 @@ pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64,
         )?;
     }
     if repo.is_harness_flow {
-        return Ok((hs.average_score, hs.average_score));
+        return Ok((hs.average_score, None));
     }
     let defs = load_defect_registry(&repo.repo_root);
     let open_defs = defs.iter().filter(|d| d.attempt_count > 2).count();
@@ -806,7 +811,7 @@ pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64,
         fs::create_dir_all(&dir)?;
         write_file_atomic(&dir.join("learning_loop_scorecard.json"), json.as_bytes())?;
     }
-    Ok((hs.average_score, ps.average_score))
+    Ok((hs.average_score, Some(ps.average_score)))
 }
 
 /// Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).
@@ -960,7 +965,7 @@ pub fn sync_lessons_and_handover_from_trace(
     );
     let appended = merge_rows(&targets, &ledger_rel, "| **`", |k| format!("`{k}`"), lrows)?;
     let directives = if dirs.is_empty() {
-        "Tuân thủ 4 Red Lines và `--pipeline`.".to_string()
+        "NO_NEW_LESSON_CANDIDATES".to_string()
     } else {
         dirs.join("<br>")
     };
@@ -1162,7 +1167,12 @@ pub fn print_prepare_wt_learning_context(repo: &RepoContext, wt_id: &str) {
         }
     }
     match evaluate_and_save_learning_scorecards(repo) {
-        Ok((h, p)) => println!("📈 [DUAL LEARNING LOOP SCORECARDS] Harness: {h:.2} | Proj: {p:.2}"),
+        Ok((h, Some(p))) => {
+            println!("📈 [DUAL LEARNING LOOP SCORECARDS] Harness: {h:.2} | Proj: {p:.2}")
+        }
+        Ok((h, None)) => {
+            println!("📈 [HARNESS LEARNING SCORECARD] Harness: {h:.2} (single-ledger mode)")
+        }
         Err(e) => eprintln!("⚠️ [SCORECARD_WARN] {e}"),
     }
 }
@@ -1304,8 +1314,10 @@ where
 {
     let has = |flag: &str| args.iter().any(|a| a == flag);
     if has("--score-learning") {
-        let (h, p) = evaluate_and_save_learning_scorecards(&config.repo)?;
-        println!("📈 [SCORECARDS] {h:.2} | {p:.2}");
+        match evaluate_and_save_learning_scorecards(&config.repo)? {
+            (h, Some(p)) => println!("📈 [SCORECARDS] Harness: {h:.2} | Proj: {p:.2}"),
+            (h, None) => println!("📈 [HARNESS_SCORECARD] Harness: {h:.2}"),
+        }
     } else if has("export-ledger") || has("--export-ledger") {
         let p = export_fn(store, &config.repo.project_id)?;
         println!("✅ [EXPORT_LEDGER] {}", p.display());
@@ -1722,6 +1734,21 @@ mod tests {
         assert_eq!(sl.recurrence_prevention_score, 0);
         assert_eq!(sl.grade_tier, "TIER_C_ADVISORY");
         assert_eq!(sb.root_cause_score, 0);
+        assert_eq!(sb.actionable_guard_score, 0);
+        assert_eq!(sb.artifact_binding_score, 0);
+        assert!(sb.total_score <= 25);
+        assert_eq!(sb.grade_tier, "TIER_C_ADVISORY");
+        assert!(parse_trace_lesson_row("- **`HL-01", "x", "WT-60A", "WT60A")?.is_none());
+        assert!(parse_trace_lesson_row("- plain note", "x", "WT-60A", "WT60A")?.is_none());
+        assert!(
+            parse_trace_lesson_row(
+                "- **`HL-99`**: **HIGH**: HIGH",
+                "**`HL-99`**: **HIGH**: HIGH",
+                "WT-60A",
+                "WT60A"
+            )
+            .is_err()
+        );
 
         assert!(should_auto_escalate_harness_lesson("[HARNESS_OS] x", false));
         assert!(!should_auto_escalate_harness_lesson("[HARNESS_OS] x", true));
@@ -1779,9 +1806,12 @@ mod tests {
                 .join("docs/reports/learning_loop_scorecard.json")
                 .exists()
         );
+        let (hf_h, hf_p) = evaluate_and_save_learning_scorecards(&hf)?;
+        assert!((hf_h - 100.0).abs() < 1e-6);
+        assert!(hf_p.is_none());
         let (h_avg, p_avg) = evaluate_and_save_learning_scorecards(&nr)?;
         assert!((h_avg - 100.0).abs() < 1e-6);
-        assert!((p_avg - 80.0).abs() < 1e-6);
+        assert!((p_avg.context("nr project avg")? - 80.0).abs() < 1e-6);
         assert!(
             nr.repo_root
                 .join("docs/reports/learning_loop_scorecard.json")
@@ -1887,6 +1917,24 @@ mod tests {
                 .join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
+        let bad_reg_repo = mk_repo(&tmp.join("corrupt_reg"), true);
+        fs::create_dir_all(bad_reg_repo.repo_root.join("docs/reports"))?;
+        fs::write(
+            bad_reg_repo
+                .repo_root
+                .join("docs/reports/defect_and_bug_registry.json"),
+            "{corrupt",
+        )?;
+        assert!(analyze_rule_graduation_candidates(&bad_reg_repo).is_err());
+        let bad_inv_repo = mk_repo(&tmp.join("corrupt_inv"), true);
+        fs::create_dir_all(bad_inv_repo.repo_root.join("configs/gates"))?;
+        fs::write(
+            bad_inv_repo
+                .repo_root
+                .join("configs/gates/harness_invariants.json"),
+            "{corrupt",
+        )?;
+        assert!(analyze_rule_graduation_candidates(&bad_inv_repo).is_err());
 
         assert!(
             handle_log_defect(&hf_cfg, &hf_st, "WT-MISSING", &["b".into()])
