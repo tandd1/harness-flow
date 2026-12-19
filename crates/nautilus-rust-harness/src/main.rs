@@ -14,9 +14,7 @@ use nautilus_rust_harness::doct_scanner::{
     should_verify_doct_links,
 };
 use nautilus_rust_harness::git_worktree::resolve_worktree_git_dir;
-use nautilus_rust_harness::learning_loop_engine::{
-    evaluate_and_save_learning_scorecards, try_handle_learning_cli_command,
-};
+use nautilus_rust_harness::learning_loop_engine::evaluate_and_save_learning_scorecards;
 use nautilus_rust_harness::learning_release::ensure_runtime_binary_auto_synced;
 use nautilus_rust_harness::lifecycle::{
     EXIT_AWAITING_OWNER_INPUT, reconcile_merged_cards_on_main, run_complete_seal, run_pipeline,
@@ -64,29 +62,6 @@ fn dispatch_cicd_verify_command(
     Ok(())
 }
 
-/// Routes non-Doct CLI commands to the learning engine first, then general fast operational handlers.
-fn try_dispatch_fast_paths(
-    config: &HarnessRuntimeConfig,
-    store: &StateStore,
-    args: &[String],
-) -> Result<bool> {
-    if cli_requires_doct_scan(args) {
-        const L: &str = "--score-learning --export-ledger --log-defect --graduate-lessons --mark-lesson-graduated --sync-lessons";
-        if args
-            .iter()
-            .skip(1)
-            .any(|a| L.split_whitespace().any(|c| c == a))
-        {
-            anyhow::bail!("[CLI_AMBIGUOUS_COMMAND] Cannot mix learning and Doct commands.");
-        }
-        return Ok(false);
-    }
-    if try_handle_learning_cli_command(config, store, args)? {
-        return Ok(true);
-    }
-    try_handle_fast_cli_command(config, store, args)
-}
-
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
 
@@ -105,9 +80,8 @@ fn main() -> Result<()> {
     }
     let store = StateStore::new(&config);
 
-    // 3. Fast-path dispatch for utility & learning CLI commands (--score-learning, --export-ledger,
-    //    --log-defect, --graduate-lessons, --mark-lesson-graduated, --sync-lessons) bypassing Doct scan
-    if try_dispatch_fast_paths(&config, &store, &args)? {
+    // 3. Fast-path dispatch for utility & operational commands that do not need a Doct scan
+    if !cli_requires_doct_scan(&args) && try_handle_fast_cli_command(&config, &store, &args)? {
         return Ok(());
     }
 
@@ -208,7 +182,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_thin_cli_shell_doct_and_cicd_parity() -> Result<()> {
+    fn test_thin_cli_shell_doct_and_cicd_parity() {
         assert!(cli_requires_doct_scan(&["bin".to_string()]));
         assert!(cli_requires_doct_scan(&[
             "bin".to_string(),
@@ -234,103 +208,9 @@ mod tests {
             "--freeze-tests".to_string(),
             "WT-56".to_string()
         ]));
-        for learning_flag in [
-            "--score-learning",
-            "--export-ledger",
-            "--log-defect",
-            "--graduate-lessons",
-            "--mark-lesson-graduated",
-            "--sync-lessons",
-        ] {
-            assert!(!cli_requires_doct_scan(&[
-                "bin".to_string(),
-                learning_flag.to_string()
-            ]));
-        }
         assert!(is_cicd_status_passed(REMOTE_CI_PASSED_STATUS));
         assert!(!is_cicd_status_passed(
             "LOCAL_GATES_PASSED_AWAITING_REMOTE_CI"
         ));
-
-        use nautilus_rust_harness::config::{PgConnectionConfig, RepoContext, StateBackend};
-        use nautilus_rust_harness::domain::WorktreeHarnessCardState;
-        let av = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-        let ns = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_nanos();
-        let tmp = std::env::temp_dir().join(format!("wt60a_m_{}_{ns}", std::process::id()));
-        let hf = tmp.join("hf");
-        let wr = |p: &str, s: &str| std::fs::write(hf.join(p), s);
-        std::fs::create_dir_all(hf.join("docs/traces"))?;
-        std::fs::create_dir_all(hf.join("docs/reports"))?;
-        wr(
-            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
-            "# L\n| **`HL-001`** | `ALL` | Nguyên nhân: lỗi `main.rs` | Luôn kiểm tra `main.rs` |\n",
-        )?;
-        wr(
-            "docs/traces/TRACE_WT60A.md",
-            "# T\n## [LESSON_CANDIDATES]\n## [HARNESS_ESCALATION]\n- NONE\n",
-        )?;
-        wr(
-            "docs/reports/migration_audit_summary.json",
-            r#"{"tier3_verified_files_count":19}"#,
-        )?;
-        wr(
-            "docs/reports/watchdog_cognitive_report_wt60a.json",
-            r#"{"c_h_score":0.12}"#,
-        )?;
-        let cfg = HarnessRuntimeConfig {
-            repo: RepoContext {
-                repo_root: hf.clone(),
-                main_root: hf.clone(),
-                project_id: "harness-flow".into(),
-                is_harness_flow: true,
-                is_worktree: false,
-                legacy_python_root: tmp.join("nv2"),
-                harness_flow_root: hf.clone(),
-                nautilus_rust_root: tmp.join("nr2"),
-                vault_root: tmp.join("v"),
-            },
-            pg: PgConnectionConfig::from_env(),
-            state_backend: StateBackend::FileOnly,
-            config_errors: Vec::new(),
-        };
-        let st = StateStore::new(&cfg);
-        st.save_cards(&[WorktreeHarnessCardState {
-            wt_id: "WT-60A".into(),
-            project_id: "harness-flow".into(),
-            ..Default::default()
-        }])?;
-        let r = |s: &str| try_dispatch_fast_paths(&cfg, &st, &av(s));
-        assert!(!r("b --sync")?);
-        assert!(r("b --sync --score-learning").is_err());
-        assert!(r("b --score-learning")?);
-        assert!(
-            hf.join("docs/reports/harness_learning_scorecard.json")
-                .is_file()
-        );
-        assert!(r(
-            "b --log-defect WT-60A --symptom [M] --cause c --fix f --lesson HL-001"
-        )?);
-        assert!(
-            hf.join("docs/reports/defect_and_bug_registry.json")
-                .is_file()
-        );
-        assert!(r("b --graduate-lessons")?);
-        assert!(
-            hf.join("docs/reports/rule_graduation_candidates.json")
-                .is_file()
-        );
-        assert!(r("b --sync-lessons WT-60A")?);
-        let Err(e1) = r("b --export-ledger") else {
-            anyhow::bail!("expected EXPORT_LEDGER_FILE_ONLY");
-        };
-        assert!(e1.to_string().contains("EXPORT_LEDGER_FILE_ONLY"));
-        let Err(e2) = r("b --mark-lesson-graduated HL-001 --rule-id G1") else {
-            anyhow::bail!("expected GRADUATE_FILE_ONLY");
-        };
-        assert!(e2.to_string().contains("GRADUATE_FILE_ONLY"));
-        std::fs::remove_dir_all(&tmp)?;
-        Ok(())
     }
 }

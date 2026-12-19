@@ -23,8 +23,8 @@ use crate::git_worktree::{
     assert_worktree_ready_for_gate, resolve_merge_commit_on_main, resolve_worktree_git_dir,
 };
 use crate::learning_loop_engine::{
-    finalize_prepare_wt_jit_injection, print_prepare_wt_learning_context,
-    sync_lessons_and_handover_from_trace, try_handle_learning_cli_command,
+    analyze_rule_graduation_candidates, evaluate_and_save_learning_scorecards,
+    sync_lessons_and_handover_from_trace,
 };
 use crate::learning_release::{
     append_harness_escalation_ticket, audit_always_on_rules_entropy,
@@ -33,9 +33,10 @@ use crate::learning_release::{
     verify_merge_head_sealed_provenance,
 };
 use crate::pg_store::{
-    StateStore, discover_and_create_worktree_card, ensure_or_create_trace_template,
-    extract_yaml_target_files_from_spec, find_spec_and_plan_paths, normalize_wt_id_parts,
-    provision_worktree_contract_and_git_dir, try_load_defect_registry,
+    StateStore, build_sync_defect_registry_sql, discover_and_create_worktree_card,
+    ensure_or_create_trace_template, extract_yaml_target_files_from_spec, find_spec_and_plan_paths,
+    normalize_wt_id_parts, provision_worktree_contract_and_git_dir, save_defect_registry,
+    try_load_defect_registry,
 };
 use crate::quality_audit::{
     DefectAuditScope, FileMaturityProjection, SettledStateCard,
@@ -250,14 +251,78 @@ pub fn run_prepare_wt(
         }
     );
 
-    let _jit_lessons = finalize_prepare_wt_jit_injection(
+    let _jit_lessons = crate::learning_loop_engine::finalize_prepare_wt_jit_injection(
         store,
         &config.repo.project_id,
         &cards[idx].allowed_crate_prefix,
         &contract_path,
     )?;
 
-    print_prepare_wt_learning_context(&config.repo, wt_id);
+    let ledger_path = config.repo.main_root.join("docs").join("traces").join(
+        crate::learning_loop_engine::canonical_ledger_filename(config.repo.is_harness_flow),
+    );
+    if let Ok(ledger) = fs::read_to_string(&ledger_path) {
+        let matched: Vec<&str> = ledger
+            .lines()
+            .filter(|line| line.contains("[ALL]") || line.contains(&format!("[{wt_id}]")))
+            .take(12)
+            .collect();
+        if !matched.is_empty() {
+            println!("📖 [LOCAL LESSONS LEDGER HIGHLIGHTS]:");
+            for line in matched {
+                println!("   {line}");
+            }
+        }
+    }
+
+    let brief_path = config
+        .repo
+        .main_root
+        .join("docs")
+        .join("traces")
+        .join("NEXT_AGENT_HANDOVER_BRIEF.md");
+    if let Ok(brief) = fs::read_to_string(&brief_path) {
+        let rows: Vec<&str> = brief
+            .lines()
+            .filter(|l| l.starts_with("| **"))
+            .take(8)
+            .collect();
+        if !rows.is_empty() {
+            println!("🤝 [NEXT AGENT HANDOVER BRIEF]:");
+            for row in rows {
+                println!("   {row}");
+            }
+        }
+    }
+
+    let (open_esc_cnt, open_esc_rows) = count_open_harness_escalations(&config.repo);
+    if open_esc_cnt > 0 {
+        println!(
+            "🚨 [OPEN_HARNESS_ESCALATION_DETECTED]: {open_esc_cnt} open ticket(s) in `{}`:",
+            config.repo.escalations_inbox_path().display()
+        );
+        for row in &open_esc_rows {
+            println!("   {row}");
+        }
+    }
+
+    match evaluate_and_save_learning_scorecards(&config.repo) {
+        Ok((Some(h_avg), Some(p_avg))) => {
+            println!(
+                "📈 [DUAL LEARNING LOOP SCORECARDS] Harness OS: {h_avg:.2}/100.0 | Project: {p_avg:.2}/100.0"
+            );
+        }
+        Ok((Some(h_avg), None)) => {
+            println!("📈 [HARNESS LEARNING SCORECARD] Harness OS: {h_avg:.2}/100.0");
+        }
+        Ok((None, Some(p_avg))) => {
+            println!("📈 [PROJECT LEARNING SCORECARD] Project: {p_avg:.2}/100.0");
+        }
+        Ok((None, None)) => {}
+        Err(err) => {
+            eprintln!("⚠️ [SCORECARD_WARN] Unable to evaluate learning scorecards: {err}");
+        }
+    }
     println!("================================================================================");
     Ok(cards[idx].clone())
 }
@@ -1250,7 +1315,19 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
-    if try_handle_learning_cli_command(config, store, args)? {
+    if args.iter().any(|a| a == "--score-learning") {
+        match evaluate_and_save_learning_scorecards(&config.repo)? {
+            (Some(h_avg), Some(p_avg)) => println!(
+                "📈 [DUAL LEARNING LOOP SCORECARDS] Harness OS: {h_avg:.2}/100.0 | Project: {p_avg:.2}/100.0"
+            ),
+            (Some(h_avg), None) => {
+                println!("📈 [HARNESS LEARNING SCORECARD] Harness OS: {h_avg:.2}/100.0")
+            }
+            (None, Some(p_avg)) => {
+                println!("📈 [PROJECT LEARNING SCORECARD] Project: {p_avg:.2}/100.0")
+            }
+            (None, None) => {}
+        }
         return Ok(true);
     }
 
@@ -1281,6 +1358,19 @@ pub fn try_handle_fast_cli_command(
         let source = format!("{} / {wt_id}", config.repo.project_id);
         let esc_id = append_harness_escalation_ticket(&config.repo, &source, &issue)?;
         println!("📩 [HARNESS_ESCALATION_LOGGED] {esc_id} | {source} -> {issue}");
+        return Ok(true);
+    }
+
+    if args
+        .iter()
+        .any(|a| a == "export-ledger" || a == "--export-ledger")
+    {
+        let out =
+            crate::learning_loop_engine::export_ledger_to_markdown(store, &config.repo.project_id)?;
+        println!(
+            "✅ [EXPORT_LEDGER] Exported lessons ledger to {}",
+            out.display()
+        );
         return Ok(true);
     }
 
@@ -1332,8 +1422,35 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if let Some(wt_id) = get_arg_value(args, "--log-defect") {
+        handle_log_defect(config, store, &wt_id, args)?;
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--attest-binaries") {
         handle_attest_binaries(config, store, &wt_id, args)?;
+        return Ok(true);
+    }
+
+    if args.iter().any(|a| a == "--graduate-lessons") {
+        let candidates = analyze_rule_graduation_candidates(&config.repo)?;
+        println!(
+            "🎓 [RULE_GRADUATION] Detected {} recurring defect class candidate(s) eligible for graduation to `configs/gates/harness_invariants.json`.",
+            candidates.len()
+        );
+        return Ok(true);
+    }
+
+    if let Some(lesson_id) = get_arg_value(args, "--mark-lesson-graduated") {
+        let rule_id = get_arg_value(args, "--rule-id").ok_or_else(|| {
+            anyhow::anyhow!(
+                "[GRADUATE_INVALID] `--mark-lesson-graduated <LESSON_ID>` requires `--rule-id <RULE_ID>`."
+            )
+        })?;
+        crate::learning_loop_engine::mark_lesson_graduated(store, &lesson_id, &rule_id)?;
+        println!(
+            "🎓 [LESSON_GRADUATED] Marked `{lesson_id}` as `SUPERSEDED` (GRADUATED_TO_GATE:{rule_id}); prose excluded from future JIT prompts."
+        );
         return Ok(true);
     }
 
@@ -1738,6 +1855,73 @@ fn print_worktree_status_table(config: &HarnessRuntimeConfig, store: &StateStore
         );
     }
     println!("================================================================================");
+    Ok(())
+}
+
+/// Logs a structured defect entry into the defect registry JSON and PostgreSQL (when online).
+fn handle_log_defect(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    wt_id: &str,
+    args: &[String],
+) -> Result<()> {
+    let symptom =
+        get_arg_value(args, "--symptom").unwrap_or_else(|| "Unspecified symptom".to_string());
+    let root_cause =
+        get_arg_value(args, "--cause").unwrap_or_else(|| "Unspecified root cause".to_string());
+    let fix_applied = get_arg_value(args, "--fix").unwrap_or_else(|| "Pending fix".to_string());
+    let lesson_candidate = get_arg_value(args, "--lesson")
+        .unwrap_or_else(|| "Document root cause in TRACE_WT*.md".to_string());
+
+    let sig_input = format!("{wt_id}|{symptom}|{root_cause}");
+    let sig_hash = compute_fnv1a64_hex(sig_input.as_bytes());
+    let defect_root = store
+        .load_cards()
+        .ok()
+        .and_then(|cards| {
+            cards
+                .into_iter()
+                .find(|c| c.wt_id == wt_id)
+                .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
+        })
+        .unwrap_or_else(|| config.repo.repo_root.clone());
+    let mut entries = try_load_defect_registry(&defect_root)?;
+    let updated_entry = if let Some(existing) = entries
+        .iter_mut()
+        .find(|e| e.wt_id == wt_id && e.failure_signature_hash == sig_hash)
+    {
+        existing.attempt_count += 1;
+        existing.fix_applied = fix_applied;
+        existing.lesson_candidate = lesson_candidate;
+        existing.clone()
+    } else {
+        let entry = DefectRegistryEntry {
+            wt_id: wt_id.to_string(),
+            failure_signature_hash: sig_hash.clone(),
+            attempt_count: 1,
+            symptom,
+            root_cause,
+            fix_applied,
+            lesson_candidate,
+            detected_stage: None,
+            root_cause_bucket: None,
+        };
+        entries.push(entry.clone());
+        entry
+    };
+    save_defect_registry(&defect_root, &entries)?;
+
+    if config.state_backend == crate::config::StateBackend::Postgres {
+        let sql = build_sync_defect_registry_sql(&config.repo.project_id, &updated_entry);
+        if let Err(err) = store.pg.exec_sql(&sql) {
+            eprintln!("⚠️ [DEFECT_PG_SYNC_WARN] Non-fatal PostgreSQL defect sync warning: {err}");
+        }
+    }
+
+    println!(
+        "📝 [DEFECT_LOGGED] `{wt_id}` sig=`{sig_hash}` attempts={}",
+        updated_entry.attempt_count
+    );
     Ok(())
 }
 
