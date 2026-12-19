@@ -251,23 +251,24 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
         let tmp = std::env::temp_dir().join(format!("wt60a_m_{}_{ns}", std::process::id()));
-        let hf = tmp.join("harness-flow");
+        let hf = tmp.join("hf");
+        let wr = |p: &str, s: &str| std::fs::write(hf.join(p), s);
         std::fs::create_dir_all(hf.join("docs/traces"))?;
         std::fs::create_dir_all(hf.join("docs/reports"))?;
-        std::fs::write(
-            hf.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+        wr(
+            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
             "# L\n| **`HL-001`** | `ALL` | Nguyên nhân: lỗi `main.rs` | Luôn kiểm tra `main.rs` |\n",
         )?;
-        std::fs::write(
-            hf.join("docs/traces/TRACE_WT60A.md"),
+        wr(
+            "docs/traces/TRACE_WT60A.md",
             "# T\n## [LESSON_CANDIDATES]\n## [HARNESS_ESCALATION]\n- NONE\n",
         )?;
-        std::fs::write(
-            hf.join("docs/reports/migration_audit_summary.json"),
+        wr(
+            "docs/reports/migration_audit_summary.json",
             r#"{"tier3_verified_files_count":19}"#,
         )?;
-        std::fs::write(
-            hf.join("docs/reports/watchdog_cognitive_report_wt60a.json"),
+        wr(
+            "docs/reports/watchdog_cognitive_report_wt60a.json",
             r#"{"c_h_score":0.12}"#,
         )?;
         let cfg = HarnessRuntimeConfig {

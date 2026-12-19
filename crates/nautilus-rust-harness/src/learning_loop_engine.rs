@@ -724,10 +724,10 @@ fn build_scorecard(
     pen: u32,
     open: usize,
 ) -> Result<LearningLoopScorecard> {
-    let mut ls = Vec::new();
     let p = root.join(rel);
-    let ok = p.exists();
-    if ok {
+    let exists = p.is_file();
+    let mut ls = Vec::new();
+    if exists {
         for l in fs::read_to_string(&p)?.lines() {
             if let Some(it) = score_single_lesson_row(l, pen) {
                 ls.push(it);
@@ -736,7 +736,7 @@ fn build_scorecard(
     }
     let n = ls.len();
     let sum: f64 = ls.iter().map(|i| f64::from(i.total_score)).sum();
-    let (avg, st) = if !ok {
+    let (avg, st) = if !exists {
         (0.0, "LEDGER_MISSING")
     } else if n == 0 {
         (0.0, "EMPTY_LEDGER")
@@ -768,46 +768,46 @@ fn build_scorecard(
     })
 }
 
+fn save_sc_file(root: &Path, name: &str, sc: &LearningLoopScorecard) -> Result<()> {
+    let d = root.join("docs/reports");
+    fs::create_dir_all(&d)?;
+    write_file_atomic(&d.join(name), serde_json::to_string_pretty(sc)?.as_bytes())
+}
+
 /// Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).
 pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, Option<f64>)> {
     let hr = &repo.harness_flow_root;
     let (oe, _) = count_open_harness_escalations(repo);
     let h_rel = format!("docs/traces/{}", canonical_ledger_filename(true));
-    let h_pen = (try_load_defect_registry(hr)?
-        .iter()
-        .filter(|d| d.attempt_count > 1)
-        .count() as u32)
-        .saturating_mul(5)
-        .min(25);
-    let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, oe)?;
-    if hr.exists() {
-        let d = hr.join("docs/reports");
-        fs::create_dir_all(&d)?;
-        write_file_atomic(
-            &d.join("harness_learning_scorecard.json"),
-            serde_json::to_string_pretty(&hs)?.as_bytes(),
-        )?;
-    }
+    let pen = |ds: &[DefectRegistryEntry]| {
+        (ds.iter().filter(|d| d.attempt_count > 1).count() as u32)
+            .saturating_mul(5)
+            .min(25)
+    };
+    let h_pen = pen(&try_load_defect_registry(hr)?);
     if repo.is_harness_flow {
+        let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, oe)?;
+        save_sc_file(hr, "harness_learning_scorecard.json", &hs)?;
         return Ok((hs.average_score, None));
     }
+    let h_avg = if hr.join(&h_rel).is_file() {
+        let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, oe)?;
+        save_sc_file(hr, "harness_learning_scorecard.json", &hs)?;
+        hs.average_score
+    } else {
+        0.0
+    };
     let defs = try_load_defect_registry(&repo.repo_root)?;
     let od = defs.iter().filter(|d| d.attempt_count > 2).count();
-    let p_pen = (defs.iter().filter(|d| d.attempt_count > 1).count() as u32)
-        .saturating_mul(5)
-        .min(25);
     let p_rel = format!("docs/traces/{}", canonical_ledger_filename(false));
-    let mut ps = build_scorecard("TARGET_PROJECT", &repo.repo_root, &p_rel, p_pen, od)?;
+    let mut ps = build_scorecard("TARGET_PROJECT", &repo.repo_root, &p_rel, pen(&defs), od)?;
     ps.repository_root = resolve_main_root(&repo.repo_root)
         .to_string_lossy()
         .replace('\\', "/");
-    let json = serde_json::to_string_pretty(&ps)?;
     for t in collect_intra_project_targets(&repo.repo_root) {
-        let d = t.join("docs/reports");
-        fs::create_dir_all(&d)?;
-        write_file_atomic(&d.join("learning_loop_scorecard.json"), json.as_bytes())?;
+        save_sc_file(&t, "learning_loop_scorecard.json", &ps)?;
     }
-    Ok((hs.average_score, Some(ps.average_score)))
+    Ok((h_avg, Some(ps.average_score)))
 }
 
 /// Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).
@@ -850,49 +850,69 @@ fn parse_trace_lesson_row(
 }
 
 fn merge_rows(
-    targets: &[PathBuf],
+    tgts: &[PathBuf],
     rel: &str,
-    prefix: &str,
+    pfx: &str,
     wrap: fn(&str) -> String,
     init: Vec<(String, String)>,
+    upsert_init: bool,
 ) -> Result<usize> {
-    let mut seen: BTreeSet<String> = init.iter().map(|(k, _)| k.clone()).collect();
+    let init_keys: BTreeSet<String> = init.iter().map(|(k, _)| k.clone()).collect();
+    let mut seen = init_keys.clone();
     let (mut union, mut files) = (init, Vec::new());
-    for root in targets {
-        let path = root.join(rel);
-        if !path.exists() {
+    for root in tgts {
+        let p = root.join(rel);
+        if !p.exists() {
             continue;
         }
-        let text = fs::read_to_string(&path)?;
-        for line in text.lines().map(str::trim) {
-            if line.starts_with(prefix)
-                && let Some(rest) = line.strip_prefix("| **`")
-                && let Some(end) = rest.find("`**")
+        let txt = fs::read_to_string(&p)?;
+        for l in txt.lines().map(str::trim) {
+            if l.starts_with(pfx)
+                && let Some(r) = l.strip_prefix("| **`")
+                && let Some(e) = r.find("`**")
             {
-                let key = rest[..end].trim().to_string();
-                if !key.is_empty() && seen.insert(key.clone()) {
-                    union.push((key, line.to_string()));
+                let k = r[..e].trim().to_string();
+                if !k.is_empty() && seen.insert(k.clone()) {
+                    union.push((k, l.to_string()));
                 }
             }
         }
-        files.push((path, text));
+        files.push((p, txt));
     }
     let mut added = 0;
-    for (path, mut text) in files {
+    for (p, mut txt) in files {
         let mut dirty = false;
-        for (key, row) in &union {
-            if !text.contains(&wrap(key)) {
-                if !text.ends_with('\n') {
-                    text.push('\n');
+        for (k, row) in &union {
+            let needle = wrap(k);
+            if !txt.contains(&needle) {
+                if !txt.ends_with('\n') {
+                    txt.push('\n');
                 }
-                text.push_str(row);
-                text.push('\n');
+                txt.push_str(row);
+                txt.push('\n');
                 dirty = true;
                 added += 1;
+            } else if upsert_init && init_keys.contains(k) {
+                let mut changed = false;
+                let lines: Vec<String> = txt
+                    .lines()
+                    .map(|l| {
+                        if l.trim_start().starts_with(&needle) && l != row.as_str() {
+                            changed = true;
+                            row.clone()
+                        } else {
+                            l.to_string()
+                        }
+                    })
+                    .collect();
+                if changed {
+                    txt = format!("{}\n", lines.join("\n"));
+                    dirty = true;
+                }
             }
         }
         if dirty {
-            fs::write(&path, &text)?;
+            write_file_atomic(&p, txt.as_bytes())?;
         }
     }
     Ok(added)
@@ -946,17 +966,24 @@ pub fn sync_lessons_and_handover_from_trace(
             }
         }
     }
+    // Validate PostgreSQL card lookup before any local mutation (fail-closed pre-check).
+    let lrel = format!(
+        "docs/traces/{}",
+        canonical_ledger_filename(config.repo.is_harness_flow)
+    );
+    let pg_card = if config.state_backend == StateBackend::Postgres {
+        let st = StateStore::new(config);
+        Some((find_card(&st, &wt, "HANDOVER_CARD_MISSING")?, st))
+    } else {
+        None
+    };
     let mr = resolve_main_root(&config.repo.repo_root);
     let pn = mr.file_name().and_then(|n| n.to_str()).unwrap_or("project");
     for e in &escs {
         append_harness_escalation_ticket(&config.repo, &format!("{pn} / {wt}"), e)?;
     }
     let tgts = collect_intra_project_targets(&config.repo.repo_root);
-    let lrel = format!(
-        "docs/traces/{}",
-        canonical_ledger_filename(config.repo.is_harness_flow)
-    );
-    let app = merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows)?;
+    let app = merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows, false)?;
     let dirs_s = if dirs.is_empty() {
         "NO_NEW_LESSON_CANDIDATES".into()
     } else {
@@ -971,6 +998,7 @@ pub fn sync_lessons_and_handover_from_trace(
         "| **`WT-",
         |k| format!("| **`{k}`**"),
         vec![(wt.clone(), hrow)],
+        true,
     )?;
     if wt == "WT-6" {
         let bl = format!(
@@ -979,16 +1007,13 @@ pub fn sync_lessons_and_handover_from_trace(
         for r in &tgts {
             let d = r.join("docs/plans");
             fs::create_dir_all(&d)?;
-            fs::write(d.join("POST_RELEASE_MAINTENANCE_BACKLOG.md"), &bl)?;
+            write_file_atomic(
+                &d.join("POST_RELEASE_MAINTENANCE_BACKLOG.md"),
+                bl.as_bytes(),
+            )?;
         }
     }
-    if config.state_backend == StateBackend::Postgres {
-        let st = StateStore::new(config);
-        let card = st
-            .load_cards()?
-            .into_iter()
-            .find(|c| c.wt_id == wt)
-            .ok_or_else(|| anyhow::anyhow!("[HANDOVER_CARD_MISSING] `{wt}`"))?;
+    if let Some((card, st)) = pg_card {
         let _s = st
             .pg
             .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
@@ -1169,27 +1194,18 @@ pub fn handle_log_defect(
         req("--lesson")?,
     );
     let sig = compute_fnv1a64_hex(format!("{wt_id}|{sym}|{rc}").as_bytes());
-    let card = store
-        .load_cards()?
-        .into_iter()
-        .find(|c| c.wt_id == wt_id)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "[DEFECT_CARD_MISSING] Worktree card `{wt_id}` not found in state store."
-            )
-        })?;
-    let root = resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name);
-    let mut entries = try_load_defect_registry(&root)?;
-    let updated = if let Some(existing) = entries
+    let root = find_wt_dir(config, store, wt_id, "DEFECT_CARD_MISSING")?;
+    let mut es = try_load_defect_registry(&root)?;
+    let upd = if let Some(ex) = es
         .iter_mut()
         .find(|e| e.wt_id == wt_id && e.failure_signature_hash == sig)
     {
-        existing.attempt_count += 1;
-        existing.fix_applied = fix;
-        existing.lesson_candidate = lc;
-        existing.clone()
+        ex.attempt_count += 1;
+        ex.fix_applied = fix;
+        ex.lesson_candidate = lc;
+        ex.clone()
     } else {
-        let entry = DefectRegistryEntry {
+        let e = DefectRegistryEntry {
             wt_id: wt_id.into(),
             failure_signature_hash: sig.clone(),
             attempt_count: 1,
@@ -1200,17 +1216,19 @@ pub fn handle_log_defect(
             detected_stage: None,
             root_cause_bucket: None,
         };
-        entries.push(entry.clone());
-        entry
+        es.push(e.clone());
+        e
     };
-    save_defect_registry(&root, &entries)?;
+    save_defect_registry(&root, &es)?;
     if config.state_backend == StateBackend::Postgres {
-        let q = build_sync_defect_registry_sql(&config.repo.project_id, &updated);
-        let _synced = store.pg.exec_sql(&q)?;
+        let _u = store.pg.exec_sql(&build_sync_defect_registry_sql(
+            &config.repo.project_id,
+            &upd,
+        ))?;
     }
     println!(
         "📝 [DEFECT_LOGGED] `{wt_id}` sig=`{sig}` attempts={}",
-        updated.attempt_count
+        upd.attempt_count
     );
     Ok(())
 }
@@ -1221,6 +1239,30 @@ fn read_json_field(path: &Path) -> Result<serde_json::Value> {
     serde_json::from_str(&raw).context("[SYNC_LESSONS_TELEMETRY_INVALID]")
 }
 
+fn find_card(
+    st: &StateStore,
+    wt: &str,
+    tag: &str,
+) -> Result<crate::domain::WorktreeHarnessCardState> {
+    st.load_cards()?
+        .into_iter()
+        .find(|c| c.wt_id == wt)
+        .ok_or_else(|| anyhow::anyhow!("[{tag}] `{wt}`"))
+}
+
+fn find_wt_dir(
+    cfg: &HarnessRuntimeConfig,
+    st: &StateStore,
+    wt: &str,
+    tag: &str,
+) -> Result<PathBuf> {
+    let c = find_card(st, wt, tag)?;
+    Ok(resolve_worktree_git_dir(
+        &cfg.repo.repo_root,
+        &c.worktree_dir_name,
+    ))
+}
+
 fn resolve_sync_lessons_telemetry(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -1228,12 +1270,7 @@ fn resolve_sync_lessons_telemetry(
     args: &[String],
 ) -> Result<(usize, usize, f64)> {
     let (_, wt, slug) = normalize_wt_id_parts(wt_id);
-    let card = store
-        .load_cards()?
-        .into_iter()
-        .find(|c| c.wt_id == wt)
-        .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_CARD_MISSING] `{wt}`"))?;
-    let wd = resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name);
+    let wd = find_wt_dir(config, store, &wt, "SYNC_LESSONS_CARD_MISSING")?;
     let defects = try_load_defect_registry(&wd)?
         .into_iter()
         .filter(|d| d.wt_id == wt)
@@ -1772,32 +1809,21 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
         let tmp = std::env::temp_dir().join(format!("wt60a_r1_{}_{ns}", std::process::id()));
-        let hf = mk_repo(&tmp, true);
-        let nr = mk_repo(&tmp, false);
+        let (hf, nr) = (mk_repo(&tmp, true), mk_repo(&tmp, false));
+        let wr = |r: &RepoContext, p: &str, s: &str| fs::write(r.repo_root.join(p), s);
         for r in [&hf, &nr] {
             fs::create_dir_all(r.repo_root.join("docs/traces"))?;
             fs::create_dir_all(r.repo_root.join("docs/reports"))?;
         }
-        fs::write(
-            hf.repo_root
-                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-            format!("# H\n{good}\n"),
-        )?;
-        fs::write(
-            nr.repo_root
-                .join("docs/traces/ENGINEERING_LESSONS_LEDGER.md"),
-            format!("# E\n{med}\n"),
-        )?;
-        fs::write(
-            hf.repo_root
-                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
-            "# B\n| **`WT-60`** | ok |\n",
-        )?;
-        fs::write(
-            nr.repo_root
-                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
-            "# B\n",
-        )?;
+        let (hm, nm) = (
+            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
+            "docs/traces/ENGINEERING_LESSONS_LEDGER.md",
+        );
+        let hb = "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md";
+        wr(&hf, hm, &format!("# H\n{good}\n"))?;
+        wr(&nr, nm, &format!("# E\n{med}\n"))?;
+        wr(&hf, hb, "# B\n| **`WT-60`** | ok |\n")?;
+        wr(&nr, hb, "# B\n")?;
 
         print_prepare_wt_learning_context(&hf, "WT-60A");
         assert!(
@@ -1811,11 +1837,9 @@ mod tests {
                 .exists()
         );
         let (hf_h, hf_p) = evaluate_and_save_learning_scorecards(&hf)?;
-        assert!((hf_h - 100.0).abs() < 1e-6);
-        assert!(hf_p.is_none());
+        assert!((hf_h - 100.0).abs() < 1e-6 && hf_p.is_none());
         let (h_avg, p_avg) = evaluate_and_save_learning_scorecards(&nr)?;
-        assert!((h_avg - 100.0).abs() < 1e-6);
-        assert!((p_avg.context("nr project avg")? - 80.0).abs() < 1e-6);
+        assert!((h_avg - 100.0).abs() < 1e-6 && (p_avg.context("nr")? - 80.0).abs() < 1e-6);
         assert!(
             nr.repo_root
                 .join("docs/reports/learning_loop_scorecard.json")
@@ -1830,15 +1854,16 @@ mod tests {
             state_backend: StateBackend::FileOnly,
             config_errors: Vec::new(),
         };
-        let hf_cfg = mk_cfg(hf.clone());
+        let (hf_cfg, nr_cfg) = (mk_cfg(hf.clone()), mk_cfg(nr.clone()));
         let hf_st = StateStore::new(&hf_cfg);
-        let missing_err = sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 1, 0, 0.1)
+        let me = sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 1, 0, 0.1)
             .err()
-            .context("missing trace")?;
-        assert!(missing_err.to_string().contains("TRACE_NOT_FOUND"));
+            .context("missing")?;
+        assert!(me.to_string().contains("TRACE_NOT_FOUND"));
 
-        fs::write(
-            hf.repo_root.join("docs/traces/TRACE_WT60A.md"),
+        wr(
+            &hf,
+            "docs/traces/TRACE_WT60A.md",
             "# T\n## [LESSON_CANDIDATES]\n- **`HL-099`** [ALL]: Guard `main.rs` fast dispatch.\n## [HARNESS_ESCALATION]\n- NONE\n",
         )?;
         assert_eq!(
@@ -1849,20 +1874,12 @@ mod tests {
             sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 19, 0, 0.12)?,
             0
         );
-        let ledger_txt = fs::read_to_string(
-            hf.repo_root
-                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-        )?;
-        assert!(ledger_txt.contains("HL-099"));
-        let brief_txt = fs::read_to_string(
-            hf.repo_root
-                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
-        )?;
-        assert!(brief_txt.contains("WT-60A"));
+        assert!(fs::read_to_string(hf.repo_root.join(hm))?.contains("HL-099"));
+        assert!(fs::read_to_string(hf.repo_root.join(hb))?.contains("WT-60A"));
 
-        let nr_cfg = mk_cfg(nr.clone());
-        fs::write(
-            nr.repo_root.join("docs/traces/TRACE_WT6.md"),
+        wr(
+            &nr,
+            "docs/traces/TRACE_WT6.md",
             "# T\n## [LESSON_CANDIDATES]\n- **`L-099`** [HARNESS_OS]: Escalate `lifecycle.rs` issue.\n## [HARNESS_ESCALATION]\n- Explicit escalation item\n",
         )?;
         assert_eq!(
@@ -1896,10 +1913,10 @@ mod tests {
             d("WT-61", "[OTHER_BUG] misc failure", "See L-020"),
             d("WT-60", "[SINGLE_WT] only once", "None"),
         ];
-        fs::write(
-            hf.repo_root
-                .join("docs/reports/defect_and_bug_registry.json"),
-            serde_json::to_string(&defs)?,
+        wr(
+            &hf,
+            "docs/reports/defect_and_bug_registry.json",
+            &serde_json::to_string(&defs)?,
         )?;
         let cands = analyze_rule_graduation_candidates(&hf)?;
         assert_eq!(cands.len(), 3);
@@ -2015,6 +2032,16 @@ mod tests {
         let msc = build_scorecard("CENTRAL_HARNESS_OS", &tmp.join("abs"), lrel, 0, 0)?;
         assert_eq!(msc.loop_status, "LEDGER_MISSING");
         assert!(msc.average_score.abs() < 1e-6);
+        assert_eq!(
+            sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 20, 1, 0.25)?,
+            0
+        );
+        let brief_upd = fs::read_to_string(
+            hf.repo_root
+                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+        )?;
+        assert!(brief_upd.contains("C_h=0.2500"));
+        assert!(!brief_upd.contains("C_h=0.1200"));
         let edir = tmp.join("empty_l");
         fs::create_dir_all(edir.join("docs/traces"))?;
         fs::write(edir.join(lrel), "# Header\n")?;
