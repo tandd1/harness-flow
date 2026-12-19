@@ -15,7 +15,7 @@ use crate::learning_release::{
 };
 use crate::pg_store::{
     StateStore, build_sync_defect_registry_sql, build_sync_session_handover_sql,
-    load_defect_registry, normalize_wt_id_parts, save_defect_registry, try_load_defect_registry,
+    normalize_wt_id_parts, save_defect_registry, try_load_defect_registry,
 };
 use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
@@ -774,42 +774,43 @@ fn build_scorecard(
 }
 
 /// Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).
-/// Returns `(harness_avg, None)` in `harness-flow` single-ledger mode, or `(harness_avg, Some(project_avg))` in downstream repos.
 pub fn evaluate_and_save_learning_scorecards(repo: &RepoContext) -> Result<(f64, Option<f64>)> {
     let hr = &repo.harness_flow_root;
-    let (open_esc, _) = count_open_harness_escalations(repo);
+    let (oe, _) = count_open_harness_escalations(repo);
     let h_rel = format!("docs/traces/{}", canonical_ledger_filename(true));
-    let h_defs = load_defect_registry(hr);
-    let h_pen = (h_defs.iter().filter(|d| d.attempt_count > 1).count() as u32)
+    let h_pen = (try_load_defect_registry(hr)?
+        .iter()
+        .filter(|d| d.attempt_count > 1)
+        .count() as u32)
         .saturating_mul(5)
         .min(25);
-    let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, open_esc)?;
+    let hs = build_scorecard("CENTRAL_HARNESS_OS", hr, &h_rel, h_pen, oe)?;
     if hr.exists() {
-        let dir = hr.join("docs/reports");
-        fs::create_dir_all(&dir)?;
+        let d = hr.join("docs/reports");
+        fs::create_dir_all(&d)?;
         write_file_atomic(
-            &dir.join("harness_learning_scorecard.json"),
+            &d.join("harness_learning_scorecard.json"),
             serde_json::to_string_pretty(&hs)?.as_bytes(),
         )?;
     }
     if repo.is_harness_flow {
         return Ok((hs.average_score, None));
     }
-    let defs = load_defect_registry(&repo.repo_root);
-    let open_defs = defs.iter().filter(|d| d.attempt_count > 2).count();
+    let defs = try_load_defect_registry(&repo.repo_root)?;
+    let od = defs.iter().filter(|d| d.attempt_count > 2).count();
     let p_pen = (defs.iter().filter(|d| d.attempt_count > 1).count() as u32)
         .saturating_mul(5)
         .min(25);
     let p_rel = format!("docs/traces/{}", canonical_ledger_filename(false));
-    let mut ps = build_scorecard("TARGET_PROJECT", &repo.repo_root, &p_rel, p_pen, open_defs)?;
+    let mut ps = build_scorecard("TARGET_PROJECT", &repo.repo_root, &p_rel, p_pen, od)?;
     ps.repository_root = resolve_main_root(&repo.repo_root)
         .to_string_lossy()
         .replace('\\', "/");
     let json = serde_json::to_string_pretty(&ps)?;
-    for target in collect_intra_project_targets(&repo.repo_root) {
-        let dir = target.join("docs/reports");
-        fs::create_dir_all(&dir)?;
-        write_file_atomic(&dir.join("learning_loop_scorecard.json"), json.as_bytes())?;
+    for t in collect_intra_project_targets(&repo.repo_root) {
+        let d = t.join("docs/reports");
+        fs::create_dir_all(&d)?;
+        write_file_atomic(&d.join("learning_loop_scorecard.json"), json.as_bytes())?;
     }
     Ok((hs.average_score, Some(ps.average_score)))
 }
@@ -1237,6 +1238,12 @@ pub fn handle_log_defect(
     Ok(())
 }
 
+fn read_json_field(path: &Path) -> Result<serde_json::Value> {
+    let raw = fs::read_to_string(path)
+        .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_MISSING] `{}`", path.display()))?;
+    serde_json::from_str(&raw).context("[SYNC_LESSONS_TELEMETRY_INVALID]")
+}
+
 fn resolve_sync_lessons_telemetry(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -1248,55 +1255,44 @@ fn resolve_sync_lessons_telemetry(
         .load_cards()?
         .into_iter()
         .find(|c| c.wt_id == wt)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "[SYNC_LESSONS_CARD_MISSING] Worktree card `{wt}` not found in state store."
-            )
-        })?;
-    let wt_dir = resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name);
-    let defects = try_load_defect_registry(&wt_dir)?
+        .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_CARD_MISSING] `{wt}`"))?;
+    let wd = resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name);
+    let defects = try_load_defect_registry(&wd)?
         .into_iter()
         .filter(|d| d.wt_id == wt)
         .count();
-    let tier3 = if let Some(raw) = get_arg_value(args, "--tier3") {
-        raw.trim()
-            .parse::<usize>()
-            .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_INVALID] Invalid --tier3 `{raw}`"))?
-    } else {
-        let p = wt_dir.join("docs/reports/migration_audit_summary.json");
-        let v: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(&p)
-                .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_MISSING] `{}`", p.display()))?,
-        )
-        .context("[SYNC_LESSONS_TELEMETRY_INVALID] migration_audit_summary.json")?;
-        let n = v
-            .get("tier3_verified_files_count")
-            .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| {
-                anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID] tier3_verified_files_count")
-            })?;
-        usize::try_from(n).context("[SYNC_LESSONS_TELEMETRY_INVALID] tier3 overflow")?
+    let tier3 = match get_arg_value(args, "--tier3") {
+        Some(r) => r
+            .trim()
+            .parse()
+            .context("[SYNC_LESSONS_TELEMETRY_INVALID]")?,
+        None => {
+            let v = read_json_field(&wd.join("docs/reports/migration_audit_summary.json"))?;
+            let n = v
+                .get("tier3_verified_files_count")
+                .and_then(serde_json::Value::as_u64)
+                .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID]"))?;
+            usize::try_from(n).context("[SYNC_LESSONS_TELEMETRY_INVALID]")?
+        }
     };
-    let c_h = if let Some(raw) = get_arg_value(args, "--c-h") {
-        raw.trim()
-            .parse::<f64>()
-            .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_INVALID] Invalid --c-h `{raw}`"))?
-    } else {
-        let p = wt_dir.join(format!(
-            "docs/reports/watchdog_cognitive_report_{}.json",
-            slug.to_ascii_lowercase()
-        ));
-        let v: serde_json::Value = serde_json::from_str(
-            &fs::read_to_string(&p)
-                .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_MISSING] `{}`", p.display()))?,
-        )
-        .context("[SYNC_LESSONS_TELEMETRY_INVALID] watchdog report")?;
-        v.get("c_h_score")
-            .and_then(serde_json::Value::as_f64)
-            .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID] c_h_score"))?
+    let c_h: f64 = match get_arg_value(args, "--c-h") {
+        Some(r) => r
+            .trim()
+            .parse()
+            .context("[SYNC_LESSONS_TELEMETRY_INVALID]")?,
+        None => {
+            let p = wd.join(format!(
+                "docs/reports/watchdog_cognitive_report_{}.json",
+                slug.to_ascii_lowercase()
+            ));
+            read_json_field(&p)?
+                .get("c_h_score")
+                .and_then(serde_json::Value::as_f64)
+                .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID]"))?
+        }
     };
     if !c_h.is_finite() || c_h < 0.0 {
-        anyhow::bail!("[SYNC_LESSONS_TELEMETRY_INVALID] Non-finite or negative c_h `{c_h}`");
+        anyhow::bail!("[SYNC_LESSONS_TELEMETRY_INVALID] `{c_h}`");
     }
     Ok((tier3, defects, c_h))
 }
@@ -1926,6 +1922,7 @@ mod tests {
             "{corrupt",
         )?;
         assert!(analyze_rule_graduation_candidates(&bad_reg_repo).is_err());
+        assert!(evaluate_and_save_learning_scorecards(&bad_reg_repo).is_err());
         let bad_inv_repo = mk_repo(&tmp.join("corrupt_inv"), true);
         fs::create_dir_all(bad_inv_repo.repo_root.join("configs/gates"))?;
         fs::write(
@@ -1970,6 +1967,7 @@ mod tests {
             r#"{"c_h_score":0.12}"#,
         )?;
 
+        let av = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         for cmd in [
             "b --score-learning",
             "b --log-defect WT-60A --symptom [T]",
@@ -1977,112 +1975,66 @@ mod tests {
             "b --sync-lessons WT-60A",
             "b --graduate-lessons",
         ] {
-            let argv: Vec<String> = cmd.split_whitespace().map(Into::into).collect();
-            assert!(try_handle_learning_cli_command(&hf_cfg, &hf_st, &argv)?);
+            assert!(try_handle_learning_cli_command(&hf_cfg, &hf_st, &av(cmd))?);
         }
         assert!(
-            load_defect_registry(&hf.repo_root)
+            try_load_defect_registry(&hf.repo_root)?
                 .iter()
                 .any(|e| e.wt_id == "WT-60A" && e.attempt_count == 2)
         );
-        let missing_sc = build_scorecard(
-            "CENTRAL_HARNESS_OS",
-            &tmp.join("absent_repo"),
-            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
-            0,
-            0,
-        )?;
-        assert_eq!(missing_sc.loop_status, "LEDGER_MISSING");
-        assert!(missing_sc.average_score.abs() < 1e-6);
-        let empty_dir = tmp.join("empty_ledger_repo");
-        fs::create_dir_all(empty_dir.join("docs/traces"))?;
-        fs::write(
-            empty_dir.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-            "# Header only\n",
-        )?;
-        let empty_sc = build_scorecard(
-            "CENTRAL_HARNESS_OS",
-            &empty_dir,
-            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
-            0,
-            0,
-        )?;
-        assert_eq!(empty_sc.loop_status, "EMPTY_LEDGER");
-        assert!(empty_sc.average_score.abs() < 1e-6);
+        let lrel = "docs/traces/HARNESS_OS_LESSONS_LEDGER.md";
+        let msc = build_scorecard("CENTRAL_HARNESS_OS", &tmp.join("abs"), lrel, 0, 0)?;
+        assert_eq!(msc.loop_status, "LEDGER_MISSING");
+        assert!(msc.average_score.abs() < 1e-6);
+        let edir = tmp.join("empty_l");
+        fs::create_dir_all(edir.join("docs/traces"))?;
+        fs::write(edir.join(lrel), "# Header\n")?;
+        let esc = build_scorecard("CENTRAL_HARNESS_OS", &edir, lrel, 0, 0)?;
+        assert_eq!(esc.loop_status, "EMPTY_LEDGER");
+        assert!(esc.average_score.abs() < 1e-6);
 
-        let exp_json = r#"[{"lesson_id":"HL-077","category":"HARNESS_OS","severity":"HIGH","title":"Escape |pipe| cleanly","summary":"Nguyên nhân: lỗi tách cột |pipe| khi export","rule_text":"Luôn dùng `json_agg` và escape `|`."}]"#;
-        let exp_dir = tmp.join("export_dispatch_ok");
-        let exp_repo = mk_repo(&exp_dir, true);
-        let exp_cfg = mk_cfg(exp_repo.clone());
-        let exp_st = StateStore::new(&exp_cfg);
+        let ej = r#"[{"lesson_id":"HL-077","category":"HARNESS_OS","severity":"HIGH","title":"Escape |pipe| cleanly","summary":"Nguyên nhân: lỗi tách cột |pipe| khi export","rule_text":"Luôn dùng `json_agg` và escape `|`."}]"#;
+        let er = mk_repo(&tmp.join("exp_ok"), true);
+        let ec = mk_cfg(er.clone());
+        let es = StateStore::new(&ec);
         assert!(try_handle_learning_cli_with(
-            &exp_cfg,
-            &exp_st,
-            &["b".into(), "--export-ledger".into()],
-            |s, pid| write_exported_ledger_from_json(&s.repo.main_root, pid, exp_json),
+            &ec,
+            &es,
+            &av("b --export-ledger"),
+            |s, pid| write_exported_ledger_from_json(&s.repo.main_root, pid, ej),
             |_, _, _| Ok(()),
         )?);
-        let exported_md = fs::read_to_string(
-            exp_repo
-                .main_root
-                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-        )?;
-        assert!(exported_md.contains("HL-077"));
-        assert!(exported_md.contains("\\|pipe\\|"));
-        let mut grad_seen: Option<(String, String)> = None;
+        let emd = fs::read_to_string(er.main_root.join(lrel))?;
+        assert!(emd.contains("HL-077"));
+        assert!(emd.contains("\\|pipe\\|"));
+        let mut gs: Option<(String, String)> = None;
         assert!(try_handle_learning_cli_with(
-            &exp_cfg,
-            &exp_st,
-            &[
-                "b".into(),
-                "--mark-lesson-graduated".into(),
-                "HL-077".into(),
-                "--rule-id".into(),
-                "GRAD-PIPE".into(),
-            ],
+            &ec,
+            &es,
+            &av("b --mark-lesson-graduated HL-077 --rule-id GRAD-PIPE"),
             |_, _| unreachable!(),
-            |_, lid, rid| {
-                grad_seen = Some((lid.to_string(), rid.to_string()));
+            |_, l, r| {
+                gs = Some((l.into(), r.into()));
                 Ok(())
             },
         )?);
-        assert_eq!(
-            grad_seen,
-            Some(("HL-077".to_string(), "GRAD-PIPE".to_string()))
-        );
-
+        assert_eq!(gs, Some(("HL-077".into(), "GRAD-PIPE".into())));
         assert!(
-            try_handle_learning_cli_command(
-                &hf_cfg,
-                &hf_st,
-                &["b".into(), "--export-ledger".into()]
-            )
-            .is_err()
+            try_handle_learning_cli_command(&hf_cfg, &hf_st, &av("b --export-ledger")).is_err()
         );
         assert!(
             try_handle_learning_cli_command(
                 &hf_cfg,
                 &hf_st,
-                &[
-                    "b".into(),
-                    "--mark-lesson-graduated".into(),
-                    "HL-001".into()
-                ]
+                &av("b --mark-lesson-graduated HL-001")
             )
             .is_err()
         );
-        assert!(
-            try_handle_learning_cli_command(
-                &hf_cfg,
-                &hf_st,
-                &["b".into(), "--sync-lessons".into()]
-            )
-            .is_err()
-        );
+        assert!(try_handle_learning_cli_command(&hf_cfg, &hf_st, &av("b --sync-lessons")).is_err());
         assert!(!try_handle_learning_cli_command(
             &hf_cfg,
             &hf_st,
-            &["b".into(), "--wt-status".into()]
+            &av("b --wt-status")
         )?);
         fs::remove_dir_all(&tmp)?;
         Ok(())

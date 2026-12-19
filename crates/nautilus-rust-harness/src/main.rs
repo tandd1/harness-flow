@@ -245,119 +245,99 @@ mod tests {
             "LOCAL_GATES_PASSED_AWAITING_REMOTE_CI"
         ));
 
-        // Dispatch-level verification that all 6 learning commands route through try_dispatch_fast_paths
+        use nautilus_rust_harness::config::{PgConnectionConfig, RepoContext, StateBackend};
+        use nautilus_rust_harness::domain::WorktreeHarnessCardState;
+        let av = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
         let ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
-        let tmp = std::env::temp_dir().join(format!("wt60a_main_{}_{ns}", std::process::id()));
-        let hf_root = tmp.join("harness-flow");
-        std::fs::create_dir_all(hf_root.join("docs/traces"))?;
-        std::fs::create_dir_all(hf_root.join("docs/reports"))?;
+        let tmp = std::env::temp_dir().join(format!("wt60a_m_{}_{ns}", std::process::id()));
+        let hf = tmp.join("harness-flow");
+        std::fs::create_dir_all(hf.join("docs/traces"))?;
+        std::fs::create_dir_all(hf.join("docs/reports"))?;
         std::fs::write(
-            hf_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            hf.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
             "# L\n| **`HL-001`** | `ALL` | Nguyên nhân: lỗi `main.rs` | Luôn kiểm tra `main.rs` |\n",
         )?;
         std::fs::write(
-            hf_root.join("docs/traces/TRACE_WT60A.md"),
+            hf.join("docs/traces/TRACE_WT60A.md"),
             "# T\n## [LESSON_CANDIDATES]\n## [HARNESS_ESCALATION]\n- NONE\n",
         )?;
         std::fs::write(
-            hf_root.join("docs/reports/migration_audit_summary.json"),
+            hf.join("docs/reports/migration_audit_summary.json"),
             r#"{"tier3_verified_files_count":19}"#,
         )?;
         std::fs::write(
-            hf_root.join("docs/reports/watchdog_cognitive_report_wt60a.json"),
+            hf.join("docs/reports/watchdog_cognitive_report_wt60a.json"),
             r#"{"c_h_score":0.12}"#,
         )?;
-        let repo = nautilus_rust_harness::config::RepoContext {
-            repo_root: hf_root.clone(),
-            main_root: hf_root.clone(),
-            project_id: "harness-flow".to_string(),
-            is_harness_flow: true,
-            is_worktree: false,
-            legacy_python_root: tmp.join("nautilus-v2"),
-            harness_flow_root: hf_root.clone(),
-            nautilus_rust_root: tmp.join("nautilus-rust-v2"),
-            vault_root: tmp.join("vault"),
-        };
         let cfg = HarnessRuntimeConfig {
-            repo,
-            pg: nautilus_rust_harness::config::PgConnectionConfig::from_env(),
-            state_backend: nautilus_rust_harness::config::StateBackend::FileOnly,
+            repo: RepoContext {
+                repo_root: hf.clone(),
+                main_root: hf.clone(),
+                project_id: "harness-flow".into(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp.join("nv2"),
+                harness_flow_root: hf.clone(),
+                nautilus_rust_root: tmp.join("nr2"),
+                vault_root: tmp.join("v"),
+            },
+            pg: PgConnectionConfig::from_env(),
+            state_backend: StateBackend::FileOnly,
             config_errors: Vec::new(),
         };
-        let store = StateStore::new(&cfg);
-        store.save_cards(&[nautilus_rust_harness::domain::WorktreeHarnessCardState {
-            wt_id: "WT-60A".to_string(),
-            project_id: "harness-flow".to_string(),
+        let st = StateStore::new(&cfg);
+        st.save_cards(&[WorktreeHarnessCardState {
+            wt_id: "WT-60A".into(),
+            project_id: "harness-flow".into(),
             ..Default::default()
         }])?;
-        assert!(!try_dispatch_fast_paths(
-            &cfg,
-            &store,
-            &["bin".into(), "--sync".into()]
-        )?);
+        assert!(!try_dispatch_fast_paths(&cfg, &st, &av("b --sync"))?);
         assert!(try_dispatch_fast_paths(
             &cfg,
-            &store,
-            &["bin".into(), "--score-learning".into()]
+            &st,
+            &av("b --score-learning")
         )?);
         assert!(
-            hf_root
-                .join("docs/reports/harness_learning_scorecard.json")
+            hf.join("docs/reports/harness_learning_scorecard.json")
                 .is_file()
         );
         assert!(try_dispatch_fast_paths(
             &cfg,
-            &store,
-            &[
-                "bin".into(),
-                "--log-defect".into(),
-                "WT-60A".into(),
-                "--symptom".into(),
-                "[TEST_MAIN]".into(),
-            ]
+            &st,
+            &av("b --log-defect WT-60A --symptom [M]")
         )?);
         assert!(
-            hf_root
-                .join("docs/reports/defect_and_bug_registry.json")
+            hf.join("docs/reports/defect_and_bug_registry.json")
                 .is_file()
         );
         assert!(try_dispatch_fast_paths(
             &cfg,
-            &store,
-            &["bin".into(), "--graduate-lessons".into()]
+            &st,
+            &av("b --graduate-lessons")
         )?);
         assert!(
-            hf_root
-                .join("docs/reports/rule_graduation_candidates.json")
+            hf.join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
         assert!(try_dispatch_fast_paths(
             &cfg,
-            &store,
-            &["bin".into(), "--sync-lessons".into(), "WT-60A".into()]
+            &st,
+            &av("b --sync-lessons WT-60A")
         )?);
-        let Err(exp_err) =
-            try_dispatch_fast_paths(&cfg, &store, &["bin".into(), "--export-ledger".into()])
-        else {
-            anyhow::bail!("Expected EXPORT_LEDGER_FILE_ONLY error");
+        let Err(e1) = try_dispatch_fast_paths(&cfg, &st, &av("b --export-ledger")) else {
+            anyhow::bail!("expected EXPORT_LEDGER_FILE_ONLY");
         };
-        assert!(exp_err.to_string().contains("EXPORT_LEDGER_FILE_ONLY"));
-        let Err(grad_err) = try_dispatch_fast_paths(
+        assert!(e1.to_string().contains("EXPORT_LEDGER_FILE_ONLY"));
+        let Err(e2) = try_dispatch_fast_paths(
             &cfg,
-            &store,
-            &[
-                "bin".into(),
-                "--mark-lesson-graduated".into(),
-                "HL-001".into(),
-                "--rule-id".into(),
-                "GRAD-X".into(),
-            ],
+            &st,
+            &av("b --mark-lesson-graduated HL-001 --rule-id G1"),
         ) else {
-            anyhow::bail!("Expected GRADUATE_FILE_ONLY error");
+            anyhow::bail!("expected GRADUATE_FILE_ONLY");
         };
-        assert!(grad_err.to_string().contains("GRADUATE_FILE_ONLY"));
+        assert!(e2.to_string().contains("GRADUATE_FILE_ONLY"));
         std::fs::remove_dir_all(&tmp)?;
         Ok(())
     }
