@@ -8,7 +8,7 @@
 //! @q4_test: crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli
 
 use crate::config::{HarnessRuntimeConfig, RepoContext, StateBackend, get_arg_value};
-use crate::domain::{DefectRegistryEntry, WorktreeHarnessCardState};
+use crate::domain::DefectRegistryEntry;
 use crate::git_worktree::{resolve_main_root, resolve_worktree_git_dir};
 use crate::learning_release::{
     append_harness_escalation_ticket, collect_intra_project_targets, count_open_harness_escalations,
@@ -228,23 +228,18 @@ fn parse_and_verify_pg_update_count(raw: &str, expected: usize, tag: &str) -> Re
     Ok(updated)
 }
 
-/// Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).
-pub fn export_ledger_to_markdown(store: &StateStore, project_id: &str) -> Result<PathBuf> {
-    if store.backend == StateBackend::FileOnly {
-        anyhow::bail!(
-            "[EXPORT_LEDGER_FILE_ONLY] `export-ledger` requires PostgreSQL :5442 backend."
-        );
-    }
-    let raw = store
-        .pg
-        .exec_sql(&build_export_ledger_query_sql(project_id))?;
+fn write_exported_ledger_from_json(
+    main_root: &Path,
+    project_id: &str,
+    raw: &str,
+) -> Result<PathBuf> {
     let rows: Vec<ExportedLessonRow> = serde_json::from_str(raw.trim()).with_context(|| {
         format!(
             "Failed parsing json_agg export payload for `{project_id}` (empty/malformed response)"
         )
     })?;
     let md = render_exported_ledger_markdown(&rows)?;
-    let target_path = resolve_export_ledger_path(&store.repo.main_root, project_id);
+    let target_path = resolve_export_ledger_path(main_root, project_id);
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -255,6 +250,19 @@ pub fn export_ledger_to_markdown(store: &StateStore, project_id: &str) -> Result
         target_path.display()
     );
     Ok(target_path)
+}
+
+/// Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).
+pub fn export_ledger_to_markdown(store: &StateStore, project_id: &str) -> Result<PathBuf> {
+    if store.backend == StateBackend::FileOnly {
+        anyhow::bail!(
+            "[EXPORT_LEDGER_FILE_ONLY] `export-ledger` requires PostgreSQL :5442 backend."
+        );
+    }
+    let raw = store
+        .pg
+        .exec_sql(&build_export_ledger_query_sql(project_id))?;
+    write_exported_ledger_from_json(&store.repo.main_root, project_id, &raw)
 }
 
 fn compact_jit_entry(entry: &JitLessonEntry) -> JitLessonEntry {
@@ -719,7 +727,8 @@ fn build_scorecard(
 ) -> Result<LearningLoopScorecard> {
     let mut lessons = Vec::new();
     let path = root.join(rel);
-    if path.exists() {
+    let ledger_exists = path.exists();
+    if ledger_exists {
         for line in fs::read_to_string(&path)?.lines() {
             if let Some(item) = score_single_lesson_row(line, penalty) {
                 lessons.push(item);
@@ -728,17 +737,20 @@ fn build_scorecard(
     }
     let count = lessons.len();
     let sum: f64 = lessons.iter().map(|i| f64::from(i.total_score)).sum();
-    let average_score = if count > 0 {
-        (sum / count as f64 * 100.0).round() / 100.0
+    let (average_score, loop_status) = if !ledger_exists {
+        (0.0, "LEDGER_MISSING")
+    } else if count == 0 {
+        (0.0, "EMPTY_LEDGER")
     } else {
-        100.0
-    };
-    let loop_status = if average_score >= 90.0 && open == 0 {
-        "EXEMPLARY_SSOT"
-    } else if average_score >= 75.0 {
-        "HEALTHY"
-    } else {
-        "NEEDS_REFINEMENT"
+        let avg = (sum / count as f64 * 100.0).round() / 100.0;
+        let status = if avg >= 90.0 && open == 0 {
+            "EXEMPLARY_SSOT"
+        } else if avg >= 75.0 {
+            "HEALTHY"
+        } else {
+            "NEEDS_REFINEMENT"
+        };
+        (avg, status)
     };
     let tier_a_hardened_count = lessons
         .iter()
@@ -974,18 +986,15 @@ pub fn sync_lessons_and_handover_from_trace(
     }
     if config.state_backend == StateBackend::Postgres {
         let store = StateStore::new(config);
-        let fallback = WorktreeHarnessCardState {
-            wt_id: wt.clone(),
-            project_id: config.repo.project_id.clone(),
-            defects_logged: defects,
-            trace_path: tr_rel,
-            ..Default::default()
-        };
         let card = store
             .load_cards()?
             .into_iter()
             .find(|c| c.wt_id == wt)
-            .unwrap_or(fallback);
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "[HANDOVER_CARD_MISSING] Worktree card `{wt}` not found in PostgreSQL state store."
+                )
+            })?;
         let _synced = store.pg.exec_sql(&build_sync_session_handover_sql(
             &card,
             tier3,
@@ -1173,9 +1182,9 @@ pub fn handle_log_defect(
     let (fix, lc) = (arg("--fix", "Pending"), arg("--lesson", "TRACE_WT*.md"));
     let sig = compute_fnv1a64_hex(format!("{wt_id}|{sym}|{rc}").as_bytes());
     let root = store
-        .load_cards()
-        .ok()
-        .and_then(|v| v.into_iter().find(|c| c.wt_id == wt_id))
+        .load_cards()?
+        .into_iter()
+        .find(|c| c.wt_id == wt_id)
         .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
         .unwrap_or_else(|| config.repo.repo_root.clone());
     let mut entries = try_load_defect_registry(&root)?;
@@ -1214,18 +1223,23 @@ pub fn handle_log_defect(
     Ok(())
 }
 
-/// Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).
-pub fn try_handle_learning_cli_command(
+fn try_handle_learning_cli_with<E, G>(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
     args: &[String],
-) -> Result<bool> {
+    export_fn: E,
+    graduate_fn: G,
+) -> Result<bool>
+where
+    E: FnOnce(&StateStore, &str) -> Result<PathBuf>,
+    G: FnOnce(&StateStore, &str, &str) -> Result<()>,
+{
     let has = |flag: &str| args.iter().any(|a| a == flag);
     if has("--score-learning") {
         let (h, p) = evaluate_and_save_learning_scorecards(&config.repo)?;
         println!("📈 [SCORECARDS] {h:.2} | {p:.2}");
     } else if has("export-ledger") || has("--export-ledger") {
-        let p = export_ledger_to_markdown(store, &config.repo.project_id)?;
+        let p = export_fn(store, &config.repo.project_id)?;
         println!("✅ [EXPORT_LEDGER] {}", p.display());
     } else if let Some(wt) = get_arg_value(args, "--log-defect") {
         handle_log_defect(config, store, &wt, args)?;
@@ -1235,7 +1249,7 @@ pub fn try_handle_learning_cli_command(
     } else if let Some(lid) = get_arg_value(args, "--mark-lesson-graduated") {
         let rid = get_arg_value(args, "--rule-id")
             .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID] Missing --rule-id"))?;
-        mark_lesson_graduated(store, &lid, &rid)?;
+        graduate_fn(store, &lid, &rid)?;
     } else if has("--sync-lessons") {
         let wt = get_arg_value(args, "--sync-lessons")
             .or_else(|| get_arg_value(args, "--wt"))
@@ -1246,6 +1260,21 @@ pub fn try_handle_learning_cli_command(
         return Ok(false);
     }
     Ok(true)
+}
+
+/// Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).
+pub fn try_handle_learning_cli_command(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    args: &[String],
+) -> Result<bool> {
+    try_handle_learning_cli_with(
+        config,
+        store,
+        args,
+        export_ledger_to_markdown,
+        mark_lesson_graduated,
+    )
 }
 
 #[cfg(test)]
@@ -1805,6 +1834,72 @@ mod tests {
                 .iter()
                 .any(|e| e.wt_id == "WT-60A" && e.attempt_count == 2)
         );
+        let missing_sc = build_scorecard(
+            "CENTRAL_HARNESS_OS",
+            &tmp.join("absent_repo"),
+            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
+            0,
+            0,
+        )?;
+        assert_eq!(missing_sc.loop_status, "LEDGER_MISSING");
+        assert!(missing_sc.average_score.abs() < 1e-6);
+        let empty_dir = tmp.join("empty_ledger_repo");
+        fs::create_dir_all(empty_dir.join("docs/traces"))?;
+        fs::write(
+            empty_dir.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            "# Header only\n",
+        )?;
+        let empty_sc = build_scorecard(
+            "CENTRAL_HARNESS_OS",
+            &empty_dir,
+            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
+            0,
+            0,
+        )?;
+        assert_eq!(empty_sc.loop_status, "EMPTY_LEDGER");
+        assert!(empty_sc.average_score.abs() < 1e-6);
+
+        let exp_json = r#"[{"lesson_id":"HL-077","category":"HARNESS_OS","severity":"HIGH","title":"Escape |pipe| cleanly","summary":"Nguyên nhân: lỗi tách cột |pipe| khi export","rule_text":"Luôn dùng `json_agg` và escape `|`."}]"#;
+        let exp_dir = tmp.join("export_dispatch_ok");
+        let exp_repo = mk_repo(&exp_dir, true);
+        let exp_cfg = mk_cfg(exp_repo.clone());
+        let exp_st = StateStore::new(&exp_cfg);
+        assert!(try_handle_learning_cli_with(
+            &exp_cfg,
+            &exp_st,
+            &["b".into(), "--export-ledger".into()],
+            |s, pid| write_exported_ledger_from_json(&s.repo.main_root, pid, exp_json),
+            |_, _, _| Ok(()),
+        )?);
+        let exported_md = fs::read_to_string(
+            exp_repo
+                .main_root
+                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+        )?;
+        assert!(exported_md.contains("HL-077"));
+        assert!(exported_md.contains("\\|pipe\\|"));
+        let mut grad_seen: Option<(String, String)> = None;
+        assert!(try_handle_learning_cli_with(
+            &exp_cfg,
+            &exp_st,
+            &[
+                "b".into(),
+                "--mark-lesson-graduated".into(),
+                "HL-077".into(),
+                "--rule-id".into(),
+                "GRAD-PIPE".into(),
+            ],
+            |_, _| unreachable!(),
+            |_, lid, rid| {
+                grad_seen = Some((lid.to_string(), rid.to_string()));
+                Ok(())
+            },
+        )?);
+        assert_eq!(
+            grad_seen,
+            Some(("HL-077".to_string(), "GRAD-PIPE".to_string()))
+        );
+
         assert!(
             try_handle_learning_cli_command(
                 &hf_cfg,

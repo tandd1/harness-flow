@@ -64,6 +64,21 @@ fn dispatch_cicd_verify_command(
     Ok(())
 }
 
+/// Routes non-Doct CLI commands to the learning engine first, then general fast operational handlers.
+fn try_dispatch_fast_paths(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    args: &[String],
+) -> Result<bool> {
+    if cli_requires_doct_scan(args) {
+        return Ok(false);
+    }
+    if try_handle_learning_cli_command(config, store, args)? {
+        return Ok(true);
+    }
+    try_handle_fast_cli_command(config, store, args)
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
 
@@ -84,10 +99,7 @@ fn main() -> Result<()> {
 
     // 3. Fast-path dispatch for utility & learning CLI commands (--score-learning, --export-ledger,
     //    --log-defect, --graduate-lessons, --mark-lesson-graduated, --sync-lessons) bypassing Doct scan
-    if !cli_requires_doct_scan(&args)
-        && (try_handle_learning_cli_command(&config, &store, &args)?
-            || try_handle_fast_cli_command(&config, &store, &args)?)
-    {
+    if try_dispatch_fast_paths(&config, &store, &args)? {
         return Ok(());
     }
 
@@ -232,5 +244,82 @@ mod tests {
         assert!(!is_cicd_status_passed(
             "LOCAL_GATES_PASSED_AWAITING_REMOTE_CI"
         ));
+
+        // Dispatch-level verification that all 6 learning commands route through try_dispatch_fast_paths
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir().join(format!("wt60a_main_{}_{ns}", std::process::id()));
+        let hf_root = tmp.join("harness-flow");
+        assert!(std::fs::create_dir_all(hf_root.join("docs/traces")).is_ok());
+        assert!(std::fs::create_dir_all(hf_root.join("docs/reports")).is_ok());
+        assert!(
+            std::fs::write(
+                hf_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+                "# L\n| **`HL-001`** | `ALL` | Nguyên nhân: lỗi `main.rs` | Luôn kiểm tra `main.rs` |\n",
+            )
+            .is_ok()
+        );
+        assert!(
+            std::fs::write(
+                hf_root.join("docs/traces/TRACE_WT60A.md"),
+                "# T\n## [LESSON_CANDIDATES]\n## [HARNESS_ESCALATION]\n- NONE\n",
+            )
+            .is_ok()
+        );
+        let repo = nautilus_rust_harness::config::RepoContext {
+            repo_root: hf_root.clone(),
+            main_root: hf_root.clone(),
+            project_id: "harness-flow".to_string(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("nautilus-v2"),
+            harness_flow_root: hf_root,
+            nautilus_rust_root: tmp.join("nautilus-rust-v2"),
+            vault_root: tmp.join("vault"),
+        };
+        let cfg = HarnessRuntimeConfig {
+            repo,
+            pg: nautilus_rust_harness::config::PgConnectionConfig::from_env(),
+            state_backend: nautilus_rust_harness::config::StateBackend::FileOnly,
+            config_errors: Vec::new(),
+        };
+        let store = StateStore::new(&cfg);
+        assert!(
+            !try_dispatch_fast_paths(&cfg, &store, &["bin".into(), "--sync".into()])
+                .unwrap_or(true)
+        );
+        for cmd in [
+            "bin --score-learning",
+            "bin --log-defect WT-60A --symptom [TEST_MAIN]",
+            "bin --graduate-lessons",
+            "bin --sync-lessons WT-60A",
+        ] {
+            let argv: Vec<String> = cmd.split_whitespace().map(Into::into).collect();
+            assert!(try_dispatch_fast_paths(&cfg, &store, &argv).unwrap_or(false));
+        }
+        let exp_err =
+            try_dispatch_fast_paths(&cfg, &store, &["bin".into(), "--export-ledger".into()])
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+        assert!(exp_err.contains("EXPORT_LEDGER_FILE_ONLY"));
+        let grad_err = try_dispatch_fast_paths(
+            &cfg,
+            &store,
+            &[
+                "bin".into(),
+                "--mark-lesson-graduated".into(),
+                "HL-001".into(),
+                "--rule-id".into(),
+                "GRAD-X".into(),
+            ],
+        )
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+        assert!(grad_err.contains("GRADUATE_FILE_ONLY"));
+        let _cleanup = std::fs::remove_dir_all(&tmp);
     }
 }
