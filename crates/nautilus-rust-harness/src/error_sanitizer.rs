@@ -12,7 +12,7 @@ pub const DEFAULT_AGENT_ERROR_MAX_CHARS: usize = 800;
 
 const TRUNCATED_SUFFIX: &str = " ...[TRUNCATED]";
 
-const DSN_SCHEMES: [&str; 10] = [
+const DSN_SCHEMES: [&str; 11] = [
     "postgresql://",
     "postgres://",
     "rediss://",
@@ -23,6 +23,7 @@ const DSN_SCHEMES: [&str; 10] = [
     "mongodb+srv://",
     "mongodb://",
     "https://",
+    "http://",
 ];
 
 const TOKEN_PREFIXES: [&str; 12] = [
@@ -412,6 +413,13 @@ mod tests {
         let expected_redis = format!("{}://default:[REDACTED]@127.0.0.1:6389/0", "redis");
         assert!(redis_clean.contains(&expected_redis));
         assert!(!redis_clean.contains(&redis_pw));
+
+        let http_pw = ["htTp", "Pass91"].concat();
+        let http_dsn = format!("{}://{}:{}@127.0.0.1:8089/health", "http", "ops", http_pw);
+        let http_clean = sanitize_agent_error(&http_dsn, DEFAULT_AGENT_ERROR_MAX_CHARS);
+        let expected_http = format!("{}://ops:[REDACTED]@127.0.0.1:8089/health", "http");
+        assert!(http_clean.contains(&expected_http));
+        assert!(!http_clean.contains(&http_pw));
 
         // 3. API keys, Bearer, AWS, GitHub, GitLab, OpenAI, Telegram bot token & KV params
         let g_key = ["AI", "zaSyDummyKey1234567890abcd"].concat();

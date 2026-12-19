@@ -78,10 +78,14 @@
         "inject_jit_lessons_into_contract",
         "sync_lessons_and_handover_from_trace",
         "evaluate_and_save_learning_scorecards",
-        "analyze_rule_graduation_candidates"
+        "analyze_rule_graduation_candidates",
+        "try_handle_learning_cli_command",
+        "prune_stale_lessons",
+        "run_post_audit_learning_loop",
+        "validate_trade_recommendation_wire"
       ],
       "mode": "all",
-      "message": "HARNESS-LEARNING-LOOP-EDGE: Closed-loop learning engine spine must unify graduation, json_agg ledger export, fail-closed JIT injection, Trace->ledger sync, and scorecard rubric"
+      "message": "HARNESS-LEARNING-LOOP-EDGE: Closed-loop learning engine spine must unify CLI dispatch, graduation, json_agg ledger export, fail-closed JIT injection, Trace->PG sync, stale pruning, Glicko-2 feedback, and trade recommendation gate"
     },
     {
       "rule_id": "HARNESS-SEMANTIC-GATES-EDGE",
