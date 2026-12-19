@@ -1163,8 +1163,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2098,
-    "executable_code_lines": 1944,
+    "total_lines": 2076,
+    "executable_code_lines": 1922,
     "safety_guard_count": 47,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli",
@@ -1367,7 +1367,7 @@
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 1388,
+        "line": 1383,
         "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).",
         "is_associated_item": false
       }

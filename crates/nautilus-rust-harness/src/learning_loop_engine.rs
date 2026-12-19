@@ -883,8 +883,8 @@ fn merge_rows(
     for (p, mut txt) in files {
         let mut dirty = false;
         for (k, row) in &union {
-            let needle = wrap(k);
-            if !txt.contains(&needle) {
+            let nd = wrap(k);
+            if !txt.contains(&nd) {
                 if !txt.ends_with('\n') {
                     txt.push('\n');
                 }
@@ -893,20 +893,20 @@ fn merge_rows(
                 dirty = true;
                 added += 1;
             } else if upsert_init && init_keys.contains(k) {
-                let mut changed = false;
-                let lines: Vec<String> = txt
+                let mut ch = false;
+                let ls: Vec<&str> = txt
                     .lines()
                     .map(|l| {
-                        if l.trim_start().starts_with(&needle) && l != row.as_str() {
-                            changed = true;
-                            row.clone()
+                        if l.trim_start().starts_with(&nd) && l != row.as_str() {
+                            ch = true;
+                            row.as_str()
                         } else {
-                            l.to_string()
+                            l
                         }
                     })
                     .collect();
-                if changed {
-                    txt = format!("{}\n", lines.join("\n"));
+                if ch {
+                    txt = format!("{}\n", ls.join("\n"));
                     dirty = true;
                 }
             }
@@ -1264,51 +1264,46 @@ fn find_wt_dir(
 }
 
 fn resolve_sync_lessons_telemetry(
-    config: &HarnessRuntimeConfig,
-    store: &StateStore,
+    cfg: &HarnessRuntimeConfig,
+    st: &StateStore,
     wt_id: &str,
     args: &[String],
 ) -> Result<(usize, usize, f64)> {
+    const BT: &str = "[SYNC_LESSONS_TELEMETRY_INVALID]";
     let (_, wt, slug) = normalize_wt_id_parts(wt_id);
-    let wd = find_wt_dir(config, store, &wt, "SYNC_LESSONS_CARD_MISSING")?;
-    let defects = try_load_defect_registry(&wd)?
+    let wd = find_wt_dir(cfg, st, &wt, "SYNC_LESSONS_CARD_MISSING")?;
+    let defs = try_load_defect_registry(&wd)?
         .into_iter()
         .filter(|d| d.wt_id == wt)
         .count();
-    let tier3 = match get_arg_value(args, "--tier3") {
-        Some(r) => r
-            .trim()
-            .parse()
-            .context("[SYNC_LESSONS_TELEMETRY_INVALID]")?,
+    let t3 = match get_arg_value(args, "--tier3") {
+        Some(r) => r.trim().parse().context(BT)?,
         None => {
             let v = read_json_field(&wd.join("docs/reports/migration_audit_summary.json"))?;
             let n = v
                 .get("tier3_verified_files_count")
                 .and_then(serde_json::Value::as_u64)
-                .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID]"))?;
-            usize::try_from(n).context("[SYNC_LESSONS_TELEMETRY_INVALID]")?
+                .ok_or_else(|| anyhow::anyhow!(BT))?;
+            usize::try_from(n).context(BT)?
         }
     };
-    let c_h: f64 = match get_arg_value(args, "--c-h") {
-        Some(r) => r
-            .trim()
-            .parse()
-            .context("[SYNC_LESSONS_TELEMETRY_INVALID]")?,
+    let ch: f64 = match get_arg_value(args, "--c-h") {
+        Some(r) => r.trim().parse().context(BT)?,
         None => {
-            let p = wd.join(format!(
+            let f = format!(
                 "docs/reports/watchdog_cognitive_report_{}.json",
                 slug.to_ascii_lowercase()
-            ));
-            read_json_field(&p)?
+            );
+            read_json_field(&wd.join(f))?
                 .get("c_h_score")
                 .and_then(serde_json::Value::as_f64)
-                .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID]"))?
+                .ok_or_else(|| anyhow::anyhow!(BT))?
         }
     };
-    if !c_h.is_finite() || c_h < 0.0 {
-        anyhow::bail!("[SYNC_LESSONS_TELEMETRY_INVALID] `{c_h}`");
+    if !ch.is_finite() || ch < 0.0 {
+        anyhow::bail!("{BT} `{ch}`");
     }
-    Ok((tier3, defects, c_h))
+    Ok((t3, defs, ch))
 }
 
 fn primary_learning_command(args: &[String]) -> Result<Option<&str>> {
@@ -1938,66 +1933,49 @@ mod tests {
                 .join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
-        let bad_reg_repo = mk_repo(&tmp.join("corrupt_reg"), true);
-        fs::create_dir_all(bad_reg_repo.repo_root.join("docs/reports"))?;
-        fs::write(
-            bad_reg_repo
-                .repo_root
-                .join("docs/reports/defect_and_bug_registry.json"),
-            "{corrupt",
-        )?;
-        assert!(analyze_rule_graduation_candidates(&bad_reg_repo).is_err());
-        assert!(evaluate_and_save_learning_scorecards(&bad_reg_repo).is_err());
-        let bad_inv_repo = mk_repo(&tmp.join("corrupt_inv"), true);
-        fs::create_dir_all(bad_inv_repo.repo_root.join("configs/gates"))?;
-        fs::write(
-            bad_inv_repo
-                .repo_root
-                .join("configs/gates/harness_invariants.json"),
-            "{corrupt",
-        )?;
-        assert!(analyze_rule_graduation_candidates(&bad_inv_repo).is_err());
+        let (br, bi) = (
+            mk_repo(&tmp.join("c_r"), true),
+            mk_repo(&tmp.join("c_i"), true),
+        );
+        fs::create_dir_all(br.repo_root.join("docs/reports"))?;
+        wr(&br, "docs/reports/defect_and_bug_registry.json", "{bad")?;
+        assert!(analyze_rule_graduation_candidates(&br).is_err());
+        assert!(evaluate_and_save_learning_scorecards(&br).is_err());
+        fs::create_dir_all(bi.repo_root.join("configs/gates"))?;
+        wr(&bi, "configs/gates/harness_invariants.json", "{bad")?;
+        assert!(analyze_rule_graduation_candidates(&bi).is_err());
 
         let av = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
-        assert!(
-            handle_log_defect(
-                &hf_cfg,
-                &hf_st,
-                "WT-MISSING",
-                &av("b --symptom s --cause c --fix f --lesson l")
-            )
+        let e1 = handle_log_defect(
+            &hf_cfg,
+            &hf_st,
+            "WT-MISSING",
+            &av("b --symptom s --cause c --fix f --lesson l"),
+        )
+        .err()
+        .context("c")?;
+        assert!(e1.to_string().contains("DEFECT_CARD_MISSING"));
+        let e2 = handle_log_defect(&hf_cfg, &hf_st, "WT-60A", &av("b --symptom s"))
             .err()
-            .context("missing card")?
-            .to_string()
-            .contains("DEFECT_CARD_MISSING")
-        );
-        assert!(
-            handle_log_defect(&hf_cfg, &hf_st, "WT-60A", &av("b --symptom s"))
-                .err()
-                .context("missing field")?
-                .to_string()
-                .contains("DEFECT_FIELD_MISSING")
-        );
+            .context("f")?;
+        assert!(e2.to_string().contains("DEFECT_FIELD_MISSING"));
         hf_st.save_cards(&[crate::domain::WorktreeHarnessCardState {
             wt_id: "WT-60A".into(),
             project_id: "harness-flow".into(),
             ..Default::default()
         }])?;
-        assert!(
-            try_handle_learning_cli_command(&hf_cfg, &hf_st, &av("b --sync-lessons WT-60A"))
-                .err()
-                .context("missing telemetry")?
-                .to_string()
-                .contains("SYNC_LESSONS_TELEMETRY_MISSING")
-        );
-        fs::write(
-            hf.repo_root
-                .join("docs/reports/migration_audit_summary.json"),
+        let e3 = try_handle_learning_cli_command(&hf_cfg, &hf_st, &av("b --sync-lessons WT-60A"))
+            .err()
+            .context("t")?;
+        assert!(e3.to_string().contains("SYNC_LESSONS_TELEMETRY_MISSING"));
+        wr(
+            &hf,
+            "docs/reports/migration_audit_summary.json",
             r#"{"tier3_verified_files_count":19}"#,
         )?;
-        fs::write(
-            hf.repo_root
-                .join("docs/reports/watchdog_cognitive_report_wt60a.json"),
+        wr(
+            &hf,
+            "docs/reports/watchdog_cognitive_report_wt60a.json",
             r#"{"c_h_score":0.12}"#,
         )?;
 
