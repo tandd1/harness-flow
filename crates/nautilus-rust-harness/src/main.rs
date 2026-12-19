@@ -200,7 +200,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_thin_cli_shell_doct_and_cicd_parity() {
+    fn test_thin_cli_shell_doct_and_cicd_parity() -> Result<()> {
         assert!(cli_requires_doct_scan(&["bin".to_string()]));
         assert!(cli_requires_doct_scan(&[
             "bin".to_string(),
@@ -247,27 +247,28 @@ mod tests {
 
         // Dispatch-level verification that all 6 learning commands route through try_dispatch_fast_paths
         let ns = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
         let tmp = std::env::temp_dir().join(format!("wt60a_main_{}_{ns}", std::process::id()));
         let hf_root = tmp.join("harness-flow");
-        assert!(std::fs::create_dir_all(hf_root.join("docs/traces")).is_ok());
-        assert!(std::fs::create_dir_all(hf_root.join("docs/reports")).is_ok());
-        assert!(
-            std::fs::write(
-                hf_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-                "# L\n| **`HL-001`** | `ALL` | Nguyên nhân: lỗi `main.rs` | Luôn kiểm tra `main.rs` |\n",
-            )
-            .is_ok()
-        );
-        assert!(
-            std::fs::write(
-                hf_root.join("docs/traces/TRACE_WT60A.md"),
-                "# T\n## [LESSON_CANDIDATES]\n## [HARNESS_ESCALATION]\n- NONE\n",
-            )
-            .is_ok()
-        );
+        std::fs::create_dir_all(hf_root.join("docs/traces"))?;
+        std::fs::create_dir_all(hf_root.join("docs/reports"))?;
+        std::fs::write(
+            hf_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            "# L\n| **`HL-001`** | `ALL` | Nguyên nhân: lỗi `main.rs` | Luôn kiểm tra `main.rs` |\n",
+        )?;
+        std::fs::write(
+            hf_root.join("docs/traces/TRACE_WT60A.md"),
+            "# T\n## [LESSON_CANDIDATES]\n## [HARNESS_ESCALATION]\n- NONE\n",
+        )?;
+        std::fs::write(
+            hf_root.join("docs/reports/migration_audit_summary.json"),
+            r#"{"tier3_verified_files_count":19}"#,
+        )?;
+        std::fs::write(
+            hf_root.join("docs/reports/watchdog_cognitive_report_wt60a.json"),
+            r#"{"c_h_score":0.12}"#,
+        )?;
         let repo = nautilus_rust_harness::config::RepoContext {
             repo_root: hf_root.clone(),
             main_root: hf_root.clone(),
@@ -275,7 +276,7 @@ mod tests {
             is_harness_flow: true,
             is_worktree: false,
             legacy_python_root: tmp.join("nautilus-v2"),
-            harness_flow_root: hf_root,
+            harness_flow_root: hf_root.clone(),
             nautilus_rust_root: tmp.join("nautilus-rust-v2"),
             vault_root: tmp.join("vault"),
         };
@@ -286,26 +287,64 @@ mod tests {
             config_errors: Vec::new(),
         };
         let store = StateStore::new(&cfg);
+        store.save_cards(&[nautilus_rust_harness::domain::WorktreeHarnessCardState {
+            wt_id: "WT-60A".to_string(),
+            project_id: "harness-flow".to_string(),
+            ..Default::default()
+        }])?;
+        assert!(!try_dispatch_fast_paths(
+            &cfg,
+            &store,
+            &["bin".into(), "--sync".into()]
+        )?);
+        assert!(try_dispatch_fast_paths(
+            &cfg,
+            &store,
+            &["bin".into(), "--score-learning".into()]
+        )?);
         assert!(
-            !try_dispatch_fast_paths(&cfg, &store, &["bin".into(), "--sync".into()])
-                .unwrap_or(true)
+            hf_root
+                .join("docs/reports/harness_learning_scorecard.json")
+                .is_file()
         );
-        for cmd in [
-            "bin --score-learning",
-            "bin --log-defect WT-60A --symptom [TEST_MAIN]",
-            "bin --graduate-lessons",
-            "bin --sync-lessons WT-60A",
-        ] {
-            let argv: Vec<String> = cmd.split_whitespace().map(Into::into).collect();
-            assert!(try_dispatch_fast_paths(&cfg, &store, &argv).unwrap_or(false));
-        }
-        let exp_err =
+        assert!(try_dispatch_fast_paths(
+            &cfg,
+            &store,
+            &[
+                "bin".into(),
+                "--log-defect".into(),
+                "WT-60A".into(),
+                "--symptom".into(),
+                "[TEST_MAIN]".into(),
+            ]
+        )?);
+        assert!(
+            hf_root
+                .join("docs/reports/defect_and_bug_registry.json")
+                .is_file()
+        );
+        assert!(try_dispatch_fast_paths(
+            &cfg,
+            &store,
+            &["bin".into(), "--graduate-lessons".into()]
+        )?);
+        assert!(
+            hf_root
+                .join("docs/reports/rule_graduation_candidates.json")
+                .is_file()
+        );
+        assert!(try_dispatch_fast_paths(
+            &cfg,
+            &store,
+            &["bin".into(), "--sync-lessons".into(), "WT-60A".into()]
+        )?);
+        let Err(exp_err) =
             try_dispatch_fast_paths(&cfg, &store, &["bin".into(), "--export-ledger".into()])
-                .err()
-                .map(|e| e.to_string())
-                .unwrap_or_default();
-        assert!(exp_err.contains("EXPORT_LEDGER_FILE_ONLY"));
-        let grad_err = try_dispatch_fast_paths(
+        else {
+            anyhow::bail!("Expected EXPORT_LEDGER_FILE_ONLY error");
+        };
+        assert!(exp_err.to_string().contains("EXPORT_LEDGER_FILE_ONLY"));
+        let Err(grad_err) = try_dispatch_fast_paths(
             &cfg,
             &store,
             &[
@@ -315,11 +354,11 @@ mod tests {
                 "--rule-id".into(),
                 "GRAD-X".into(),
             ],
-        )
-        .err()
-        .map(|e| e.to_string())
-        .unwrap_or_default();
-        assert!(grad_err.contains("GRADUATE_FILE_ONLY"));
-        let _cleanup = std::fs::remove_dir_all(&tmp);
+        ) else {
+            anyhow::bail!("Expected GRADUATE_FILE_ONLY error");
+        };
+        assert!(grad_err.to_string().contains("GRADUATE_FILE_ONLY"));
+        std::fs::remove_dir_all(&tmp)?;
+        Ok(())
     }
 }

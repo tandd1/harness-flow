@@ -1163,12 +1163,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1939,
-    "executable_code_lines": 1792,
-    "safety_guard_count": 39,
+    "total_lines": 2042,
+    "executable_code_lines": 1893,
+    "safety_guard_count": 41,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli",
-    "test_assertion_count": 120,
+    "test_assertion_count": 122,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1367,7 +1367,7 @@
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 1266,
+        "line": 1335,
         "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).",
         "is_associated_item": false
       }
@@ -1710,12 +1710,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 325,
-    "executable_code_lines": 281,
-    "safety_guard_count": 7,
+    "total_lines": 364,
+    "executable_code_lines": 320,
+    "safety_guard_count": 10,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_thin_cli_shell_doct_and_cicd_parity",
-    "test_assertion_count": 17,
+    "test_assertion_count": 19,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

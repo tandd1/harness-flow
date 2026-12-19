@@ -1181,12 +1181,16 @@ pub fn handle_log_defect(
     );
     let (fix, lc) = (arg("--fix", "Pending"), arg("--lesson", "TRACE_WT*.md"));
     let sig = compute_fnv1a64_hex(format!("{wt_id}|{sym}|{rc}").as_bytes());
-    let root = store
+    let card = store
         .load_cards()?
         .into_iter()
         .find(|c| c.wt_id == wt_id)
-        .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
-        .unwrap_or_else(|| config.repo.repo_root.clone());
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "[DEFECT_CARD_MISSING] Worktree card `{wt_id}` not found in state store."
+            )
+        })?;
+    let root = resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name);
     let mut entries = try_load_defect_registry(&root)?;
     let updated = if let Some(existing) = entries
         .iter_mut()
@@ -1223,6 +1227,70 @@ pub fn handle_log_defect(
     Ok(())
 }
 
+fn resolve_sync_lessons_telemetry(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    wt_id: &str,
+    args: &[String],
+) -> Result<(usize, usize, f64)> {
+    let (_, wt, slug) = normalize_wt_id_parts(wt_id);
+    let card = store
+        .load_cards()?
+        .into_iter()
+        .find(|c| c.wt_id == wt)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "[SYNC_LESSONS_CARD_MISSING] Worktree card `{wt}` not found in state store."
+            )
+        })?;
+    let wt_dir = resolve_worktree_git_dir(&config.repo.repo_root, &card.worktree_dir_name);
+    let defects = try_load_defect_registry(&wt_dir)?
+        .into_iter()
+        .filter(|d| d.wt_id == wt)
+        .count();
+    let tier3 = if let Some(raw) = get_arg_value(args, "--tier3") {
+        raw.trim()
+            .parse::<usize>()
+            .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_INVALID] Invalid --tier3 `{raw}`"))?
+    } else {
+        let p = wt_dir.join("docs/reports/migration_audit_summary.json");
+        let v: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(&p)
+                .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_MISSING] `{}`", p.display()))?,
+        )
+        .context("[SYNC_LESSONS_TELEMETRY_INVALID] migration_audit_summary.json")?;
+        let n = v
+            .get("tier3_verified_files_count")
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| {
+                anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID] tier3_verified_files_count")
+            })?;
+        usize::try_from(n).context("[SYNC_LESSONS_TELEMETRY_INVALID] tier3 overflow")?
+    };
+    let c_h = if let Some(raw) = get_arg_value(args, "--c-h") {
+        raw.trim()
+            .parse::<f64>()
+            .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_INVALID] Invalid --c-h `{raw}`"))?
+    } else {
+        let p = wt_dir.join(format!(
+            "docs/reports/watchdog_cognitive_report_{}.json",
+            slug.to_ascii_lowercase()
+        ));
+        let v: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(&p)
+                .with_context(|| format!("[SYNC_LESSONS_TELEMETRY_MISSING] `{}`", p.display()))?,
+        )
+        .context("[SYNC_LESSONS_TELEMETRY_INVALID] watchdog report")?;
+        v.get("c_h_score")
+            .and_then(serde_json::Value::as_f64)
+            .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_TELEMETRY_INVALID] c_h_score"))?
+    };
+    if !c_h.is_finite() || c_h < 0.0 {
+        anyhow::bail!("[SYNC_LESSONS_TELEMETRY_INVALID] Non-finite or negative c_h `{c_h}`");
+    }
+    Ok((tier3, defects, c_h))
+}
+
 fn try_handle_learning_cli_with<E, G>(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -1254,7 +1322,8 @@ where
         let wt = get_arg_value(args, "--sync-lessons")
             .or_else(|| get_arg_value(args, "--wt"))
             .ok_or_else(|| anyhow::anyhow!("[SYNC_LESSONS_WT_REQUIRED]"))?;
-        let n = sync_lessons_and_handover_from_trace(config, &wt, 0, 0, 0.0)?;
+        let (tier3, defects, c_h) = resolve_sync_lessons_telemetry(config, store, &wt, args)?;
+        let n = sync_lessons_and_handover_from_trace(config, &wt, tier3, defects, c_h)?;
         println!("🔄 [SYNC_LESSONS] `{wt}` (+{n}).");
     } else {
         return Ok(false);
@@ -1818,6 +1887,40 @@ mod tests {
                 .join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
+
+        assert!(
+            handle_log_defect(&hf_cfg, &hf_st, "WT-MISSING", &["b".into()])
+                .err()
+                .context("missing card")?
+                .to_string()
+                .contains("DEFECT_CARD_MISSING")
+        );
+        hf_st.save_cards(&[crate::domain::WorktreeHarnessCardState {
+            wt_id: "WT-60A".into(),
+            project_id: "harness-flow".into(),
+            ..Default::default()
+        }])?;
+        assert!(
+            try_handle_learning_cli_command(
+                &hf_cfg,
+                &hf_st,
+                &["b".into(), "--sync-lessons".into(), "WT-60A".into()]
+            )
+            .err()
+            .context("missing telemetry")?
+            .to_string()
+            .contains("SYNC_LESSONS_TELEMETRY_MISSING")
+        );
+        fs::write(
+            hf.repo_root
+                .join("docs/reports/migration_audit_summary.json"),
+            r#"{"tier3_verified_files_count":19}"#,
+        )?;
+        fs::write(
+            hf.repo_root
+                .join("docs/reports/watchdog_cognitive_report_wt60a.json"),
+            r#"{"c_h_score":0.12}"#,
+        )?;
 
         for cmd in [
             "b --score-learning",
