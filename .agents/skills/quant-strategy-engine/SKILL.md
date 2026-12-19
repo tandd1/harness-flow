@@ -1,114 +1,47 @@
 ---
 name: quant-strategy-engine
-version: "1.0.0"
+version: "2.0.0"
 description: >-
   USE WHEN: Implementing or modifying strategy actors, bar aggregation, indicator math, trailing stops, or order execution in module-b-strategy-core or v7/v11 engines.
   SKIP WHEN: Non-strategy infrastructure, telemetry UI, or database migration tasks.
 ---
 
-# Quant Strategy Engine & Nautilus API (`quant-strategy-engine`)
+# Quant Strategy Engine & Pure-Rust Trading Core (`quant-strategy-engine`)
 
 ## Overview
-NautilusTrader and R7 platform development: bar aggregation, custom indicators, trailing stops, order execution, actor lifecycle, and logger API compliance.
-
-## Subsumed Capabilities
-This unified meta-skill consolidates and supersedes the following legacy skills:
-- `platform-nautilus-api`
-- `platform-using-nautilus-platform`
-- `platform-nautilus-logger-guard`
+Pure-Rust quantitative trading development across `D:\nautilus-rust-v2`: bar aggregation, indicators, trailing stops, order execution, actor lifecycle, and structured tracing compliance (`tracing::info!`/`warn!`/`error!`).
 
 ---
 
-## Section: Source `platform-nautilus-api`
-
-# Nautilus API
-
-Use this as a compact routing layer. Prefer existing project examples and targeted source reads for exact local patterns.
-
-## Workflow
-
-1. Identify the API surface: bars, indicators, event handlers, orders, stops, logging, or lifecycle hooks.
-2. Check readiness and lifecycle assumptions before recommending indicator or order logic.
-3. Match existing strategy/actor patterns in the repo before introducing a new pattern.
-4. When editing `self.log.*` calls, also use `platform-nautilus-logger-guard`.
-5. For runtime-affecting strategy changes, follow Harness and ops-targeted-test-selector guidance.
-
-## References
-
-Read `references/full-guide.md` only when the task needs concrete NautilusTrader code examples, detailed API compatibility notes, or longer pattern comparisons.
-
-The above content shows the entire, complete file contents of the requested file.
+## 1. Workflow
+1. Identify the exact Rust crate surface in `D:\nautilus-rust-v2`:
+   - `crates/common-icd/` — Canonical 5-layer ICD wire types, `L5_FAIL_CLOSED` bounds, and serialization contracts.
+   - `crates/module-a-data-plane/` — Market data ingestion, bar aggregation, microstructure snapshots.
+   - `crates/module-b-strategy-core/` — Strategy actors, indicators, trailing stops, signal & exit FSMs.
+   - `crates/module-e-risk-recon/` — Risk gates, fee/cost calculation, kill-switch & reconciliation.
+2. Check indicator warmup/readiness and `NaN`/`Inf`/`[min, max]` finiteness guards (`L5_FAIL_CLOSED`) before emitting signals or orders.
+3. Inspect existing crate patterns via `codegraph_explore` and read `crates/module-b-strategy-core/AGENTS.md` (when working in `D:\nautilus-rust-v2`) before introducing new abstractions.
+4. For runtime-affecting strategy changes, follow [`platform-test-audit`](../platform-test-audit/SKILL.md) and [`harness-orchestration`](../harness-orchestration/SKILL.md).
 
 ---
 
-## Section: Source `platform-using-nautilus-platform`
-
-# Nautilus Platform Developer Skill
-
-This skill guides AI Agents developing quant strategies, policy rules, and capability plugins on the Nautilus V2 platform. It ensures all implementations adhere to core platform invariants and leverage the frozen R7 Kernel and Nautilus SDK v1.0.
-
----
-
-## 1. Quick-Start Workflow
-
-When developing or modifying code on the platform:
-1. **Import SDK Tools**: Always import decorators from `src.nautilus_sdk.strategy.decorators` rather than building raw DB writes.
-2. **Access Context**: Retrieve the platform context via `self.context` inside actors. If `self.context = None`, execute safely in dry-run mode.
-3. **Register Telemetry**: Record events (`record_signal_decision`, `record_trade_event`, `record_exit_decision`) dynamically. 
-4. **Enforce Policy**: Enforce guards on actions via `strategy_policy_guard` (using `observe_only=True` for strategies to prevent live-trading blockage).
+## 2. Core Invariants (`DO NOT VIOLATE`)
+- **Constraint #1 (No Direct DB Writes in Hot Loop)**: Strategy actors in `module-b-strategy-core` must NEVER perform blocking PostgreSQL (`:5442`/`:5443`) or Redis (`:6389`) I/O directly on the execution thread; emit typed ICD events to telemetry/persistence channels.
+- **Constraint #2 (`L5_FAIL_CLOSED` Math & Symmetry)**: Every indicator, sizing, and exit calculation must reject `NaN`/`Inf`/non-positive bounds explicitly (`Result::Err`) and maintain strict LONG/SHORT symmetry.
+- **Constraint #3 (Structured Tracing & Zero Secret Leakage)**: Use structured `tracing` macros (`tracing::info!(symbol = %sym, "...")`) without leaking credentials or raw DSNs; never use blocking stdout/stderr spam inside hot bar loops.
+- **Constraint #4 (Read-Only Legacy Baseline)**: Legacy Python sources in `D:\nautilus-v2` are strictly read-only `@python_origin` references — never edit or link mutable paths there.
 
 ---
 
-## 2. Core Constraints (DO NOT VIOLATE)
-
-* **Constraint #1**: Strategies must NEVER access PostgreSQL or Redis directly. Use the Strategy SDK.
-* **Constraint #2**: Telemetry logs are asynchronous by default (`NORMAL` priority). Never block the hot execution thread.
-* **Constraint #3**: Always query or modify the database using `run_id` tags during integration verification.
-
----
-
-## 3. Platform References
-
-For deep architectural design and playbooks, read:
-- **[PLATFORM_INVARIANTS.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/PLATFORM_INVARIANTS.md)**: The 10 core immutable platform rules.
-- **[ARCHITECTURE.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/ARCHITECTURE.md)**: Kernel, OS Services, and SDK layers.
-- **[SDK_PLAYBOOK.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/SDK_PLAYBOOK.md)**: Practical code decorator examples.
-- **[STRATEGY_GUIDE.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/STRATEGY_GUIDE.md)**: Sizing, approvals, and exits rules.
-- **[CAPABILITY_GUIDE.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/CAPABILITY_GUIDE.md)**: Creating plugins and OS capabilities.
-- **[POLICY_GUIDE.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/POLICY_GUIDE.md)**: Sandbox vs Observe-only policy validations.
-- **[OBSERVABILITY_GUIDE.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/OBSERVABILITY_GUIDE.md)**: Metric tracking and async workers.
-- **[TESTING_GUIDE.md](file:///d:/nautilus-v2/.agents/skills/platform-using-nautilus-platform/references/TESTING_GUIDE.md)**: Mock setups and Fake context.
-
-The above content shows the entire, complete file contents of the requested file.
-
----
-
-## Section: Source `platform-nautilus-logger-guard`
-
-# Nautilus Logger Guard
-
-Nautilus `self.log` is not Python's standard logging logger. Do not pass interpolation arguments.
-
-## Bad
-
-```python
-self.log.info("Order %s", order_id)
-self.log.warning("Failed %s: %s", symbol, exc)
-```
-
-## Good
-
-```python
-self.log.info(f"Order {order_id}")
-self.log.warning(f"Failed {symbol}: {exc}")
-```
-
-## Guard Command
+## 3. Canonical Verification & Architecture Anchors
+- **Living Architecture Atlas**: `docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`
+- **Cross-Project Onboarding & Sync**: `docs/architecture/01_CROSS_PROJECT_ONBOARDING_AND_SYNC_GUIDE.md`
+- **Pure-Rust Strategy Crate Policy**: `D:\nautilus-rust-v2\crates\module-b-strategy-core\AGENTS.md`
 
 ```powershell
-python tools/guards/check_nautilus_logger.py src/v11_portfolio/nautilus_adapter.py
+# Verify Pure-Rust Living Doct, formatting, clippy, and strategy tests
+D:\harness-flow\harness-rust.cmd --sync --verify --repo-root <REPO_ROOT>
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run -p module-b-strategy-core --profile ci
 ```
-
-Run this after editing Nautilus Actor/Strategy files with `self.log`.
-
----

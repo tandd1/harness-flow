@@ -9,6 +9,7 @@
 
 use crate::config::{HarnessRuntimeConfig, StateBackend};
 use crate::domain::WorktreeHarnessCardState;
+use crate::error_sanitizer::{DEFAULT_AGENT_ERROR_MAX_CHARS, sanitize_agent_error};
 use crate::git_worktree::{
     current_head_sha, resolve_main_root, resolve_worktree_git_dir, verify_reviewer_head_binding,
 };
@@ -471,12 +472,15 @@ fn run_git_text(git_dir: &Path, args: &[&str]) -> Result<String> {
         .output()
         .with_context(|| format!("Failed executing git {:?} in {}", args, git_dir.display()))?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = sanitize_agent_error(
+            &String::from_utf8_lossy(&out.stderr),
+            DEFAULT_AGENT_ERROR_MAX_CHARS,
+        );
         anyhow::bail!(
             "git {:?} failed (exit {:?}): {}",
             args,
             out.status.code(),
-            stderr.trim()
+            stderr
         );
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
@@ -1914,10 +1918,10 @@ pub fn execute_c3_adversarial_review(
                     } else {
                         stdout_str.trim()
                     };
+                    let safe_diag = sanitize_agent_error(diag, 240);
                     let reason = format!(
-                        "provider_fallback_reason: `{}` exited with code {code}: {}",
+                        "provider_fallback_reason: `{}` exited with code {code}: {safe_diag}",
                         provider.as_str(),
-                        diag.chars().take(240).collect::<String>()
                     );
                     eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
                     fallback_reasons.push(reason);
@@ -1929,8 +1933,9 @@ pub fn execute_c3_adversarial_review(
                         break;
                     }
                     Err(parse_err) => {
+                        let safe_parse = sanitize_agent_error(&format!("{parse_err:#}"), 240);
                         let reason = format!(
-                            "provider_fallback_reason: `{}` output failed strict JSON schema: {parse_err}",
+                            "provider_fallback_reason: `{}` output failed strict JSON schema: {safe_parse}",
                             provider.as_str()
                         );
                         eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
@@ -1939,8 +1944,9 @@ pub fn execute_c3_adversarial_review(
                 }
             }
             Err(spawn_err) => {
+                let safe_spawn = sanitize_agent_error(&format!("{spawn_err:#}"), 240);
                 let reason = format!(
-                    "provider_fallback_reason: `{}` unavailable/timed-out: {spawn_err}",
+                    "provider_fallback_reason: `{}` unavailable/timed-out: {safe_spawn}",
                     provider.as_str()
                 );
                 eprintln!("⚠️ [C3_PROVIDER_FALLBACK] {reason}");
@@ -1950,9 +1956,12 @@ pub fn execute_c3_adversarial_review(
     }
 
     let (provider, model_label, raw_stdout, parsed) = winning.ok_or_else(|| {
+        let safe_reasons = sanitize_agent_error(
+            &fallback_reasons.join(" | "),
+            DEFAULT_AGENT_ERROR_MAX_CHARS,
+        );
         anyhow::anyhow!(
-            "🛑 [C3_RUNNER_UNAVAILABLE] All cross-model C3 providers failed ({}). Maker is strictly forbidden from authoring substitute attestation JSON.",
-            fallback_reasons.join(" | ")
+            "🛑 [C3_RUNNER_UNAVAILABLE] All cross-model C3 providers failed ({safe_reasons}). Maker is strictly forbidden from authoring substitute attestation JSON."
         )
     })?;
 

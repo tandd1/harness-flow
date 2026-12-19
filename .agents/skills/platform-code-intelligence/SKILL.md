@@ -18,15 +18,15 @@ Provide deep codebase navigation across 4 SSOT architectural tiers, AST dependen
 
 | Tier | Architectural Domain | Canonical Location | Reference Guide |
 | :---: | :--- | :--- | :--- |
-| **T1** | **Microstructure Core** | `src/shared/microstructure/` | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
-| **T2** | **Exchange Fee & Costs** | `src/shared/execution_costs/` | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
-| **T3** | **Position & Exit FSM** | `src/v11_portfolio/portfolio/exit_manager.py` | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
-| **T4** | **Trade Reporting & P/L** | `public.utif_trade_snapshot` | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
+| **T1** | **Microstructure Core** | `crates/module-a-data-plane/` (`D:\nautilus-rust-v2`) | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
+| **T2** | **Exchange Fee & Costs** | `crates/module-e-risk-recon/` (`D:\nautilus-rust-v2`) | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
+| **T3** | **Position & Exit FSM** | `crates/module-b-strategy-core/` (`D:\nautilus-rust-v2`; legacy read-only `@python_origin` in `D:\nautilus-v2`) | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
+| **T4** | **Trade Reporting & P/L** | `public.utif_trade_snapshot` (PostgreSQL `:5442` / TimescaleDB `:5443`) | [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md) |
 
 ## Code Intelligence Subsystems
 - **Refactoring Patterns & Smart Commits**: Standards for atomic commits and structural refactoring. See [`references/architecture_and_refactoring.md`](./references/architecture_and_refactoring.md).
-- **Global Knowledge Graph (GKG) & Wiki Query**: AST symbol indexing, graph navigation, and wiki ingest. See [`references/gkg_and_wiki_intelligence.md`](./references/gkg_and_wiki_intelligence.md).
-- **Consolidated Legacy Runbook**: Historical full documentation. See [`references/full_code_intelligence_archive.md`](./references/full_code_intelligence_archive.md).
+- **Global Knowledge Graph (GKG) & Wiki Query**: AST symbol indexing (`codegraph explore` / `graphify query`), graph navigation, and wiki ingest. See [`references/gkg_and_wiki_intelligence.md`](./references/gkg_and_wiki_intelligence.md).
+- **Consolidated Legacy Runbook**: Historical full documentation. See [`references/full_code_intelligence_archive.md`](./references/full_code_intelligence_archive.md) *(> 20 KB archive — Context Hygiene: NEVER dump the full file into Main Context; search with `Select-String` or read bounded `StartLine`/`EndLine <= 150` lines)*.
 
 ## Prerequisites
 - Active Harness OS / Nautilus codebase repository.

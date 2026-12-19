@@ -5,56 +5,49 @@ repository:
   root: "."
 
 auto_execute:
-  # Coordinated entrypoint
-  - command: "python tools/harness/harness_flow.py --non-interactive cycle --task * --until READY_FOR_OWNER_REVIEW"
+  # Canonical Pure-Rust Harness OS Entrypoint (D:\harness-flow\harness-rust.cmd)
+  - command: "D:\\harness-flow\\harness-rust.cmd --prepare-wt *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py cycle --task * --until READY_FOR_OWNER_REVIEW --non-interactive"
+  - command: "D:\\harness-flow\\harness-rust.cmd --preflight-wt *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py --non-interactive resume --task * --until READY_FOR_OWNER_REVIEW"
+  - command: "D:\\harness-flow\\harness-rust.cmd --sync --verify*"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py resume --task * --until READY_FOR_OWNER_REVIEW --non-interactive"
+  - command: "D:\\harness-flow\\harness-rust.cmd --audit-quality *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py status --task *"
+  - command: "D:\\harness-flow\\harness-rust.cmd --run-c3-review *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py --non-interactive close --task * --approval *"
+  - command: "D:\\harness-flow\\harness-rust.cmd --close-prepare *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py close --task * --approval * --non-interactive"
+  - command: "D:\\harness-flow\\harness-rust.cmd --cicd-verify *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py --non-interactive complete --issue *"
+  - command: "D:\\harness-flow\\harness-rust.cmd --complete-seal *"
     conditions:
       - repository_local
-  - command: "python tools/harness/harness_flow.py complete --issue * --non-interactive"
+  - command: "D:\\harness-flow\\harness-rust.cmd --export-ledger*"
     conditions:
       - repository_local
 
-  # Project check scripts
-  - command: "python scripts/check_phase_closure.py *"
+  # Pure-Rust Build, Lint, Doc, Test & Mutation Verification
+  - command: "cargo fmt --all -- --check"
     conditions:
       - repository_local
-      - active_harness_run
-      - invoked_by_harness
-
-  - command: "python scripts/check_traceability.py *"
+  - command: "cargo clippy --workspace --all-targets -- -D warnings"
     conditions:
       - repository_local
-      - active_harness_run
-      - invoked_by_harness
-
-  - command: "python scripts/check_governance_integrity.py *"
+  - command: "cargo doc --no-deps --workspace"
     conditions:
       - repository_local
-      - active_harness_run
-      - invoked_by_harness
-
-  # Project tests
-  - command: "python -m pytest *"
+  - command: "cargo nextest run --workspace *"
+    conditions:
+      - repository_local
+  - command: "cargo mutants --in-diff *"
     conditions:
       - repository_local
 

@@ -8,12 +8,9 @@
     "crates/module-b-strategy-core/**",
     "crates/module-c-learning-loop/**",
     "crates/module-e-risk-recon/**",
-    "configs/**",
-    "src/v7_refactored/**",
-    "src/v11_portfolio/**",
-    "tests/v11/**",
-    "tests/v7_refactored/**",
-    "data/**"
+    "configs/symbols/**",
+    "configs/universe/**",
+    "configs/**"
   ],
   "components": {
     "rules": [

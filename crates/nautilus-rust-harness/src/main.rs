@@ -13,6 +13,9 @@ use nautilus_rust_harness::doct_scanner::{
     print_doct_report_summary, run_doct_sync_and_verify, should_persist_doct_reports,
     should_verify_doct_links,
 };
+use nautilus_rust_harness::error_sanitizer::{
+    DEFAULT_AGENT_ERROR_MAX_CHARS, exit_code_from_cli_result, sanitize_agent_error,
+};
 use nautilus_rust_harness::git_worktree::resolve_worktree_git_dir;
 use nautilus_rust_harness::learning_loop_engine::evaluate_and_save_learning_scorecards;
 use nautilus_rust_harness::learning_release::ensure_runtime_binary_auto_synced;
@@ -62,47 +65,52 @@ fn dispatch_cicd_verify_command(
     Ok(())
 }
 
-fn main() -> Result<()> {
+fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    exit_code_from_cli_result(run_cli(&args).map_err(|err| format!("{err:#}")))
+}
 
+fn run_cli(args: &[String]) -> Result<()> {
     // 1. Early interception for AK Vault CLI commands (zero AST scan overhead)
-    if handle_vault_cli_commands(&args)? {
+    if handle_vault_cli_commands(args)? {
         return Ok(());
     }
 
     // 2. Construct single centralized runtime configuration and authoritative StateStore
-    let config = HarnessRuntimeConfig::from_args(&args);
+    let config = HarnessRuntimeConfig::from_args(args);
     if let Err(err) = config.validate() {
         anyhow::bail!("[CONFIG_INVALID] {err}");
     }
     if let Err(err) = ensure_runtime_binary_auto_synced(&config.repo) {
-        eprintln!("⚠️ [RUNTIME_AUTO_SYNC_WARN] Non-fatal runtime auto-sync warning: {err}");
+        let safe = sanitize_agent_error(&format!("{err:#}"), DEFAULT_AGENT_ERROR_MAX_CHARS);
+        eprintln!("⚠️ [RUNTIME_AUTO_SYNC_WARN] Non-fatal runtime auto-sync warning: {safe}");
     }
     let store = StateStore::new(&config);
 
     // 3. Fast-path dispatch for utility & operational commands that do not need a Doct scan
-    if !cli_requires_doct_scan(&args) && try_handle_fast_cli_command(&config, &store, &args)? {
+    if !cli_requires_doct_scan(args) && try_handle_fast_cli_command(&config, &store, args)? {
         return Ok(());
     }
 
     // 4. Execute Living Architecture Doct scan (persisting reports only on --sync or empty args;
     //    verifying Markdown links on --sync, --verify, --close-prepare, --cicd-verify, --complete-seal, --pipeline)
-    let persist_reports = should_persist_doct_reports(&args);
-    let verify_links = should_verify_doct_links(&args);
-    let doct_outcome =
-        run_doct_sync_and_verify(&config.repo, &args, persist_reports, verify_links)?;
+    let persist_reports = should_persist_doct_reports(args);
+    let verify_links = should_verify_doct_links(args);
+    let doct_outcome = run_doct_sync_and_verify(&config.repo, args, persist_reports, verify_links)?;
 
     if persist_reports {
         if let Err(err) = reconcile_merged_cards_on_main(&config, &store) {
-            eprintln!("⚠️ [RECONCILE_MAIN_WARN] Non-fatal reconcile warning: {err}");
+            let safe = sanitize_agent_error(&format!("{err:#}"), DEFAULT_AGENT_ERROR_MAX_CHARS);
+            eprintln!("⚠️ [RECONCILE_MAIN_WARN] Non-fatal reconcile warning: {safe}");
         }
         if let Err(err) = evaluate_and_save_learning_scorecards(&config.repo) {
-            eprintln!("⚠️ [SCORECARD_WARN] Non-fatal scorecard warning: {err}");
+            let safe = sanitize_agent_error(&format!("{err:#}"), DEFAULT_AGENT_ERROR_MAX_CHARS);
+            eprintln!("⚠️ [SCORECARD_WARN] Non-fatal scorecard warning: {safe}");
         }
     }
 
     // 5. Dispatch Doct-aware lifecycle commands through the single canonical lifecycle engine
-    if let Some(wt_id) = get_arg_value(&args, "--watchdog-check") {
+    if let Some(wt_id) = get_arg_value(args, "--watchdog-check") {
         let cards = store.load_cards()?;
         let wt_dir = cards
             .iter()
@@ -117,32 +125,32 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    if let Some(wt_id) = get_arg_value(&args, "--preflight-wt") {
+    if let Some(wt_id) = get_arg_value(args, "--preflight-wt") {
         run_preflight_wt(&config, &store, &wt_id, &doct_outcome)?;
         return Ok(());
     }
 
-    if let Some(wt_id) = get_arg_value(&args, "--close-prepare") {
+    if let Some(wt_id) = get_arg_value(args, "--close-prepare") {
         run_pre_sign_audit(&config, &store, &wt_id, &doct_outcome)?;
         return Ok(());
     }
 
-    if let Some(wt_id) = get_arg_value(&args, "--cicd-verify") {
+    if let Some(wt_id) = get_arg_value(args, "--cicd-verify") {
         dispatch_cicd_verify_command(&config, &store, &wt_id, doct_outcome.overall_pass)?;
         return Ok(());
     }
 
-    if let Some(wt_id) = get_arg_value(&args, "--complete-seal") {
-        run_complete_seal(&config, &store, &wt_id, &doct_outcome, &args)?;
+    if let Some(wt_id) = get_arg_value(args, "--complete-seal") {
+        run_complete_seal(&config, &store, &wt_id, &doct_outcome, args)?;
         return Ok(());
     }
 
-    if let Some(wt_id) = get_arg_value(&args, "--pipeline") {
-        run_pipeline(&config, &store, &wt_id, &doct_outcome, &args)?;
+    if let Some(wt_id) = get_arg_value(args, "--pipeline") {
+        run_pipeline(&config, &store, &wt_id, &doct_outcome, args)?;
         return Ok(());
     }
 
-    if try_handle_fast_cli_command(&config, &store, &args)? {
+    if try_handle_fast_cli_command(&config, &store, args)? {
         return Ok(());
     }
 

@@ -8,8 +8,7 @@
     "crates/**",
     "sql/**",
     "configs/**",
-    "src/shared/**",
-    "tools/**",
+    ".agents/**",
     "tests/**",
     ".codegraph/**",
     "graphify-out/**"

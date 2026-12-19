@@ -11,6 +11,7 @@ use crate::config::{
     HarnessRuntimeConfig, PgConnectionConfig, RepoContext, StateBackend, detect_project_id,
 };
 use crate::domain::{DefectRegistryEntry, WorktreeHarnessCardState};
+use crate::error_sanitizer::{DEFAULT_AGENT_ERROR_MAX_CHARS, sanitize_agent_error};
 use crate::git_worktree;
 use crate::universal_gates;
 use anyhow::{Context, Result};
@@ -74,8 +75,11 @@ impl PgExecutor {
             Ok(out) if out.status.success() => {
                 return Ok(String::from_utf8_lossy(&out.stdout).to_string());
             }
-            Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
-            Err(e) => e.to_string(),
+            Ok(out) => sanitize_agent_error(
+                &String::from_utf8_lossy(&out.stderr),
+                DEFAULT_AGENT_ERROR_MAX_CHARS,
+            ),
+            Err(e) => sanitize_agent_error(&e.to_string(), DEFAULT_AGENT_ERROR_MAX_CHARS),
         };
 
         let pg_password = Self::resolve_pgpassword().with_context(|| {
@@ -107,7 +111,10 @@ impl PgExecutor {
         if psql_out.status.success() {
             return Ok(String::from_utf8_lossy(&psql_out.stdout).to_string());
         }
-        let psql_err = String::from_utf8_lossy(&psql_out.stderr).trim().to_string();
+        let psql_err = sanitize_agent_error(
+            &String::from_utf8_lossy(&psql_out.stderr),
+            DEFAULT_AGENT_ERROR_MAX_CHARS,
+        );
         anyhow::bail!(
             "PostgreSQL :{} unreachable via docker exec ({docker_err}) and psql ({psql_err})",
             self.cfg.port
@@ -154,9 +161,12 @@ impl PgExecutor {
                 if out.status.success() {
                     return Ok(String::from_utf8_lossy(&out.stdout).to_string());
                 }
-                String::from_utf8_lossy(&out.stderr).trim().to_string()
+                sanitize_agent_error(
+                    &String::from_utf8_lossy(&out.stderr),
+                    DEFAULT_AGENT_ERROR_MAX_CHARS,
+                )
             }
-            Err(e) => e.to_string(),
+            Err(e) => sanitize_agent_error(&e.to_string(), DEFAULT_AGENT_ERROR_MAX_CHARS),
         };
 
         let pg_password = Self::resolve_pgpassword().with_context(|| {
@@ -202,11 +212,35 @@ impl PgExecutor {
         if out.status.success() {
             return Ok(String::from_utf8_lossy(&out.stdout).to_string());
         }
-        let psql_err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let psql_err = sanitize_agent_error(
+            &String::from_utf8_lossy(&out.stderr),
+            DEFAULT_AGENT_ERROR_MAX_CHARS,
+        );
         anyhow::bail!(
             "PostgreSQL :{} batch failed via docker exec ({docker_err}) and psql ({psql_err})",
             self.cfg.port
         )
+    }
+
+    /// Decodes `docker exec psql` probe output fail-closed, sanitizing stderr credentials and filtering `SET` noise.
+    pub(crate) fn parse_docker_probe_output(
+        success: bool,
+        stdout: &[u8],
+        stderr: &[u8],
+    ) -> Result<String, String> {
+        if !success {
+            return Err(sanitize_agent_error(
+                &String::from_utf8_lossy(stderr),
+                DEFAULT_AGENT_ERROR_MAX_CHARS,
+            ));
+        }
+        let raw_stdout = String::from_utf8_lossy(stdout);
+        let filtered: Vec<&str> = raw_stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && *l != "SET")
+            .collect();
+        Ok(filtered.join("\n"))
     }
 
     /// Executes a bounded read-only probe SQL query inside a target Docker PostgreSQL container.
@@ -237,16 +271,7 @@ impl PgExecutor {
             ])
             .output()
             .map_err(|e| format!("docker exec failed: {e}"))?;
-        if !out.status.success() {
-            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
-        }
-        let raw_stdout = String::from_utf8_lossy(&out.stdout);
-        let filtered: Vec<&str> = raw_stdout
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && *l != "SET")
-            .collect();
-        Ok(filtered.join("\n"))
+        Self::parse_docker_probe_output(out.status.success(), &out.stdout, &out.stderr)
     }
 
     /// Executes a read-only `BEGIN ... ROLLBACK;` behavioral canary batch against either Docker or local `psql`.
@@ -291,14 +316,20 @@ impl PgExecutor {
                     {
                         return true;
                     }
-                    last_err = format!(
-                        "docker exec psql failed (exit={:?}): {}",
-                        out.status.code(),
-                        String::from_utf8_lossy(&out.stderr).trim()
+                    last_err = sanitize_agent_error(
+                        &format!(
+                            "docker exec psql failed (exit={:?}): {}",
+                            out.status.code(),
+                            String::from_utf8_lossy(&out.stderr).trim()
+                        ),
+                        DEFAULT_AGENT_ERROR_MAX_CHARS,
                     );
                 }
                 Err(err) => {
-                    last_err = format!("docker exec spawn failed: {err}");
+                    last_err = sanitize_agent_error(
+                        &format!("docker exec spawn failed: {err}"),
+                        DEFAULT_AGENT_ERROR_MAX_CHARS,
+                    );
                 }
             }
         }
@@ -335,15 +366,21 @@ impl PgExecutor {
                 {
                     return true;
                 }
-                let stderr = String::from_utf8_lossy(&out.stderr);
+                let stderr = sanitize_agent_error(
+                    &String::from_utf8_lossy(&out.stderr),
+                    DEFAULT_AGENT_ERROR_MAX_CHARS,
+                );
+                let safe_prior = sanitize_agent_error(&last_err, DEFAULT_AGENT_ERROR_MAX_CHARS);
                 eprintln!(
-                    "⚠️ [PG_ROLLBACK_BATCH_FAIL] port={port} db={db_name}: {} (prior: {last_err})",
-                    stderr.trim()
+                    "⚠️ [PG_ROLLBACK_BATCH_FAIL] port={port} db={db_name}: {stderr} (prior: {safe_prior})"
                 );
             }
             Err(err) => {
+                let safe_err =
+                    sanitize_agent_error(&err.to_string(), DEFAULT_AGENT_ERROR_MAX_CHARS);
+                let safe_prior = sanitize_agent_error(&last_err, DEFAULT_AGENT_ERROR_MAX_CHARS);
                 eprintln!(
-                    "⚠️ [PG_ROLLBACK_BATCH_FAIL] port={port} db={db_name} psql spawn failed: {err} (prior: {last_err})"
+                    "⚠️ [PG_ROLLBACK_BATCH_FAIL] port={port} db={db_name} psql spawn failed: {safe_err} (prior: {safe_prior})"
                 );
             }
         }
@@ -428,8 +465,12 @@ impl StateStore {
                         self.write_derived_main_json(&all_cards)?;
                     }
                     Err(err) => {
+                        let safe_err = sanitize_agent_error(
+                            &format!("{err:#}"),
+                            DEFAULT_AGENT_ERROR_MAX_CHARS,
+                        );
                         eprintln!(
-                            "⚠️ [PG_STORE_DERIVED_EXPORT_WARN] Failed reloading cards from PostgreSQL after upserting `{}`: {err}",
+                            "⚠️ [PG_STORE_DERIVED_EXPORT_WARN] Failed reloading cards from PostgreSQL after upserting `{}`: {safe_err}",
                             hydrated.wt_id
                         );
                     }
@@ -2524,5 +2565,20 @@ mod tests {
             eprintln!("cleanup warning: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt60b_pg_executor_docker_probe_output_sanitization_and_fail_closed() {
+        let pw = ["pg", "Sec99"].concat();
+        let raw_err = format!("FATAL: {}://u:{}@127.0.0.1:5442/db", "postgres", pw);
+        let err = PgExecutor::parse_docker_probe_output(false, b"ignored", raw_err.as_bytes())
+            .unwrap_err();
+        assert!(err.contains("FATAL:"));
+        assert!(err.contains("[REDACTED]"));
+        assert!(!err.contains(&pw));
+
+        let ok = PgExecutor::parse_docker_probe_output(true, b"SET\n  42 \n\nSET\n99\n", b"")
+            .expect("ok probe");
+        assert_eq!(ok, "42\n99");
     }
 }

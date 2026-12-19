@@ -37,11 +37,11 @@ For deep phase-specific procedures, refer to on-demand references:
 - **Implementation Changes**: [`references/implementation_change_runbook.md`](./references/implementation_change_runbook.md)
 - **Phase Evidence Attestation**: [`references/phase_evidence_attestation.md`](./references/phase_evidence_attestation.md)
 - **Runtime Fix & Approval**: [`references/runtime_fix_procedure.md`](./references/runtime_fix_procedure.md)
-- **Complete Legacy Archive**: [`references/full_legacy_orchestration.md`](./references/full_legacy_orchestration.md)
+- **Complete Legacy Archive**: [`references/full_legacy_orchestration.md`](./references/full_legacy_orchestration.md) *(> 20 KB archive — Context Hygiene: NEVER dump the full file into Main Context; search with `Select-String` or read bounded `StartLine`/`EndLine <= 150` lines)*.
 
 ## Prerequisites
-- Active Harness OS workspace with Git worktree support.
-- Python 3.10+ and PowerShell execution environment.
+- Active Harness OS workspace with Git worktree support and PostgreSQL `:5442` (`harness.*`).
+- Pure-Rust `D:\harness-flow\harness-rust.cmd` (`NRH-*`), Rust `1.88.0`, and Windows PowerShell 5.1+.
 
 ## Limitations
 - Swarm paths ($R_2$) require multi-agent capability and sufficient token budget.
@@ -52,4 +52,4 @@ For deep phase-specific procedures, refer to on-demand references:
 | :--- | :--- | :--- |
 | Worktree creation collision | Stale branch or locked directory from prior task | Run `git worktree prune` and verify task branch naming |
 | Evidence gate failure | Missing required test receipts or altered assertions | Re-run test suite; consult [`references/phase_evidence_attestation.md`](./references/phase_evidence_attestation.md) |
-| Runtime fix blocked | Missing `docs/governance/approvals/<task>_APPROVAL.json` | Await owner signature via `\vault\sign <WT-X>` |
+| Runtime fix blocked | Missing Owner Ed25519 signature (`pre_sign_tree_hash`) | Run `--close-prepare <WT-X>` and await Owner approval via `\vault\sign <WT-X>` |

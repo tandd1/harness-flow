@@ -52,6 +52,7 @@ pub fn is_high_risk_path(rel_path: &str) -> bool {
     let core_harness_files = [
         "crates/nautilus-rust-harness/src/c3_evaluator.rs",
         "crates/nautilus-rust-harness/src/domain.rs",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs",
         "crates/nautilus-rust-harness/src/pg_store.rs",
         "crates/nautilus-rust-harness/src/lifecycle.rs",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",

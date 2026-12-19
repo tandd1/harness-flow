@@ -1,6 +1,6 @@
 {
   "version": "1.0.0",
-  "name": "nautilus-v2-capability-catalog",
+  "name": "harness-os-pure-rust-capability-catalog",
   "description": "Master capability catalog indexing domain-specific plugin bundles, scoped rules, skills, and deterministic hooks.",
   "plugins": [
     {
@@ -14,21 +14,21 @@
       "id": "quant-research-pack",
       "manifest": ".agents/plugins/quant-research-pack/plugin.json",
       "summary": "Quantitative research & live trading: strategy engines, actor lifecycle, indicator math, and walk-forward symbol onboarding.",
-      "triggers": ["crates/module-b-strategy-core/**", "crates/module-c-learning-loop/**", "crates/module-e-risk-recon/**", "configs/**", "src/v7_refactored/**", "src/v11_portfolio/**", "data/**", "tests/v11/**", "quant", "strategy", "indicator", "backtest"],
+      "triggers": ["crates/module-b-strategy-core/**", "crates/module-c-learning-loop/**", "crates/module-e-risk-recon/**", "configs/symbols/**", "configs/universe/**", "configs/**", "quant", "strategy", "indicator", "backtest"],
       "autoload": false
     },
     {
       "id": "harness-governance-pack",
       "manifest": ".agents/plugins/harness-governance-pack/plugin.json",
       "summary": "Harness OS orchestration, worktree lifecycle, 2PC closure, HSM8 cognitive bridge, and maker-checker validation.",
-      "triggers": ["crates/**", "sql/**", "configs/**", "docs/specs/**", "docs/plans/**", "docs/traces/**", "docs/reports/**", "task_contract.json", "harness/**", "scripts/harness*", "phase_packages/**", "docs/Specs/**", "docs/Traces/**", "task_*", "pipeline", "closure"],
+      "triggers": ["crates/**", "sql/**", "configs/**", "docs/specs/**", "docs/plans/**", "docs/traces/**", "docs/reports/**", ".agents/**", "task_contract.json", "harness/**", "pipeline", "closure"],
       "autoload": true
     },
     {
       "id": "platform-engineering-pack",
       "manifest": ".agents/plugins/platform-engineering-pack/plugin.json",
       "summary": "Platform infrastructure: CodeGraph/Graphify intelligence, container triage, anti-vacuous test auditing, and refactoring patterns.",
-      "triggers": ["crates/**", "sql/**", "configs/**", "src/shared/**", "tools/**", "tests/**", "graphify", "codegraph", "refactor", "docker"],
+      "triggers": ["crates/**", "sql/**", "configs/**", ".agents/**", "tests/**", "graphify", "codegraph", "refactor", "docker"],
       "autoload": true
     }
   ]

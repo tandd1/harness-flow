@@ -1,0 +1,114 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60B",
+  "reviewed_head_sha": "523a2e7a2f45a2ab0df482976edb04081f06c09f",
+  "reviewed_tree_sha": "7a0578844b7c59442557e6b2605f537725bfb4e6",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "52dd0cf1-95e1-4103-bbe0-b869a7bf7ff8",
+  "reviewer_transcript_sha256": "2f75ea5c05be7153993db2bc6a7afa99586b06d253a955ed8d05195cb4432ffb",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:11",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:23",
+        ".cargo/mutants.toml:6",
+        ".config/nextest.toml:21",
+        ".agents/hooks/post_tool_lint.ps1:22",
+        ".agents/catalog.json:3",
+        ".agents/governance_command_policy.yaml:8"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:345",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:99",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1212"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:128",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:346",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:692",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1084",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1169",
+        "crates/nautilus-rust-harness/src/pg_store.rs:227"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:22",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:55",
+        "crates/nautilus-rust-harness/src/main.rs:68",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:475",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1921",
+        "crates/nautilus-rust-harness/src/pg_store.rs:78"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:388",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2571",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:159"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60B_SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER.md:60",
+        "task_contract.json:21"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/catalog.json",
+    ".agents/governance_command_policy.yaml",
+    ".agents/hooks/post_tool_lint.ps1",
+    ".agents/plugins/platform-engineering-pack/plugin.json",
+    ".agents/plugins/quant-research-pack/plugin.json",
+    ".cargo/mutants.toml",
+    ".config/nextest.toml",
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/error_sanitizer.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/main.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/error_sanitizer.rs:15",
+      "axis": "ssot_cross_layer_parity",
+      "summary": "DSN_SCHEMES includes https:// but omits plain http://, whereas .agents/hooks/post_tool_lint.ps1:32 matches https?://.",
+      "remediation": "Add \"http://\" to DSN_SCHEMES in error_sanitizer.rs for exact scheme parity with Sanitize-HookMessage."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:273",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "PgExecutor::exec_docker_probe formats Command::output() spawn errors directly without passing through sanitize_agent_error (unlike exec_rollback_batch).",
+      "remediation": "Wrap the spawn error string in sanitize_agent_error(&format!(\"docker exec failed: {e}\"), DEFAULT_AGENT_ERROR_MAX_CHARS) for uniform local sanitization."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797683958",
+  "harness_hmac_sha256": "62f0f3bc254e443dfc8395523870ce6a7e327885078fcc61b44f36d2dd817f0c"
+}
