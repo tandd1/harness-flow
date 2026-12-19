@@ -222,6 +222,27 @@ impl PgExecutor {
         )
     }
 
+    /// Decodes `docker exec psql` probe output fail-closed, sanitizing stderr credentials and filtering `SET` noise.
+    pub(crate) fn parse_docker_probe_output(
+        success: bool,
+        stdout: &[u8],
+        stderr: &[u8],
+    ) -> Result<String, String> {
+        if !success {
+            return Err(sanitize_agent_error(
+                &String::from_utf8_lossy(stderr),
+                DEFAULT_AGENT_ERROR_MAX_CHARS,
+            ));
+        }
+        let raw_stdout = String::from_utf8_lossy(stdout);
+        let filtered: Vec<&str> = raw_stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && *l != "SET")
+            .collect();
+        Ok(filtered.join("\n"))
+    }
+
     /// Executes a bounded read-only probe SQL query inside a target Docker PostgreSQL container.
     pub fn exec_docker_probe(
         &self,
@@ -250,19 +271,7 @@ impl PgExecutor {
             ])
             .output()
             .map_err(|e| format!("docker exec failed: {e}"))?;
-        if !out.status.success() {
-            return Err(sanitize_agent_error(
-                &String::from_utf8_lossy(&out.stderr),
-                DEFAULT_AGENT_ERROR_MAX_CHARS,
-            ));
-        }
-        let raw_stdout = String::from_utf8_lossy(&out.stdout);
-        let filtered: Vec<&str> = raw_stdout
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && *l != "SET")
-            .collect();
-        Ok(filtered.join("\n"))
+        Self::parse_docker_probe_output(out.status.success(), &out.stdout, &out.stderr)
     }
 
     /// Executes a read-only `BEGIN ... ROLLBACK;` behavioral canary batch against either Docker or local `psql`.
@@ -2556,5 +2565,20 @@ mod tests {
             eprintln!("cleanup warning: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt60b_pg_executor_docker_probe_output_sanitization_and_fail_closed() {
+        let pw = ["pg", "Sec99"].concat();
+        let raw_err = format!("FATAL: {}://u:{}@127.0.0.1:5442/db", "postgres", pw);
+        let err = PgExecutor::parse_docker_probe_output(false, b"ignored", raw_err.as_bytes())
+            .unwrap_err();
+        assert!(err.contains("FATAL:"));
+        assert!(err.contains("[REDACTED]"));
+        assert!(!err.contains(&pw));
+
+        let ok = PgExecutor::parse_docker_probe_output(true, b"SET\n  42 \n\nSET\n99\n", b"")
+            .expect("ok probe");
+        assert_eq!(ok, "42\n99");
     }
 }

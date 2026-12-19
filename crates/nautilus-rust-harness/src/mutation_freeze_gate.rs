@@ -2988,6 +2988,51 @@ mod tests {
                     .any(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT")),
                 "Expected MUTATION_TOOL_VERSION_DRIFT for downgraded nextest, got: {err_list:?}"
             );
+
+            // Verify valid nextest & mutants pass check_mutation_tools_available and return parsed versions
+            let ok_cargo = dir.join("ok_tools.cmd");
+            fs::write(
+                &ok_cargo,
+                "@echo off\r\n\
+                 if \"%1\"==\"nextest\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
+                 if \"%1\"==\"mutants\" (\r\n\
+                   if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+                   if \"%2\"==\"--list\" (echo []& exit /b 0)\r\n\
+                 )\r\n\
+                 exit /b 1\r\n",
+            )?;
+            let ok_str = ok_cargo.to_string_lossy().to_string();
+            let (nv, mv) = check_mutation_tools_available(&ok_str, &ok_str).expect("tools ok");
+            assert_eq!(nv, "cargo-nextest 0.9.150");
+            assert_eq!(mv, "cargo-mutants 27.1.0");
+
+            // Verify empty `--list --json` and non-zero exit both fall back cleanly to touched_rs
+            let fallback = vec!["crates/demo/src/fallback.rs".to_string()];
+            let dummy_patch = dir.join("dummy.patch");
+            fs::write(&dummy_patch, "")?;
+            assert_eq!(
+                discover_mutant_files_from_list_json(&dir, &ok_str, &dummy_patch, &fallback),
+                fallback
+            );
+            assert_eq!(
+                discover_mutant_files_from_list_json(&dir, &old_str, &dummy_patch, &fallback),
+                fallback
+            );
+
+            // Verify malformed stdout (exit 0) for both tools fails closed with MUTATION_TOOL_VERSION_DRIFT
+            let bad_out = dir.join("bad_out.cmd");
+            fs::write(
+                &bad_out,
+                "@echo off\r\necho garbage_no_version\r\nexit /b 0\r\n",
+            )?;
+            let bad_str = bad_out.to_string_lossy().to_string();
+            let bad_errs = check_mutation_tools_available(&bad_str, &bad_str).unwrap_err();
+            assert_eq!(bad_errs.len(), 2);
+            assert!(
+                bad_errs
+                    .iter()
+                    .all(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT"))
+            );
         }
 
         if let Err(err) = fs::remove_dir_all(&dir) {

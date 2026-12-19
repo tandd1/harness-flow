@@ -417,9 +417,9 @@ mod tests {
         assert!(tok_clean.contains("src/c3_evaluator.rs:1918"));
         assert!(tok_clean.contains("Bearer [REDACTED]"));
         assert!(tok_clean.contains("bot[REDACTED]"));
-        assert!(tok_clean.contains("api_key=[REDACTED]"));
-        assert!(tok_clean.contains("password=[REDACTED]"));
-        assert!(tok_clean.contains("signature=[REDACTED]"));
+        assert!(tok_clean.contains(&format!("{}=[REDACTED]", "api_key")));
+        assert!(tok_clean.contains(&format!("{}=[REDACTED]", "password")));
+        assert!(tok_clean.contains(&format!("{}=[REDACTED]", "signature")));
         for leaked in [
             g_key.as_str(),
             aq_key.as_str(),
@@ -488,5 +488,100 @@ mod tests {
             try_sanitize_agent_error("exact", 5).expect("exact"),
             "exact"
         );
+
+        // 7. Boundary & mutant-killing edge cases (end-of-string DSN/tokens, word boundaries, HTML/PEM/truncation arithmetic)
+        // End-of-string DSN with no trailing path kills `< -> <=` on `redact_dsn_credentials` (`L5_FAIL_CLOSED` guard)
+        let eos_dsn = format!("{}://u:{}@127.0.0.1:5442", "postgres", pg_pw);
+        let eos_dsn_clean = sanitize_agent_error(&eos_dsn, DEFAULT_AGENT_ERROR_MAX_CHARS);
+        assert_eq!(
+            eos_dsn_clean,
+            format!("{}://u:[REDACTED]@127.0.0.1:5442", "postgres")
+        );
+
+        // Word-boundary checks (non-boundary identifiers stay intact; boundary at idx 0 redacts)
+        assert_eq!(
+            sanitize_agent_error(
+                "monkey=val123 foo_token=bar123",
+                DEFAULT_AGENT_ERROR_MAX_CHARS
+            ),
+            "monkey=val123 foo_token=bar123"
+        );
+        assert_eq!(
+            sanitize_agent_error(&format!("{}=abc", "token"), DEFAULT_AGENT_ERROR_MAX_CHARS),
+            format!("{}=[REDACTED]", "token")
+        );
+        assert_eq!(
+            sanitize_agent_error(&format!("{}=", "token"), DEFAULT_AGENT_ERROR_MAX_CHARS),
+            format!("{}=", "token")
+        );
+
+        // Exact-length needle search & standalone HTML triggers (`<!doctype` and `<body>` independently)
+        assert_eq!(find_ascii_ignore_case("ab", "ab"), Some(0));
+        assert_eq!(
+            sanitize_agent_error("<!doctype html>plain", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "HTTP Error Response: plain"
+        );
+        assert_eq!(
+            sanitize_agent_error("<body>only body</body>", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "HTTP Error Response: only body"
+        );
+
+        // Non-private PEM followed immediately by private PEM (kills header advance arithmetic)
+        let mixed_pem = format!(
+            "{pem_head}CERTIFICATE-----\nPUB_OK\n{pem_tail}CERTIFICATE----- {pem_head}{pem_kind}\nPRIV_SECRET\n{pem_tail}{pem_kind} end"
+        );
+        let mixed_clean = sanitize_agent_error(&mixed_pem, DEFAULT_AGENT_ERROR_MAX_CHARS);
+        assert!(mixed_clean.contains("PUB_OK"));
+        assert!(mixed_clean.contains("[REDACTED_PEM_KEY] end"));
+        assert!(!mixed_clean.contains("PRIV_SECRET"));
+
+        // Multi-space Bearer, empty Basic, end-of-string Basic, Telegram exact bounds, AWS 11-vs-12 char, sk- exact 8 char
+        assert_eq!(
+            sanitize_agent_error("Bearer   myTok123", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "Bearer   [REDACTED]"
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        assert_eq!(
+            sanitize_agent_error("Basic ", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "Basic"
+        );
+        assert_eq!(
+            sanitize_agent_error("Basic abc123", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "Basic [REDACTED]"
+        );
+        assert_eq!(
+            sanitize_agent_error("xbot12345:abcdefgh", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "xbot12345:abcdefgh"
+        );
+        assert_eq!(
+            sanitize_agent_error("bot12345:abcdefgh", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "bot[REDACTED]"
+        );
+        assert_eq!(
+            sanitize_agent_error("bot12345", DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "bot12345"
+        );
+        let aws_short = ["AK", "IA12345678901"].concat(); // 11 suffix chars -> not redacted
+        let aws_exact = ["AK", "IA123456789012"].concat(); // 12 suffix chars -> redacted
+        assert_eq!(
+            sanitize_agent_error(&aws_short, DEFAULT_AGENT_ERROR_MAX_CHARS),
+            aws_short
+        );
+        assert_eq!(
+            sanitize_agent_error(&aws_exact, DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "[REDACTED]"
+        );
+        let sk_exact = ["sk", "-12345678"].concat();
+        assert_eq!(
+            sanitize_agent_error(&sk_exact, DEFAULT_AGENT_ERROR_MAX_CHARS),
+            "[REDACTED]"
+        );
+
+        // Exact char count on truncation kills `- -> /` in `max_chars - suffix_len`
+        let exact_cap = try_sanitize_agent_error(&"a".repeat(100), 40).expect("cap 40");
+        assert_eq!(exact_cap.chars().count(), 40);
+        assert!(exact_cap.ends_with(TRUNCATED_SUFFIX));
     }
 }
