@@ -301,49 +301,32 @@ mod tests {
             project_id: "harness-flow".into(),
             ..Default::default()
         }])?;
-        assert!(!try_dispatch_fast_paths(&cfg, &st, &av("b --sync"))?);
-        assert!(try_dispatch_fast_paths(&cfg, &st, &av("b --sync --score-learning")).is_err());
-        assert!(try_dispatch_fast_paths(
-            &cfg,
-            &st,
-            &av("b --score-learning")
-        )?);
+        let r = |s: &str| try_dispatch_fast_paths(&cfg, &st, &av(s));
+        assert!(!r("b --sync")?);
+        assert!(r("b --sync --score-learning").is_err());
+        assert!(r("b --score-learning")?);
         assert!(
             hf.join("docs/reports/harness_learning_scorecard.json")
                 .is_file()
         );
-        assert!(try_dispatch_fast_paths(
-            &cfg,
-            &st,
-            &av("b --log-defect WT-60A --symptom [M] --cause c --fix f --lesson HL-001")
+        assert!(r(
+            "b --log-defect WT-60A --symptom [M] --cause c --fix f --lesson HL-001"
         )?);
         assert!(
             hf.join("docs/reports/defect_and_bug_registry.json")
                 .is_file()
         );
-        assert!(try_dispatch_fast_paths(
-            &cfg,
-            &st,
-            &av("b --graduate-lessons")
-        )?);
+        assert!(r("b --graduate-lessons")?);
         assert!(
             hf.join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
-        assert!(try_dispatch_fast_paths(
-            &cfg,
-            &st,
-            &av("b --sync-lessons WT-60A")
-        )?);
-        let Err(e1) = try_dispatch_fast_paths(&cfg, &st, &av("b --export-ledger")) else {
+        assert!(r("b --sync-lessons WT-60A")?);
+        let Err(e1) = r("b --export-ledger") else {
             anyhow::bail!("expected EXPORT_LEDGER_FILE_ONLY");
         };
         assert!(e1.to_string().contains("EXPORT_LEDGER_FILE_ONLY"));
-        let Err(e2) = try_dispatch_fast_paths(
-            &cfg,
-            &st,
-            &av("b --mark-lesson-graduated HL-001 --rule-id G1"),
-        ) else {
+        let Err(e2) = r("b --mark-lesson-graduated HL-001 --rule-id G1") else {
             anyhow::bail!("expected GRADUATE_FILE_ONLY");
         };
         assert!(e2.to_string().contains("GRADUATE_FILE_ONLY"));

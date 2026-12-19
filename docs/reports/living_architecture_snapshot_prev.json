@@ -55,7 +55,7 @@
       "file": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1927,
+      "executable_code_lines": 1919,
       "safety_guard_count": 47,
       "test_assertion_count": 138
     },
@@ -87,7 +87,7 @@
       "file": "crates/nautilus-rust-harness/src/main.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 310,
+      "executable_code_lines": 293,
       "safety_guard_count": 10,
       "test_assertion_count": 20
     },

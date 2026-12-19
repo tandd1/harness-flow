@@ -725,20 +725,18 @@ fn build_scorecard(
     open: usize,
 ) -> Result<LearningLoopScorecard> {
     let p = root.join(rel);
-    let exists = p.is_file();
+    if !p.is_file() {
+        anyhow::bail!("[LEDGER_MISSING] `{}`", p.display());
+    }
     let mut ls = Vec::new();
-    if exists {
-        for l in fs::read_to_string(&p)?.lines() {
-            if let Some(it) = score_single_lesson_row(l, pen) {
-                ls.push(it);
-            }
+    for l in fs::read_to_string(&p)?.lines() {
+        if let Some(it) = score_single_lesson_row(l, pen) {
+            ls.push(it);
         }
     }
     let n = ls.len();
     let sum: f64 = ls.iter().map(|i| f64::from(i.total_score)).sum();
-    let (avg, st) = if !exists {
-        (0.0, "LEDGER_MISSING")
-    } else if n == 0 {
+    let (avg, st) = if n == 0 {
         (0.0, "EMPTY_LEDGER")
     } else {
         let a = (sum / n as f64 * 100.0).round() / 100.0;
@@ -1022,7 +1020,14 @@ pub fn sync_lessons_and_handover_from_trace(
             )?;
         }
     }
-    evaluate_and_save_learning_scorecards(&config.repo)?;
+    let pl = if config.repo.is_harness_flow {
+        config.repo.harness_flow_root.join(&lrel)
+    } else {
+        config.repo.repo_root.join(&lrel)
+    };
+    if pl.is_file() {
+        evaluate_and_save_learning_scorecards(&config.repo)?;
+    }
     Ok(app)
 }
 
@@ -2012,19 +2017,18 @@ mod tests {
                 .any(|e| e.wt_id == "WT-60A" && e.attempt_count == 2)
         );
         let lrel = "docs/traces/HARNESS_OS_LESSONS_LEDGER.md";
-        let msc = build_scorecard("CENTRAL_HARNESS_OS", &tmp.join("abs"), lrel, 0, 0)?;
-        assert_eq!(msc.loop_status, "LEDGER_MISSING");
-        assert!(msc.average_score.abs() < 1e-6);
+        let ml = build_scorecard("CENTRAL_HARNESS_OS", &tmp.join("abs"), lrel, 0, 0)
+            .err()
+            .context("ml")?;
+        assert!(ml.to_string().contains("LEDGER_MISSING"));
+        assert!(evaluate_and_save_learning_scorecards(&mk_repo(&tmp.join("abs"), true)).is_err());
         assert_eq!(
             sync_lessons_and_handover_from_trace(&hf_cfg, "WT-60A", 20, 1, 0.25)?,
             0
         );
-        let brief_upd = fs::read_to_string(
-            hf.repo_root
-                .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
-        )?;
-        assert!(brief_upd.contains("C_h=0.2500"));
-        assert!(!brief_upd.contains("C_h=0.1200"));
+        let bu = fs::read_to_string(hf.repo_root.join(hb))?;
+        assert!(bu.contains("C_h=0.2500"));
+        assert!(!bu.contains("C_h=0.1200"));
         let edir = tmp.join("empty_l");
         fs::create_dir_all(edir.join("docs/traces"))?;
         fs::write(edir.join(lrel), "# Header\n")?;
@@ -2058,23 +2062,11 @@ mod tests {
             },
         )?);
         assert_eq!(gs, Some(("HL-077".into(), "GRAD-PIPE".into())));
-        assert!(
-            try_handle_learning_cli_command(&hf_cfg, &hf_st, &av("b --export-ledger")).is_err()
-        );
-        assert!(
-            try_handle_learning_cli_command(
-                &hf_cfg,
-                &hf_st,
-                &av("b --mark-lesson-graduated HL-001")
-            )
-            .is_err()
-        );
-        assert!(try_handle_learning_cli_command(&hf_cfg, &hf_st, &av("b --sync-lessons")).is_err());
-        assert!(!try_handle_learning_cli_command(
-            &hf_cfg,
-            &hf_st,
-            &av("b --wt-status")
-        )?);
+        let run_cli = |s: &str| try_handle_learning_cli_command(&hf_cfg, &hf_st, &av(s));
+        assert!(run_cli("b --export-ledger").is_err());
+        assert!(run_cli("b --mark-lesson-graduated HL-001").is_err());
+        assert!(run_cli("b --sync-lessons").is_err());
+        assert!(!run_cli("b --wt-status")?);
         fs::remove_dir_all(&tmp)?;
         Ok(())
     }
