@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 479,
+  "elapsed_ms": 543,
   "rust_files_scanned": 20,
   "public_symbols_indexed": 450,
   "config_files_count": 1,
@@ -1177,8 +1177,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2076,
-      "executable_code_lines": 1922,
+      "total_lines": 2081,
+      "executable_code_lines": 1927,
       "safety_guard_count": 47,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli",
@@ -1353,35 +1353,35 @@
         {
           "kind": "fn",
           "name": "analyze_rule_graduation_candidates",
-          "line": 1026,
+          "line": 1030,
           "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_defect_class_key",
-          "line": 1116,
+          "line": 1120,
           "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_prepare_wt_learning_context",
-          "line": 1143,
+          "line": 1147,
           "doc_summary": "Prints ledger highlights, handover brief, escalations, and scorecards for `--prepare-wt` (`R1.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "handle_log_defect",
-          "line": 1176,
+          "line": 1180,
           "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_learning_cli_command",
-          "line": 1383,
+          "line": 1388,
           "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).",
           "is_associated_item": false
         }

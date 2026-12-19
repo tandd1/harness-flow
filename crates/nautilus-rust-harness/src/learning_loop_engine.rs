@@ -978,7 +978,11 @@ pub fn sync_lessons_and_handover_from_trace(
         None
     };
     let mr = resolve_main_root(&config.repo.repo_root);
-    let pn = mr.file_name().and_then(|n| n.to_str()).unwrap_or("project");
+    let pn = mr
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&config.repo.project_id);
     for e in &escs {
         append_harness_escalation_ticket(&config.repo, &format!("{pn} / {wt}"), e)?;
     }
@@ -1257,10 +1261,11 @@ fn find_wt_dir(
     tag: &str,
 ) -> Result<PathBuf> {
     let c = find_card(st, wt, tag)?;
-    Ok(resolve_worktree_git_dir(
-        &cfg.repo.repo_root,
-        &c.worktree_dir_name,
-    ))
+    let d = resolve_worktree_git_dir(&cfg.repo.repo_root, &c.worktree_dir_name);
+    if !c.worktree_dir_name.trim().is_empty() && d == cfg.repo.repo_root {
+        anyhow::bail!("[{tag}_DIR_MISSING] `{}`", c.worktree_dir_name);
+    }
+    Ok(d)
 }
 
 fn resolve_sync_lessons_telemetry(
