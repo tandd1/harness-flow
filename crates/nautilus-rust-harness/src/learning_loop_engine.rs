@@ -3,13 +3,12 @@
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Closed-Loop Factory Learning Engine owning CLI dispatch, PG :5442 json_agg export, fail-closed JIT injection, anti-truncation DB-parity rubric, transactional Trace->PG sync, repo-scoped stale-lesson pruning, Glicko-2 feedback, and REC-* trade gate
-//! @q2_coupling: Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, error_sanitizer.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs, syn, PostgreSQL :5442)
+//! @q2_coupling: Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, vault_crypto.rs, syn, PostgreSQL :5442)
 //! @q3_bounds: jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; rubric 4x25=100 (TIER_A/B/C_CANDIDATE); Glicko-2 & regret_score finite in [0.0, 1.0]; zero row DELETEs; main_root-scoped learning writes
 //! @q4_test: crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate
 
 use crate::config::{HarnessRuntimeConfig, RepoContext, StateBackend, get_arg_value};
 use crate::domain::DefectRegistryEntry;
-use crate::error_sanitizer::{DEFAULT_AGENT_ERROR_MAX_CHARS, sanitize_agent_error};
 use crate::git_worktree::resolve_worktree_git_dir;
 use crate::learning_release::{append_harness_escalation_ticket, count_open_harness_escalations};
 use crate::pg_store::{
@@ -717,8 +716,8 @@ pub fn compute_scoped_lesson_penalty(
             anchors.iter().any(|a| hay_lo.contains(a))
         })
         .count() as u32;
-    let esc_pen = if escape_rate_pct.is_finite() && escape_rate_pct > 0.0 {
-        ((escape_rate_pct / 20.0).floor() as u32).min(5)
+    let esc_pen = if escape_rate_pct.is_finite() {
+        ((escape_rate_pct.clamp(0.0, 100.0) / 20.0).floor() as u32).min(5)
     } else {
         0
     };
@@ -2142,14 +2141,16 @@ pub fn handle_log_defect(
         entry
     };
     save_defect_registry(&defect_root, &entries)?;
-    if config.state_backend == StateBackend::Postgres
-        && let Err(err) = store.pg.exec_sql(&build_sync_defect_registry_sql(
-            &config.repo.project_id,
-            &updated,
-        ))
-    {
-        let safe = sanitize_agent_error(&format!("{err:#}"), DEFAULT_AGENT_ERROR_MAX_CHARS);
-        eprintln!("⚠️ [DEFECT_PG_SYNC_WARN] Non-fatal PostgreSQL defect sync warning: {safe}");
+    if config.state_backend == StateBackend::Postgres {
+        let _ = store
+            .pg
+            .exec_sql(&build_sync_defect_registry_sql(
+                &config.repo.project_id,
+                &updated,
+            ))
+            .with_context(
+                || "[DEFECT_PG_SYNC_FAILED] Fail-closed: unable to sync defect to PostgreSQL",
+            )?;
     }
     println!(
         "📝 [DEFECT_LOGGED] `{wt_id}` sig=`{sig_hash}` attempts={}",
@@ -3083,6 +3084,15 @@ mod tests {
         );
         assert_eq!(
             compute_scoped_lesson_penalty("HL-999", "touches `unrelated.rs`", &defects, f64::NAN),
+            0
+        );
+        assert_eq!(
+            compute_scoped_lesson_penalty(
+                "HL-999",
+                "touches `unrelated.rs`",
+                &defects,
+                f64::INFINITY
+            ),
             0
         );
         assert_eq!(
