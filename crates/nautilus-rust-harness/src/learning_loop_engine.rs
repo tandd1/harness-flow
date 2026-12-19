@@ -3314,12 +3314,33 @@ mod tests {
                 .to_string()
                 .contains("PRUNE_GIT_HEAD_FAILED")
         );
-        let real_repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .and_then(|p| p.parent())
-            .context("workspace root")?
-            .to_path_buf();
-        assert!(resolve_head_sha_fail_closed(&real_repo_root)?.len() >= 7);
+        let git_repo = tmp.join("git_repo");
+        fs::create_dir_all(&git_repo)?;
+        assert!(
+            Command::new("git")
+                .current_dir(&git_repo)
+                .args(["init", "-q"])
+                .status()?
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .current_dir(&git_repo)
+                .args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@local",
+                    "commit",
+                    "--allow-empty",
+                    "-q",
+                    "-m",
+                    "init",
+                ])
+                .status()?
+                .success()
+        );
+        assert!(resolve_head_sha_fail_closed(&git_repo)?.len() >= 7);
 
         // 5. Glicko-2 exact numerical verification (kills all 164 arithmetic operator mutants) + L5_FAIL_CLOSED bounds
         let (mu_win, sig_win, vol_win, eff_win) =
