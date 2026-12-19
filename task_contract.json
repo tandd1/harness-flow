@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT60B",
-      "description": "Maintain DO-178C 6-section execution trace for WT-60B",
-      "evidence_path": "docs/traces/TRACE_WT60B.md",
+      "ac_id": "AC-TRACE-WT60A2",
+      "description": "Maintain DO-178C 6-section execution trace for WT-60A2",
+      "evidence_path": "docs/traces/TRACE_WT60A2.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT60B.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-60B"
+      "target_file": "docs/traces/TRACE_WT60A2.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-60A2"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT60B",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-60B",
+      "ac_id": "AC-DOCT-SSOT-WT60A2",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-60A2",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -20,27 +20,8 @@
   "allowed_paths": [
     "task_contract.json",
     "crates/nautilus-rust-harness/**",
-    ".config/nextest.toml",
-    ".cargo/mutants.toml",
+    "configs/**",
     ".agents/hooks/post_tool_lint.ps1",
-    ".agents/catalog.json",
-    ".agents/governance_command_policy.yaml",
-    ".agents/plugins/README.md",
-    ".agents/plugins/platform-engineering-pack/plugin.json",
-    ".agents/plugins/quant-research-pack/plugin.json",
-    ".agents/skills/harness-orchestration/SKILL.md",
-    ".agents/skills/harness-orchestration/references/implementation_change_runbook.md",
-    ".agents/skills/harness-orchestration/references/phase_evidence_attestation.md",
-    ".agents/skills/harness-orchestration/references/runtime_fix_procedure.md",
-    ".agents/skills/learning-hsm8-bridge/SKILL.md",
-    ".agents/skills/learning-hsm8-bridge/references/taxonomy_and_memory_retrieval.md",
-    ".agents/skills/learning-hsm8-bridge/references/postmortem_and_closure.md",
-    ".agents/skills/ops-harness-task-prep/SKILL.md",
-    ".agents/skills/platform-code-intelligence/SKILL.md",
-    ".agents/skills/platform-code-intelligence/references/architecture_and_refactoring.md",
-    ".agents/skills/platform-code-intelligence/references/gkg_and_wiki_intelligence.md",
-    ".agents/skills/platform-test-audit/SKILL.md",
-    ".agents/skills/quant-strategy-engine/SKILL.md",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -48,22 +29,22 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT60B",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-60B",
-      "evidence_path": "docs/reports/ac_behavior_wt60b.log",
+      "ac_id": "AC-BEHAVIOR-WT60A2",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-60A2",
+      "evidence_path": "docs/reports/ac_behavior_wt60a2.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt60B-skill-ssot-hygiene-and-error-sanitizer",
-  "created_epoch_secs": 1797667343,
+  "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
+  "created_epoch_secs": 1797688073,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-60B SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-60A2 SPEC"
   },
   "jit_lessons": [
     {
@@ -103,7 +84,7 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT60B_SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER.md",
+  "plan_path": "docs/plans/PLAN_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -111,19 +92,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797667343,
+    "epoch_secs": 1797688073,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT60B_SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER.md",
+  "spec_path": "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-60B",
-  "work_package_id": "WT-60B",
-  "worktree": "wt60B-skill-ssot-hygiene-and-error-sanitizer",
+  "task_id": "WT-60A2",
+  "work_package_id": "WT-60A2",
+  "worktree": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
   "worktree_binding": {
-    "base_commit_sha": "2991e8319f7e2fadffb79cfcd8f726fbb37f041b",
-    "branch_name": "feat/wt60B-skill-ssot-hygiene-and-error-sanitizer",
-    "worktree_root": "D:/harness-flow/.worktrees/wt60B-skill-ssot-hygiene-and-error-sanitizer"
+    "base_commit_sha": "0b795343ac6c1e2f72100222d86eb5e9541533fe",
+    "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
+    "worktree_root": "D:/harness-flow/.worktrees/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate"
   },
   "wt_kind": "feature"
 }
