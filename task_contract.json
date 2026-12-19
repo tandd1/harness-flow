@@ -1,34 +1,25 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT60",
-      "description": "Maintain DO-178C 6-section execution trace for WT-60",
-      "evidence_path": "docs/traces/TRACE_WT60.md",
+      "ac_id": "AC-TRACE-WT60A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-60A",
+      "evidence_path": "docs/traces/TRACE_WT60A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT60.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-60"
+      "target_file": "docs/traces/TRACE_WT60A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-60A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT60",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-60",
+      "ac_id": "AC-DOCT-SSOT-WT60A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-60A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
-    },
-    {
-      "ac_id": "AC-SQL-CANARY-WT60",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-60",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt60.json",
-      "evidence_sha256": null,
-      "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-60"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
     "crates/nautilus-rust-harness/**",
-    "sql/**",
     "configs/**",
     "docs/**"
   ],
@@ -37,52 +28,82 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT60",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-60",
-      "evidence_path": "docs/reports/ac_behavior_wt60.log",
+      "ac_id": "AC-BEHAVIOR-WT60A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-60A",
+      "evidence_path": "docs/reports/ac_behavior_wt60a.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt60-closed-loop-factory-learning-and-pruning-engine",
-  "created_epoch_secs": 1797573244,
+  "branch_name": "feat/wt60A-closed-loop-rubric-pruning-feedback-and-trade-gate",
+  "created_epoch_secs": 1797603432,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-60 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-60A SPEC"
   },
-  "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt60-closed-loop-factory-learning-and-pruning-engine/docs/plans/PLAN_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md",
-  "regression_or_parity_test": null,
-  "required_sql_objects": [
-    "worktree_cards",
-    "trace_registry",
-    "task_execution_ledger",
-    "defect_registry",
-    "otel_trace_summaries",
-    "session_handovers"
+  "jit_lessons": [
+    {
+      "anchors": [
+        "arch_doc_sync.rs"
+      ],
+      "lesson_id": "HL-001",
+      "rule_summary": "Chuyển toàn bộ mã nguồn về `crates/nautilus-rust-harness/src/main.rs`; chặn cứng `[BOUNDARY_VIOLATION]` nếu gọi `--build-release-binary` ngoài `D:\\harness-flow`.",
+      "title": "Isolate Harness Engine Source in D:\\harness-flow"
+    },
+    {
+      "anchors": [
+        ".agents/harness_runtime_lock.json",
+        "verify_workspace_directory_and_file_placement"
+      ],
+      "lesson_id": "HL-002",
+      "rule_summary": "Lưu khóa phiên bản tại `.agents/harness_runtime_lock.json` và thêm chốt chặn `[FORBIDDEN_CONFIGS_SUBFOLDER]` trong `verify_workspace_directory_and_file_placement`.",
+      "title": "Pin Runtime Lock in .agents/harness_runtime_lock.json"
+    },
+    {
+      "anchors": [
+        "collect_intra_project_targets",
+        "crates/nautilus-rust-harness/src/learning_release.rs"
+      ],
+      "lesson_id": "HL-003",
+      "rule_summary": "Dùng hàm `collect_intra_project_targets` để đồng bộ nội bộ giữa `<PROJECT_ROOT>` và `<PROJECT_ROOT>\\.worktrees\\wt*`, cấm ghi state project vào `D:\\harness-flow`.",
+      "title": "Isolate Intra-Project State Sync Across Worktrees"
+    },
+    {
+      "anchors": [
+        "execute_pipeline_ssot",
+        "save_worktree_states"
+      ],
+      "lesson_id": "HL-004",
+      "rule_summary": "Gán tường minh `states[card_idx].cicd_verified = cicd_receipt.status == \"PASS\"` trước khi gọi `save_worktree_states` trong `execute_pipeline_ssot`.",
+      "title": "Preserve cicd_verified Across Pass-2 State Reloads"
+    }
   ],
-  "requires_db_test": true,
+  "permitted_dependencies": [],
+  "plan_path": ".worktrees/wt60A-closed-loop-rubric-pruning-feedback-and-trade-gate/docs/plans/PLAN_WT60A_CLOSED_LOOP_RUBRIC_PRUNING_FEEDBACK_AND_TRADE_GATE.md",
+  "regression_or_parity_test": null,
+  "required_sql_objects": [],
+  "requires_db_test": false,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797573244,
+    "epoch_secs": 1797603432,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt60-closed-loop-factory-learning-and-pruning-engine/docs/specs/SPEC_WT60_CLOSED_LOOP_FACTORY_LEARNING_AND_PRUNING_ENGINE.md",
+  "spec_path": ".worktrees/wt60A-closed-loop-rubric-pruning-feedback-and-trade-gate/docs/specs/SPEC_WT60A_CLOSED_LOOP_RUBRIC_PRUNING_FEEDBACK_AND_TRADE_GATE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-60",
-  "work_package_id": "WT-60",
-  "worktree": "wt60-closed-loop-factory-learning-and-pruning-engine",
+  "task_id": "WT-60A",
+  "work_package_id": "WT-60A",
+  "worktree": "wt60A-closed-loop-rubric-pruning-feedback-and-trade-gate",
   "worktree_binding": {
-    "base_commit_sha": "6bc2c38606b8cfcd0d63257f2e6d20a2ea3cd2c7",
-    "branch_name": "feat/wt60-closed-loop-factory-learning-and-pruning-engine",
-    "worktree_root": "D:/harness-flow/.worktrees/wt60-closed-loop-factory-learning-and-pruning-engine"
+    "base_commit_sha": "66625be64cbb90c6a442435c98dbf9b2c8a35bd3",
+    "branch_name": "feat/wt60A-closed-loop-rubric-pruning-feedback-and-trade-gate",
+    "worktree_root": "D:/harness-flow/.worktrees/wt60A-closed-loop-rubric-pruning-feedback-and-trade-gate"
   },
   "wt_kind": "feature"
 }

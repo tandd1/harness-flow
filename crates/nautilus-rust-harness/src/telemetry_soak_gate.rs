@@ -1104,20 +1104,23 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
     }
     let br = "| **`HL-001`** | `H` | `HIGH` | `HIGH` | `HIGH` | Nguyên nhân: `x.rs` |";
     assert_eq!(
-        lr::score_single_lesson_row(br, 0)
+        crate::learning_loop_engine::score_single_lesson_row(br, 0)
             .context("br")?
             .root_cause_score,
         0
     );
     let gr = "| **`HL-001`** | `H` | `HIGH` | Clean | Nguyên nhân: lỗi đặt file `a.rs` sai vị trí quy định | Luôn đặt mã nguồn đúng repo `D:\\harness-flow` |";
-    let gl = lr::score_single_lesson_row(gr, 0).context("gr")?;
+    let gl = crate::learning_loop_engine::score_single_lesson_row(gr, 0).context("gr")?;
     assert_eq!((gl.root_cause_score, gl.actionable_guard_score), (25, 25));
     fs::create_dir_all(p("docs/traces"))?;
     wr(
         "docs/traces/TRACE_WT57.md",
         "## [LESSON_CANDIDATES]\n- **`HL-999`**: **HIGH**: HIGH\n",
     )?;
-    assert!(lr::sync_lessons_and_handover_from_trace(&fo, w, 1, 0, 0.0).is_err());
+    assert!(
+        crate::learning_loop_engine::sync_lessons_and_handover_from_trace(&fo, w, 1, 0, 0.0)
+            .is_err()
+    );
     // WT-58 R4: clear_session_verify_state removes stale state cleanly, returns false when absent, and fails closed on non-NotFound I/O error
     let sdir = p(".harness");
     fs::create_dir_all(&sdir)?;

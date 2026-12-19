@@ -1200,7 +1200,7 @@ fn test_wt41_r9_rule_graduation_and_rules_entropy() -> Result<()> {
 
     let repo_ctx = nautilus_rust_harness::config::RepoContext::from_repo_root(fx.wt_dir.clone());
     let candidates =
-        nautilus_rust_harness::learning_release::analyze_rule_graduation_candidates(&repo_ctx)?;
+        nautilus_rust_harness::learning_loop_engine::analyze_rule_graduation_candidates(&repo_ctx)?;
     assert_eq!(candidates.len(), 1);
     assert_eq!(candidates[0].distinct_wt_ids.len(), 2);
     assert!(

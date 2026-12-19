@@ -1,0 +1,94 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60A",
+  "reviewed_head_sha": "05407571eaecc7195ffc33fc966dff307cc98488",
+  "reviewed_tree_sha": "6d20b453697a7382c80b85e8800638bc8d741fe4",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "14680739-8be1-4ced-9e4d-feb9a7ea9f94",
+  "reviewer_transcript_sha256": "e41dc59f572331b6665b59afa3be686b336ddad8b5cb7206d5715a4c84e09ef1",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "configs/gates/harness_invariants.json:79",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:774",
+        "crates/nautilus-rust-harness/src/learning_release.rs:8"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:737",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:785",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:832",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1166"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:980",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:984",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1016",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1058",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1116",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:328"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:25",
+        "crates/nautilus-rust-harness/src/main.rs:17",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1297",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1107",
+        "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs:1203"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1588",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2641"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60A_CLOSED_LOOP_RUBRIC_PRUNING_FEEDBACK_AND_TRADE_GATE.md:29",
+        "task_contract.json:20"
+      ]
+    }
+  },
+  "paths_checked": [
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/main.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:653",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "Moved learning engine functions use terse 1-2 character local variable identifiers (e.g., ca, gu, bt, pl, pen, tgts, pfx, nd, grp, ck) that reduce readability for future maintenance.",
+      "remediation": "Expand abbreviated local variable names in score_single_lesson_row, build_scorecard, plan_merge_rows, sync_lessons_and_handover_from_trace, and analyze_rule_graduation_candidates to descriptive identifiers in a follow-on cleanup pass."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797666173",
+  "harness_hmac_sha256": "5a2b100a933760b8ebe8b3332c345e3fb08c9b4ccec764935f144f2bb01f7ee2"
+}

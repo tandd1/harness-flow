@@ -14,9 +14,8 @@ use nautilus_rust_harness::doct_scanner::{
     should_verify_doct_links,
 };
 use nautilus_rust_harness::git_worktree::resolve_worktree_git_dir;
-use nautilus_rust_harness::learning_release::{
-    ensure_runtime_binary_auto_synced, evaluate_and_save_learning_scorecards,
-};
+use nautilus_rust_harness::learning_loop_engine::evaluate_and_save_learning_scorecards;
+use nautilus_rust_harness::learning_release::ensure_runtime_binary_auto_synced;
 use nautilus_rust_harness::lifecycle::{
     EXIT_AWAITING_OWNER_INPUT, reconcile_merged_cards_on_main, run_complete_seal, run_pipeline,
     run_post_sign_ci, run_pre_sign_audit, run_preflight_wt, try_handle_fast_cli_command,

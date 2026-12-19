@@ -22,12 +22,15 @@ use crate::domain::{
 use crate::git_worktree::{
     assert_worktree_ready_for_gate, resolve_merge_commit_on_main, resolve_worktree_git_dir,
 };
+use crate::learning_loop_engine::{
+    analyze_rule_graduation_candidates, evaluate_and_save_learning_scorecards,
+    sync_lessons_and_handover_from_trace,
+};
 use crate::learning_release::{
-    analyze_rule_graduation_candidates, append_harness_escalation_ticket,
-    audit_always_on_rules_entropy, count_open_harness_escalations,
-    evaluate_and_save_learning_scorecards, execute_build_release_binary,
+    append_harness_escalation_ticket, audit_always_on_rules_entropy,
+    count_open_harness_escalations, execute_build_release_binary,
     print_mandatory_post_milestone_chat_directive, sync_governance_to_all_projects,
-    sync_lessons_and_handover_from_trace, verify_merge_head_sealed_provenance,
+    verify_merge_head_sealed_provenance,
 };
 use crate::pg_store::{
     StateStore, build_sync_defect_registry_sql, discover_and_create_worktree_card,
@@ -304,14 +307,22 @@ pub fn run_prepare_wt(
     }
 
     match evaluate_and_save_learning_scorecards(&config.repo) {
-        Ok((h_avg, p_avg)) => {
+        Ok((Some(h_avg), Some(p_avg))) => {
             println!(
                 "📈 [DUAL LEARNING LOOP SCORECARDS] Harness OS: {h_avg:.2}/100.0 | Project: {p_avg:.2}/100.0"
             );
         }
-        Err(err) => {
-            eprintln!("⚠️ [SCORECARD_WARN] Unable to evaluate learning scorecards: {err}");
+        Ok((Some(h_avg), None)) => {
+            println!("📈 [HARNESS LEARNING SCORECARD] Harness OS: {h_avg:.2}/100.0");
         }
+        Ok((None, Some(p_avg))) => {
+            println!("📈 [PROJECT LEARNING SCORECARD] Project: {p_avg:.2}/100.0");
+        }
+        Ok((None, None)) => {}
+        Err(err) if err.to_string().contains("[LEDGER_MISSING]") => {
+            eprintln!("⚠️ [SCORECARD_SKIP] Missing ledger during prepare-wt: {err}");
+        }
+        Err(err) => return Err(err),
     }
     println!("================================================================================");
     Ok(cards[idx].clone())
@@ -818,19 +829,13 @@ pub fn run_pre_sign_audit(
         &audit_errors,
     )?;
 
-    let new_lessons = match sync_lessons_and_handover_from_trace(
+    let new_lessons = sync_lessons_and_handover_from_trace(
         config,
         wt_id,
         tier3_cnt,
         wt_defects.len(),
         watchdog_rep.c_h_score,
-    ) {
-        Ok(cnt) => cnt,
-        Err(err) => {
-            eprintln!("⚠️ [HANDOVER_SYNC_WARN] Unable to sync trace lessons for `{wt_id}`: {err}");
-            0
-        }
-    };
+    )?;
 
     let local_ci_parity_label = if quality_pass && doct_outcome.overall_pass {
         "PASS"
@@ -1158,19 +1163,13 @@ pub fn run_complete_seal(
         &wt_defects,
     )?;
 
-    let new_lessons = match sync_lessons_and_handover_from_trace(
+    let new_lessons = sync_lessons_and_handover_from_trace(
         config,
         wt_id,
         verified_tier3_files,
         cards[card_idx].defects_logged,
         c_h_score,
-    ) {
-        Ok(cnt) => cnt,
-        Err(err) => {
-            eprintln!("⚠️ [SEAL_HANDOVER_WARN] Unable to sync lessons for `{wt_id}`: {err}");
-            0
-        }
-    };
+    )?;
 
     println!("================================================================================");
     println!("✅ [COMPLETE & SEALED] {wt_id} is now CLOSED_WITH_EVIDENCE!");
@@ -1318,10 +1317,18 @@ pub fn try_handle_fast_cli_command(
     }
 
     if args.iter().any(|a| a == "--score-learning") {
-        let (h_avg, p_avg) = evaluate_and_save_learning_scorecards(&config.repo)?;
-        println!(
-            "📈 [DUAL LEARNING LOOP SCORECARDS] Harness OS: {h_avg:.2}/100.0 | Project: {p_avg:.2}/100.0"
-        );
+        match evaluate_and_save_learning_scorecards(&config.repo)? {
+            (Some(h_avg), Some(p_avg)) => println!(
+                "📈 [DUAL LEARNING LOOP SCORECARDS] Harness OS: {h_avg:.2}/100.0 | Project: {p_avg:.2}/100.0"
+            ),
+            (Some(h_avg), None) => {
+                println!("📈 [HARNESS LEARNING SCORECARD] Harness OS: {h_avg:.2}/100.0")
+            }
+            (None, Some(p_avg)) => {
+                println!("📈 [PROJECT LEARNING SCORECARD] Project: {p_avg:.2}/100.0")
+            }
+            (None, None) => {}
+        }
         return Ok(true);
     }
 
@@ -2625,6 +2632,97 @@ mod tests {
             }
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt60a_run_prepare_wt_scorecard_ledger_missing_vs_non_missing_error() -> Result<()> {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "nrh_wt60a_prep_guard_{}_{}",
+            std::process::id(),
+            unique
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let main_dir = root.join("harness-flow");
+        fs::create_dir_all(main_dir.join("docs").join("traces"))?;
+        fs::create_dir_all(main_dir.join("docs").join("reports"))?;
+        fs::write(
+            main_dir.join("README.md"),
+            "# WT60A prepare guard fixture\n",
+        )?;
+
+        let git_ok = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&main_dir)
+                .args(args)
+                .output()?;
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Ok(())
+        };
+        git_ok(&["init", "-b", "main"])?;
+        git_ok(&["config", "user.name", "WT60A Test"])?;
+        git_ok(&["config", "user.email", "wt60a@local.test"])?;
+        git_ok(&["add", "."])?;
+        git_ok(&["commit", "-m", "chore: baseline"])?;
+
+        let mut cfg = HarnessRuntimeConfig::for_repo_root(main_dir.clone());
+        cfg.repo.is_harness_flow = true;
+        cfg.repo.harness_flow_root = main_dir.clone();
+        cfg.state_backend = crate::config::StateBackend::FileOnly;
+        let store = StateStore::new(&cfg);
+        let args = vec![
+            "bin".to_string(),
+            "--prepare-wt".to_string(),
+            "WT-98".to_string(),
+            "--no-db-test".to_string(),
+        ];
+
+        // 1. Missing ledger -> `[LEDGER_MISSING]` guard skips cleanly and returns prepared card
+        let card = run_prepare_wt(&cfg, &store, "WT-98", &args)?;
+        assert_eq!(card.wt_id, "WT-98");
+        assert_eq!(
+            card.lifecycle_state,
+            LifecycleState::PreparedLessonsInjected.as_str()
+        );
+
+        // 2. Non-`[LEDGER_MISSING]` error inside `evaluate_and_save_learning_scorecards` (corrupt defect_and_bug_registry.json) MUST fail closed
+        fs::write(
+            main_dir
+                .join("docs")
+                .join("traces")
+                .join("HARNESS_OS_LESSONS_LEDGER.md"),
+            "# Harness Lessons\n",
+        )?;
+        fs::write(
+            main_dir
+                .join("docs")
+                .join("reports")
+                .join("defect_and_bug_registry.json"),
+            "{not-valid-json",
+        )?;
+        let err = run_prepare_wt(&cfg, &store, "WT-98", &args).unwrap_err();
+        let err_msg = err.to_string();
+        assert!(
+            err_msg.contains("Corrupt JSON in defect registry"),
+            "Expected evaluate_and_save_learning_scorecards defect-registry parse error to propagate fail-closed, got: {err_msg}"
+        );
+        assert!(
+            !err_msg.contains("[LEDGER_MISSING]"),
+            "Expected non-[LEDGER_MISSING] scorecard error to propagate fail-closed, got: {err_msg}"
+        );
+
+        fs::remove_dir_all(&root)?;
         Ok(())
     }
 }

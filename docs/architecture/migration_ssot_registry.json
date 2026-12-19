@@ -1163,12 +1163,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 918,
-    "executable_code_lines": 838,
-    "safety_guard_count": 25,
+    "total_lines": 1959,
+    "executable_code_lines": 1792,
+    "safety_guard_count": 46,
     "stub_violation_count": 0,
-    "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60_json_agg_export_fail_closed_jit_and_graduation",
-    "test_assertion_count": 66,
+    "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_learning_consolidation",
+    "test_assertion_count": 149,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1176,130 +1176,194 @@
       "@module": "NAUTILUS_RUST_NODE",
       "@pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Canonical Closed-Loop Factory Learning Engine spine owning PostgreSQL :5442 json_agg ledger export, fail-closed JIT contract injection, hit-count telemetry, and lesson graduation",
-      "@q2_coupling": "Upstream(lifecycle.rs, pg_store.rs tests) -> Downstream(config.rs, pg_store.rs, telemetry_soak_gate.rs, PostgreSQL :5442)",
-      "@q3_bounds": "jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; fail-closed in StateBackend::Postgres (zero synthetic LESSON-01..03 fallback); zero DELETE on harness.lessons_learned",
-      "@q4_test": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60_json_agg_export_fail_closed_jit_and_graduation"
+      "@q1_owner": "Closed-Loop Factory Learning Engine owning PG :5442 json_agg export, fail-closed JIT injection, ledger rubric scoring, Trace->ledger/handover sync, and rule graduation",
+      "@q2_coupling": "Upstream(main.rs, lifecycle.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, telemetry_soak_gate.rs, universal_gates.rs, PostgreSQL :5442)",
+      "@q3_bounds": "jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; rubric 4x25=100; missing `TRACE_WT*.md` fails closed `TRACE_NOT_FOUND`; single-ledger repo parity",
+      "@q4_test": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_learning_consolidation"
     },
     "symbols": [
       {
         "kind": "const",
         "name": "MAX_JIT_LESSONS_BYTES",
-        "line": 54,
+        "line": 62,
         "doc_summary": "Maximum serialized byte budget for `task_contract.json.jit_lessons` (`SPEC_WT60` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_TASK_CONTRACT_BYTES",
-        "line": 57,
+        "line": 65,
         "doc_summary": "Maximum serialized byte budget for total `task_contract.json` (`< 6 KB` C3 inline limit).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_JIT_CANDIDATES",
-        "line": 60,
+        "line": 68,
         "doc_summary": "Maximum candidate lessons fetched per JIT query (`SPEC_WT60` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "JitLessonEntry",
-        "line": 65,
+        "line": 73,
         "doc_summary": "Compact JIT lesson entry injected into `task_contract.json.jit_lessons` (`L4_JSON_WIRE`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ExportedLessonRow",
-        "line": 80,
+        "line": 88,
         "doc_summary": "Strict row deserialized from `json_agg(row_to_json(t))` when exporting active lessons (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "canonical_ledger_filename",
-        "line": 106,
+        "line": 114,
         "doc_summary": "Returns the single canonical Markdown ledger filename for the repository plane (`R3.2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "split_markdown_table_cells",
-        "line": 139,
+        "line": 147,
         "doc_summary": "Splits a Markdown table row into cells while preserving escaped `\\|` sequences (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_export_ledger_query_sql",
-        "line": 165,
+        "line": 173,
         "doc_summary": "Builds the canonical `json_agg` SQL query for exporting active (`VALID`) lessons (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "render_exported_ledger_markdown",
-        "line": 177,
+        "line": 185,
         "doc_summary": "Renders structured [`ExportedLessonRow`] items to Markdown, escaping `|` only in cell output (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "export_ledger_to_markdown",
-        "line": 222,
+        "line": 254,
         "doc_summary": "Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "fetch_jit_lessons",
-        "line": 369,
+        "line": 385,
         "doc_summary": "Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`, clamped to `MAX_JIT_CANDIDATES`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "inject_jit_lessons_into_contract",
-        "line": 410,
+        "line": 426,
         "doc_summary": "Injects top-K active JIT lessons into `task_contract.json.jit_lessons`, strictly capping",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "increment_jit_lesson_hit_counts",
-        "line": 466,
+        "line": 482,
         "doc_summary": "Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` and returns the",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mark_lesson_graduated",
-        "line": 483,
+        "line": 499,
         "doc_summary": "Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "finalize_prepare_wt_jit_injection",
-        "line": 555,
+        "line": 571,
         "doc_summary": "Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "LessonScoreItem",
+        "line": 586,
+        "doc_summary": "Lesson rubric score (`4 x 25 = 100`) (`R1.1`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "LearningLoopScorecard",
+        "line": 607,
+        "doc_summary": "Per-plane Learning Loop Scorecard (`R1.1`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "RuleGraduationCandidate",
+        "line": 630,
+        "doc_summary": "Recurring defect class eligible for gate graduation (`R1.1`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "score_single_lesson_row",
+        "line": 653,
+        "doc_summary": "Evaluates a single Markdown ledger row on the `4 x 25 = 100` rubric (`R1.1`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "evaluate_and_save_learning_scorecards",
+        "line": 774,
+        "doc_summary": "Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "should_auto_escalate_harness_lesson",
+        "line": 812,
+        "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "sync_lessons_and_handover_from_trace",
+        "line": 964,
+        "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, syncs ledger/handover/PG fail-closed (`R1.1`, `R1.3`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "analyze_rule_graduation_candidates",
+        "line": 1112,
+        "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "extract_defect_class_key",
+        "line": 1202,
+        "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
-      "test_wt60_json_agg_export_fail_closed_jit_and_graduation"
+      "test_wt60_json_agg_export_fail_closed_jit_and_graduation",
+      "test_wt60a_single_owner_learning_consolidation"
     ]
   },
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2593,
-    "executable_code_lines": 2284,
-    "safety_guard_count": 39,
+    "total_lines": 1881,
+    "executable_code_lines": 1650,
+    "safety_guard_count": 36,
     "stub_violation_count": 0,
-    "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation",
+    "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
     "test_assertion_count": 49,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
@@ -1308,219 +1372,163 @@
       "@module": "NAUTILUS_RUST_NODE",
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Runtime registry pinning, SLSA release binary packaging, cross-project governance sync, dual learning-loop scorecards, escalation inbox, and trace-to-ledger handover sync",
-      "@q2_coupling": "Upstream(main.rs CLI dispatch, lifecycle.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs)",
+      "@q1_owner": "Runtime registry pinning, SLSA release binary packaging, cross-project governance sync, and escalation inbox management",
+      "@q2_coupling": "Upstream(main.rs CLI dispatch, lifecycle.rs, learning_loop_engine.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, vault_crypto.rs, learning_loop_engine.rs)",
       "@q3_bounds": "Release packaging strictly gated to harness-flow origin; zero hardcoded target/release or repo paths; zero swallowed errors; FileOnly backend skips PostgreSQL :5442 I/O",
-      "@q4_test": "crates/nautilus-rust-harness/src/learning_release.rs::test_learning_loop_scorecard_rubric_evaluation"
+      "@q4_test": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin"
     },
     "symbols": [
       {
         "kind": "struct",
         "name": "RustRuntimeRegistry",
-        "line": 31,
+        "line": 29,
         "doc_summary": "Global Rust Runtime Registry stored in `<harness_flow_root>/harness/config/rust_runtime_registry.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ProjectRuntimePin",
-        "line": 50,
+        "line": 48,
         "doc_summary": "Per-project version pin stored in `.agents/harness_runtime_lock.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RustBinaryReleaseManifest",
-        "line": 67,
+        "line": 65,
         "doc_summary": "Detailed release manifest for SLSA Level 3 provenance.",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "LessonScoreItem",
-        "line": 88,
-        "doc_summary": "Quantitative evaluation of a single engineering or Harness OS lesson (`0..100` points).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "LearningLoopScorecard",
-        "line": 110,
-        "doc_summary": "Machine-generated Learning Loop Scorecard emitted to `docs/reports/learning_loop_scorecard.json` (Project)",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "score_single_lesson_row",
-        "line": 132,
-        "doc_summary": "Evaluates a single Markdown table row from a Lessons Ledger on the `4 x 25 = 100` point rubric.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "count_open_harness_escalations",
-        "line": 236,
+        "line": 85,
         "doc_summary": "Counts open `OPEN_NEEDS_HARNESS_BUILD` tickets in `repo.escalations_inbox_path()`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_harness_escalation_ticket",
-        "line": 261,
+        "line": 110,
         "doc_summary": "Appends a new Harness escalation ticket into `repo.escalations_inbox_path()`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_all_open_harness_escalations",
-        "line": 297,
+        "line": 146,
         "doc_summary": "Marks all `OPEN_NEEDS_HARNESS_BUILD` or `PENDING_EXECUTION_` tickets in `repo.escalations_inbox_path()` as `RESOLVED_BY_<release_id>`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "evaluate_and_save_learning_scorecards",
-        "line": 341,
-        "doc_summary": "Evaluates and writes independent Learning Loop Scorecards (`0..100` rubric) for both `repo.harness_flow_root` and the active target project.",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
         "name": "find_session_transcript",
-        "line": 474,
+        "line": 190,
         "doc_summary": "Resolves `transcript.jsonl` bound strictly to `conversation_id`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_intra_project_targets",
-        "line": 511,
+        "line": 227,
         "doc_summary": "Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "ensure_runtime_binary_auto_synced",
-        "line": 543,
+        "line": 259,
         "doc_summary": "Ensures the local repository and all worktrees have synchronized version pins (`< 5ms`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "push_runtime_to_project",
-        "line": 595,
+        "line": 311,
         "doc_summary": "Pushes runtime version pin (`.agents/harness_runtime_lock.json`) and release manifest into a project and all its worktrees.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_governance_to_all_projects",
-        "line": 662,
+        "line": 378,
         "doc_summary": "Synchronizes AGENTS.md 4 Red Lines and `maker_checker_policy.md`",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 953,
+        "line": 669,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_release_metadata_only_path",
-        "line": 966,
+        "line": 682,
         "doc_summary": "Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 992,
+        "line": 708,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1167,
+        "line": 883,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1210,
+        "line": 926,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_artifact_executable",
-        "line": 1245,
+        "line": 961,
         "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_harness_source_fnv1a64",
-        "line": 1316,
+        "line": 1032,
         "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1351,
+        "line": 1067,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "should_auto_escalate_harness_lesson",
-        "line": 1606,
-        "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson candidate should auto-escalate into",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
-        "name": "sync_lessons_and_handover_from_trace",
-        "line": 1613,
-        "doc_summary": "Automatically extracts `## [LESSON_CANDIDATES]` from `docs/traces/TRACE_WT<X>.md`,",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "RuleGraduationCandidate",
-        "line": 1889,
-        "doc_summary": "Candidate recurring defect class eligible for graduation from prose lessons to a deterministic invariant (`R9.2`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1908,
+        "line": 1325,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "analyze_rule_graduation_candidates",
-        "line": 1925,
-        "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` distinct worktrees)",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 2057,
+        "line": 1341,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 2112,
+        "line": 1396,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -1567,12 +1575,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2630,
-    "executable_code_lines": 2423,
-    "safety_guard_count": 45,
+    "total_lines": 2728,
+    "executable_code_lines": 2513,
+    "safety_guard_count": 46,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-    "test_assertion_count": 37,
+    "test_assertion_count": 42,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1589,84 +1597,84 @@
       {
         "kind": "const",
         "name": "EXIT_AWAITING_OWNER_INPUT",
-        "line": 68,
+        "line": 71,
         "doc_summary": "Canonical exit code signalling interactive halt awaiting Owner decision (`EXIT_AWAITING_OWNER_INPUT`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "matches_allowed_prefix",
-        "line": 71,
+        "line": 74,
         "doc_summary": "Matches a repository-relative path against a comma-delimited `allowed_crate_prefix` pattern.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_real_closure_metrics",
-        "line": 92,
+        "line": 95,
         "doc_summary": "Computes the real count of Tier-3 verified Rust files within a card's `allowed_crate_prefix`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_prepare_wt",
-        "line": 132,
+        "line": 135,
         "doc_summary": "Stage 1: Provisions the isolated worktree card, `task_contract.json`, `TRACE_WT*.md`, and injects JIT lessons.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_preflight_wt",
-        "line": 321,
+        "line": 332,
         "doc_summary": "Stage 1.5 (Factory Pre-Flight Gate): Executes deterministic Pre-Flight + Ambiguity-Zero EARS checklist before `G-4 IMPLEMENT` (`R1`, `WT-54` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pre_sign_audit",
-        "line": 595,
+        "line": 606,
         "doc_summary": "Stage 2 (Canonical Pass 1): Single Pre-Sign Audit path shared identically by `--close-prepare` AND `--pipeline` Pass 1.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_owner_sign",
-        "line": 904,
+        "line": 909,
         "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_post_sign_ci",
-        "line": 964,
+        "line": 969,
         "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_complete_seal",
-        "line": 1009,
+        "line": 1014,
         "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pipeline",
-        "line": 1219,
+        "line": 1218,
         "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reconcile_merged_cards_on_main",
-        "line": 1265,
+        "line": 1264,
         "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_fast_cli_command",
-        "line": 1304,
+        "line": 1303,
         "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
         "is_associated_item": false
       }
@@ -1675,14 +1683,15 @@
       "test_lifecycle_prefix_matching_and_metrics_extraction",
       "test_wt54_ac03_ears_ambiguity_zero_lock_blocks_unresolved_markers",
       "test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop",
-      "test_wt54_ac02_native_hooks_schema_and_powershell_guards"
+      "test_wt54_ac02_native_hooks_schema_and_powershell_guards",
+      "test_wt60a_run_prepare_wt_scorecard_ledger_missing_vs_non_missing_error"
     ]
   },
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 217,
-    "executable_code_lines": 178,
+    "total_lines": 216,
+    "executable_code_lines": 177,
     "safety_guard_count": 6,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_thin_cli_shell_doct_and_cicd_parity",
@@ -1703,14 +1712,14 @@
       {
         "kind": "const",
         "name": "REMOTE_CI_PASSED_STATUS",
-        "line": 30,
+        "line": 29,
         "doc_summary": "Canonical remote CI pass status token enforced symmetrically across Pass-2 gates.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "cli_requires_doct_scan",
-        "line": 33,
+        "line": 32,
         "doc_summary": "Evaluates whether a CLI invocation requires a full Living Architecture Doct scan.",
         "is_associated_item": false
       }
@@ -3011,8 +3020,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1285,
-    "executable_code_lines": 1187,
+    "total_lines": 1288,
+    "executable_code_lines": 1190,
     "safety_guard_count": 31,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
