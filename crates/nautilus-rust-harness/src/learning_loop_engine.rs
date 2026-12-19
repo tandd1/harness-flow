@@ -1758,6 +1758,29 @@ fn evaluate_stale_lesson_candidates(
         .collect()
 }
 
+fn parse_git_head_sha_output(
+    stdout: &[u8],
+    stderr: &[u8],
+    success: bool,
+    repo_root: &Path,
+) -> Result<String> {
+    if !success {
+        anyhow::bail!(
+            "[PRUNE_GIT_HEAD_FAILED] `git rev-parse HEAD` failed in `{}`: {}",
+            repo_root.display(),
+            String::from_utf8_lossy(stderr).trim()
+        );
+    }
+    let sha = String::from_utf8_lossy(stdout).trim().to_string();
+    if sha.is_empty() {
+        anyhow::bail!(
+            "[PRUNE_GIT_HEAD_FAILED] Empty HEAD SHA returned in `{}`",
+            repo_root.display()
+        );
+    }
+    Ok(sha)
+}
+
 fn resolve_head_sha_fail_closed(repo_root: &Path) -> Result<String> {
     let out = Command::new("git")
         .current_dir(repo_root)
@@ -1769,21 +1792,7 @@ fn resolve_head_sha_fail_closed(repo_root: &Path) -> Result<String> {
                 repo_root.display()
             )
         })?;
-    if !out.status.success() {
-        anyhow::bail!(
-            "[PRUNE_GIT_HEAD_FAILED] `git rev-parse HEAD` failed in `{}`: {}",
-            repo_root.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
-    }
-    let sha = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if sha.is_empty() {
-        anyhow::bail!(
-            "[PRUNE_GIT_HEAD_FAILED] Empty HEAD SHA returned in `{}`",
-            repo_root.display()
-        );
-    }
-    Ok(sha)
+    parse_git_head_sha_output(&out.stdout, &out.stderr, out.status.success(), repo_root)
 }
 
 /// Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).
@@ -3341,6 +3350,12 @@ mod tests {
                 .success()
         );
         assert!(resolve_head_sha_fail_closed(&git_repo)?.len() >= 7);
+        assert!(parse_git_head_sha_output(b"  \n", b"", true, &git_repo).is_err());
+        assert!(parse_git_head_sha_output(b"abc1234", b"err", false, &git_repo).is_err());
+        assert_eq!(
+            parse_git_head_sha_output(b" 0b79534 \n", b"", true, &git_repo)?,
+            "0b79534"
+        );
 
         // 5. Glicko-2 exact numerical verification (kills all 164 arithmetic operator mutants) + L5_FAIL_CLOSED bounds
         let (mu_win, sig_win, vol_win, eff_win) =
