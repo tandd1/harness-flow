@@ -17,6 +17,8 @@ pub mod config;
 pub mod doct_scanner;
 /// Pure zero-I/O domain state machine, cryptographic proofs, and fail-closed gate evaluators.
 pub mod domain;
+/// Pure-std fail-closed error and diagnostic sanitizer stripping inline credentials, tokens, PEM keys, and HTML bloat.
+pub mod error_sanitizer;
 /// Single Git and Worktree adapter for `--git-common-dir`, readiness guards, and merge ancestry.
 pub mod git_worktree;
 /// Closed-loop factory learning engine spine (`json_agg` PG `:5442` ledger export, fail-closed JIT contract injection, graduation).

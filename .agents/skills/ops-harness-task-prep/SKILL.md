@@ -1,126 +1,78 @@
 ---
 name: ops-harness-task-prep
-version: "1.0.0"
+version: "2.0.0"
 description: >-
   USE WHEN: Provisioning canonical task worktrees, syncing runtime binary SSOT, linking environment junctions, or sealing context manifests.
   SKIP WHEN: Local development inside existing worktrees or read-only queries without task provisioning.
 metadata:
   author: "Harness OS Team"
-  tags: ["harness", "task-prep", "worktree", "environment-junctions"]
+  tags: ["harness", "task-prep", "worktree", "pure-rust"]
 ---
 
 # Ops Harness Task & Worktree Preparation (`ops-harness-task-prep`)
 
 ## Purpose
-Provision canonical task worktrees, verify active runtime binaries, and seal context manifests.
-
-
-Quy trình chuẩn hóa toàn diện khâu **Chuẩn Bị Môi Trường Thực Thi và Niêm Phong Bối Cảnh** trước khi bàn giao nhiệm vụ cho Tác nhân Thực thi (Fresh Implementing Agent).
+Provision canonical Pure-Rust task worktrees, verify active `NRH-*` runtime binary SSOT, bind `task_contract.json`, and inject JIT cognitive lessons from PostgreSQL `:5442` before Fresh Agent execution.
 
 ---
 
-## 1. Khi Nào Kích Hoạt (Activation Trigger)
-
-Kích hoạt skill này **bắt buộc** mỗi khi:
-- Một Issue mới vừa hoàn thành bước lập đặc tả (`specify` / `SPEC.md`) và chuẩn bị bước vào giai đoạn thực thi code.
-- Cần tạo mới hoặc gắn lại (attach) Canonical Worktree cho một Task ID (`story-auto-*`).
-- Cần chuẩn bị đầy đủ thông tin (Write-set, Test manifest, Active Binary, Context seal) để cấp cho Agent thực thi mà không làm ô nhiễm context chính.
-
----
-
-## 2. Sáu Bất Biến Bắt Buộc (The 6 Non-Negotiable Invariants)
-
-1. **Định Danh Nhánh Chuẩn (`current_branch == contract.branch_name`)**:
-   - Nhánh Git thực thi vòng đời Harness phải khớp chính xác trường `branch_name` trong `task_contract.json` / `worktree_branch` trong manifest:
-     - Với `D:\harness-flow` (task story): `harness/<TASK_ID>`.
-     - Với `D:\nautilus-rust-v2` (Rust Worktree `WT-1..WT-N`): `feat/wt<N>-<slug>` hoặc `harness/<TASK_ID>` theo đúng khai báo trong `task_contract.json`.
-   - Cấm tự ý đổi nhánh khác với `branch_name` đã niêm phong trong `task_contract.json` để tránh lỗi `BRANCH_BOUNDARY_VIOLATION`.
-2. **Đồng Bộ Binary SSOT: Chỉ Sao Chép Duy Nhất Bản Active Mới Nhất**:
-   - Tự động phân giải động bản Active từ `harness/config/runtime_registry.yaml` (trường `active_runtime`, hoặc tự động phát hiện bản semantic version cao nhất trong `bin/releases/`).
-   - Chỉ copy duy nhất thư mục `bin/releases/$ActiveRuntime/` từ repo gốc sang worktree (bao gồm cả `nautilus-harness-runtime.exe` và `runtime_manifest.json`).
-   - **Tuyệt đối CẤM copy toàn bộ thư mục `bin/` hoặc copy các bản phát hành cũ không active**.
-3. **Hạ Tầng Liên Kết (Junctions & Environment)**:
-   - Tạo junction Directory Junctions (`cmd /c mklink /J`) cho `.venv` và `graphify-out` để không duplicate dung lượng disk khổng lồ.
-   - Sao chép `.env`, `harness.cmd`, `harness.ps1` và `harness.db` vào thư mục gốc của worktree.
-4. **Tự Động Hóa Đồng Bộ Orca IDE & Gỡ ReadOnly**:
-   - Gỡ bỏ thuộc tính `ReadOnly` trên `.git/worktrees` và thư mục `.worktrees/`.
-   - Chạy `orca worktree set --worktree "$WorktreeDir" --parent-worktree "$RepoRoot"` để worktree hiển thị chuẩn xác trên thanh điều hướng bên trái của Orca IDE.
-5. **Tự Động Niêm Phong Bối Cảnh (`context_manifest.yaml`)**:
-   - Chạy `.\harness.cmd prepare --task <TASK_ID>` bên trong worktree để kích hoạt tạo và seal `context_manifest.yaml`, ngăn ngừa lỗi `UNGOVERNED_EXECUTION_BLOCKED` khi chạy `cycle`.
-6. **Kỷ Luật Kiểm Thử Có Mục Tiêu (Anti-Sweep / Anti-Spam)**:
-   - Trích xuất chính xác `task_contract.json["allowed_paths"]` và `task_contract.json["verification_command_ids"]`.
-   - Agent thực thi chỉ được phép sửa trong `allowed_paths` và chỉ chạy các test trong `verification_command_ids` thông qua `command_manifest.yaml`. Cấm quét mù `pytest tests/`.
-7. **Đăng Ký Card Worktree Tại G-1 PREPARE (`harness.worktree_cards`) & JIT Memory Scoped Injection**:
-   - Khi khởi tạo bất kỳ Worktree mới nào (`WT-X`), Agent bắt buộc phải đăng ký Card của Worktree đó vào PostgreSQL :5442 `harness.worktree_cards` (đầy đủ 11 trường: `wt_id`, `worktree_dir_name`, `branch_name`, `allowed_crate_prefix`, `requires_db_test`, `lifecycle_state: "PREPARED_LESSONS_INJECTED"`, `dbtest_verified: false`, `cicd_verified: false`, `defects_logged: 0`, `owner_signature_hash: ""`, `merged_main_sha: ""`) và tạo `docs/traces/TRACE_WT<X>.md` (6 block DO-178C).
-   - Từ phiên bản `NRH-1.2.13+`, lệnh `harness-cli --prepare-wt WT-X` tự động thực hiện Dynamic Onboarding cho Card vào DB và inject JIT Top-3..5 bài học scoped theo `project_id` từ `harness.v_active_lessons` trực tiếp vào Trace và console.
+## 1. Activation Trigger
+Activate strictly when:
+- A new `WT-X` has a symmetric 1:1 `SPEC_WT<X>_<TOPIC>.md` and `PLAN_WT<X>_<TOPIC>.md` ready for implementation.
+- Provisioning or attaching a canonical worktree under `<REPO_ROOT>\.worktrees\<wt-slug>`.
+- Generating a clean `task_contract.json` (`allowed_paths`, `risk_lane`, `requires_db_test`) and 6-block `docs/traces/TRACE_WT<X>.md` without polluting Main Context.
 
 ---
 
-## 3. Lệnh Tự Động Hóa Thực Thi (1-Line Automation via `harness flow`)
+## 2. Core Non-Negotiable Invariants (`L5_FAIL_CLOSED`)
+1. **Canonical Branch Parity (`current_branch == contract.branch_name`)**:
+   - Worktree branch must match `task_contract.json.branch_name` (`feat/wt<N>-<slug>` across `D:\harness-flow` and `D:\nautilus-rust-v2`). Never switch branches manually mid-WT (`BRANCH_BOUNDARY_VIOLATION`).
+2. **Runtime Binary SSOT (`harness/config/rust_runtime_registry.json`)**:
+   - Always invoke ONLY `D:\harness-flow\harness-rust.cmd <command> ...` (resolves `latest_active_runtime` `NRH-*` and verifies SLSA L3 FNV1a-64 hash in `.agents/harness_runtime_lock.json`).
+   - Never invoke archived `nautilus-rust-harness.exe` binaries directly and never run `cargo build --release` without explicit Owner approval.
+3. **Zero Plaintext Secrets & Clean Worktree Environment**:
+   - Never copy plaintext `.env` files into worktrees; inject secrets strictly in RAM via `D:\harness-flow\harness-rust.cmd --vault-run -- <cmd>`.
+   - Keep `graphify-out/` and `.codegraph/` synchronized (`codegraph sync .` and `graphify update .`) before preflight.
+4. **PostgreSQL `:5442` Card Registration & JIT Memory Injection**:
+   - `--prepare-wt WT-X` registers the `WorktreeHarnessCardState` in PostgreSQL `:5442` (`harness.worktree_cards`, `PREPARED_LESSONS_INJECTED`), generates `task_contract.json` and 6-block `TRACE_WT<X>.md`, and fail-closed injects Top-K active JIT lessons via `learning_loop_engine.rs`.
+5. **Pre-Flight Gate (`--preflight-wt`)**:
+   - Run `--preflight-wt WT-X` to verify 1:1 `SPEC`/`PLAN`, Graphify/CodeGraph freshness, and zero duplicate SSOT symbols before any production code edit.
+6. **Targeted Verification Discipline (Anti-Sweep)**:
+   - Mutate strictly within `task_contract.json.allowed_paths` and run targeted `cargo nextest run` / `cargo clippy --workspace --all-targets -- -D warnings` / `cargo fmt --all -- --check` before full-suite and `--audit-quality`.
 
-Toàn bộ 6 bước trên đã được đóng gói hoàn chỉnh trong lệnh Unified Flow:
+---
+
+## 3. Canonical Pure-Rust Commands
 
 ```powershell
-# Cách 1: Bắt đầu từ Issue ID mới (tự clean pull -> start story -> specify contract -> 4-tier slicing worktree -> Task State Card)
-.\harness.cmd flow --issue 159 --title "<TITLE>" --risk-lane high_risk [--objective "<OBJECTIVE>"]
+# 1. Provision worktree, task_contract.json, TRACE_WT<X>.md, and JIT lessons
+D:\harness-flow\harness-rust.cmd --prepare-wt WT-X --risk-lane high_risk [--no-db-test] --repo-root <REPO_ROOT>
 
-# Cách 2: Nhiệm vụ nhỏ / Docs (Fast-Track Main, không cần tạo worktree)
-.\harness.cmd flow --issue 160 --title "<TITLE>" --risk-lane tiny
+# 2. Refresh AST graphs & pass Pre-Flight gate (unlocks G-4 implementation)
+codegraph sync . ; graphify update .
+D:\harness-flow\harness-rust.cmd --preflight-wt WT-X --repo-root <REPO_ROOT>
 
-# Cách 3: Hoàn tất và niêm phong sau khi sửa xong (Pipeline 2PC -> auto merge -> auto push -> auto close issue)
-.\harness.cmd flow --finish --task <TASK_ID>
-```
-
-Script sẽ tự động:
-1. Kiểm tra tính sạch sẽ của working tree gốc và pull rebase `origin main`.
-2. Dọn dẹp worktree rác (`git worktree prune`).
-3. Khởi tạo worktree và nhánh `harness/<TASK_ID>`.
-4. Đăng ký phân cấp cha-con trên Orca IDE.
-5. Copy duy nhất bản Active Binary `$ActiveRuntime` (kiểm tra SHA-256).
-6. Tạo junction `.venv`, `graphify-out`, và `.codegraph`.
-7. Chạy `prepare` và niêm phong `context_manifest.yaml`.
-8. Trích xuất contract và xuất ra **Task State Card** tại `task-<TASK_ID>/TASK_STATE_CARD.txt`.
-
----
-
-## 4. Khuôn Mẫu Bàn Giao Bối Cảnh (Task State Card Contract)
-
-Khi bàn giao nhiệm vụ cho Agent thực thi, **tuyệt đối không copy toàn bộ transcript chat cũ** (nguyên nhân gây lãng phí 75%–88% token do re-reading). Chỉ gửi đúng bản thẻ trạng thái chuẩn hóa:
-
-```text
-================================================================================
-                      NAUTILUS HARNESS OS — TASK STATE CARD
-================================================================================
-TASK_ID:               <TASK_ID>
-BRANCH:                harness/<TASK_ID>
-WORKTREE:              D:\harness-flow\.worktrees\task-<TASK_ID>
-ACTIVE_RUNTIME:        <ACTIVE_RUNTIME> (SHA-256: <HASH>)
-RISK_LANE:             high_risk
-CURRENT_STATUS:        READY_FOR_AGENT_EXECUTION
-
-[MUTATION BOUNDARY - ALLOWED PATHS]
-  - <allowed_path_1>
-  - <allowed_path_2>
-
-[VERIFICATION COMMANDS - COMMAND MANIFEST SSOT]
-  - <cmd_id_1>
-  - <cmd_id_2>
-
-[INSTRUCTIONS FOR FRESH AGENT]
-  1. Chuyển context sang worktree độc lập: cd "D:\nautilus-v2\.worktrees\task-<TASK_ID>"
-  2. Chỉ thực thi sửa mã nguồn STRICTLY bên trong danh sách allowed_paths.
-  3. Chỉ chạy kiểm thử thông qua danh sách verification_command_ids đã khai báo.
-  4. Tuyệt đối không thăm dò (poll) vòng lặp; báo cáo kết quả kèm bằng chứng máy (Machine Evidence).
-================================================================================
+# 3. Verify, audit, cross-model C3 review & prepare 2PC closure
+D:\harness-flow\harness-rust.cmd --audit-quality WT-X --repo-root <REPO_ROOT>
+D:\harness-flow\harness-rust.cmd --run-c3-review WT-X --repo-root <REPO_ROOT>
+D:\harness-flow\harness-rust.cmd --close-prepare WT-X --repo-root <REPO_ROOT>
+# STOP at [AWAITING_OWNER_APPROVAL] -> Owner runs `\vault\sign WT-X`
+D:\harness-flow\harness-rust.cmd --cicd-verify WT-X --repo-root <REPO_ROOT>
+D:\harness-flow\harness-rust.cmd --complete-seal WT-X --repo-root <REPO_ROOT>
 ```
 
 ---
 
-## 5. Checklist Nghiệm Thu Pre-Dispatch (Bảo Đảm Đầy Đủ Trước Khi Báo Agent)
+## 4. Compact Handoff Contract (Fresh Agent Dispatch)
+When handing off to a fresh agent, never copy chat transcripts. Provide only:
+- `WT_ID`, `REPO_ROOT`, `WORKTREE` (`<REPO_ROOT>\.worktrees\<wt-slug>`), `BRANCH` (`feat/wt<N>-<slug>`), `RISK_LANE`.
+- Canonical `SPEC`/`PLAN`/`TRACE` paths and `task_contract.json.allowed_paths`.
+- Exact verification gates (`cargo fmt`, `clippy`, `nextest`, `--sync --verify`, `--audit-quality`, `--run-c3-review`).
 
-Trước khi gửi Task State Card cho Agent, kiểm tra nhanh 5 tiêu chí:
-- [ ] Thư mục worktree tồn tại và chứa file liên kết `.git`.
-- [ ] Nhánh Git bắt đầu bằng `harness/`.
-- [ ] File `bin/releases/$ActiveRuntime/nautilus-harness-runtime.exe` và `runtime_manifest.json` tồn tại, SHA256 khớp manifest.
-- [ ] Thư mục `.venv` và `graphify-out` là directory junctions hợp lệ.
-- [ ] File `TASK_STATE_CARD.txt` đã được ghi vào thư mục worktree.
+---
+
+## 5. Pre-Dispatch Checklist
+- [ ] Worktree exists at `<REPO_ROOT>\.worktrees\<wt-slug>` on matching `feat/wt<N>-<slug>` branch.
+- [ ] `task_contract.json` and 6-block `docs/traces/TRACE_WT<X>.md` exist inside the worktree.
+- [ ] `--preflight-wt WT-X` returned `PASS` (`preflight_receipt_wt<x>.json` issued).
+- [ ] Active runtime lock `.agents/harness_runtime_lock.json` matches `harness/config/rust_runtime_registry.json`.

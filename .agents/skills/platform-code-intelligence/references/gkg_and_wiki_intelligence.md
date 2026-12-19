@@ -190,16 +190,17 @@ Search Obsidian wiki trước khi đọc code hoặc fetch web.
 
 ## Quy Trình
 
-### 1. Search wiki (Obsidian)
+### 1. Query CodeGraph & Graphify Knowledge Graph (Primary SSOT)
 
-```bash
-scripts/qmd.cmd search "từ khóa"
+```powershell
+codegraph explore "<symbol or architecture question>"
+graphify query "<concept or dependency path>"
 ```
 
-### 2. Search docs repo (nếu wiki không có)
+### 2. Inspect Local Docs & Architecture Atlas (Fallback)
 
-```bash
-scripts/qmd.cmd search "từ khóa" --collection nautilus-docs
+```powershell
+Select-String -Path "docs\architecture\*.md" -Pattern "<keyword>"
 ```
 
 ### 3. Đánh giá và trả lời
@@ -249,8 +250,8 @@ WebFetch: https://r.jina.ai/<url>  +  Authorization: Bearer <settings.jina_api_k
 
 | Cũ | Mới | Tiết kiệm |
 |----|-----|-----------|
-| Read 5 files ~5k tokens | `qmd search` → 1 wiki page ~500t | ~90% |
-| Grep codebase | QMD BM25 search | ~80% |
+| Read 5 files ~5k tokens | `codegraph explore` / `graphify query` -> 1 focused summary ~500t | ~90% |
+| Blind grep codebase | Indexed AST & Graphify traversal | ~80% |
 | WebFetch HTML page | Jina Reader → clean MD | ~70% |
 
 ---

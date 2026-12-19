@@ -8,8 +8,8 @@ Tài liệu này cung cấp toàn bộ kiến thức chuẩn hóa về Kiến tr
 
 ## 1. Quick Reference & Canonical Documents
 
-- **State Machine SSOT**: [docs/STATE_MACHINE_DIAGRAM.md](../../../docs/STATE_MACHINE_DIAGRAM.md) — Toàn bộ các máy trạng thái vị thế, khớp lệnh, vi cấu trúc VP 6 vùng, chuỗi lọc Gate, và đối soát Reconciliation.
-- **Architecture Flow SSOT**: [docs/ARCHITECTURE_FLOW_DIAGRAM.md](../../../docs/ARCHITECTURE_FLOW_DIAGRAM.md) — Luồng luân chuyển dữ liệu từ Binance WS/REST qua Shared Core, Dual Strategy, tới Database, Telegram, và Dashboard.
+- **Master Living Architecture Atlas SSOT**: [docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md](../../../../docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md) — Bản đồ kiến trúc 6 trụ cột, máy trạng thái, và ranh giới SSOT toàn workspace.
+- **Canonical Harness Flow SSOT**: [harness/FLOW.md](../../../../harness/FLOW.md) — Luồng vòng đời Pure-Rust 2PC, C3 Arbiter, và đối soát chứng từ.
 
 ---
 
@@ -17,32 +17,31 @@ Tài liệu này cung cấp toàn bộ kiến thức chuẩn hóa về Kiến tr
 
 Khi phân tích, sửa lỗi hoặc phát triển, **tuyệt đối không suy diễn cục bộ trên các module vệ tinh**. Mọi thông tin cốt lõi bắt buộc phải xuất phát từ các nguồn SSOT sau:
 
-### Tầng 1: Microstructure Core SSOT (`src/shared/microstructure/`)
-* **Chủ thể sở hữu duy nhất**: `UnifiedMicrostructureEngine` (`src/shared/microstructure/unified_engine.py`).
+### Tầng 1: Microstructure Core SSOT (`crates/module-a-data-plane/`)
+* **Chủ thể sở hữu duy nhất**: Pure-Rust Data Plane & Microstructure Engine trong `D:\nautilus-rust-v2\crates\module-a-data-plane\` (kế thừa `@python_origin` read-only từ `D:\nautilus-v2`).
 * **Các thành phần con**:
   * `VolumeProfileEngine`: Tính toán POC, VAH, VAL, và 6 trạng thái `VolumeProfilePositionState`.
   * `ProspectiveOBIEngine`: Tính toán OBI đa tầng (L1, L5, Smooth OBI), độ dày tường giá (`wall_strength`), spread BPS.
   * `HawkesEngine`: Đo lường tần suất/cường độ luồng lệnh (order arrival rate & intensity ratio), rủi ro cụm lệnh (`cluster_risk`).
   * `DeltaProfileEngine` & `TradeFlowAccumulator`: Tính toán CVD lũy kế, vận tốc CVD (`cvd_velocity`), tỷ lệ phe chủ động (`aggression_ratio`), điểm hấp thụ (`absorption_score`).
-* **Quy tắc cấm**: Cấm tạo hoặc duy trì các file analyzer riêng lẻ (như `orderflow_analyzer.py` cũ) trong các thư mục chiến lược. Mọi chiến lược (`v7_refactored`, `v11_portfolio`) đều phải trích xuất qua `microstructure.get_snapshot()`.
+* **Quy tắc cấm**: Cấm tạo bộ phân tích trùng lặp trong crate chiến lược. Mọi chiến lược trong `crates/module-b-strategy-core/` đều đọc snapshot chuẩn từ `crates/common-icd/`.
 
-### Tầng 2: Exchange Fee & Cost SSOT (`src/shared/execution_costs/`)
-* **Chủ thể sở hữu duy nhất**: `BinanceUSDMFeeProvider` (`src/shared/execution_costs/binance_usdm_fee_provider.py`).
+### Tầng 2: Exchange Fee & Cost SSOT (`crates/module-e-risk-recon/`)
+* **Chủ thể sở hữu duy nhất**: Pure-Rust Fee & Cost Provider trong `crates/module-e-risk-recon/`.
 * **Chức năng**:
-  * Kết nối trực tiếp endpoint Binance Futures `GET /fapi/v1/commissionRate` để lấy Maker/Taker rate thực tế theo từng cặp tiền và cấp VIP của tài khoản.
-  * Cung cấp số liệu cho `CostService` để tính toán hoa hồng (commission), funding rate và slippage thực tế.
-* **Quy tắc cấm**: Cấm dùng hằng số phí tĩnh hoặc tự tạo class `FeeEngine` cô lập không kết nối với `BinanceUSDMFeeProvider`.
+  * Đồng bộ Maker/Taker rate thực tế theo từng cặp tiền và cấp VIP của tài khoản, cung cấp cho Risk & Cost Engine để tính hoa hồng, funding rate và slippage.
+* **Quy tắc cấm**: Cấm dùng hằng số phí tĩnh hoặc tự tạo struct `FeeEngine` cô lập ngoài `crates/module-e-risk-recon/`.
 
-### Tầng 3: Position & Exit State Machine SSOT (`src/v11_portfolio/portfolio/exit_manager.py`)
-* **Chủ thể sở hữu duy nhất**: `ExitManager` và bảng `public.canonical_position_state`.
+### Tầng 3: Position & Exit State Machine SSOT (`crates/module-b-strategy-core/`)
+* **Chủ thể sở hữu duy nhất**: Pure-Rust Exit Manager trong `crates/module-b-strategy-core/` và bảng `public.canonical_position_state` (PostgreSQL `:5442`).
 * **Quy tắc thoát lệnh Dynamic Fee Breakeven**:
   * Phí 2 chiều (roundtrip): `roundtrip_fee = 2 * taker_fee` (VD: 0.10%).
   * Kích hoạt bảo vệ: Khi vị thế đạt `peak_pnl_pct >= max(0.40%, roundtrip_fee * 4.0)`.
   * Sàn khóa lợi nhuận: Kẹp Stop Loss tối thiểu `pnl_pct >= max(0.20%, roundtrip_fee * 2.0)` để đảm bảo Net PnL luôn dương sau khi trừ phí sàn.
-* **Quy tắc cấm**: Cấm tự viết các điều kiện `is_breakeven_hit` hoặc `is_fee_shield_hit` tĩnh với các con số cố định như `<= 0.12%` hay `<= 0.10%` trong `telegram_reporter.py` hoặc `shadow_position_tracker.py`.
+* **Quy tắc cấm**: Cấm tự viết các điều kiện `is_breakeven_hit` hoặc `is_fee_shield_hit` tĩnh trong telemetry hoặc shadow tracker.
 
 ### Tầng 4: Trade Reporting & P/L SSOT (24h Sync) (`public.utif_trade_snapshot`)
-* **Bảng dữ liệu chuẩn duy nhất**: `public.utif_trade_snapshot` trong PostgreSQL (`nautilus_trading_v2_clean`).
+* **Bảng dữ liệu chuẩn duy nhất**: `public.utif_trade_snapshot` trong PostgreSQL `:5442` (`nautilus_trading_v2_clean`).
 * **Cấu trúc Schema Chuẩn (Bắt buộc dùng đúng tên cột khi query DB)**:
   * `id` (BIGINT / BIGSERIAL PK) — **KHÔNG dùng `trade_id`** (nếu cần UUID/ID từ bot dùng `source_trade_id`).
   * `strategy_id` (VARCHAR) — `'V7'` hoặc `'V11'` — **KHÔNG dùng `client_id`**.
@@ -50,7 +49,7 @@ Khi phân tích, sửa lỗi hoặc phát triển, **tuyệt đối không suy d
   * `entry_time` / `exit_time` / `created_at` (TIMESTAMPTZ) — **KHÔNG dùng `updated_at`**.
   * `entry_price` / `exit_price` / `direction` (`'LONG'`/`'SHORT'`) / `exit_reason`.
 * **Đồng bộ 24h**:
-  * Cả Dashboard (`/api/v1/analytics/equity`) và Telegram Centralized Reporter (`scripts/centralized_tele_reporter.py`) đều truy vấn theo khung thời gian rolling 24 giờ (`exit_time >= NOW() - INTERVAL '24 hours'`).
+  * Cả Telemetry Dashboard API và Telegram Reporter (`crates/module-d-telemetry/`) đều truy vấn theo khung thời gian rolling 24 giờ (`exit_time >= NOW() - INTERVAL '24 hours'`).
   * Tiêu đề báo cáo Telegram định kỳ: `📊 Trading Audit Report (24h) - Period: Last 24 Hours`.
   * Phân loại lệnh thắng/thua: Lệnh chỉ được coi là `[WIN]` khi **Net PnL > 0** (sau khi trừ phí hoa hồng sàn).
 
@@ -62,22 +61,16 @@ Khi phân tích, sửa lỗi hoặc phát triển, **tuyệt đối không suy d
 Binance WS/REST
       │
       ▼
-TickFeeder / MTFAnalyzer
+crates/module-a-data-plane/ (TickFeeder & Microstructure SSOT)
       │
-      ▼
-src/shared/microstructure/ (UnifiedMicrostructureEngine)
-      │
-      ├──> V7 Live Strategy (BNBUSDT) ──> Binance Execution ──┐
-      │                                                        │
-      └──> V11 Shadow Strategy (Multi-Asset) ──────────────────┤
-                                                               │
-                                                               ▼
-                                                  public.utif_trade_snapshot (SSOT)
-                                                               │
-                                         ┌─────────────────────┴─────────────────────┐
-                                         ▼                                           ▼
-                            Centralized Telegram Reporter              Observability Dashboard API
-                              (Rolling 24-Hour Report)                    (Rolling 24-Hour View)
+      ├──> crates/module-b-strategy-core/ (Strategy & Exit FSM) ──> crates/module-e-risk-recon/ ──┐
+      │                                                                                            │
+      └──> crates/module-c-learning-loop/ (Closed-Loop Evaluation) ────────────────────────────────┤
+                                                                                                   ▼
+                                                                      public.utif_trade_snapshot (PG :5442)
+                                                                                                   │
+                                                                                                   ▼
+                                                                      crates/module-d-telemetry/ (Dashboard & Alerts)
 ```
 
 ---

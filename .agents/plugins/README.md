@@ -1,6 +1,6 @@
-# Nautilus V2 Plugin & Capability Architecture
+# Nautilus Harness OS Plugin & Capability Architecture
 
-This directory defines the modular **Plugin Packs** for `nautilus-v2`, inspired by the declarative container patterns of `cursor/plugins` and the `agent-plugins.org` specification.
+This directory defines the modular **Plugin Packs** for Pure-Rust Harness OS (`D:\harness-flow` and `D:\nautilus-rust-v2`), inspired by the declarative container patterns of `cursor/plugins` and the `agent-plugins.org` specification.
 
 ---
 
@@ -52,8 +52,8 @@ Hooks execute machine-level validation before and after tool calls:
 ### `post_tool_lint.ps1`
 * **Trigger:** Post-mutation.
 * **Invariants Enforced:**
-  1. **Python Syntax:** Automatically runs `python -m py_compile` to catch syntax breaks early.
-  2. **Graphify Freshness:** Refreshes AST knowledge graph (`graphify update .`) when modified.
+  1. **Rust Anti-Stub & `@doct` Guard:** Scans non-test Rust production lines (brace-depth `#[cfg(test)]` filtering) for `todo!()`, `unimplemented!()`, naked `.unwrap()`/`.expect()`, fail-open `.unwrap_or(...)`, and all 8 DO-178C `@tag:` headers; validates `.ps1` & `.json` syntax.
+  2. **Session Dirty-State & Output Sanitization:** Tracks dirty files in `.harness/session_verify_state.json` for `stop_verify_gate.ps1` and redacts secrets/caps output (`<= 1,000` chars) via `Sanitize-HookMessage` in both `-AntigravityJson` and CLI modes.
 
 ---
 

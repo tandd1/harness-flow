@@ -22,18 +22,17 @@ Bridge operational experiences, failure modes, and architectural lessons into pe
 | **Contextual Memory** | Query historical lessons prior to modifying code | [`references/taxonomy_and_memory_retrieval.md`](./references/taxonomy_and_memory_retrieval.md) |
 | **Incident Postmortem** | Record root cause, timeline, and corrective actions | [`references/postmortem_and_closure.md`](./references/postmortem_and_closure.md) |
 | **Compounding Closure** | Finalize task learnings and update compounding registry | [`references/postmortem_and_closure.md`](./references/postmortem_and_closure.md) |
-| **Full Historical Archive** | Access all consolidated legacy runbooks | [`references/full_hsm8_learning_archive.md`](./references/full_hsm8_learning_archive.md) |
+| **Full Historical Archive** | Historical legacy runbooks *(> 20 KB archive — Context Hygiene: NEVER dump full file; use `Select-String` or bounded `StartLine`/`EndLine <= 150`)* | [`references/full_hsm8_learning_archive.md`](./references/full_hsm8_learning_archive.md) |
 
 ## Core Operational Invariants
-1. **Regret Minimization**: Every critical test failure must reference or generate an HSM8 lesson trace with full provenance (`trace_id`, `commit_sha`, or `source_trade_id`).
+1. **Regret Minimization**: Every critical test failure must reference or generate an HSM8 lesson trace with full provenance (`trace_id`, `commit_sha`, or `source_trade_id`) and enforce `L5_FAIL_CLOSED` boundaries.
 2. **Deterministic Linking & Project Isolation**: Lessons are partitioned strictly by `project_id` (`harness-flow`, `nautilus-rust-v2`, `shared`) and `domain` (`ENGINEERING`, `QUANT_STRATEGY`).
-3. **Evidence Closure**: A postmortem is incomplete without verification tests proving the regression is blocked and automated sinking into PostgreSQL :5442 `harness.lessons_learned`.
-4. **Database SSOT**: PostgreSQL :5442 is the authoritative source; static Markdown files are read-only exports via `harness-cli export-ledger`.
+3. **Evidence Closure**: A postmortem is incomplete without verification tests proving the regression is blocked and automated sinking into PostgreSQL `:5442` `harness.lessons_learned`.
+4. **Database SSOT & Live Rust Commands**: PostgreSQL `:5442` is the authoritative source; static Markdown ledgers are read-only exports via `D:\harness-flow\harness-rust.cmd --export-ledger`, `--sync --verify`, and `learning_loop_engine.rs` scorecards. Stage 2b flags (`--prune-stale-lessons`, `--validate-trade-rec`) are `Planned (WT-60A2)`.
 
 ## Prerequisites
 - PostgreSQL 14+ instance on `127.0.0.1:5442` (`nautilus_trading_v2_clean`, schema `harness`).
-- Python 3.10+ execution environment with `psycopg2`.
-- Active Harness OS workspace with access to `tools/harness/hsm8_memory_retriever.py` and `harness-cli`.
+- Pure-Rust Harness CLI `D:\harness-flow\harness-rust.cmd` (`NRH-*`) and `learning_loop_engine.rs` (`--export-ledger`, `--prepare-wt` JIT injection, `--close-prepare` scorecards).
 
 ## Limitations
 - Semantic memory retrieval requires valid embeddings or keyword taxonomy matches.

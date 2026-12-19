@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Deterministic Post-Tool Lint, Session Dirty-State Tracker & DO-178C Anti-Stub / @doct Guard
 .DESCRIPTION
@@ -17,6 +17,36 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+function Sanitize-HookMessage {
+    param(
+        [string]$RawMessage,
+        [int]$MaxChars = 1000
+    )
+    if ([string]::IsNullOrEmpty($RawMessage)) { return "" }
+    $s = $RawMessage
+    # 1. PEM private keys (PKCS#8, encrypted PKCS#8, RSA, EC, DSA, OPENSSH — closed or truncated)
+    $s = [regex]::Replace($s, '(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)', '[REDACTED_PEM_KEY]')
+    # 2. Inline credential DSNs (postgres, postgresql, redis, rediss, mysql, amqp, mongodb, https)
+    $s = [regex]::Replace($s, '(?i)((?:postgresql|postgres|rediss?|mysql|amqps?|mongodb(?:\+srv)?|https?)://[^/\s:@]+):[^@\s/]+@', '$1:[REDACTED]@')
+    # 3. Authorization Bearer / Basic tokens
+    $s = [regex]::Replace($s, '(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+', '$1 [REDACTED]')
+    # 4. Telegram bot tokens
+    $s = [regex]::Replace($s, '(?i)\bbot\d{5,}:[A-Za-z0-9._\-+/=]{8,}', 'bot[REDACTED]')
+    # 5. Prefixed API keys (Google, OAuth, GitHub, GitLab, OpenAI, AWS, Slack)
+    $s = [regex]::Replace($s, '\b(?:AIza|AQ\.|ya29\.|gh[pousr]_|glpat-|sk-|xoxb-)[A-Za-z0-9._\-+/=]{8,}', '[REDACTED]')
+    $s = [regex]::Replace($s, '\bAKIA[A-Z0-9]{12,}', '[REDACTED]')
+    # 6. Secret query / KV pairs
+    $s = [regex]::Replace($s, '(?i)\b(client_secret|access_token|refresh_token|private_key|auth_token|signature|password|api_key|apikey|secret|token|key)=[^\s&"'',;)\]\}>]+', '$1=[REDACTED]')
+    if ($MaxChars -gt 0 -and $s.Length -gt $MaxChars) {
+        $suffix = " ...[TRUNCATED]"
+        if ($MaxChars -le $suffix.Length) {
+            return $s.Substring(0, $MaxChars)
+        }
+        return $s.Substring(0, $MaxChars - $suffix.Length) + $suffix
+    }
+    return $s
+}
 
 function Resolve-RepoRootForPath {
     param(
@@ -234,8 +264,7 @@ if ($fullPath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
         $normRs.EndsWith("/crates/nautilus-rust-harness/src/semantic_gates.rs", [System.StringComparison]::OrdinalIgnoreCase) -or
         $normRs.EndsWith("/crates/nautilus-rust-harness/src/universal_gates.rs", [System.StringComparison]::OrdinalIgnoreCase)
     )
-    $isArchSyncBin = $normRs.EndsWith("arch_doc_sync.rs", [System.StringComparison]::OrdinalIgnoreCase)
-    if ($normRs -match "/crates/[^/]+/src/" -and -not $isArchSyncBin -and -not $isSelfHarnessScanner) {
+    if ($normRs -match "/crates/[^/]+/src/" -and -not $isSelfHarnessScanner) {
         $rsContent = Get-Content -LiteralPath $fullPath -Raw -ErrorAction SilentlyContinue
         if ($rsContent) {
             $prodLines = Get-RustProductionLines -RustSource $rsContent
@@ -287,7 +316,8 @@ if ($fullPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase)) {
 
 if ($jsonMode) {
     if ($violations.Count -gt 0) {
-        $msg = "POST_TOOL_LINT_BLOCKED ($($violations.Count) violation(s)):`n - " + ($violations -join "`n - ")
+        $rawMsg = "POST_TOOL_LINT_BLOCKED ($($violations.Count) violation(s)):`n - " + ($violations -join "`n - ")
+        $msg = Sanitize-HookMessage -RawMessage $rawMsg -MaxChars 1000
         $resp = @{ overwriteResult = $msg } | ConvertTo-Json -Compress
         [Console]::Out.WriteLine($resp)
     } else {
@@ -299,7 +329,7 @@ if ($jsonMode) {
 
 if ($violations.Count -gt 0) {
     foreach ($v in $violations) {
-        Write-Warning $v
+        Write-Warning (Sanitize-HookMessage -RawMessage $v -MaxChars 1000)
     }
     exit $cliExitCode
 }

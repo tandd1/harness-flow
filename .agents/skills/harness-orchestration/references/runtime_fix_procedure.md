@@ -1,73 +1,50 @@
-## Section: Source `ops-harness-runtime-fix`
+## Section: Pure-Rust Harness Runtime Fix (`harness-rust.cmd`)
 
 # Harness Runtime Fix
 
-Use this skill to make runtime fixes hard to complete incorrectly.
+Use this runbook to make runtime and governance fixes hard to complete incorrectly.
 
 ## Mandatory Flow
-
-1. Create or confirm a GitHub issue.
-2. Start or verify the Story/Task Contract via `.\harness.cmd start` / `analyze` / `specify`.
-3. Verify GitNexus index freshness (`.gitnexus/meta.json` `lastCommit == HEAD`) and run bidirectional GitNexus impact (`upstream` `d=1/d=2` and `downstream`) for every indexed symbol that will be edited.
-4. Run `ops-container-log-triage` for the current incident.
-5. Make the smallest scoped code change strictly within `task_contract.json.allowed_paths` (zero hardcoded task/phase/release IDs in control flow or path construction — `GAP-08`).
-6. Run targeted tests and compile checks.
-7. Recreate only affected containers (never use `docker restart`).
-8. Verify fresh logs after container recreate.
-9. Write a structured trace under `docs/Traces/` with `## Decisions`, `## Friction tags`, and `## Lesson candidates`.
-10. Execute `.\harness.cmd doctor --task <TASK_ID>`, `prepare`, and `cycle --until READY_FOR_OWNER_REVIEW`.
-11. Run `.\harness.cmd close --task <TASK_ID> --action prepare` and **STOP at `[AWAITING_OWNER_APPROVAL]` (Exit Code 2)** for Owner 2PC signature and commit.
-12. After Owner approval is committed, run `close --action seal`, `complete`, `.\harness.cmd score-trace`, and `python tools/harness/import_trace.py docs/Traces/<TRACE>.md`.
-13. Close the GitHub issue only after verification, 2PC seal, and trace scoring pass.
+1. Author or verify symmetric 1:1 `SPEC_WT<X>_<TOPIC>.md` and `PLAN_WT<X>_<TOPIC>.md`.
+2. Provision isolated worktree via `D:\harness-flow\harness-rust.cmd --prepare-wt <WT-ID> --risk-lane high_risk`.
+3. Refresh AST indexes (`codegraph sync .` and `graphify update .`) and run bidirectional impact analysis (`codegraph_explore` / `graphify query`) before editing.
+4. Run `--preflight-wt <WT-ID>` and verify `PASS` (`preflight_receipt_wt<x>.json`).
+5. Make the smallest scoped code change strictly within `task_contract.json.allowed_paths` (zero hardcoded WT/task/release IDs in control flow or path construction — `GAP-08`).
+6. Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --profile ci`, and `D:\harness-flow\harness-rust.cmd --sync --verify`.
+7. Recreate only affected Docker containers via `docker compose up -d --no-deps <service>` (never `docker restart`) and inspect `docker logs --since 1m`.
+8. Document all 6 mandatory blocks in `docs/traces/TRACE_WT<X>.md` and log any defects via `--log-defect <WT-ID>`.
+9. Execute `--audit-quality <WT-ID>`, `--run-c3-review <WT-ID>` (high-risk), and `--close-prepare <WT-ID>` -> **STOP at `[AWAITING_OWNER_APPROVAL]`**.
+10. After Owner signs via `\vault\sign <WT-ID>`, push branch, verify Remote CI GREEN, run `--cicd-verify <WT-ID>`, `--complete-seal <WT-ID>`, merge `--no-ff` to `main`, run `--reconcile-main`, and `--export-ledger`.
 
 ## Required Commands
 
 ```powershell
-.\harness.cmd start --issue "<issue>" --title "<title>" --risk-lane "<tiny|normal|high_risk>" --objective "<objective>"
-.\harness.cmd analyze --issue "<issue>"
-.\harness.cmd specify --issue "<issue>"
-```
+# Pre-flight & AST impact
+codegraph sync . ; graphify update .
+D:\harness-flow\harness-rust.cmd --preflight-wt <WT-ID>
 
-Before editing (after verifying `.gitnexus/meta.json` `lastCommit == HEAD`):
+# Build, lint, test & Living Doct parity
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo nextest run --workspace --profile ci
+D:\harness-flow\harness-rust.cmd --sync --verify
 
-```powershell
-npx gitnexus status
-npx gitnexus impact -t <symbol> -d upstream
-npx gitnexus impact -t <symbol> -d downstream
-```
-
-After editing:
-
-```powershell
-python -m py_compile <changed-python-files>
-python -m pytest <targeted-tests> -q
-docker compose -f docker-compose-postgres.yml up -d --no-deps <affected-service>
-docker logs --since 1m <container> 2>&1 | Select-String -Pattern "<fixed-error-pattern>"
-```
-
-Closure & Completion (with Maker–Checker 2PC Boundary):
-
-```powershell
-.\harness.cmd doctor --task <task_id>
-.\harness.cmd prepare --task <task_id>
-.\harness.cmd --non-interactive cycle --task <task_id> --until READY_FOR_OWNER_REVIEW
-.\harness.cmd --non-interactive close --task <task_id> --action prepare
-# MAKER STOP HERE ([AWAITING_OWNER_APPROVAL], Exit Code 2) — Wait for Owner to sign & commit docs/governance/approvals/<task_id>_APPROVAL.json
-.\harness.cmd --non-interactive close --task <task_id> --action seal --approval docs/governance/approvals/<task_id>_APPROVAL.json
-.\harness.cmd --non-interactive complete --task <task_id> --run-id <run_id> --outcome completed
-.\harness.cmd score-trace --task <task_id>
-python tools/harness/import_trace.py docs/Traces/<trace_file>.md
+# Audit, C3, 2PC closure & ledger sync
+D:\harness-flow\harness-rust.cmd --audit-quality <WT-ID>
+D:\harness-flow\harness-rust.cmd --run-c3-review <WT-ID>
+D:\harness-flow\harness-rust.cmd --close-prepare <WT-ID>
+# MAKER STOP HERE ([AWAITING_OWNER_APPROVAL]) — Wait for Owner `\vault\sign <WT-ID>`
+D:\harness-flow\harness-rust.cmd --cicd-verify <WT-ID>
+D:\harness-flow\harness-rust.cmd --complete-seal <WT-ID>
+D:\harness-flow\harness-rust.cmd --export-ledger
 ```
 
 ## Stop Conditions
-
-Stop before closing the issue if:
-
-- GitNexus index is stale (`lastCommit != HEAD`) and no authorized equivalent evidence was verified.
-- No trace exists or `score-trace` does not reach `detailed (3/3)`.
-- Owner 2PC approval artifact (`<task_id>_APPROVAL.json`) is still `PENDING_SIGNATURE`.
-- Fresh container logs still show the fixed error.
-- A secret appears in logs, trace, or touched files.
-- Import/test/tool warnings appeared and were not fixed or recorded with root cause, candidate fix, and backlog link.
+Stop before closing if:
+- Graphify/CodeGraph index is stale (`GRAPH_INDEX_STALE`) or `--preflight-wt` did not PASS.
+- `TRACE_WT<X>.md` is incomplete or `defect_and_bug_registry.json` diverges (`DISHONEST_TRACE_RECONCILIATION`).
+- Owner Ed25519 signature (`\vault\sign <WT-ID>`) is absent or `HEAD^{tree}` drifted.
+- Fresh container logs still show the fixed error or any unmasked secret appears in logs/code.
+- Any `clippy` warning, test failure, or mutation `BLOCKED` finding remains unresolved.
 
 ---

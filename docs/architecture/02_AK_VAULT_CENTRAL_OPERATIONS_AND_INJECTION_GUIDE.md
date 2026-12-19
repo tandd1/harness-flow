@@ -10,7 +10,7 @@
 
 ## 1. Nguyên Lý Vận Hành & Kiến Trúc Bảo Mật Cốt Lõi
 
-Hệ thống quản lý biến môi trường bí mật (API Keys, Database Passwords, Secret Tokens) của toàn bộ 4 dự án (`nautilus-v2`, `nautilus-rust-v2`, `nautilus`, `harness-flow`) được chuyển đổi triệt để sang cơ chế **Pure-Rust Centralized Keystore**:
+Hệ thống quản lý biến môi trường bí mật (API Keys, Database Passwords, Secret Tokens) của toàn bộ hệ sinh thái Pure-Rust (`D:\harness-flow`, `D:\nautilus-rust-v2` và các dự án vệ tinh tương lai) được chuyển đổi triệt để sang cơ chế **Pure-Rust Centralized Keystore**:
 
 ```mermaid
 flowchart TD
@@ -18,13 +18,13 @@ flowchart TD
     
     ROUTER["🎯 HARNESS ROUTER<br/>D:\\harness-flow\\harness-rust.cmd<br/>(HARNESS_VAULT_PATH = D:\\vault\\vault.enc)"]
 
-    SUB_A["🚀 In-Memory RAM Injection<br/>(--vault-run -- cargo test)"]
+    SUB_A["🚀 In-Memory RAM Injection<br/>(--vault-run -- cargo nextest run)"]
     SUB_B["🐳 In-Memory RAM Injection<br/>(--vault-run -- docker compose up -d)"]
-    SUB_C["🐍 In-Memory RAM Injection<br/>(--vault-run -- python main.py)"]
+    SUB_C["🦀 In-Memory RAM Injection<br/>(--vault-run -- cargo run -p nautilus-rust-node)"]
 
     P1["D:\\nautilus-rust-v2<br/>(Sạch 100% không .env, không vault.enc)"]
-    P2["D:\\nautilus-v2<br/>(Sạch 100% không plaintext pass)"]
-    P3["D:\\nautilus<br/>(Sạch 100% chỉ có .env.example)"]
+    P2["D:\\harness-flow<br/>(Sạch 100% không plaintext pass)"]
+    P3["Future Satellite Projects<br/>(Sạch 100% chỉ có .env.example)"]
 
     MV <-->|Đọc & Giải mã trong RAM| ROUTER
     ROUTER --> SUB_A --> P1
@@ -69,7 +69,7 @@ D:\harness-flow\harness-rust.cmd --vault-set BINANCE_API_KEY <api_key_mới>
 D:\harness-flow\harness-rust.cmd --vault-set BINANCE_API_SECRET <secret_mới>
 ```
 > [!NOTE]
-> Ngay sau khi chạy lệnh trên, toàn bộ 4 dự án (`nautilus-v2`, `nautilus-rust-v2`, `nautilus`, `harness-flow`) lập tức nhận giá trị mới trong RAM ở lần chạy kế tiếp mà **không cần copy hay sync thủ công bất kỳ file nào**.
+> Ngay sau khi chạy lệnh trên, toàn bộ các dự án Pure-Rust (`D:\harness-flow`, `D:\nautilus-rust-v2`, và các dự án vệ tinh) lập tức nhận giá trị mới trong RAM ở lần chạy kế tiếp mà **không cần copy hay sync thủ công bất kỳ file nào**.
 
 ---
 
@@ -85,22 +85,22 @@ D:\harness-flow\harness-rust.cmd --vault-run -- cargo test -p module-a-data-plan
 ---
 
 ### Tình huống 3: Khởi Động Dịch Vụ Docker Compose
-Khi khởi động cụm cơ sở dữ liệu hoặc container vệ tinh:
+Khi khởi động cụm cơ sở dữ liệu PostgreSQL `:5442` / TimescaleDB `:5443` hoặc container vệ tinh:
 ```powershell
-cd D:\nautilus-v2
-D:\harness-flow\harness-rust.cmd --vault-run -- docker compose -f docker-compose-postgres.yml up -d
+cd D:\nautilus-rust-v2
+D:\harness-flow\harness-rust.cmd --vault-run -- docker compose up -d
 ```
 - Docker Compose tự động kế thừa các biến môi trường từ tiến trình cha trong RAM (`POSTGRES_PASSWORD`, `POSTGRES_USER`,...) mà không yêu cầu file `.env` nằm trong thư mục gốc.
 
 ---
 
-### Tình huống 4: Chạy Ứng Dụng Python Hoặc Trading Engine
-Khi chạy các script bot Python hoặc backtest engine:
+### Tình huống 4: Chạy Ứng Dụng Pure-Rust Trading Node Hoặc Backtest Engine
+Khi chạy node giao dịch hoặc backtest Pure-Rust:
 ```powershell
-cd D:\nautilus
-D:\harness-flow\harness-rust.cmd --vault-run -- python -m nautilus.main --config config/prod.json
+cd D:\nautilus-rust-v2
+D:\harness-flow\harness-rust.cmd --vault-run -- cargo run -p nautilus-rust-node -- --config configs/universe/live.toml
 ```
-- Các thư viện Python (như `os.getenv("BINANCE_API_KEY")`) đọc trực tiếp giá trị thực từ RAM của tiến trình.
+- Tiến trình Rust đọc trực tiếp biến môi trường từ RAM (`std::env::var`) và mọi lỗi stderr đều đi qua `error_sanitizer.rs` để bảo đảm zero secret leakage.
 
 ---
 

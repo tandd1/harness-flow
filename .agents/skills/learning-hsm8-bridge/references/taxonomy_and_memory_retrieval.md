@@ -50,8 +50,9 @@ Use the following keyword matching rules to auto-classify new lessons:
 
 ## Execution Command
 
-Invoke the auto-classification and linking tool via:
-`harness-cli concepts classify-lesson --lesson-id <lesson_id> [--dry-run]`
+Live Pure-Rust ledger export and Living Doct synchronization (`learning_loop_engine.rs`):
+`D:\harness-flow\harness-rust.cmd --export-ledger` and `D:\harness-flow\harness-rust.cmd --sync --verify`
+*(Stage 2b automated lesson pruning / trade recommendation flags `--prune-stale-lessons` and `--validate-trade-rec` are `Planned (WT-60A2)`.)*
 
 ---
 
@@ -65,8 +66,7 @@ This skill defines the governance and contextual retrieval policies for the Harn
 
 1. **Trigger Condition**: Automatically execute this skill when starting a new story design spec, analyzing file changes, or reviewing code implementation to fetch historical contexts.
 2. **Parameters Extraction**: Identify affected components, files, and database tables from the current task description and git diff status.
-3. **Execution Command**: Invoke the retriever via:
-   `harness-cli concepts retrieve --query-mode current_decision --calling-agent <agent_name> --task-type <task_type> --affected-components <components> --applies-to-files <files>`
+3. **Execution Command**: JIT active lessons are automatically retrieved and injected from PostgreSQL `:5442` (`harness.lessons_learned`) during `D:\harness-flow\harness-rust.cmd --prepare-wt <WT-ID>`, and full read-only Markdown ledgers are exported via `D:\harness-flow\harness-rust.cmd --export-ledger`. *(Extended Stage 2b pruning/ranking CLI flags are `Planned (WT-60A2)`.)*
 4. **Actionable Outputs Analysis**: Classify results into buckets and enforce constraints based on the risk lane of the current task.
 
 ## Retrieval Context Contract
@@ -80,7 +80,7 @@ Every query sent to the retriever must supply a validation payload matching the 
   "task_type": "implementation_plan_review",
   "current_phase": "C12C",
   "affected_components": ["dashboard_api", "db_permission_boundary"],
-  "applies_to_files": ["tools/harness/harness_flow.py"],
+  "applies_to_files": ["crates/nautilus-rust-harness/src/learning_loop_engine.rs"],
   "applies_to_tables": ["harness.lessons_learned"],
   "max_depth": 2,
   "limit": 10

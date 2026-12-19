@@ -1,0 +1,13 @@
+# Pure-Rust Harness OS mutation testing defaults (WT-60B R5.2)
+# Automatically SHA-256 hashed by compute_mutation_cache_key_sha256 (.cargo/*).
+# Google Arid-Node exclusions are strictly limited to pure display/banner helpers;
+# NEVER exclude validate_*, verify_*, audit_*, check_*, sanitize_*, or L5_FAIL_CLOSED guards.
+
+cap_lints = true
+timeout_multiplier = 3.0
+minimum_test_timeout = 60
+exclude_re = [
+    "print_doct_report_summary",
+    "Display::fmt",
+    "Debug::fmt",
+]

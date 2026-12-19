@@ -21,8 +21,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Official `nautilus_engineering` pinned `cargo-nextest` version (`tools.toml` SSOT).
 pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.150";
-/// Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT59` R4.1).
-pub const MUTATION_CACHE_SCHEMA_VERSION: &str = "1.0.0";
+/// Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT60B` R5.4).
+pub const MUTATION_CACHE_SCHEMA_VERSION: &str = "1.1.0";
+/// Maximum permissible timeout fraction of viable mutants before fail-closed saturation triggers (`SPEC_WT60B` R5.4).
+pub const MAX_MUTATION_TIMEOUT_RATIO: f64 = 0.20;
+/// Minimum timeout sample count required before timeout saturation triggers (allows isolated infinite-loop timeouts).
+pub const MIN_TIMEOUT_SATURATION_SAMPLES: usize = 3;
+/// Relative timeout multiplier passed to `cargo mutants --timeout-multiplier` (`SPEC_WT60B` R5.3).
+pub const DEFAULT_MUTATION_TIMEOUT_MULTIPLIER: &str = "3.0";
+/// Minimum per-mutant test timeout floor in seconds (`cargo mutants --minimum-test-timeout`).
+pub const DEFAULT_MUTATION_MIN_TEST_TIMEOUT_SECS: &str = "60";
 /// Minimum mutation kill rate required for core trading / risk / harness crates (`Q2 = A`).
 pub const CORE_CRATE_MUTATION_THRESHOLD: f64 = 0.85;
 /// Minimum mutation kill rate required for standard crates (`Q2 = A`).
@@ -80,6 +88,22 @@ pub struct MutationOutcomeEvaluation {
     pub safety_branch_missed: Vec<String>,
     /// True ONLY when `outcomes.json` explicitly recorded a passing `Baseline` scenario (`Summary::Success`).
     pub baseline_ok: bool,
+    /// True when timeout saturation triggered (`timeout >= 3` and either `caught == 0` or `timeout / total_viable > 0.20`).
+    pub timeout_saturated: bool,
+}
+
+/// Evaluates whether mutation testing suffered CPU/runtime timeout saturation (`L5_FAIL_CLOSED`, `SPEC_WT60B` R5.4).
+///
+/// Prevents false-green passes when systemic CPU contention causes timeouts to masquerade as caught mutants,
+/// while still permitting isolated infinite-loop timeouts (`timeout < MIN_TIMEOUT_SATURATION_SAMPLES`).
+pub fn is_timeout_saturated(caught: usize, timeout: usize, total_viable: usize) -> bool {
+    if timeout < MIN_TIMEOUT_SATURATION_SAMPLES {
+        return false;
+    }
+    if caught == 0 {
+        return true;
+    }
+    (timeout as f64 / total_viable.max(1) as f64) > MAX_MUTATION_TIMEOUT_RATIO
 }
 
 /// Fail-closed SHA-256 digest cache receipt persisted inside `<git-dir>/harness_state/` (`SPEC_WT59` R4.1).
@@ -619,6 +643,8 @@ pub fn parse_and_evaluate_mutants_outcomes(
         STANDARD_CRATE_MUTATION_THRESHOLD
     };
 
+    let timeout_saturated = is_timeout_saturated(caught, timeout, total_viable);
+
     Ok(MutationOutcomeEvaluation {
         total_viable,
         caught,
@@ -631,25 +657,88 @@ pub fn parse_and_evaluate_mutants_outcomes(
         missed_details,
         safety_branch_missed,
         baseline_ok,
+        timeout_saturated,
     })
 }
 
-/// Verifies whether `cargo-nextest` and `cargo-mutants` binaries are runnable on the host.
+fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches('v');
+    let core = trimmed
+        .split(['-', '+'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(|c: char| !c.is_ascii_digit());
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// Parses a `major.minor.patch` semver strictly from a line anchored with `tool_prefix` (`SPEC_WT60B` R5.4).
+///
+/// Immune to dotted version triples appearing inside warning preambles before the real tool header line.
+pub fn parse_anchored_tool_semver(stdout: &str, tool_prefix: &str) -> Option<(u64, u64, u64)> {
+    let prefix_lower = tool_prefix.trim().to_ascii_lowercase();
+    if prefix_lower.is_empty() {
+        return None;
+    }
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(rest) = lower.strip_prefix(&prefix_lower)
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            let orig_rest = trimmed[tool_prefix.trim().len()..].trim_start();
+            if let Some(tok) = orig_rest.split_whitespace().next()
+                && let Some(ver) = parse_semver_triple(tok)
+            {
+                return Some(ver);
+            }
+        }
+    }
+    None
+}
+
+/// Verifies whether `cargo-nextest` (>= pinned SSOT version) and `cargo-mutants` binaries are runnable on the host.
 pub fn check_mutation_tools_available(
     nextest_program: &str,
     mutants_program: &str,
 ) -> std::result::Result<(String, String), Vec<String>> {
     let mut missing = Vec::new();
+    let pinned_nextest =
+        parse_semver_triple(NAUTILUS_PINNED_NEXTEST_VERSION).unwrap_or((0, 9, 150));
     let nextest_ver = match Command::new(nextest_program)
         .args(["nextest", "--version"])
         .output()
     {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .next()
-            .unwrap_or("cargo-nextest")
-            .trim()
-            .to_string(),
+        Ok(o) if o.status.success() => {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            match parse_anchored_tool_semver(&stdout, "cargo-nextest") {
+                Some(installed) if installed >= pinned_nextest => {
+                    format!(
+                        "cargo-nextest {}.{}.{}",
+                        installed.0, installed.1, installed.2
+                    )
+                }
+                Some(installed) => {
+                    missing.push(format!(
+                        "[MUTATION_TOOL_VERSION_DRIFT] cargo-nextest {}.{}.{} < pinned {NAUTILUS_PINNED_NEXTEST_VERSION}",
+                        installed.0, installed.1, installed.2
+                    ));
+                    String::new()
+                }
+                None => {
+                    missing.push(format!(
+                        "[MUTATION_TOOL_VERSION_DRIFT] Unable to parse anchored `cargo-nextest <X.Y.Z>` version (pinned {NAUTILUS_PINNED_NEXTEST_VERSION})"
+                    ));
+                    String::new()
+                }
+            }
+        }
         _ => {
             missing.push(format!(
                 "cargo-nextest (pinned {NAUTILUS_PINNED_NEXTEST_VERSION})"
@@ -661,12 +750,24 @@ pub fn check_mutation_tools_available(
         .args(["mutants", "--version"])
         .output()
     {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .next()
-            .unwrap_or("cargo-mutants")
-            .trim()
-            .to_string(),
+        Ok(o) if o.status.success() => {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            match parse_anchored_tool_semver(&stdout, "cargo-mutants") {
+                Some(installed) => {
+                    format!(
+                        "cargo-mutants {}.{}.{}",
+                        installed.0, installed.1, installed.2
+                    )
+                }
+                None => {
+                    missing.push(
+                        "[MUTATION_TOOL_VERSION_DRIFT] Unable to parse anchored `cargo-mutants <X.Y.Z>` version"
+                            .to_string(),
+                    );
+                    String::new()
+                }
+            }
+        }
         _ => {
             missing.push("cargo-mutants".to_string());
             String::new()
@@ -738,16 +839,20 @@ pub fn run_diff_mutation_gate(
     run_diff_mutation_gate_using_programs(repo_root, wt_id, "cargo", "cargo", findings)
 }
 
-/// Builds deterministic `cargo mutants` CLI arguments (`--jobs <N>`, `-- --lib`, optional `-E <filter>`)
-/// and an isolated per-invocation `CARGO_TARGET_DIR` (`SPEC_WT59` R4.4, `RC-0A`).
+/// Builds deterministic `cargo mutants` CLI arguments (`--timeout-multiplier 3.0`, `--minimum-test-timeout 60`,
+/// `--jobs <N>`, `-- --lib --fail-fast --test-threads <T>`, optional `--profile mutants`, optional `-E <filter>`)
+/// and an isolated per-invocation `CARGO_TARGET_DIR` (`SPEC_WT60B` R5.3, `RC-0A`).
 pub fn build_cargo_mutants_invocation(
     patch_path: &Path,
     out_dir: &Path,
     has_nextest_profile: bool,
+    has_mutants_nextest_profile: bool,
     jobs: usize,
+    nextest_threads: usize,
     scoped_filter: Option<&str>,
 ) -> (Vec<String>, PathBuf) {
     let bounded_jobs = jobs.clamp(1, 8);
+    let bounded_threads = nextest_threads.clamp(1, 16);
     let mut args = vec![
         "mutants".to_string(),
         "--in-diff".to_string(),
@@ -757,8 +862,10 @@ pub fn build_cargo_mutants_invocation(
             .to_string(),
         "--test-tool".to_string(),
         "nextest".to_string(),
-        "--timeout".to_string(),
-        "60".to_string(),
+        "--timeout-multiplier".to_string(),
+        DEFAULT_MUTATION_TIMEOUT_MULTIPLIER.to_string(),
+        "--minimum-test-timeout".to_string(),
+        DEFAULT_MUTATION_MIN_TEST_TIMEOUT_SECS.to_string(),
         "--jobs".to_string(),
         bounded_jobs.to_string(),
         "--output".to_string(),
@@ -773,6 +880,13 @@ pub fn build_cargo_mutants_invocation(
     }
     args.push("--".to_string());
     args.push("--lib".to_string());
+    args.push("--fail-fast".to_string());
+    args.push("--test-threads".to_string());
+    args.push(bounded_threads.to_string());
+    if has_mutants_nextest_profile {
+        args.push("--profile".to_string());
+        args.push("mutants".to_string());
+    }
     if let Some(expr) = scoped_filter.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("-E".to_string());
         args.push(expr.to_string());
@@ -819,6 +933,11 @@ pub fn compute_mutation_cache_key_sha256(
         &mut hasher,
         b"STD_THRESH",
         &STANDARD_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
+    );
+    update_hasher_tagged_field(
+        &mut hasher,
+        b"MAX_TIMEOUT_RATIO",
+        &MAX_MUTATION_TIMEOUT_RATIO.to_bits().to_le_bytes(),
     );
 
     let mut sorted_touched: Vec<String> = touched_rs
@@ -962,7 +1081,11 @@ fn validate_mutation_cache_receipt(
     if receipt.cache_key_sha256 != expected_key_sha256 {
         return false;
     }
-    if !receipt.baseline_ok || !receipt.passed || !receipt.safety_branch_missed.is_empty() {
+    if !receipt.baseline_ok
+        || !receipt.passed
+        || !receipt.safety_branch_missed.is_empty()
+        || is_timeout_saturated(receipt.caught, receipt.timeout, receipt.total_viable)
+    {
         return false;
     }
     if !receipt.kill_rate.is_finite() || !receipt.required_threshold.is_finite() {
@@ -1037,6 +1160,84 @@ pub fn resolve_mutants_jobs(env_override: Option<&str>, cpu_count: usize) -> Res
         Ok((cpu_count / 2).clamp(2, 4))
     } else {
         Ok(1)
+    }
+}
+
+/// Resolves bounded per-worker `cargo nextest --test-threads <N>` (`1..=16`, fail-closed `[MUTATION_INVALID_TEST_THREADS]`).
+///
+/// Defaults to `(cpu_count / jobs).clamp(1, 4)` so `jobs * nextest_threads <= cpu_count` prevents CPU thrashing.
+pub fn resolve_nextest_test_threads(
+    env_override: Option<&str>,
+    cpu_count: usize,
+    jobs: usize,
+) -> Result<usize> {
+    if let Some(raw) = env_override.map(str::trim).filter(|s| !s.is_empty()) {
+        let parsed = raw.parse::<usize>().map_err(|_| {
+            anyhow::anyhow!(
+                "[MUTATION_INVALID_TEST_THREADS] `NEXTEST_TEST_THREADS` must be an integer in 1..=16, got `{raw}`."
+            )
+        })?;
+        if !(1..=16).contains(&parsed) {
+            anyhow::bail!(
+                "[MUTATION_INVALID_TEST_THREADS] `NEXTEST_TEST_THREADS` must be in 1..=16, got `{parsed}`."
+            );
+        }
+        return Ok(parsed);
+    }
+    Ok((cpu_count.max(1) / jobs.max(1)).clamp(1, 4))
+}
+
+/// Parses deduplicated repository-relative `.rs` file paths emitted by `cargo mutants --list --json` (`SPEC_WT60B` R5.3).
+pub fn parse_mutant_files_from_list_json(stdout: &str) -> Result<Vec<String>> {
+    let root: serde_json::Value = serde_json::from_str(stdout.trim())
+        .context("Invalid JSON from cargo mutants --list --json")?;
+    let arr = root
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("Expected JSON array from `cargo mutants --list --json`"))?;
+    let mut files = BTreeSet::new();
+    for item in arr {
+        if let Some(raw_file) = item.get("file").and_then(|v| v.as_str()) {
+            let norm = raw_file
+                .trim()
+                .replace('\\', "/")
+                .trim_start_matches("./")
+                .to_string();
+            if !norm.is_empty() {
+                files.insert(norm);
+            }
+        }
+    }
+    Ok(files.into_iter().collect())
+}
+
+/// Discovers exact files carrying actual mutants for `patch_path` via `< 1s` AST `cargo mutants --list --json`,
+/// falling back fail-closed to `fallback_touched_rs` on any error or empty discovery.
+fn discover_mutant_files_from_list_json(
+    repo_root: &Path,
+    mutants_program: &str,
+    patch_path: &Path,
+    fallback_touched_rs: &[String],
+) -> Vec<String> {
+    let patch_arg = patch_path.to_str().unwrap_or(".harness/wt_diff.patch");
+    let Ok(out) = Command::new(mutants_program)
+        .args(["mutants", "--list", "--json", "--in-diff", patch_arg])
+        .current_dir(repo_root)
+        .env_remove("NEXTEST_PROFILE")
+        .env_remove("NEXTEST_TEST_THREADS")
+        .env_remove("HARNESS_MUTATION_NO_CACHE")
+        .env_remove("HARNESS_MUTATION_FULL_SUITE")
+        .env_remove("HARNESS_MUTANTS_JOBS")
+        .output()
+    else {
+        return fallback_touched_rs.to_vec();
+    };
+    if !out.status.success() {
+        return fallback_touched_rs.to_vec();
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    match parse_mutant_files_from_list_json(&stdout) {
+        Ok(files) if !files.is_empty() => files,
+        _ => fallback_touched_rs.to_vec(),
     }
 }
 
@@ -1213,6 +1414,7 @@ fn verify_scoped_filter_covers_all_modules(
             ])
             .current_dir(repo_root)
             .env_remove("NEXTEST_PROFILE")
+            .env_remove("NEXTEST_TEST_THREADS")
             .env_remove("HARNESS_MUTATION_NO_CACHE")
             .env_remove("HARNESS_MUTATION_FULL_SUITE")
             .env_remove("HARNESS_MUTANTS_JOBS")
@@ -1233,6 +1435,7 @@ fn verify_scoped_filter_covers_all_modules(
 
 fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
     if !eval.baseline_ok
+        || eval.timeout_saturated
         || !eval.safety_branch_missed.is_empty()
         || !eval.kill_rate.is_finite()
         || !eval.required_threshold.is_finite()
@@ -1254,13 +1457,16 @@ fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn execute_cargo_mutants_once(
     repo_root: &Path,
     mutants_program: &str,
     patch_path: &Path,
     out_dir: &Path,
     has_nextest_profile: bool,
+    has_mutants_nextest_profile: bool,
     jobs: usize,
+    nextest_threads: usize,
     scoped_filter: Option<&str>,
     touched_rs: &[String],
 ) -> Result<std::result::Result<MutationOutcomeEvaluation, AuditFinding>> {
@@ -1273,7 +1479,9 @@ fn execute_cargo_mutants_once(
         patch_path,
         out_dir,
         has_nextest_profile,
+        has_mutants_nextest_profile,
         jobs,
+        nextest_threads,
         scoped_filter,
     );
     let _target_cleanup_guard = (isolated_target_dir != Path::new("target"))
@@ -1284,6 +1492,7 @@ fn execute_cargo_mutants_once(
         .current_dir(repo_root)
         .env("CARGO_TARGET_DIR", &isolated_target_dir)
         .env_remove("NEXTEST_PROFILE")
+        .env_remove("NEXTEST_TEST_THREADS")
         .env_remove("HARNESS_MUTATION_NO_CACHE")
         .env_remove("HARNESS_MUTATION_FULL_SUITE")
         .env_remove("HARNESS_MUTANTS_JOBS");
@@ -1426,12 +1635,20 @@ pub fn run_diff_mutation_gate_using_programs(
     clear_mutation_cache(cache_path.as_deref());
 
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
+        let is_version_drift = missing_tools
+            .iter()
+            .any(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT"));
+        let rule_id = if is_version_drift {
+            "MUTATION_TOOL_VERSION_DRIFT"
+        } else {
+            "MUTATION_TOOL_MISSING"
+        };
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
-            rule_id: "MUTATION_TOOL_MISSING".to_string(),
+            rule_id: rule_id.to_string(),
             location: "Cargo.toml".to_string(),
             message: format!(
-                "[MUTATION_TOOL_MISSING] Missing required mutation tooling: {}. Install SSOT nautilus_engineering baseline via: `cargo binstall -y cargo-nextest@{NAUTILUS_PINNED_NEXTEST_VERSION} cargo-mutants` (or `cargo install --locked cargo-nextest --version {NAUTILUS_PINNED_NEXTEST_VERSION}` and `cargo install --locked cargo-mutants`).",
+                "[{rule_id}] Required mutation tooling check failed: {}. Install SSOT nautilus_engineering baseline via: `cargo binstall -y cargo-nextest@{NAUTILUS_PINNED_NEXTEST_VERSION} cargo-mutants` (or `cargo install --locked cargo-nextest --version {NAUTILUS_PINNED_NEXTEST_VERSION}` and `cargo install --locked cargo-mutants`).",
                 missing_tools.join(", ")
             ),
             waiver_ticket: None,
@@ -1459,6 +1676,24 @@ pub fn run_diff_mutation_gate_using_programs(
             return Ok(());
         }
     };
+    let nextest_threads = match resolve_nextest_test_threads(
+        std::env::var("NEXTEST_TEST_THREADS").ok().as_deref(),
+        cpu_count,
+        jobs,
+    ) {
+        Ok(n) => n,
+        Err(err) => {
+            clear_mutation_cache(cache_path.as_deref());
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "MUTATION_INVALID_TEST_THREADS".to_string(),
+                location: "NEXTEST_TEST_THREADS".to_string(),
+                message: err.to_string(),
+                waiver_ticket: None,
+            });
+            return Ok(());
+        }
+    };
 
     let harness_dir = repo_root.join(".harness");
     fs::create_dir_all(&harness_dir)?;
@@ -1473,9 +1708,16 @@ pub fn run_diff_mutation_gate_using_programs(
         )
     })?;
     let has_nextest_profile = manifest_raw.contains("[profile.nextest]");
+    let has_mutants_nextest_profile = fs::read_to_string(repo_root.join(".config/nextest.toml"))
+        .is_ok_and(|raw| raw.contains("[profile.mutants]"));
     let full_override =
         parse_env_truthy(std::env::var("HARNESS_MUTATION_FULL_SUITE").ok().as_deref());
-    let candidate_scoped = derive_scoped_nextest_filter(&touched_rs, full_override);
+    let mutant_files = if full_override {
+        touched_rs.clone()
+    } else {
+        discover_mutant_files_from_list_json(repo_root, mutants_program, &patch_path, &touched_rs)
+    };
+    let candidate_scoped = derive_scoped_nextest_filter(&mutant_files, full_override);
     let active_scoped = candidate_scoped
         .filter(|expr| verify_scoped_filter_covers_all_modules(repo_root, nextest_program, expr));
 
@@ -1485,7 +1727,9 @@ pub fn run_diff_mutation_gate_using_programs(
         &patch_path,
         &out_dir,
         has_nextest_profile,
+        has_mutants_nextest_profile,
         jobs,
+        nextest_threads,
         active_scoped.as_deref(),
         &touched_rs,
     );
@@ -1505,7 +1749,9 @@ pub fn run_diff_mutation_gate_using_programs(
             &patch_path,
             &out_dir,
             has_nextest_profile,
+            has_mutants_nextest_profile,
             jobs,
+            nextest_threads,
             None,
             &touched_rs,
         )
@@ -1533,6 +1779,25 @@ pub fn run_diff_mutation_gate_using_programs(
             location: format!("crates/ ({} touched .rs)", touched_rs.len()),
             message: "[MUTATION_BASELINE_MISSING] cargo-mutants outcomes.json did not record a passing `Baseline` scenario (`L5_FAIL_CLOSED`)."
                 .to_string(),
+            waiver_ticket: None,
+        });
+    }
+    if eval.timeout_saturated {
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "MUTATION_TIMEOUT_SATURATION".to_string(),
+            location: format!(
+                "crates/ (timeout={}/{}, caught={})",
+                eval.timeout, eval.total_viable, eval.caught
+            ),
+            message: format!(
+                "[MUTATION_TIMEOUT_SATURATION] Fail-closed: {} of {} viable mutant(s) timed out (caught={}, ratio={:.1}% > {:.0}% cap or caught=0). Lower HARNESS_MUTANTS_JOBS / NEXTEST_TEST_THREADS and re-run.",
+                eval.timeout,
+                eval.total_viable,
+                eval.caught,
+                (eval.timeout as f64 / eval.total_viable.max(1) as f64) * 100.0,
+                MAX_MUTATION_TIMEOUT_RATIO * 100.0
+            ),
             waiver_ticket: None,
         });
     }
@@ -1859,7 +2124,7 @@ mod tests {
         let patch = Path::new("/tmp/wt/.harness/wt_diff.patch");
         let out_dir = Path::new("/tmp/wt/.harness/mutants_out");
         let (args_with_profile, target_dir) =
-            build_cargo_mutants_invocation(patch, out_dir, true, 1, None);
+            build_cargo_mutants_invocation(patch, out_dir, true, true, 1, 2, None);
         assert_eq!(target_dir, out_dir.join("target"));
         assert!(
             args_with_profile
@@ -1867,18 +2132,42 @@ mod tests {
                 .any(|w| w == ["--profile", "nextest"])
         );
         assert!(args_with_profile.windows(2).any(|w| w == ["--jobs", "1"]));
+        assert!(
+            args_with_profile
+                .windows(2)
+                .any(|w| w == ["--timeout-multiplier", DEFAULT_MUTATION_TIMEOUT_MULTIPLIER])
+        );
+        assert!(args_with_profile.windows(2).any(|w| w
+            == [
+                "--minimum-test-timeout",
+                DEFAULT_MUTATION_MIN_TEST_TIMEOUT_SECS
+            ]));
         assert_eq!(
-            &args_with_profile[args_with_profile.len() - 2..],
-            &["--".to_string(), "--lib".to_string()]
+            &args_with_profile[args_with_profile.len() - 7..],
+            &[
+                "--".to_string(),
+                "--lib".to_string(),
+                "--fail-fast".to_string(),
+                "--test-threads".to_string(),
+                "2".to_string(),
+                "--profile".to_string(),
+                "mutants".to_string(),
+            ]
         );
 
         let (args_no_profile, target_dir2) =
-            build_cargo_mutants_invocation(patch, out_dir, false, 1, None);
+            build_cargo_mutants_invocation(patch, out_dir, false, false, 1, 2, None);
         assert_eq!(target_dir2, out_dir.join("target"));
         assert!(!args_no_profile.iter().any(|a| a == "--profile"));
         assert_eq!(
-            &args_no_profile[args_no_profile.len() - 2..],
-            &["--".to_string(), "--lib".to_string()]
+            &args_no_profile[args_no_profile.len() - 5..],
+            &[
+                "--".to_string(),
+                "--lib".to_string(),
+                "--fail-fast".to_string(),
+                "--test-threads".to_string(),
+                "2".to_string(),
+            ]
         );
 
         // Verify RAII Drop guard cleans up isolated target directory on scope exit
@@ -2260,25 +2549,43 @@ mod tests {
         // 3. build_cargo_mutants_invocation emits --jobs and optional unquoted -E expr
         let patch = Path::new("/tmp/wt/.harness/wt_diff.patch");
         let out_dir = Path::new("/tmp/wt/.harness/mutants_out");
-        let (scoped_args, scoped_target) =
-            build_cargo_mutants_invocation(patch, out_dir, true, 4, Some("test(c3_evaluator::)"));
+        let (scoped_args, scoped_target) = build_cargo_mutants_invocation(
+            patch,
+            out_dir,
+            true,
+            true,
+            4,
+            2,
+            Some("test(c3_evaluator::)"),
+        );
         assert_eq!(scoped_target, PathBuf::from("target"));
         assert!(scoped_args.windows(2).any(|w| w == ["--jobs", "4"]));
         assert_eq!(
-            &scoped_args[scoped_args.len() - 4..],
+            &scoped_args[scoped_args.len() - 9..],
             &[
                 "--".to_string(),
                 "--lib".to_string(),
+                "--fail-fast".to_string(),
+                "--test-threads".to_string(),
+                "2".to_string(),
+                "--profile".to_string(),
+                "mutants".to_string(),
                 "-E".to_string(),
                 "test(c3_evaluator::)".to_string()
             ]
         );
         let (clamped_args, _) =
-            build_cargo_mutants_invocation(patch, out_dir, false, 99, Some("  "));
+            build_cargo_mutants_invocation(patch, out_dir, false, false, 99, 99, Some("  "));
         assert!(clamped_args.windows(2).any(|w| w == ["--jobs", "8"]));
         assert_eq!(
-            &clamped_args[clamped_args.len() - 2..],
-            &["--".to_string(), "--lib".to_string()]
+            &clamped_args[clamped_args.len() - 5..],
+            &[
+                "--".to_string(),
+                "--lib".to_string(),
+                "--fail-fast".to_string(),
+                "--test-threads".to_string(),
+                "16".to_string(),
+            ]
         );
 
         // 4. Pure helpers: nextest_list_json_has_matched_tests, parse_env_truthy, required_threshold, is_mutation_eval_passing
@@ -2325,6 +2632,7 @@ mod tests {
             missed_details: Vec::new(),
             safety_branch_missed: Vec::new(),
             baseline_ok: true,
+            timeout_saturated: false,
         };
         assert!(is_mutation_eval_passing(&eval_ok));
         let mut eval_no_baseline = eval_ok.clone();
@@ -2404,22 +2712,28 @@ mod tests {
         let log_file = dir.join("fake_calls.log");
         let script = format!(
             "@echo off\r\n\
-             echo %*>>\"{}\"\r\n\
-             if \"%1\"==\"nextest\" (\r\n\
-               if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
-               if \"%2\"==\"list\" (echo {{\"rust-suites\":{{\"demo\":{{\"testcases\":{{\"alpha::tests::t1\":{{\"ignored\":false,\"filter-match\":{{\"status\":\"matches\"}}}}}}}}}}}}& exit /b 0)\r\n\
-             )\r\n\
-             if \"%1\"==\"mutants\" (\r\n\
-               if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
-               echo %* | findstr /C:\"-E\" >nul\r\n\
-               if not errorlevel 1 (\r\n\
-                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
-               ) else (\r\n\
-                 >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"1\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"2\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"3\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
-               )\r\n\
-               exit /b 0\r\n\
-             )\r\n\
-             exit /b 1\r\n",
+             >>\"{}\" echo %*\r\n\
+             if \"%1\"==\"nextest\" goto :do_nextest\r\n\
+             if \"%1\"==\"mutants\" goto :do_mutants\r\n\
+             exit /b 1\r\n\
+             :do_nextest\r\n\
+             if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
+             if \"%2\"==\"list\" (echo {{\"rust-suites\":{{\"demo\":{{\"testcases\":{{\"alpha::tests::t1\":{{\"ignored\":false,\"filter-match\":{{\"status\":\"matches\"}}}}}}}}}}}}& exit /b 0)\r\n\
+             exit /b 1\r\n\
+             :do_mutants\r\n\
+             if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+             if \"%2\"==\"--list\" (echo [{{\"file\":\"crates/demo/src/alpha.rs\"}}]& exit /b 0)\r\n\
+             :scan_e\r\n\
+             if \"%~1\"==\"\" goto :no_e\r\n\
+             if \"%~1\"==\"-E\" goto :has_e\r\n\
+             shift\r\n\
+             goto :scan_e\r\n\
+             :has_e\r\n\
+             >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
+             exit /b 0\r\n\
+             :no_e\r\n\
+             >\"%CD%\\.harness\\mutants_out\\outcomes.json\" echo {{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"0\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"1\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"2\"}}}},\"summary\":\"CaughtMutant\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/alpha.rs\",\"function\":{{\"function_name\":\"f\"}},\"span\":{{\"start\":{{\"line\":1}}}},\"replacement\":\"3\"}}}},\"summary\":\"MissedMutant\"}}]}}\r\n\
+             exit /b 0\r\n",
             log_file.display()
         );
         fs::write(&fake_cargo, script)?;
@@ -2482,7 +2796,7 @@ mod tests {
         let empty_log = dir.join("empty_calls.log");
         let empty_script = format!(
             "@echo off\r\n\
-             echo %*>>\"{}\"\r\n\
+             >>\"{}\" echo %*\r\n\
              if \"%1\"==\"nextest\" (\r\n\
                if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
                if \"%2\"==\"list\" (exit /b 0)\r\n\
@@ -2527,6 +2841,154 @@ mod tests {
             !empty_mutants[0].contains("-E"),
             "Empty stdout from `nextest list` (exit 0) must fall back to full --lib immediately"
         );
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt60b_fast_fail_closed_mutation_engine_invariants() -> Result<()> {
+        // 1. Bounded nextest thread budgeting (resolve_nextest_test_threads)
+        assert_eq!(resolve_nextest_test_threads(None, 8, 4)?, 2);
+        assert_eq!(resolve_nextest_test_threads(None, 8, 2)?, 4);
+        assert_eq!(resolve_nextest_test_threads(None, 32, 2)?, 4);
+        assert_eq!(resolve_nextest_test_threads(None, 2, 4)?, 1);
+        assert_eq!(resolve_nextest_test_threads(None, 0, 0)?, 1);
+        assert_eq!(resolve_nextest_test_threads(Some(""), 8, 4)?, 2);
+        assert_eq!(resolve_nextest_test_threads(Some("1"), 8, 4)?, 1);
+        assert_eq!(resolve_nextest_test_threads(Some("16"), 8, 4)?, 16);
+        for bad in ["0", "17", "-1", "abc"] {
+            let err = resolve_nextest_test_threads(Some(bad), 8, 2)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("MUTATION_INVALID_TEST_THREADS"),
+                "Expected MUTATION_INVALID_TEST_THREADS for `{bad}`, got `{err}`"
+            );
+        }
+
+        // 2. Mutant-file-driven discovery (`--list --json`) scopes to leaf module even when main.rs is in touched_rs
+        let list_json = r#"[
+            {"file": "./crates/nautilus-rust-harness/src/learning_loop_engine.rs"},
+            {"file": "crates\\nautilus-rust-harness\\src\\learning_loop_engine.rs"},
+            {"file": "crates/nautilus-rust-harness/src/error_sanitizer.rs"}
+        ]"#;
+        let mutant_files = parse_mutant_files_from_list_json(list_json)?;
+        assert_eq!(
+            mutant_files,
+            vec![
+                "crates/nautilus-rust-harness/src/error_sanitizer.rs".to_string(),
+                "crates/nautilus-rust-harness/src/learning_loop_engine.rs".to_string(),
+            ]
+        );
+        assert_eq!(
+            derive_scoped_nextest_filter(&mutant_files, false),
+            Some("test(error_sanitizer::) | test(learning_loop_engine::)".to_string())
+        );
+        assert!(parse_mutant_files_from_list_json("{not-array}").is_err());
+
+        // 3. Timeout saturation guard (L5_FAIL_CLOSED): allows isolated 1/10 & 2/10, blocks 3/10 (>20%) and 0 caught + 3 timeout
+        assert!(!is_timeout_saturated(9, 1, 10));
+        assert!(!is_timeout_saturated(8, 2, 10));
+        assert!(!is_timeout_saturated(12, 3, 15)); // exact 20.0% boundary -> allowed
+        assert!(is_timeout_saturated(7, 3, 10)); // 30% > 20% -> saturated
+        assert!(is_timeout_saturated(0, 3, 3)); // caught == 0 & timeout >= 3 -> saturated
+        assert!(is_timeout_saturated(0, 29, 29)); // WT-60A task-939 false-green scenario -> BLOCKED
+
+        // Parse outcomes.json with 0 caught, 3 timeout -> timeout_saturated = true & is_mutation_eval_passing = false
+        let dir = make_temp_dir("wt60b_timeout_sat");
+        let saturated_outcomes = r#"{
+            "outcomes": [
+                {"scenario": "Baseline", "summary": "Success"},
+                {"scenario": {"Mutant": {"package": "demo", "file": "crates/demo/src/a.rs", "function": {"function_name": "f"}, "span": {"start": {"line": 1}}, "replacement": "0"}}, "summary": "Timeout"},
+                {"scenario": {"Mutant": {"package": "demo", "file": "crates/demo/src/a.rs", "function": {"function_name": "f"}, "span": {"start": {"line": 2}}, "replacement": "1"}}, "summary": "Timeout"},
+                {"scenario": {"Mutant": {"package": "demo", "file": "crates/demo/src/a.rs", "function": {"function_name": "f"}, "span": {"start": {"line": 3}}, "replacement": "2"}}, "summary": "Timeout"}
+            ]
+        }"#;
+        let eval_sat = parse_and_evaluate_mutants_outcomes(
+            saturated_outcomes,
+            &dir,
+            &["crates/demo/src/a.rs".to_string()],
+        )?;
+        assert!(eval_sat.timeout_saturated);
+        assert!(!is_mutation_eval_passing(&eval_sat));
+
+        // 4. Schema bump 1.1.0 rejects legacy 1.0.0 cache receipts and saturated receipts
+        assert_eq!(MUTATION_CACHE_SCHEMA_VERSION, "1.1.0");
+        let touched = vec!["crates/demo/src/a.rs".to_string()];
+        let legacy_receipt = MutationGateCacheReceipt {
+            schema_version: "1.0.0".to_string(),
+            wt_id: "WT-60B".to_string(),
+            cache_key_sha256: "abc123".to_string(),
+            touched_rs: touched.clone(),
+            baseline_ok: true,
+            passed: true,
+            total_viable: 10,
+            caught: 10,
+            timeout: 0,
+            missed: 0,
+            unviable: 0,
+            kill_rate: 1.0,
+            required_threshold: 0.85,
+            safety_branch_missed: Vec::new(),
+            recorded_at: "epoch-1Z".to_string(),
+        };
+        assert!(!validate_mutation_cache_receipt(
+            &legacy_receipt,
+            "WT-60B",
+            &touched,
+            "abc123",
+            0.85
+        ));
+        let mut sat_receipt = legacy_receipt.clone();
+        sat_receipt.schema_version = MUTATION_CACHE_SCHEMA_VERSION.to_string();
+        sat_receipt.caught = 0;
+        sat_receipt.timeout = 10;
+        assert!(!validate_mutation_cache_receipt(
+            &sat_receipt,
+            "WT-60B",
+            &touched,
+            "abc123",
+            0.85
+        ));
+
+        // 5. Anchored leading-line semver parser immune to preamble warnings
+        let noisy_out = "warning: deprecated config 9.9.9 in env\ncargo-nextest 0.9.150 (abc123)\n";
+        assert_eq!(
+            parse_anchored_tool_semver(noisy_out, "cargo-nextest"),
+            Some((0, 9, 150))
+        );
+        assert_eq!(
+            parse_anchored_tool_semver("warning: cargo-nextest 9.9.9\n", "cargo-nextest"),
+            None
+        );
+        assert_eq!(
+            parse_anchored_tool_semver("cargo-mutants 27.1.0\n", "cargo-mutants"),
+            Some((27, 1, 0))
+        );
+
+        #[cfg(windows)]
+        {
+            // Verify downgraded cargo-nextest triggers MUTATION_TOOL_VERSION_DRIFT
+            let old_cargo = dir.join("old_nextest.cmd");
+            fs::write(
+                &old_cargo,
+                "@echo off\r\n\
+                 if \"%1\"==\"nextest\" (echo warning: fake 9.9.9& echo cargo-nextest 0.9.140& exit /b 0)\r\n\
+                 if \"%1\"==\"mutants\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+                 exit /b 1\r\n",
+            )?;
+            let old_str = old_cargo.to_string_lossy().to_string();
+            let err_list = check_mutation_tools_available(&old_str, &old_str).unwrap_err();
+            assert!(
+                err_list
+                    .iter()
+                    .any(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT")),
+                "Expected MUTATION_TOOL_VERSION_DRIFT for downgraded nextest, got: {err_list:?}"
+            );
+        }
 
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");

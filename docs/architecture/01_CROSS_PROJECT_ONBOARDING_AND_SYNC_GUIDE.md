@@ -11,7 +11,7 @@
 
 Hệ thống Harness OS được thiết kế theo mô hình **Hub-and-Spoke**, trong đó:
 - **Central Hub (`D:\harness-flow`)**: Là nơi lưu trữ quy chuẩn quản trị gốc (SSOT), các bản mẫu Task Contract, hiến pháp Agent, và Kho Binary Release trung tâm (`Central Binary Vault`).
-- **Satellite Projects (Dự án vệ tinh)**: Bao gồm `D:\nautilus-rust-v2`, `D:\nautilus-v2` và **bất kỳ dự án mới nào được khởi tạo trong tương lai** (ví dụ: `D:\quant-service`, `D:\market-feed-rust`,...).
+- **Satellite Projects (Dự án vệ tinh)**: Bao gồm `D:\nautilus-rust-v2` (100% Pure-Rust trading) và **bất kỳ dự án mới nào được khởi tạo trong tương lai** (ví dụ: `D:\quant-service`, `D:\market-feed-rust`,...). *(Kho cũ `D:\nautilus-v2` được đóng băng ở chế độ chỉ đọc `@python_origin`, không bao giờ là đích ghi đồng bộ.)*
 
 ```mermaid
 flowchart TD
@@ -43,14 +43,11 @@ Mở file [`harness/config/rust_runtime_registry.json`](file:///D:/harness-flow/
 ```json
 {
   "schema_version": "1.0.0",
-  "latest_active_runtime": "NRH-1.1.0",
-  "active_version": "NRH-1.1.0",
-  "binary_fnv1a64": "a6a0614a8bd12194",
-  "source_code_fnv1a64": "8db03a419b9ecbcd",
-  "vault_path": "D:/harness-flow/bin/releases/NRH-1.1.0/nautilus-rust-harness.exe",
+  "latest_active_runtime": "NRH-1.5.13",
+  "active_version": "NRH-1.5.13",
+  "vault_path": "D:/harness-flow/bin/releases/NRH-1.5.13/nautilus-rust-harness.exe",
   "registered_projects": [
     "D:/nautilus-rust-v2",
-    "D:/nautilus-v2",
     "D:/new-quant-project"
   ]
 }
@@ -82,7 +79,7 @@ Từ thời điểm này, mọi Agent làm việc trên dự án mới đều b�
 ## 3. Quy Tắc Quản Lý Phiên Bản Nhị Phân SemVer (`NRH-MAJOR.MINOR.PATCH`)
 
 ### 3.1. Giải Thích Hiện Tượng "Version Cũ" Trước Đây
-Trong các phiên bản đầu, mã nguồn `arch_doc_sync.rs` đã gán cứng chuỗi `"NRH-1.0.0"` làm định danh phát hành (`release_id`). Do đó, dù mã băm vật lý SLSA L3 (`FNV1a-64`) thay đổi sau mỗi lần build, nhãn phiên bản con người đọc được vẫn bị giữ nguyên ở `NRH-1.0.0`.
+Trong các phiên bản sơ khai trước khi hợp nhất thành Pure-Rust `nautilus-rust-harness`, chuỗi `"NRH-1.0.0"` từng bị gán cứng làm định danh phát hành (`release_id`). Từ kiến trúc Pure-Rust hiện hành (`D:\harness-flow\harness-rust.cmd`), phiên bản được quản lý động theo SemVer qua `harness/config/rust_runtime_registry.json` và `.agents/harness_runtime_lock.json`.
 
 ### 3.2. Quy Chuẩn Đánh Phiên Bản Mới
 Áp dụng chuẩn **Semantic Versioning 2.0 (SemVer)** cho Harness Runtime với tiền tố `NRH-`:
@@ -108,7 +105,7 @@ Mỗi phiên bản khi được build release bắt buộc phải sinh ra một 
 
 ```mermaid
 flowchart TD
-    START["Yêu cầu Build Release (Owner Approved)"] --> G1["CỔNG 1: Living Architecture Doct Audit<br/>(arch_doc_sync --verify -> 0 broken links)"]
+    START["Yêu cầu Build Release (Owner Approved)"] --> G1["CỔNG 1: Living Architecture Doct Audit<br/>(harness-rust.cmd --sync --verify -> 0 broken links)"]
     G1 -->|PASS| G2["CỔNG 2: Anti-Cheat & Anti-Slop Audit<br/>(0 assert!(true), 0 todo!(), 0 unwrap() trần)"]
     G2 -->|PASS| G3["CỔNG 3: 4-Layer Capability & Zero-Secrets<br/>(0 Private Key, 0 API Token, 0 DROP TABLE)"]
     G3 -->|PASS| G4["CỔNG 4: Strict Linter Zero-Tolerance<br/>(cargo clippy --all-targets -- -D warnings -> 0 warning)"]
@@ -125,7 +122,7 @@ flowchart TD
 
 | Cổng Kiểm Định | Công Cụ Kiểm Tra | Tiêu Chí Bắt Buộc (Zero Tolerance) |
 | :--- | :--- | :--- |
-| **Cổng 1: Kiến Trúc Sống (Living Doct)** | `arch_doc_sync --sync --verify` | • 100% file `.rs` có đủ 8 thẻ metadata DO-178C.<br/>• 0 liên kết Markdown bị hỏng.<br/>• 0 file/thư mục rác nằm ngoài phân tầng kiến trúc. |
+| **Cổng 1: Kiến Trúc Sống (Living Doct)** | `harness-rust.cmd --sync --verify` | • 100% file `.rs` có đủ 8 thẻ metadata DO-178C.<br/>• 0 liên kết Markdown bị hỏng.<br/>• 0 file/thư mục rác nằm ngoài phân tầng kiến trúc. |
 | **Cổng 2: Chống Gian Lận (Anti-Cheat & Slop)** | Quét AST toàn bộ workspace | • 0 test giả tạo (`assert!(true)`, `assert_eq!(1, 1)`).<br/>• 0 nợ kỹ thuật (`todo!()`, `unimplemented!()`, `// TODO`).<br/>• 0 `.unwrap()` trần trong code chạy thật. |
 | **Cổng 3: Bảo Mật Tuyệt Đối (Zero-Secrets)** | Quét biểu thức chính quy bảo mật | • 0 Private Key, API Token, Password chưa che.<br/>• 0 câu lệnh SQL phá hủy nguy hiểm (`DROP TABLE`, `FLUSHALL`). |
 | **Cổng 4: Tiêu Chuẩn Mã Nguồn (Clippy)** | `cargo clippy --workspace --all-targets -- -D warnings` | **Đạt đúng 0 cảnh báo (0 warnings)**. Bất kỳ cảnh báo nào cũng được coi là lỗi nghiêm trọng làm hỏng build. |
@@ -141,4 +138,14 @@ flowchart TD
 | **Kiểm tra ranh giới đỏ & diff** | `.\harness-rust.cmd --verify-halt-gates` |
 | **Kiểm tra liên kết kiến trúc sống** | `.\harness-rust.cmd --sync --verify` |
 | **Kiểm thử linting nghiêm ngặt** | `cargo clippy --manifest-path D:\nautilus-rust-v2\Cargo.toml --all-targets -- -D warnings` |
-| **Build release binary chuẩn có cổng bảo vệ** | `cargo run --manifest-path D:\nautilus-rust-v2\Cargo.toml --bin arch_doc_sync -- --build-release-binary` |
+| **Build release binary chuẩn có cổng bảo vệ (Owner Approved)** | `D:\harness-flow\harness-rust.cmd --build-release-binary --release-id NRH-X.Y.Z` |
+
+---
+
+## 6. Ranh Giới Áp Dụng `nautechsystems/nautilus_engineering` (`WT-60B` R6)
+
+| Hạng mục | Quyết định | Lý do kỹ thuật (Pure-Rust Windows-First SSOT) |
+| :--- | :---: | :--- |
+| `.config/nextest.toml` (`fail-fast`, `[profile.mutants]`, `[test-groups]`), anchored tool-version preflight, CI/Rust pin SSOT check, *Projection Rule* | **Adopted (`WT-60B`)** | Tăng tốc mutation gate, loại bỏ false-green timeout saturation và khóa đồng bộ phiên bản `cargo-nextest@0.9.150`. |
+| `harness/tools.toml`, Pure-Rust `Cargo.lock` release-age cooldown, GitHub Actions full-SHA + 14-day cooldown, 2PC staging `--sync-governance` | **Deferred (`WT-61`)** | Cần thiết kế Pure-Rust riêng để khắc phục 4 bẫy bash/Python của upstream (shallow-clone bypass, seed-DB bypass, 3-line diff hunk reset, stale `mkdir` lock không kiểm tra PID). |
+| Bash/Python/Makefile scripts (`sync.py`, `check-cargo-cooldown.sh`, `security-audit.py`), `cargo-hawk` (nightly `rustc_private`), nightly `rustfmt.toml` (`group_imports`, `newline_style = "Unix"`), `prek`/Node/Docker Python | **Rejected** | Xung đột trực tiếp với hiến pháp 100% Pure-Rust ổn định (`rust-toolchain.toml = 1.88.0`) trên Windows. |

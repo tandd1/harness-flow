@@ -315,14 +315,14 @@ Tell the user: `Feature complete. Epic <id> closed. Invoke khuym:khuym-compoundi
 
 ## Section: Anti-Patchwork Diff Scanner & Cognitive Lesson Feedback
 
-Trước khi niêm phong và đóng phase (`prepare` -> `close`), vòng lặp học máy HSM8 thực thi kiểm toán tự động phát hiện mã tạm bợ, chắp vá, hoặc sao chép phân mảnh:
+Trước khi niêm phong và đóng phase (`--close-prepare` -> `--complete-seal`), Harness OS thực thi kiểm toán tự động phát hiện mã tạm bợ, chắp vá, hoặc sao chép phân mảnh (`semantic_gates.rs` + `quality_audit.rs`):
 
 ```powershell
-python scripts/guards/anti_patchwork_diff_scanner.py --audit-diff
+D:\harness-flow\harness-rust.cmd --audit-quality <WT-ID>
 ```
 
-**Mục tiêu bảo vệ nhận thức:**
-1. Ngăn chặn triệt để các khối `except ...: pass` nuốt lỗi.
-2. Ngăn chặn việc hardcode Task ID / Release ID vào mã nguồn nghiệp vụ `src/` (GAP-08).
+**Mục tiêu bảo vệ nhận thức (`L5_FAIL_CLOSED`):**
+1. Ngăn chặn triệt để các khối nuốt lỗi (`let _ =`, fail-open `.unwrap_or(...)`).
+2. Ngăn chặn việc hardcode WT/Task/Release ID vào mã nguồn nghiệp vụ `crates/` (`GAP-08`).
 3. Đảm bảo tính đối xứng 2 chiều giữa LONG/BUY và SHORT/SELL.
-4. Tự động chuyển đổi các phát hiện vi phạm thành bài học nhận thức và lưu trữ vào sổ cái `hsm8_lessons`.
+4. Tự động chuyển đổi các phát hiện vi phạm thành bài học nhận thức và lưu trữ vào PostgreSQL `:5442` (`harness.lessons_learned`).
