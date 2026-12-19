@@ -941,10 +941,20 @@ fn rollback_staged_files(applied: &[&StagedWrite]) {
     for item in applied.iter().rev() {
         match &item.2 {
             Some(orig) => {
-                let _restored = write_file_atomic(&item.0, orig);
+                if let Err(err) = write_file_atomic(&item.0, orig) {
+                    eprintln!(
+                        "⚠️ [ROLLBACK_RESTORE_ERR] Failed restoring `{}`: {err}",
+                        item.0.display()
+                    );
+                }
             }
             None => {
-                let _removed = fs::remove_file(&item.0);
+                if let Err(err) = fs::remove_file(&item.0) {
+                    eprintln!(
+                        "⚠️ [ROLLBACK_REMOVE_ERR] Failed removing `{}`: {err}",
+                        item.0.display()
+                    );
+                }
             }
         }
     }
@@ -1052,10 +1062,7 @@ pub fn sync_lessons_and_handover_from_trace(
     }
     commit_staged_files(&staged)?;
     if !escs.is_empty() {
-        let esc_path = cfg
-            .repo
-            .harness_flow_root
-            .join("docs/traces/HARNESS_ESCALATION_INBOX.md");
+        let esc_path = cfg.repo.escalations_inbox_path();
         let esc_orig = esc_path
             .is_file()
             .then(|| fs::read(&esc_path))
@@ -1066,10 +1073,22 @@ pub fn sync_lessons_and_handover_from_trace(
             {
                 match &esc_orig {
                     Some(b) => {
-                        let _restored = write_file_atomic(&esc_path, b);
+                        if let Err(rb_err) = write_file_atomic(&esc_path, b) {
+                            eprintln!(
+                                "⚠️ [ESCALATION_ROLLBACK_ERR] Failed restoring `{}`: {rb_err}",
+                                esc_path.display()
+                            );
+                        }
                     }
                     None => {
-                        let _removed = fs::remove_file(&esc_path);
+                        if esc_path.is_file()
+                            && let Err(rb_err) = fs::remove_file(&esc_path)
+                        {
+                            eprintln!(
+                                "⚠️ [ESCALATION_ROLLBACK_ERR] Failed removing `{}`: {rb_err}",
+                                esc_path.display()
+                            );
+                        }
                     }
                 }
                 let refs: Vec<&StagedWrite> = staged.iter().collect();
@@ -1894,6 +1913,45 @@ mod tests {
         ];
         assert!(commit_staged_files(&staged_fail).is_err());
         assert_eq!(fs::read_to_string(&f1)?, "orig_a");
+
+        // Escalation append failure rolls back staged ledger/handover and leaves canonical inbox intact
+        let esc_rb_repo = mk_repo(&tmp.join("esc_rb"), false);
+        fs::create_dir_all(esc_rb_repo.repo_root.join("docs/traces"))?;
+        wr(
+            &esc_rb_repo,
+            "docs/traces/ENGINEERING_LESSONS_LEDGER.md",
+            "# E\n",
+        )?;
+        wr(
+            &esc_rb_repo,
+            "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md",
+            "# B\n",
+        )?;
+        wr(
+            &esc_rb_repo,
+            "docs/traces/TRACE_WTRB.md",
+            "# T\n## [LESSON_CANDIDATES]\n- **`L-555`** [ALL]: Rollback test `a.rs`.\n## [HARNESS_ESCALATION]\n- Force escalation write error\n",
+        )?;
+        // Block canonical escalations_inbox_path() with a directory so append_harness_escalation_ticket fails
+        fs::create_dir_all(esc_rb_repo.escalations_inbox_path())?;
+        let esc_rb_cfg = mk_cfg(esc_rb_repo.clone());
+        assert!(sync_lessons_and_handover_from_trace(&esc_rb_cfg, "WT-RB", 1, 0, 0.0).is_err());
+        assert_eq!(
+            fs::read_to_string(
+                esc_rb_repo
+                    .repo_root
+                    .join("docs/traces/ENGINEERING_LESSONS_LEDGER.md")
+            )?,
+            "# E\n"
+        );
+        assert_eq!(
+            fs::read_to_string(
+                esc_rb_repo
+                    .repo_root
+                    .join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md")
+            )?,
+            "# B\n"
+        );
 
         fs::remove_dir_all(&tmp)?;
         Ok(())

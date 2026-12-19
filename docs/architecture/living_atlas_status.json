@@ -1,6 +1,6 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 489,
+  "elapsed_ms": 447,
   "rust_files_scanned": 20,
   "public_symbols_indexed": 447,
   "config_files_count": 1,
@@ -1177,12 +1177,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1901,
-      "executable_code_lines": 1737,
-      "safety_guard_count": 42,
+      "total_lines": 1959,
+      "executable_code_lines": 1792,
+      "safety_guard_count": 46,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_learning_consolidation",
-      "test_assertion_count": 146,
+      "test_assertion_count": 149,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -1346,21 +1346,21 @@
         {
           "kind": "fn",
           "name": "sync_lessons_and_handover_from_trace",
-          "line": 954,
+          "line": 964,
           "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, syncs ledger/handover/PG fail-closed (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "analyze_rule_graduation_candidates",
-          "line": 1093,
+          "line": 1112,
           "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_defect_class_key",
-          "line": 1183,
+          "line": 1202,
           "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
           "is_associated_item": false
         }
