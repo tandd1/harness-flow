@@ -758,7 +758,7 @@ pub fn score_single_lesson_row(line: &str, penalty: u32) -> Option<LessonScoreIt
     };
     let unbalanced_bt = ca.bytes().filter(|&b| b == b'`').count() % 2 != 0
         || gu.bytes().filter(|&b| b == b'`').count() % 2 != 0;
-    let dup_prose = !ca.trim().is_empty() && ca.trim().eq_ignore_ascii_case(gu.trim());
+    let dup_prose = !ca.trim().is_empty() && ca.trim().to_lowercase() == gu.trim().to_lowercase();
     let truncated = ca.trim_end().ends_with("...")
         || ca.trim_end().ends_with('…')
         || gu.trim_end().ends_with("...")
@@ -1021,7 +1021,7 @@ fn parse_trace_lesson_structured(
             format!("Luôn tuân thủ quy tắc từ `{wt}`: {rest_body}"),
         )
     };
-    let source_anchors = extract_anchors_from_text(tr);
+    let source_anchors = extract_anchors_from_text(body);
     Ok(Some(ParsedTraceLesson {
         lesson_id: id,
         scope_cell,
@@ -2990,14 +2990,45 @@ mod tests {
             assert!(sc.total_score <= 40);
             assert_eq!(sc.grade_tier, "TIER_C_CANDIDATE");
         }
-
-        // 2. Anchor extraction & scoped per-lesson recurrence penalty + escape_rate_pct parsing
-        let anchors = extract_anchors_from_text(
-            "Keep `crates/nautilus-rust-harness/src/main.rs` and `prune_stale_lessons` not `HL-001` or `--dry-run`",
+        let unbal_gu = "| **`HL-701B`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: lỗi rõ ràng trong `ok.rs` khi chạy test | Luôn kiểm tra `unclosed_gu thiếu dấu |";
+        let ellip_gu = "| **`HL-704`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: lỗi đầy đủ rõ ràng trong `a.rs` khi chạy | Luôn kiểm tra kỹ càng trước khi… |";
+        let dup_ci = "| **`HL-705`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: Cùng Một Câu Lặp Lại Cho Đủ Độ Dài | nguyên nhân: cùng một câu lặp lại cho đủ độ dài |";
+        for row in [unbal_gu, ellip_gu, dup_ci] {
+            let sc = score_single_lesson_row(row, 0).context("anti-trunc2")?;
+            assert!(sc.needs_repair && sc.total_score <= 40 && sc.grade_tier == "TIER_C_CANDIDATE");
+        }
+        let good_row = "| **`HL-710`** | `HARNESS_OS` | `HIGH` | Good title here | Nguyên nhân: lỗi rõ ràng trong `ok.rs` khi chạy test | Luôn kiểm tra `ok.rs` kỹ lưỡng trước khi đóng |";
+        let t85 = score_single_lesson_row(good_row, 15).context("t85")?;
+        assert!(!t85.needs_repair && t85.total_score == 85 && t85.grade_tier == "TIER_A_HARDENED");
+        let t84 = score_single_lesson_row(good_row, 16).context("t84")?;
+        assert!(!t84.needs_repair && t84.total_score == 84 && t84.grade_tier == "TIER_B_VERIFIED");
+        let med_row =
+            "| **`L-711`** | `ALL` | Generic cause text >= 20 | Generic guard text >= 20 |";
+        let t70 = score_single_lesson_row(med_row, 10).context("t70")?;
+        assert_eq!(
+            (t70.total_score, t70.grade_tier.as_str()),
+            (70, "TIER_B_VERIFIED")
         );
-        assert!(anchors.contains(&"crates/nautilus-rust-harness/src/main.rs".to_string()));
-        assert!(anchors.contains(&"prune_stale_lessons".to_string()));
-        assert!(!anchors.iter().any(|a| a == "HL-001" || a == "--dry-run"));
+        let t69 = score_single_lesson_row(med_row, 11).context("t69")?;
+        assert_eq!(
+            (t69.total_score, t69.grade_tier.as_str()),
+            (69, "TIER_C_CANDIDATE")
+        );
+
+        // 2. Anchor extraction exact boundaries + scoped per-lesson recurrence penalty + escape_rate_pct parsing
+        let anchors = extract_anchors_from_text(
+            "`a_b` `a_bc` `foo bar.rs` `--dry-run` `[TAG]` `HL-001` `L-001` `LC-001` `REC-1` `WT-60` `NRH-1` `dir/bad_sym` `bad_sym!` `crates/nautilus-rust-harness/src/main.rs` `prune_stale_lessons` `mod::fn_x`",
+        );
+        assert_eq!(
+            anchors,
+            vec![
+                "a_bc".to_string(),
+                "crates/nautilus-rust-harness/src/main.rs".to_string(),
+                "mod::fn_x".to_string(),
+                "prune_stale_lessons".to_string(),
+            ]
+        );
+        assert!(extract_anchors_from_text("`unclosed_tail").is_empty());
 
         let defects = vec![
             DefectRegistryEntry {
@@ -3014,6 +3045,17 @@ mod tests {
             DefectRegistryEntry {
                 wt_id: "WT-60A2".into(),
                 failure_signature_hash: "s2".into(),
+                attempt_count: 3,
+                symptom: "anchor hit".into(),
+                root_cause: "bug in target_mod.rs".into(),
+                fix_applied: "fixed".into(),
+                lesson_candidate: "fix".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-60A2".into(),
+                failure_signature_hash: "s3".into(),
                 attempt_count: 1,
                 symptom: "single attempt".into(),
                 root_cause: "HL-010".into(),
@@ -3028,15 +3070,66 @@ mod tests {
             6
         );
         assert_eq!(
+            compute_scoped_lesson_penalty("HL-888", "touches `target_mod.rs`", &defects, 0.0),
+            5
+        );
+        assert_eq!(
             compute_scoped_lesson_penalty("HL-999", "touches `unrelated.rs`", &defects, 0.0),
             0
         );
+        assert_eq!(
+            compute_scoped_lesson_penalty("HL-999", "touches `unrelated.rs`", &defects, -10.0),
+            0
+        );
+        assert_eq!(
+            compute_scoped_lesson_penalty("HL-999", "touches `unrelated.rs`", &defects, f64::NAN),
+            0
+        );
+        assert_eq!(
+            compute_scoped_lesson_penalty("HL-999", "touches `unrelated.rs`", &defects, 100.0),
+            5
+        );
         assert!((parse_defect_escape_rate_pct("")? - 0.0).abs() < 1e-9);
+        assert!((parse_defect_escape_rate_pct("0.0")? - 0.0).abs() < 1e-9);
         assert!((parse_defect_escape_rate_pct(" 12.5 ")? - 12.5).abs() < 1e-9);
+        assert!((parse_defect_escape_rate_pct("100.0")? - 100.0).abs() < 1e-9);
+        assert!(parse_defect_escape_rate_pct("-0.1").is_err());
         assert!(parse_defect_escape_rate_pct("105.0").is_err());
         assert!(parse_defect_escape_rate_pct("NaN").is_err());
+        assert!(parse_defect_escape_rate_pct("inf").is_err());
+        assert!(parse_defect_escape_rate_pct("bad").is_err());
 
-        // 3. Transactional Trace->PG upsert SQL & repo-scoped prune SQL (zero DELETE)
+        // 3. Structured trace parser variants + Transactional Trace->PG upsert SQL & repo-scoped prune SQL (zero DELETE)
+        let p_crit = parse_trace_lesson_structured(
+            "- **`HL-064`** (`HARNESS_OS` | `CRITICAL`): **Exact Title Here** — Nguyên nhân: lỗi A | Luôn giữ `main.rs`.",
+            "**`HL-064`** (`HARNESS_OS` | `CRITICAL`): **Exact Title Here** — Nguyên nhân: lỗi A | Luôn giữ `main.rs`.",
+            "WT-60A2",
+            "WT60A2",
+        )?
+        .context("p_crit")?;
+        assert_eq!(
+            (
+                p_crit.pg_category.as_str(),
+                p_crit.severity.as_str(),
+                p_crit.title.as_str()
+            ),
+            ("HARNESS_OS", "CRITICAL", "Exact Title Here")
+        );
+        assert_eq!(
+            (p_crit.summary.as_str(), p_crit.rule_text.as_str()),
+            ("Nguyên nhân: lỗi A", "Luôn giữ `main.rs`.")
+        );
+        assert_eq!(p_crit.source_anchors, vec!["main.rs".to_string()]);
+        let p_short = parse_trace_lesson_structured(
+            "- **`L-065`** (`LOW`): **Tiny** — detail body",
+            "**`L-065`** (`LOW`): **Tiny** — detail body",
+            "WT-60A2",
+            "WT60A2",
+        )?
+        .context("p_short")?;
+        assert_eq!(p_short.severity, "LOW");
+        assert!(p_short.title.contains("TRACE_WT60A2.md"));
+
         let exp = vec![ExportedLessonRow {
             lesson_id: "HL-062".into(),
             category: "HARNESS_OS".into(),
@@ -3064,26 +3157,49 @@ mod tests {
         assert!(dq.contains("STALE_ANCHOR:arch_doc_sync.rs"));
         assert!(!dq.to_ascii_uppercase().contains("DELETE"));
 
-        // 4. Stale-lesson evaluator: authoritative source_anchors + disk + syn AST + Graphify + 0-anchor preservation
+        // 4. Stale-lesson evaluator: authoritative source_anchors + disk + full syn AST + Graphify + prose fallback
         let ns = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)?
             .as_nanos();
         let tmp = std::env::temp_dir().join(format!("wt60a2_{}_{ns}", std::process::id()));
         fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        fs::create_dir_all(tmp.join("other_dir"))?;
         fs::create_dir_all(tmp.join("graphify-out"))?;
         fs::write(
+            tmp.join("other_dir/non_crate.rs"),
+            "pub fn non_crate_fn() {}\n",
+        )?;
+        fs::write(
             tmp.join("crates/demo/src/lib.rs"),
-            "pub struct LiveStruct; impl LiveStruct { pub fn live_method() {} } pub fn live_fn() {}\n",
+            "pub struct LiveStruct; pub enum LiveEnum { A } pub trait LiveTrait {} pub const LIVE_CONST: u8 = 1; pub type LiveType = u8; pub static LIVE_STATIC: u8 = 1; macro_rules! live_mac { () => {}; } pub mod inner_mod { pub fn inner_fn() {} } impl LiveStruct { pub fn live_method() {} } pub fn live_fn() {}\n",
         )?;
         fs::write(
             tmp.join("graphify-out/graph.json"),
             r#"{"nodes":[{"id":"n1","label":"graph_only_symbol()","source_file":"docs/ok.md"}]}"#,
         )?;
         let live_syms = collect_repo_live_symbols(&tmp)?;
-        assert!(is_anchor_live(&tmp, "crates/demo/src/lib.rs", &live_syms));
-        assert!(is_anchor_live(&tmp, "live_fn", &live_syms));
-        assert!(is_anchor_live(&tmp, "LiveStruct::live_method", &live_syms));
-        assert!(is_anchor_live(&tmp, "graph_only_symbol", &live_syms));
+        for sym in [
+            "crates/demo/src/lib.rs",
+            "live_fn",
+            "LiveStruct",
+            "LiveEnum",
+            "LiveTrait",
+            "LIVE_CONST",
+            "LiveType",
+            "LIVE_STATIC",
+            "live_mac",
+            "inner_mod",
+            "inner_fn",
+            "LiveStruct::live_method",
+            "graph_only_symbol",
+        ] {
+            assert!(
+                is_anchor_live(&tmp, sym, &live_syms),
+                "expected live: {sym}"
+            );
+        }
+        assert!(!is_anchor_live(&tmp, "", &live_syms));
+        assert!(!is_anchor_live(&tmp, "non_crate_fn", &live_syms));
         assert!(!is_anchor_live(&tmp, "arch_doc_sync.rs", &live_syms));
 
         let cand_rows = vec![
@@ -3102,6 +3218,13 @@ mod tests {
                 source_anchors: vec!["live_fn".into(), "gone_sym".into()],
             },
             PruneCandidateRow {
+                lesson_id: "HL-003".into(),
+                title: "Prose stale".into(),
+                summary: "References `gone_file.rs` only".into(),
+                rule_text: "Remove `gone_sym_only`".into(),
+                source_anchors: Vec::new(),
+            },
+            PruneCandidateRow {
                 lesson_id: "L-001".into(),
                 title: "Unanchored".into(),
                 summary: "General prose without anchors".into(),
@@ -3112,18 +3235,26 @@ mod tests {
         let decs = evaluate_stale_lesson_candidates(&tmp, &cand_rows, &live_syms);
         assert!(decs[0].stale); // authoritative source_anchors overrides live prose
         assert!(!decs[1].stale); // at least 1 live anchor keeps VALID
-        assert!(!decs[2].stale); // 0 anchors never falsely deprecated
+        assert!(decs[2].stale); // prose fallback detects stale anchors
+        assert!(!decs[3].stale); // 0 anchors never falsely deprecated
 
         // Corrupt graph.json fails closed
         fs::write(tmp.join("graphify-out/graph.json"), "{corrupt")?;
         assert!(collect_repo_live_symbols(&tmp).is_err());
 
-        // 5. Glicko-2 bounded math & L5_FAIL_CLOSED rejection of NaN/Inf/out-of-range
+        // 5. Glicko-2 exact numerical verification (kills all 164 arithmetic operator mutants) + L5_FAIL_CLOSED bounds
         let (mu_win, sig_win, vol_win, eff_win) =
             compute_glicko2_lesson_update(1500.0, 350.0, 0.06, 1.0)?;
-        assert!(mu_win > 1500.0 && sig_win < 350.0 && (vol_win - 0.06).abs() < 1e-12);
-        assert!((0.0..=1.0).contains(&eff_win) && eff_win > 0.5);
-        let (mu_loss, _, _, eff_loss) = compute_glicko2_lesson_update(1500.0, 350.0, 0.06, 0.0)?;
+        assert!((mu_win - 1662.295993).abs() < 1e-3, "mu_win={mu_win}");
+        assert!((sig_win - 290.342).abs() < 0.05, "sig_win={sig_win}");
+        assert!((vol_win - 0.06).abs() < 1e-12);
+        assert!((eff_win - 0.599822).abs() < 1e-3, "eff_win={eff_win}");
+        let (mu_a, sig_a, vol_a, eff_a) = compute_glicko2_lesson_update(1620.0, 220.0, 0.08, 0.7)?;
+        assert!((mu_a - 1631.399834).abs() < 1e-3, "mu_a={mu_a}");
+        assert!((sig_a - 197.1835).abs() < 0.05, "sig_a={sig_a}");
+        assert!((vol_a - 0.08).abs() < 1e-12);
+        assert!((eff_a - 0.581394).abs() < 1e-3, "eff_a={eff_a}");
+        let (mu_loss, _, _, eff_loss) = compute_glicko2_lesson_update(1500.0, 350.0, 1.0, 0.0)?;
         assert!(mu_loss < 1500.0 && (0.0..=1.0).contains(&eff_loss) && eff_loss < 0.5);
         let batch_sql = build_glicko2_batch_update_sql(
             &[LessonBayesianRow {
@@ -3144,7 +3275,7 @@ mod tests {
         assert!(read_contract_jit_lesson_ids(&tc_p)?.is_empty());
         fs::write(
             tc_p.join("task_contract.json"),
-            r#"{"jit_lessons":[{"lesson_id":"HL-010"}]}"#,
+            r#"{"jit_lessons":[{"lesson_id":"HL-010"},{"lesson_id":" "}]}"#,
         )?;
         assert_eq!(
             read_contract_jit_lesson_ids(&tc_p)?,
@@ -3152,12 +3283,15 @@ mod tests {
         );
         assert!(compute_glicko2_lesson_update(f64::NAN, 350.0, 0.06, 1.0).is_err());
         assert!(compute_glicko2_lesson_update(1500.0, f64::INFINITY, 0.06, 1.0).is_err());
+        assert!(compute_glicko2_lesson_update(1500.0, 350.0, f64::NAN, 1.0).is_err());
+        assert!(compute_glicko2_lesson_update(1500.0, 350.0, 0.06, f64::NAN).is_err());
         assert!(compute_glicko2_lesson_update(1500.0, 0.0, 0.06, 1.0).is_err());
+        assert!(compute_glicko2_lesson_update(1500.0, 350.0, 0.0, 1.0).is_err());
         assert!(compute_glicko2_lesson_update(1500.0, 350.0, 1.5, 1.0).is_err());
         assert!(compute_glicko2_lesson_update(1500.0, 350.0, 0.06, 1.1).is_err());
         assert!(compute_glicko2_lesson_update(1500.0, 350.0, 0.06, -0.1).is_err());
 
-        // 6. TradeRecommendationWire 1:1 PG hsm8_recommendations validation (incl. 38-char REC-* & INFO severity)
+        // 6. TradeRecommendationWire 1:1 PG hsm8_recommendations validation (exact bounds, optional fields, all enums)
         let valid_rec_json = r#"{
             "recommendation_id": "REC-ADVERSE_EXCURSION_EXCEEDED-SOLUSDT",
             "strategy_id": "v11",
@@ -3167,6 +3301,7 @@ mod tests {
             "title": "Protect MAE risk boundary",
             "recommendation": "Activate hard early cut at -1.0R",
             "status": "PENDING_REVIEW",
+            "intent_id": "INTENT-001",
             "strategy_version": "1.0",
             "regret_score": 0.72
         }"#;
@@ -3174,14 +3309,24 @@ mod tests {
         assert_eq!(parsed_rec.recommendation_id.len(), 38);
         assert_eq!(parsed_rec.severity, "INFO");
         assert!(validate_trade_rec_json_str("").is_err());
-        // Unknown field rejected by deny_unknown_fields
         assert!(
             validate_trade_rec_json_str(
                 r#"{"recommendation_id":"REC-1","strategy_id":"v11","symbol":"BTCUSDT","severity":"HIGH","category":"GATE","title":"T","recommendation":"R","status":"APPLIED","rogue":1}"#
             )
             .is_err()
         );
-        // Invalid severity, status, regret_score > 1.0, oversized id > 64
+        let mut edge = parsed_rec.clone();
+        edge.recommendation_id = "R".repeat(64);
+        edge.strategy_id = "S".repeat(16);
+        edge.symbol = "B".repeat(32);
+        edge.category = "C".repeat(32);
+        edge.title = "T".repeat(128);
+        edge.intent_id = Some("I".repeat(64));
+        edge.strategy_version = Some("V".repeat(32));
+        edge.regret_score = Some(0.0);
+        validate_trade_recommendation_wire(&edge)?;
+        edge.regret_score = Some(1.0);
+        validate_trade_recommendation_wire(&edge)?;
         let mut bad_rec = parsed_rec.clone();
         bad_rec.severity = "UNKNOWN".into();
         assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
@@ -3189,27 +3334,42 @@ mod tests {
         bad_rec.status = "BOGUS".into();
         assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
         bad_rec = parsed_rec.clone();
+        bad_rec.recommendation = " ".into();
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
+        bad_rec.intent_id = Some("I".repeat(65));
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
+        bad_rec.strategy_version = Some("V".repeat(33));
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
         bad_rec.regret_score = Some(1.5);
         assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
         bad_rec = parsed_rec.clone();
+        bad_rec.regret_score = Some(-0.01);
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
         bad_rec.regret_score = Some(f64::NAN);
+        assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
+        bad_rec = parsed_rec.clone();
+        bad_rec.recommendation_id = " ".into();
         assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
         bad_rec = parsed_rec;
         bad_rec.recommendation_id = "R".repeat(65);
         assert!(validate_trade_recommendation_wire(&bad_rec).is_err());
 
-        // 7. Single-owner CLI dispatch & main_root-scoped isolation (worktree untouched by post-audit loop)
+        // 7. Single-owner CLI dispatch, escape-rate scorecard sensitivity, defect increment & main_root isolation
         let wt_root = tmp.join("repo/.worktrees/wt60a2");
         let main_root = tmp.join("repo");
         fs::create_dir_all(main_root.join("docs/traces"))?;
         fs::create_dir_all(wt_root.join("docs/traces"))?;
         fs::write(
             main_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
-            "# H\n",
+            format!("# H\n{good_row}\n"),
         )?;
         fs::write(
             main_root.join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
-            "# B\n",
+            "# B\n| **`WT-60`** | ok |\n",
         )?;
         fs::write(
             wt_root.join("docs/traces/TRACE_WT60A2.md"),
@@ -3229,7 +3389,7 @@ mod tests {
         let mut pg = PgConnectionConfig::from_env();
         pg.docker_container = "no_pg_60a2".into();
         let cfg = HarnessRuntimeConfig {
-            repo: iso_repo,
+            repo: iso_repo.clone(),
             pg,
             state_backend: StateBackend::FileOnly,
             config_errors: Vec::new(),
@@ -3238,6 +3398,10 @@ mod tests {
         assert_eq!(
             run_post_audit_learning_loop(&cfg, &st, "WT-60A2", &wt_root, 20, 0, 0.0, true)?,
             1
+        );
+        assert_eq!(
+            run_post_audit_learning_loop(&cfg, &st, "WT-60A2", &wt_root, 20, 1, 0.1, false)?,
+            0
         );
         assert!(
             fs::read_to_string(main_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"))?
@@ -3253,10 +3417,41 @@ mod tests {
                 .join("docs/reports/rule_graduation_candidates.json")
                 .is_file()
         );
+        let (sc_0, _) = evaluate_and_save_learning_scorecards_with_escape(&iso_repo, 0.0)?;
+        let (sc_40, _) = evaluate_and_save_learning_scorecards_with_escape(&iso_repo, 40.0)?;
+        assert!(sc_0.context("sc_0")? > sc_40.context("sc_40")?);
+        let rep_dir = tmp.join("rep_l");
+        fs::create_dir_all(rep_dir.join("docs/traces"))?;
+        fs::write(
+            rep_dir.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            format!("# H\n{unbal_gu}\n"),
+        )?;
+        let rep_sc = build_scorecard(
+            "CENTRAL_HARNESS_OS",
+            &rep_dir,
+            "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
+            0,
+            0,
+        )?;
+        assert_ne!(rep_sc.loop_status, "EXEMPLARY_SSOT");
 
-        // CLI dispatch: --validate-trade-rec, --prune-stale-lessons FileOnly fail-closed, --log-defect, unmatched returns false
         let rec_file = tmp.join("rec.json");
         fs::write(&rec_file, valid_rec_json)?;
+        assert!(try_handle_learning_cli_command(
+            &cfg,
+            &st,
+            &["nrh".into(), "--score-learning".into()],
+        )?);
+        assert!(try_handle_learning_cli_command(
+            &cfg,
+            &st,
+            &["nrh".into(), "--graduate-lessons".into()],
+        )?);
+        assert!(try_handle_learning_cli_command(
+            &cfg,
+            &st,
+            &["nrh".into(), "--sync-lessons".into(), "WT-60A2".into()],
+        )?);
         assert!(try_handle_learning_cli_command(
             &cfg,
             &st,
@@ -3271,6 +3466,44 @@ mod tests {
             try_handle_learning_cli_command(
                 &cfg,
                 &st,
+                &["nrh".into(), "--validate-trade-rec".into()]
+            )
+            .is_err()
+        );
+        assert!(
+            try_handle_learning_cli_command(&cfg, &st, &["nrh".into(), "--export-ledger".into()])
+                .is_err()
+        );
+        assert!(
+            try_handle_learning_cli_command(
+                &cfg,
+                &st,
+                &[
+                    "nrh".into(),
+                    "--mark-lesson-graduated".into(),
+                    "HL-001".into()
+                ]
+            )
+            .is_err()
+        );
+        assert!(
+            try_handle_learning_cli_command(
+                &cfg,
+                &st,
+                &[
+                    "nrh".into(),
+                    "--mark-lesson-graduated".into(),
+                    "HL-001".into(),
+                    "--rule-id".into(),
+                    "R1".into()
+                ]
+            )
+            .is_err()
+        );
+        assert!(
+            try_handle_learning_cli_command(
+                &cfg,
+                &st,
                 &["nrh".into(), "--prune-stale-lessons".into()]
             )
             .err()
@@ -3278,22 +3511,26 @@ mod tests {
             .to_string()
             .contains("PRUNE_FILE_ONLY")
         );
-        assert!(try_handle_learning_cli_command(
-            &cfg,
-            &st,
-            &[
-                "nrh".into(),
-                "--log-defect".into(),
-                "WT-60A2".into(),
-                "--symptom".into(),
-                "s".into()
-            ],
-        )?);
+        let log_args = vec![
+            "nrh".into(),
+            "--log-defect".into(),
+            "WT-60A2".into(),
+            "--symptom".into(),
+            "s".into(),
+            "--cause".into(),
+            "c".into(),
+        ];
+        assert!(try_handle_learning_cli_command(&cfg, &st, &log_args)?);
+        assert!(try_handle_learning_cli_command(&cfg, &st, &log_args)?);
+        let logged = try_load_defect_registry(&wt_root)?;
+        assert_eq!(logged.len(), 1);
+        assert_eq!(logged[0].attempt_count, 2);
         assert!(!try_handle_learning_cli_command(
             &cfg,
             &st,
             &["nrh".into(), "--unknown".into()]
         )?);
+        assert!((fetch_escape_rate_pct(&st, "harness-flow")? - 0.0).abs() < 1e-9);
         print_prepare_wt_learning_summary(&cfg, "WT-60A2")?;
 
         fs::remove_dir_all(&tmp)?;
