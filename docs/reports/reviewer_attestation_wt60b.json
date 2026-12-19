@@ -1,0 +1,116 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60B",
+  "reviewed_head_sha": "3e47f342c2eda8adcb1f7edf118485d7e5bc6ed9",
+  "reviewed_tree_sha": "f4374a7ed2b74d872ea1b48dbfc2d2c72365b691",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "5da24b0c-818c-4d1d-90d7-0fec43774497",
+  "reviewer_transcript_sha256": "b5fbc0e2927d4ecd8c16ac7b25d941ad62f6122ede5056c810ab83d7f52b1d28",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:11",
+        ".agents/hooks/post_tool_lint.ps1:21",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:26",
+        ".cargo/mutants.toml:6",
+        ".config/nextest.toml:22",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:159"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:345",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:361",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1921",
+        "crates/nautilus-rust-harness/src/pg_store.rs:226"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:128",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:345",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:105",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:677",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1168"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:21",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:55",
+        "crates/nautilus-rust-harness/src/main.rs:68",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:476",
+        "crates/nautilus-rust-harness/src/pg_store.rs:79",
+        ".agents/hooks/post_tool_lint.ps1:319"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:388",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2570",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:159"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60B_SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER.md:60",
+        "task_contract.json:20",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:845"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/catalog.json",
+    ".agents/governance_command_policy.yaml",
+    ".agents/hooks/post_tool_lint.ps1",
+    ".agents/plugins/platform-engineering-pack/plugin.json",
+    ".agents/plugins/quant-research-pack/plugin.json",
+    ".cargo/mutants.toml",
+    ".config/nextest.toml",
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/error_sanitizer.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/main.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs",
+    "harness/config/rust_runtime_registry.json",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/error_sanitizer.rs:25",
+      "axis": "ssot_cross_layer_parity",
+      "summary": "DSN_SCHEMES includes \"https://\" but omits \"http://\", whereas .agents/hooks/post_tool_lint.ps1:2517 redacts both http:// and https:// inline credentials.",
+      "remediation": "Add \"http://\" to DSN_SCHEMES in error_sanitizer.rs so Rust and PowerShell inline-credential DSN redaction are 100% symmetric."
+    },
+    {
+      "severity": "P2",
+      "file_line": ".agents/hooks/post_tool_lint.ps1:41",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Sanitize-HookMessage skips truncation when $MaxChars <= 0 instead of returning an empty string like error_sanitizer::sanitize_agent_error (all current call sites pass -MaxChars 1000).",
+      "remediation": "Return \"\" early when $MaxChars -le 0 in Sanitize-HookMessage for parity with sanitize_agent_error."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797683643",
+  "harness_hmac_sha256": "e85ab8c9446504c1cca6554e070d46cbdae2859f33e4b32271b83d9fc7b25db4"
+}
