@@ -982,17 +982,22 @@ pub fn sync_lessons_and_handover_from_trace(
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or(&config.repo.project_id);
-    for e in &escs {
-        append_harness_escalation_ticket(&config.repo, &format!("{pn} / {wt}"), e)?;
-    }
-    let tgts = collect_intra_project_targets(&config.repo.repo_root);
-    let app = merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows, false)?;
+        .ok_or_else(|| anyhow::anyhow!("[REPO_ROOT_INVALID] `{}`", mr.display()))?;
     let dirs_s = if dirs.is_empty() {
         "NO_NEW_LESSON_CANDIDATES".into()
     } else {
         dirs.join("<br>")
     };
+    if let Some((card, st)) = pg_card {
+        let _s = st
+            .pg
+            .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
+    }
+    for e in &escs {
+        append_harness_escalation_ticket(&config.repo, &format!("{pn} / {wt}"), e)?;
+    }
+    let tgts = collect_intra_project_targets(&config.repo.repo_root);
+    let app = merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows, false)?;
     let hrow = format!(
         "| **`{wt}`** | `{defects}` defects (`TRACE_{slug}.md`). | `0` lạ (`{tier3}` Tier-3). | `C_h={c_h:.4}`. | {dirs_s} |"
     );
@@ -1004,7 +1009,7 @@ pub fn sync_lessons_and_handover_from_trace(
         vec![(wt.clone(), hrow)],
         true,
     )?;
-    if wt == "WT-6" {
+    if wt == "WT-6" && !config.repo.is_harness_flow {
         let bl = format!(
             "# POST_RELEASE_MAINTENANCE_BACKLOG\n\n| **`WT-6`** | {dirs_s} | `OWNER_FINAL_ACCEPTANCE` |\n"
         );
@@ -1016,11 +1021,6 @@ pub fn sync_lessons_and_handover_from_trace(
                 bl.as_bytes(),
             )?;
         }
-    }
-    if let Some((card, st)) = pg_card {
-        let _s = st
-            .pg
-            .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
     }
     evaluate_and_save_learning_scorecards(&config.repo)?;
     Ok(app)

@@ -71,6 +71,14 @@ fn try_dispatch_fast_paths(
     args: &[String],
 ) -> Result<bool> {
     if cli_requires_doct_scan(args) {
+        const L: &str = "--score-learning --export-ledger --log-defect --graduate-lessons --mark-lesson-graduated --sync-lessons";
+        if args
+            .iter()
+            .skip(1)
+            .any(|a| L.split_whitespace().any(|c| c == a))
+        {
+            anyhow::bail!("[CLI_AMBIGUOUS_COMMAND] Cannot mix learning and Doct commands.");
+        }
         return Ok(false);
     }
     if try_handle_learning_cli_command(config, store, args)? {
@@ -294,6 +302,7 @@ mod tests {
             ..Default::default()
         }])?;
         assert!(!try_dispatch_fast_paths(&cfg, &st, &av("b --sync"))?);
+        assert!(try_dispatch_fast_paths(&cfg, &st, &av("b --sync --score-learning")).is_err());
         assert!(try_dispatch_fast_paths(
             &cfg,
             &st,
