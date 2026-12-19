@@ -1781,7 +1781,7 @@ fn parse_git_head_sha_output(
     Ok(sha)
 }
 
-fn resolve_head_sha_fail_closed(repo_root: &Path) -> Result<String> {
+fn resolve_git_head_sha(repo_root: &Path) -> Result<String> {
     let out = Command::new("git")
         .current_dir(repo_root)
         .args(["rev-parse", "HEAD"])
@@ -1793,6 +1793,30 @@ fn resolve_head_sha_fail_closed(repo_root: &Path) -> Result<String> {
             )
         })?;
     parse_git_head_sha_output(&out.stdout, &out.stderr, out.status.success(), repo_root)
+}
+
+fn apply_stale_pruning_plan<H, D>(
+    decisions: &[StaleLessonDecision],
+    dry_run: bool,
+    head_sha_fn: H,
+    mut deprecate_fn: D,
+) -> Result<usize>
+where
+    H: FnOnce() -> Result<String>,
+    D: FnMut(&StaleLessonDecision, &str) -> Result<()>,
+{
+    if dry_run {
+        return Ok(0);
+    }
+    let stale_items: Vec<&StaleLessonDecision> = decisions.iter().filter(|d| d.stale).collect();
+    if stale_items.is_empty() {
+        return Ok(0);
+    }
+    let head_sha = head_sha_fn()?;
+    for dec in &stale_items {
+        deprecate_fn(dec, &head_sha)?;
+    }
+    Ok(stale_items.len())
 }
 
 /// Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).
@@ -1813,15 +1837,18 @@ pub fn prune_stale_lessons(store: &StateStore, dry_run: bool) -> Result<Vec<Stal
     })?;
     let live = collect_repo_live_symbols(&store.repo.main_root)?;
     let decisions = evaluate_stale_lesson_candidates(&store.repo.main_root, &rows, &live);
-    if !dry_run {
-        let head_sha = resolve_head_sha_fail_closed(&store.repo.main_root)?;
-        for dec in decisions.iter().filter(|d| d.stale) {
+    let _deprecated = apply_stale_pruning_plan(
+        &decisions,
+        dry_run,
+        || resolve_git_head_sha(&store.repo.main_root),
+        |dec, head_sha| {
             let sql =
-                build_deprecate_stale_lesson_sql(&dec.lesson_id, &dec.checked_anchors, &head_sha);
+                build_deprecate_stale_lesson_sql(&dec.lesson_id, &dec.checked_anchors, head_sha);
             let res = store.pg.exec_sql(&sql)?;
             let _ = parse_and_verify_pg_update_count(&res, 1, "PRUNE_STALE")?;
-        }
-    }
+            Ok(())
+        },
+    )?;
     Ok(decisions)
 }
 
@@ -3317,7 +3344,7 @@ mod tests {
                 .contains("PRUNE_SYN_PARSE_ERR")
         );
         assert!(
-            resolve_head_sha_fail_closed(&tmp)
+            resolve_git_head_sha(&tmp)
                 .err()
                 .context("non git")?
                 .to_string()
@@ -3349,12 +3376,42 @@ mod tests {
                 .status()?
                 .success()
         );
-        assert!(resolve_head_sha_fail_closed(&git_repo)?.len() >= 7);
+        assert!(resolve_git_head_sha(&git_repo)?.len() >= 7);
         assert!(parse_git_head_sha_output(b"  \n", b"", true, &git_repo).is_err());
         assert!(parse_git_head_sha_output(b"abc1234", b"err", false, &git_repo).is_err());
         assert_eq!(
             parse_git_head_sha_output(b" 0b79534 \n", b"", true, &git_repo)?,
             "0b79534"
+        );
+        // apply_stale_pruning_plan: dry_run skips all side effects; non-dry-run deprecates stale only
+        assert_eq!(
+            apply_stale_pruning_plan(&decs, true, || anyhow::bail!("unused"), |_, _| Ok(()))?,
+            0
+        );
+        let mut applied_ids = Vec::new();
+        let applied_cnt = apply_stale_pruning_plan(
+            &decs,
+            false,
+            || Ok("deadbeef".to_string()),
+            |d, sha| {
+                assert_eq!(sha, "deadbeef");
+                applied_ids.push(d.lesson_id.clone());
+                Ok(())
+            },
+        )?;
+        assert_eq!(applied_cnt, 2);
+        assert_eq!(
+            applied_ids,
+            vec!["HL-001".to_string(), "HL-003".to_string()]
+        );
+        assert_eq!(
+            apply_stale_pruning_plan(
+                &decs[1..2],
+                false,
+                || anyhow::bail!("no stale"),
+                |_, _| Ok(())
+            )?,
+            0
         );
 
         // 5. Glicko-2 exact numerical verification (kills all 164 arithmetic operator mutants) + L5_FAIL_CLOSED bounds
