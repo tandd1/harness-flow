@@ -847,14 +847,16 @@ fn parse_trace_lesson_row(
     Ok(Some((id, row)))
 }
 
-fn merge_rows(
+type StagedWrite = (PathBuf, Vec<u8>, Option<Vec<u8>>);
+
+fn plan_merge_rows(
     tgts: &[PathBuf],
     rel: &str,
     pfx: &str,
     wrap: fn(&str) -> String,
     init: Vec<(String, String)>,
     upsert_init: bool,
-) -> Result<usize> {
+) -> Result<(usize, Vec<StagedWrite>)> {
     let init_keys: BTreeSet<String> = init.iter().map(|(k, _)| k.clone()).collect();
     let mut seen = init_keys.clone();
     let (mut union, mut files) = (init, Vec::new());
@@ -877,8 +879,9 @@ fn merge_rows(
         }
         files.push((p, txt));
     }
-    let mut added = 0;
-    for (p, mut txt) in files {
+    let (mut added, mut staged) = (0, Vec::new());
+    for (p, orig) in files {
+        let mut txt = orig.clone();
         let mut dirty = false;
         for (k, row) in &union {
             let nd = wrap(k);
@@ -910,10 +913,41 @@ fn merge_rows(
             }
         }
         if dirty {
-            write_file_atomic(&p, txt.as_bytes())?;
+            staged.push((p, txt.into_bytes(), Some(orig.into_bytes())));
         }
     }
-    Ok(added)
+    Ok((added, staged))
+}
+
+fn commit_staged_files(staged: &[StagedWrite]) -> Result<()> {
+    let mut applied: Vec<&StagedWrite> = Vec::with_capacity(staged.len());
+    for item in staged {
+        if let Some(parent) = item.0.parent()
+            && let Err(err) = fs::create_dir_all(parent)
+        {
+            rollback_staged_files(&applied);
+            return Err(err.into());
+        }
+        if let Err(err) = write_file_atomic(&item.0, &item.1) {
+            rollback_staged_files(&applied);
+            return Err(err);
+        }
+        applied.push(item);
+    }
+    Ok(())
+}
+
+fn rollback_staged_files(applied: &[&StagedWrite]) {
+    for item in applied.iter().rev() {
+        match &item.2 {
+            Some(orig) => {
+                let _restored = write_file_atomic(&item.0, orig);
+            }
+            None => {
+                let _removed = fs::remove_file(&item.0);
+            }
+        }
+    }
 }
 
 /// Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, syncs ledger/handover/PG fail-closed (`R1.1`, `R1.3`).
@@ -986,20 +1020,13 @@ pub fn sync_lessons_and_handover_from_trace(
     } else {
         dirs.join("<br>")
     };
-    if let Some((card, st)) = pg_card {
-        let _s = st
-            .pg
-            .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
-    }
-    for e in &escs {
-        append_harness_escalation_ticket(&cfg.repo, &format!("{pn} / {wt}"), e)?;
-    }
     let tgts = collect_intra_project_targets(&cfg.repo.repo_root);
-    let app = merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows, false)?;
+    let (app, mut staged) =
+        plan_merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows, false)?;
     let hrow = format!(
         "| **`{wt}`** | `{defects}` defects (`TRACE_{slug}.md`). | `0` lạ (`{tier3}` Tier-3). | `C_h={c_h:.4}`. | {dirs_s} |"
     );
-    let _ha = merge_rows(
+    let (_, handover_staged) = plan_merge_rows(
         &tgts,
         "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md",
         "| **`WT-",
@@ -1007,18 +1034,25 @@ pub fn sync_lessons_and_handover_from_trace(
         vec![(wt.clone(), hrow)],
         true,
     )?;
+    staged.extend(handover_staged);
     if wt == "WT-6" && !cfg.repo.is_harness_flow {
         let bl = format!(
             "# POST_RELEASE_MAINTENANCE_BACKLOG\n\n| **`WT-6`** | {dirs_s} | `OWNER_FINAL_ACCEPTANCE` |\n"
         );
         for r in &tgts {
-            let d = r.join("docs/plans");
-            fs::create_dir_all(&d)?;
-            write_file_atomic(
-                &d.join("POST_RELEASE_MAINTENANCE_BACKLOG.md"),
-                bl.as_bytes(),
-            )?;
+            let bp = r.join("docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md");
+            let prev = bp.is_file().then(|| fs::read(&bp)).transpose()?;
+            staged.push((bp, bl.as_bytes().to_vec(), prev));
         }
+    }
+    if let Some((card, st)) = pg_card {
+        let _s = st
+            .pg
+            .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
+    }
+    commit_staged_files(&staged)?;
+    for e in &escs {
+        append_harness_escalation_ticket(&cfg.repo, &format!("{pn} / {wt}"), e)?;
     }
     let pl = if cfg.repo.is_harness_flow {
         cfg.repo.harness_flow_root.join(&lrel)
@@ -1822,6 +1856,20 @@ mod tests {
             ..Default::default()
         }])?;
         assert_eq!(find_card(&st_c, "WT-60A", "CARD_MISS")?.wt_id, "WT-60A");
+
+        // Staged commit rolls back earlier file writes if a later target fails
+        let rb_dir = tmp.join("staged_rb");
+        fs::create_dir_all(&rb_dir)?;
+        let f1 = rb_dir.join("a.md");
+        let f2_dir = rb_dir.join("dir_as_file");
+        fs::write(&f1, b"orig_a")?;
+        fs::create_dir_all(&f2_dir)?;
+        let staged_fail = vec![
+            (f1.clone(), b"mutated_a".to_vec(), Some(b"orig_a".to_vec())),
+            (f2_dir, b"cannot_write".to_vec(), None),
+        ];
+        assert!(commit_staged_files(&staged_fail).is_err());
+        assert_eq!(fs::read_to_string(&f1)?, "orig_a");
 
         fs::remove_dir_all(&tmp)?;
         Ok(())
