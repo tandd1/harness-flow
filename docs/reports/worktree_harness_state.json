@@ -1389,5 +1389,36 @@
     "preflight_spec_hash": "7a4e52e8e4f0856a",
     "owner_signed_tree_hash": "30fd216c0d7ebfa3530b67d0589a36c2cacc9cb0",
     "sealed_head_sha": "7a0f4621f66835ad82b908ceb791fa303c3d0d87"
+  },
+  {
+    "wt_id": "WT-60B",
+    "worktree_dir_name": "wt60B-skill-ssot-hygiene-and-error-sanitizer",
+    "branch_name": "feat/wt60B-skill-ssot-hygiene-and-error-sanitizer",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,.config/nextest.toml,.cargo/mutants.toml,.agents/hooks/post_tool_lint.ps1,.agents/catalog.json,.agents/governance_command_policy.yaml,.agents/plugins/README.md,.agents/plugins/platform-engineering-pack/plugin.json,.agents/plugins/quant-research-pack/plugin.json,.agents/skills/harness-orchestration/SKILL.md,.agents/skills/harness-orchestration/references/implementation_change_runbook.md,.agents/skills/harness-orchestration/references/phase_evidence_attestation.md,.agents/skills/harness-orchestration/references/runtime_fix_procedure.md,.agents/skills/learning-hsm8-bridge/SKILL.md,.agents/skills/learning-hsm8-bridge/references/taxonomy_and_memory_retrieval.md,.agents/skills/learning-hsm8-bridge/references/postmortem_and_closure.md,.agents/skills/ops-harness-task-prep/SKILL.md,.agents/skills/platform-code-intelligence/SKILL.md,.agents/skills/platform-code-intelligence/references/architecture_and_refactoring.md,.agents/skills/platform-code-intelligence/references/gkg_and_wiki_intelligence.md,.agents/skills/platform-test-audit/SKILL.md,.agents/skills/quant-strategy-engine/SKILL.md,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 2,
+    "owner_signature_hash": "3be4567fa997c2b57d8c4ada70ff0a81529cfc5c93c624e3758b1f04f8e2a666234ea011b2298223651a04667891056eb9a1f5950a5881514b96aa3cb879670e",
+    "merged_main_sha": "16e274b9e8fef39028032d0aa3f15179edb991d1",
+    "project_id": "harness-flow",
+    "epoch": "epoch_03_wt41_wt60",
+    "topic": "SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER",
+    "spec_path": "docs/specs/SPEC_WT60B_SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER.md",
+    "plan_path": "docs/plans/PLAN_WT60B_SKILL_SSOT_HYGIENE_AND_ERROR_SANITIZER.md",
+    "trace_path": "docs/traces/TRACE_WT60B.md",
+    "rubric_score": 65,
+    "decisions_count": 3,
+    "ci_proof": {
+      "tree_digest": "7db350f00182c50e833f78712c590a8565f890e1",
+      "head_sha": "1aca0d92804a969b570b8408544f1a4c741ced79",
+      "verified_at": "timestamp-1797684817"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "7db350f00182c50e833f78712c590a8565f890e1",
+    "preflight_spec_hash": "3b7c602ddd4f67da",
+    "owner_signed_tree_hash": "7db350f00182c50e833f78712c590a8565f890e1",
+    "sealed_head_sha": "1aca0d92804a969b570b8408544f1a4c741ced79"
   }
 ]
