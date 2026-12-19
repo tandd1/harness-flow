@@ -1163,12 +1163,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2042,
-    "executable_code_lines": 1893,
-    "safety_guard_count": 42,
+    "total_lines": 2071,
+    "executable_code_lines": 1921,
+    "safety_guard_count": 44,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a_single_owner_consolidation_and_fast_cli",
-    "test_assertion_count": 134,
+    "test_assertion_count": 137,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1318,56 +1318,56 @@
       {
         "kind": "fn",
         "name": "evaluate_and_save_learning_scorecards",
-        "line": 777,
+        "line": 772,
         "doc_summary": "Evaluates and persists Learning Loop Scorecards with single-ledger repo parity (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "should_auto_escalate_harness_lesson",
-        "line": 819,
+        "line": 814,
         "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_lessons_and_handover_from_trace",
-        "line": 907,
+        "line": 902,
         "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, updates ledgers/handover additively, and fails closed when trace is missing (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "analyze_rule_graduation_candidates",
-        "line": 1016,
+        "line": 1001,
         "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_defect_class_key",
-        "line": 1116,
+        "line": 1091,
         "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_prepare_wt_learning_context",
-        "line": 1143,
+        "line": 1118,
         "doc_summary": "Prints ledger highlights, handover brief, escalations, and scorecards for `--prepare-wt` (`R1.2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_log_defect",
-        "line": 1182,
+        "line": 1151,
         "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PG `:5442` (`R1.2`, `R1.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 1343,
+        "line": 1351,
         "doc_summary": "Dispatches all fast-path closed-loop learning CLI commands (`R1.2`, `R1.4`).",
         "is_associated_item": false
       }
@@ -1710,8 +1710,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/main.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 344,
-    "executable_code_lines": 301,
+    "total_lines": 343,
+    "executable_code_lines": 300,
     "safety_guard_count": 10,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_thin_cli_shell_doct_and_cicd_parity",

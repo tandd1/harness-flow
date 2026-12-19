@@ -228,7 +228,6 @@ mod tests {
         ]));
         for learning_flag in [
             "--score-learning",
-            "export-ledger",
             "--export-ledger",
             "--log-defect",
             "--graduate-lessons",
@@ -306,7 +305,7 @@ mod tests {
         assert!(try_dispatch_fast_paths(
             &cfg,
             &st,
-            &av("b --log-defect WT-60A --symptom [M]")
+            &av("b --log-defect WT-60A --symptom [M] --cause c --fix f --lesson HL-001")
         )?);
         assert!(
             hf.join("docs/reports/defect_and_bug_registry.json")
