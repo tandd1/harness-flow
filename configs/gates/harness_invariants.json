@@ -81,7 +81,7 @@
         "analyze_rule_graduation_candidates"
       ],
       "mode": "all",
-      "message": "Closed-loop learning engine spine must unify graduation, json_agg ledger export, fail-closed JIT injection, Trace->ledger sync, and scorecard rubric"
+      "message": "HARNESS-LEARNING-LOOP-EDGE: Closed-loop learning engine spine must unify graduation, json_agg ledger export, fail-closed JIT injection, Trace->ledger sync, and scorecard rubric"
     },
     {
       "rule_id": "HARNESS-SEMANTIC-GATES-EDGE",

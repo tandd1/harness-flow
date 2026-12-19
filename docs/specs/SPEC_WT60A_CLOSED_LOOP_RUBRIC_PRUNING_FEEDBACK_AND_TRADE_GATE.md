@@ -30,7 +30,7 @@ target_files:
 2. **Fail-Closed Parity**:
    - `sync_lessons_and_handover_from_trace` fails closed (`[TRACE_NOT_FOUND]` / `[TRACE_MALFORMED]`) when `TRACE_<WT>.md` is absent or empty/non-Markdown, validates PostgreSQL card & executes PG handover sync before local file mutations, upserts the matching `WT-*` row in `NEXT_AGENT_HANDOVER_BRIEF.md`, and gates `POST_RELEASE_MAINTENANCE_BACKLOG.md` to downstream repos only.
    - `evaluate_and_save_learning_scorecards` returns `(Option<f64>, Option<f64>)` (zero synthetic `100.0` or duplicate project score), fails closed via `try_load_defect_registry` and `[LEDGER_MISSING]` on missing primary ledger, and enforces single-ledger repo parity (`harness-flow` writes `harness_learning_scorecard.json` only).
-   - `analyze_rule_graduation_candidates` fails closed via `try_load_defect_registry` and `load_repo_invariant_manifest`.
+   - `analyze_rule_graduation_candidates` fails closed via `try_load_defect_registry` and `load_repo_invariant_manifest` (manifest is optional when absent in minimal fixtures, fail-closed on parse/IO error).
    - `lifecycle.rs` propagates `sync_lessons_and_handover_from_trace` errors via `?` (zero silent error swallowing).
 3. Extend `configs/gates/harness_invariants.json::HARNESS-LEARNING-LOOP-EDGE` to enforce `mark_lesson_graduated`, `export_ledger_to_markdown`, `fetch_jit_lessons`, `inject_jit_lessons_into_contract`, `sync_lessons_and_handover_from_trace`, `evaluate_and_save_learning_scorecards`, and `analyze_rule_graduation_candidates` in `learning_loop_engine.rs`.
 

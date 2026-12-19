@@ -319,9 +319,10 @@ pub fn run_prepare_wt(
             println!("📈 [PROJECT LEARNING SCORECARD] Project: {p_avg:.2}/100.0");
         }
         Ok((None, None)) => {}
-        Err(err) => {
-            eprintln!("⚠️ [SCORECARD_WARN] Unable to evaluate learning scorecards: {err}");
+        Err(err) if err.to_string().contains("[LEDGER_MISSING]") => {
+            eprintln!("⚠️ [SCORECARD_SKIP] Missing ledger during prepare-wt: {err}");
         }
+        Err(err) => return Err(err),
     }
     println!("================================================================================");
     Ok(cards[idx].clone())

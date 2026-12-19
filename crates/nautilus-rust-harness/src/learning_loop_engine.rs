@@ -1051,8 +1051,32 @@ pub fn sync_lessons_and_handover_from_trace(
             .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
     }
     commit_staged_files(&staged)?;
-    for e in &escs {
-        append_harness_escalation_ticket(&cfg.repo, &format!("{pn} / {wt}"), e)?;
+    if !escs.is_empty() {
+        let esc_path = cfg
+            .repo
+            .harness_flow_root
+            .join("docs/traces/HARNESS_ESCALATION_INBOX.md");
+        let esc_orig = esc_path
+            .is_file()
+            .then(|| fs::read(&esc_path))
+            .transpose()?;
+        for e in &escs {
+            if let Err(err) =
+                append_harness_escalation_ticket(&cfg.repo, &format!("{pn} / {wt}"), e)
+            {
+                match &esc_orig {
+                    Some(b) => {
+                        let _restored = write_file_atomic(&esc_path, b);
+                    }
+                    None => {
+                        let _removed = fs::remove_file(&esc_path);
+                    }
+                }
+                let refs: Vec<&StagedWrite> = staged.iter().collect();
+                rollback_staged_files(&refs);
+                return Err(err);
+            }
+        }
     }
     let pl = if cfg.repo.is_harness_flow {
         cfg.repo.harness_flow_root.join(&lrel)
