@@ -1,0 +1,103 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60A2",
+  "reviewed_head_sha": "6f8ef704f8d21a0caed832e0b92cd146929345b4",
+  "reviewed_tree_sha": "9946d46bbf2ec97521949156733531fd9c039a9b",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "a19db8de-3317-41d4-8c5f-e917efdae366",
+  "reviewer_transcript_sha256": "bbe87ff151080f6794b68131fc00866023d442605d10ce885b63e57dc4040120",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:806",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1061",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1962",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:26",
+        ".agents/hooks/post_tool_lint.ps1:26",
+        "configs/gates/harness_invariants.json:81"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:729",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1785",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1815",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2179"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1538",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1756",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1786",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1821",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2019",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2056"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:260",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:766",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1103",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1259",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2198",
+        "configs/gates/harness_invariants.json:81"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2361",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3023",
+        "crates/nautilus-rust-harness/src/main.rs:219",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:417"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md:126",
+        "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md:131",
+        "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md:140",
+        "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md:150",
+        "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md:156",
+        "task_contract.json:195"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/hooks/post_tool_lint.ps1",
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/error_sanitizer.rs",
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/main.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [
+    {
+      "severity": "KNOWN_DEBT",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2145",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "Pre-existing `store.load_cards().ok()` fallback in `handle_log_defect` (moved verbatim from `lifecycle.rs`) silently falls back to `config.repo.repo_root` if loading worktree cards fails.",
+      "remediation": "In a future cleanup WT, propagate `store.load_cards()?` errors explicitly when resolving `defect_root` in `handle_log_defect`."
+    }
+  ],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797696649",
+  "harness_hmac_sha256": "4b585db38711f8351731592792ad46e4d02fd105ba539346f9a3f23819dcbe4d"
+}
