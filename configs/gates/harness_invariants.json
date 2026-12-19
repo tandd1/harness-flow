@@ -97,5 +97,10 @@
     }
   ],
   "config_bounds": [],
-  "required_key_separations": []
+  "required_key_separations": [],
+  "sibling_literal_ignore": [
+    "HARNESS_OS_LESSONS_LEDGER.md",
+    "ENGINEERING_LESSONS_LEDGER.md",
+    "NEXT_AGENT_HANDOVER_BRIEF.md"
+  ]
 }

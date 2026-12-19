@@ -1575,12 +1575,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2637,
-    "executable_code_lines": 2430,
-    "safety_guard_count": 44,
+    "total_lines": 2716,
+    "executable_code_lines": 2501,
+    "safety_guard_count": 46,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-    "test_assertion_count": 37,
+    "test_assertion_count": 41,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1683,7 +1683,8 @@
       "test_lifecycle_prefix_matching_and_metrics_extraction",
       "test_wt54_ac03_ears_ambiguity_zero_lock_blocks_unresolved_markers",
       "test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop",
-      "test_wt54_ac02_native_hooks_schema_and_powershell_guards"
+      "test_wt54_ac02_native_hooks_schema_and_powershell_guards",
+      "test_wt60a_run_prepare_wt_scorecard_ledger_missing_vs_non_missing_error"
     ]
   },
   {

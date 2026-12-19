@@ -2634,4 +2634,83 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_wt60a_run_prepare_wt_scorecard_ledger_missing_vs_non_missing_error() -> Result<()> {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "nrh_wt60a_prep_guard_{}_{}",
+            std::process::id(),
+            unique
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let main_dir = root.join("harness-flow");
+        fs::create_dir_all(main_dir.join("docs").join("traces"))?;
+        fs::create_dir_all(main_dir.join("docs").join("reports"))?;
+        fs::write(
+            main_dir.join("README.md"),
+            "# WT60A prepare guard fixture\n",
+        )?;
+
+        let git_ok = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&main_dir)
+                .args(args)
+                .output()?;
+            assert!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Ok(())
+        };
+        git_ok(&["init", "-b", "main"])?;
+        git_ok(&["config", "user.name", "WT60A Test"])?;
+        git_ok(&["config", "user.email", "wt60a@local.test"])?;
+        git_ok(&["add", "."])?;
+        git_ok(&["commit", "-m", "chore: baseline"])?;
+
+        let mut cfg = HarnessRuntimeConfig::for_repo_root(main_dir.clone());
+        cfg.repo.is_harness_flow = true;
+        cfg.repo.harness_flow_root = main_dir.clone();
+        cfg.state_backend = crate::config::StateBackend::FileOnly;
+        let store = StateStore::new(&cfg);
+        let args = vec![
+            "bin".to_string(),
+            "--prepare-wt".to_string(),
+            "WT-98".to_string(),
+            "--no-db-test".to_string(),
+        ];
+
+        // 1. Missing ledger -> `[LEDGER_MISSING]` guard skips cleanly and returns prepared card
+        let card = run_prepare_wt(&cfg, &store, "WT-98", &args)?;
+        assert_eq!(card.wt_id, "WT-98");
+        assert_eq!(
+            card.lifecycle_state,
+            LifecycleState::PreparedLessonsInjected.as_str()
+        );
+
+        // 2. Non-`[LEDGER_MISSING]` error (invalid UTF-8 bytes in existing ledger file) MUST fail closed
+        fs::write(
+            main_dir
+                .join("docs")
+                .join("traces")
+                .join("HARNESS_OS_LESSONS_LEDGER.md"),
+            [0xFFu8, 0xFEu8, 0x00u8],
+        )?;
+        let err = run_prepare_wt(&cfg, &store, "WT-98", &args).unwrap_err();
+        assert!(
+            !err.to_string().contains("[LEDGER_MISSING]"),
+            "Expected non-[LEDGER_MISSING] I/O error to propagate fail-closed, got: {err}"
+        );
+
+        fs::remove_dir_all(&root)?;
+        Ok(())
+    }
 }
