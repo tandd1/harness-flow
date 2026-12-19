@@ -362,6 +362,24 @@ pub fn sanitize_agent_error(raw: &str, max_chars: usize) -> String {
     try_sanitize_agent_error(raw, max_chars).unwrap_or_default()
 }
 
+/// Formats a sanitized top-level CLI error line (`Error: ...`) bounded by [`DEFAULT_AGENT_ERROR_MAX_CHARS`].
+pub fn format_sanitized_cli_error_line(raw: &str) -> String {
+    let safe = try_sanitize_agent_error(raw, DEFAULT_AGENT_ERROR_MAX_CHARS)
+        .unwrap_or_else(|_| "[SANITIZER_ERROR] Redacted CLI error.".to_string());
+    format!("Error: {safe}")
+}
+
+/// Converts a top-level CLI `Result` into a process [`std::process::ExitCode`], printing sanitized diagnostics on failure.
+pub fn exit_code_from_cli_result(res: Result<(), String>) -> std::process::ExitCode {
+    match res {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(raw) => {
+            eprintln!("{}", format_sanitized_cli_error_line(&raw));
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +601,19 @@ mod tests {
         let exact_cap = try_sanitize_agent_error(&"a".repeat(100), 40).expect("cap 40");
         assert_eq!(exact_cap.chars().count(), 40);
         assert!(exact_cap.ends_with(TRUNCATED_SUFFIX));
+
+        // 8. Top-level CLI error line formatting and ExitCode mapping (`main.rs` boundary)
+        let cli_err_line = format_sanitized_cli_error_line(&eos_dsn);
+        assert!(cli_err_line.starts_with("Error: "));
+        assert!(cli_err_line.contains("[REDACTED]"));
+        assert!(!cli_err_line.contains(&pg_pw));
+        assert_eq!(
+            exit_code_from_cli_result(Ok(())),
+            std::process::ExitCode::SUCCESS
+        );
+        assert_eq!(
+            exit_code_from_cli_result(Err(eos_dsn)),
+            std::process::ExitCode::FAILURE
+        );
     }
 }

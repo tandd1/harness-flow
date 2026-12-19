@@ -14,7 +14,7 @@ use nautilus_rust_harness::doct_scanner::{
     should_verify_doct_links,
 };
 use nautilus_rust_harness::error_sanitizer::{
-    DEFAULT_AGENT_ERROR_MAX_CHARS, sanitize_agent_error, try_sanitize_agent_error,
+    DEFAULT_AGENT_ERROR_MAX_CHARS, exit_code_from_cli_result, sanitize_agent_error,
 };
 use nautilus_rust_harness::git_worktree::resolve_worktree_git_dir;
 use nautilus_rust_harness::learning_loop_engine::evaluate_and_save_learning_scorecards;
@@ -65,15 +65,9 @@ fn dispatch_cicd_verify_command(
     Ok(())
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    if let Err(err) = run_cli(&args) {
-        let raw = format!("{err:#}");
-        let safe = try_sanitize_agent_error(&raw, DEFAULT_AGENT_ERROR_MAX_CHARS)
-            .unwrap_or_else(|_| "[SANITIZER_ERROR] Redacted CLI error.".to_string());
-        eprintln!("Error: {safe}");
-        std::process::exit(1);
-    }
+    exit_code_from_cli_result(run_cli(&args).map_err(|err| format!("{err:#}")))
 }
 
 fn run_cli(args: &[String]) -> Result<()> {

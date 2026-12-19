@@ -1,8 +1,8 @@
 {
   "repository_root": "D:/harness-flow",
-  "elapsed_ms": 457,
+  "elapsed_ms": 2198,
   "rust_files_scanned": 21,
-  "public_symbols_indexed": 458,
+  "public_symbols_indexed": 460,
   "config_files_count": 1,
   "sql_files_count": 7,
   "markdown_links_verified": 239,
@@ -1051,12 +1051,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/error_sanitizer.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 492,
-      "executable_code_lines": 428,
-      "safety_guard_count": 2,
+      "total_lines": 619,
+      "executable_code_lines": 536,
+      "safety_guard_count": 5,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/error_sanitizer.rs::test_wt60b_error_sanitizer_redaction_and_bounds",
-      "test_assertion_count": 27,
+      "test_assertion_count": 53,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -1089,6 +1089,20 @@
           "name": "sanitize_agent_error",
           "line": 361,
           "doc_summary": "Convenience wrapper over [`try_sanitize_agent_error`] returning `\"\"` when `max_chars == 0`.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "format_sanitized_cli_error_line",
+          "line": 366,
+          "doc_summary": "Formats a sanitized top-level CLI error line (`Error: ...`) bounded by [`DEFAULT_AGENT_ERROR_MAX_CHARS`].",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "exit_code_from_cli_result",
+          "line": 373,
+          "doc_summary": "Converts a top-level CLI `Result` into a process [`std::process::ExitCode`], printing sanitized diagnostics on failure.",
           "is_associated_item": false
         }
       ],
@@ -1752,9 +1766,9 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/main.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 230,
-      "executable_code_lines": 191,
-      "safety_guard_count": 7,
+      "total_lines": 224,
+      "executable_code_lines": 185,
+      "safety_guard_count": 6,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/main.rs::test_thin_cli_shell_doct_and_cicd_parity",
       "test_assertion_count": 8,
@@ -1793,12 +1807,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2998,
-      "executable_code_lines": 2713,
+      "total_lines": 3043,
+      "executable_code_lines": 2752,
       "safety_guard_count": 44,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-      "test_assertion_count": 139,
+      "test_assertion_count": 145,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2035,12 +2049,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2560,
-      "executable_code_lines": 2354,
-      "safety_guard_count": 58,
+      "total_lines": 2584,
+      "executable_code_lines": 2374,
+      "safety_guard_count": 59,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
-      "test_assertion_count": 23,
+      "test_assertion_count": 27,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2092,280 +2106,280 @@
         {
           "kind": "fn",
           "name": "exec_docker_probe",
-          "line": 226,
+          "line": 247,
           "doc_summary": "Executes a bounded read-only probe SQL query inside a target Docker PostgreSQL container.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "exec_rollback_batch",
-          "line": 269,
+          "line": 278,
           "doc_summary": "Executes a read-only `BEGIN ... ROLLBACK;` behavioral canary batch against either Docker or local `psql`.",
           "is_associated_item": true
         },
         {
           "kind": "struct",
           "name": "StateStore",
-          "line": 384,
+          "line": 393,
           "doc_summary": "Single-authority state store backing all Harness worktree cards (`Postgres` in prod, `FileOnly` in offline/E2E mode).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "new",
-          "line": 395,
+          "line": 404,
           "doc_summary": "Constructs a `StateStore` from the centralized `HarnessRuntimeConfig`.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "load_cards",
-          "line": 405,
+          "line": 414,
           "doc_summary": "Loads all Worktree cards from the single authoritative backend (`L5_FAIL_CLOSED`).",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "save_cards",
-          "line": 414,
+          "line": 423,
           "doc_summary": "Persists all Worktree cards atomically to the authoritative backend and refreshes derived `main_root` JSON.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "upsert_card",
-          "line": 439,
+          "line": 448,
           "doc_summary": "Upserts a single Worktree card authoritatively and updates derived `main_root` JSON.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "sync_closed_worktree_ledgers",
-          "line": 484,
+          "line": 493,
           "doc_summary": "Synchronizes `task_execution_ledger`, `session_handovers`, and `defect_registry` to DB `:5442` (`L5_FAIL_CLOSED`).",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "export_trace_registry_to_markdown",
-          "line": 530,
+          "line": 539,
           "doc_summary": "Exports `docs/traces/TRACE_REGISTRY.md` strictly to `main_root` from the active authoritative backend.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "export_state_to_json",
-          "line": 551,
+          "line": 560,
           "doc_summary": "Exports authoritative cards into `main_root/docs/reports/worktree_harness_state.json`.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "build_sync_worktree_card_sql",
-          "line": 682,
+          "line": 691,
           "doc_summary": "Builds an idempotent SQL upsert for `harness.worktree_cards` scoped by `(project_id, wt_id)`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_batch_sync_worktree_cards_sql",
-          "line": 773,
+          "line": 782,
           "doc_summary": "Builds a single transactional SQL batch upserting all Worktree Harness Cards into `harness.worktree_cards`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_sync_task_execution_ledger_sql",
-          "line": 787,
+          "line": 796,
           "doc_summary": "Builds an idempotent SQL upsert into `harness.task_execution_ledger` for a sealed Worktree.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_sync_session_handover_sql",
-          "line": 844,
+          "line": 853,
           "doc_summary": "Builds an idempotent SQL insert for `harness.session_handovers` scoped by `(project_id, wt_id)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_sync_defect_registry_sql",
-          "line": 889,
+          "line": 898,
           "doc_summary": "Builds idempotent SQL upsert into `harness.defect_registry`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_trace_registry_markdown",
-          "line": 927,
+          "line": 936,
           "doc_summary": "Formats `docs/traces/TRACE_REGISTRY.md` deterministically from authoritative `WorktreeHarnessCardState` records.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "normalize_wt_id_parts",
-          "line": 999,
+          "line": 1008,
           "doc_summary": "Normalizes a Worktree ID into `(numeric_part, WT-<num>, WT<num>)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_epoch_for_wt_id",
-          "line": 1013,
+          "line": 1022,
           "doc_summary": "Derives the canonical 20-worktree Epoch bucket (`epoch_01_wt01_wt20`, `epoch_02_wt21_wt40`, ...).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_topic_from_spec_path",
-          "line": 1026,
+          "line": 1035,
           "doc_summary": "Extracts uppercase `<TOPIC>` from symmetric `SPEC_WT<X>_<TOPIC>.md` filenames.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "count_trace_decisions",
-          "line": 1045,
+          "line": 1054,
           "doc_summary": "Counts bullet items recorded inside `## [DECISIONS]` of `TRACE_WT<X>.md`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "find_spec_and_plan_paths",
-          "line": 1077,
+          "line": 1086,
           "doc_summary": "Locates symmetric `SPEC_WT<X>_*.md` and `PLAN_WT<X>_*.md` with worktree-first SSOT precedence.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "hydrate_worktree_card_metadata",
-          "line": 1132,
+          "line": 1141,
           "doc_summary": "Populates `project_id`, `epoch`, `topic`, `spec_path`, `plan_path`, `trace_path`, `rubric_score`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "default_worktree_cards",
-          "line": 1186,
+          "line": 1195,
           "doc_summary": "Returns the default 6 legacy Worktree cards (`WT-1` .. `WT-6`) for `nautilus-rust-v2`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_yaml_target_files_from_spec",
-          "line": 1289,
+          "line": 1298,
           "doc_summary": "Extracts `target_files` entries from a SPEC Markdown YAML frontmatter block.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_allowed_paths_from_spec_targets",
-          "line": 1349,
+          "line": 1358,
           "doc_summary": "Derives `(allowed_paths, allowed_source_files)` globs from SPEC `target_files`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_worktree_dir_from_spec",
-          "line": 1395,
+          "line": 1404,
           "doc_summary": "Derives canonical `.worktrees/<slug>` directory name from a SPEC filename.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "contract_matches_wt_id",
-          "line": 1427,
+          "line": 1436,
           "doc_summary": "Checks whether a parsed `task_contract.json` value belongs to `wt_id`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "infer_requires_db_test_from_spec",
-          "line": 1442,
+          "line": 1451,
           "doc_summary": "Infers `requires_db_test` from SPEC target files and content unless overridden by `--no-db-test`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "provision_worktree_contract_and_git_dir",
-          "line": 1474,
+          "line": 1483,
           "doc_summary": "Provisions an isolated git worktree directory and auto-generates `task_contract.json` from SPEC frontmatter.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "discover_and_create_worktree_card",
-          "line": 1787,
+          "line": 1796,
           "doc_summary": "Discovers or constructs a new `WorktreeHarnessCardState` for an unregistered `wt_id`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "ensure_or_create_trace_template",
-          "line": 1911,
+          "line": 1920,
           "doc_summary": "Ensures a 6-section DO-178C `docs/traces/TRACE_WT<X>.md` template exists in the target worktree.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_load_defect_registry",
-          "line": 1997,
+          "line": 2006,
           "doc_summary": "Fail-closed loader for `docs/reports/defect_and_bug_registry.json`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_defect_registry",
-          "line": 2012,
+          "line": 2021,
           "doc_summary": "Loads `docs/reports/defect_and_bug_registry.json` from `repo_root` (returns empty vec if absent; warns on corrupt JSON).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "save_defect_registry",
-          "line": 2023,
+          "line": 2032,
           "doc_summary": "Persists `docs/reports/defect_and_bug_registry.json` under `repo_root`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "WorktreeBinding",
-          "line": 2036,
+          "line": 2045,
           "doc_summary": "Machine-checked worktree binding auto-provisioned in `task_contract.json` (`WT-54` R4).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "CommandTimeoutResult",
-          "line": 2047,
+          "line": 2056,
           "doc_summary": "Structured output of a bounded subprocess command executed for a behavioral AC (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_safe_relative_evidence_path",
-          "line": 2059,
+          "line": 2068,
           "doc_summary": "Validates a repository-relative AC `evidence_path` against path traversal and rooted/drive escapes (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_command_with_timeout",
-          "line": 2163,
+          "line": 2172,
           "doc_summary": "Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_behavioral_ac_to_evidence",
-          "line": 2238,
+          "line": 2247,
           "doc_summary": "Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_worktree_binding",
-          "line": 2268,
+          "line": 2277,
           "doc_summary": "Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.",
           "is_associated_item": false
         }
@@ -2373,7 +2387,8 @@
       "unit_tests": [
         "test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
         "test_pg_store_stale_proof_projects_false_when_head_tree_moves",
-        "test_wt48_jsonb_key_removal_valid_ledger_export_and_corrupt_defect_fail_closed"
+        "test_wt48_jsonb_key_removal_valid_ledger_export_and_corrupt_defect_fail_closed",
+        "test_wt60b_pg_executor_docker_probe_output_sanitization_and_fail_closed"
       ]
     },
     {
