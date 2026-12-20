@@ -574,5 +574,14 @@
     "root_cause": "build_jit_lessons_query_sql emitted literal 0 when crate_tokens empty and score_single_lesson_row diverged from PG lessons_learned_lesson_tier_check",
     "fix_applied": "Omitted crate_boost when empty, aligned TIER_C_CANDIDATE + needs_repair, scoped post-audit learning writes to main_root",
     "lesson_candidate": "HL-063: Verify live PG CHECK constraints and SQL ordering before locking Rust wire schemas"
+  },
+  {
+    "wt_id": "WT-61B",
+    "failure_signature_hash": "65082f0d823c1dee",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 3 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/supply_chain_gate.rs:556: replace `verify_gha_workflows_pinned_and_aged` -> `||` ; crates/nautilus-rust-harness/src/supply_chain_gate.rs:584: replace `verify_gha_workflows_pinned_and_aged` -> `<=` ; crates/nautilus-rust-harness/src/supply_chain_gate.rs:587: replace `verify_gha_workflows_pinned_and_aged` -> `<=`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (3 safety missed)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (3 safety missed)`) and document in `TRACE` before `--close-prepare`."
   }
 ]

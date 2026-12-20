@@ -61,6 +61,7 @@ pub fn is_high_risk_path(rel_path: &str) -> bool {
         "crates/nautilus-rust-harness/src/doct_scanner.rs",
         "crates/nautilus-rust-harness/src/universal_gates.rs",
         "crates/nautilus-rust-harness/src/semantic_gates.rs",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs",
         "crates/nautilus-rust-harness/src/runtime_gates.rs",
         "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
         "crates/nautilus-rust-harness/src/learning_release.rs",

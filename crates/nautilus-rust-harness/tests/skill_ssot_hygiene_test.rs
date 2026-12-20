@@ -8,8 +8,12 @@
 //! @q4_test: crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs::test_wt60b_agents_ssot_hygiene_links_and_tool_pin_parity
 
 use nautilus_rust_harness::mutation_freeze_gate::NAUTILUS_PINNED_NEXTEST_VERSION;
+use nautilus_rust_harness::supply_chain_gate::{
+    load_tools_catalog, verify_gha_workflows_pinned_and_aged,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_SKILL_LINES: usize = 150;
 
@@ -301,6 +305,27 @@ fn test_wt60b_agents_ssot_hygiene_links_and_tool_pin_parity()
             );
         }
     }
+
+    // 5b. Central `harness/tools.toml` SSOT & GitHub Actions 40-hex SHA pinning + cooldown (`SPEC_WT61B` R1/R3)
+    let tools_catalog = load_tools_catalog(&root)?;
+    assert_eq!(
+        tools_catalog.cargo_nextest, NAUTILUS_PINNED_NEXTEST_VERSION,
+        "harness/tools.toml cargo_nextest must match NAUTILUS_PINNED_NEXTEST_VERSION"
+    );
+    let rust_toolchain_toml = fs::read_to_string(root.join("rust-toolchain.toml"))?;
+    assert!(
+        rust_toolchain_toml.contains(&format!("\"{}\"", tools_catalog.rust_toolchain)),
+        "rust-toolchain.toml must match harness/tools.toml rust_toolchain `{}`",
+        tools_catalog.rust_toolchain
+    );
+    let now_epoch_secs = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let (gha_checked, gha_violations) =
+        verify_gha_workflows_pinned_and_aged(&root, &tools_catalog, now_epoch_secs)?;
+    assert!(
+        gha_checked > 0 && gha_violations.is_empty(),
+        "CI workflow GitHub Actions SHA pinning/cooldown failed (checked={gha_checked}):\n{}",
+        gha_violations.join("\n")
+    );
 
     // 6. `.config/nextest.toml` ([profile.mutants] + fail-fast = true) and `.cargo/mutants.toml` safety invariants
     let nextest_toml = fs::read_to_string(root.join(".config/nextest.toml"))?;

@@ -98,6 +98,16 @@
       ],
       "mode": "all",
       "message": "Quality audit must enforce fail-open unwrap_or scanning, surviving sibling literals, execution binding, and rules entropy"
+    },
+    {
+      "rule_id": "HARNESS-SUPPLY-CHAIN-EDGE",
+      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
+      "target_symbols": [
+        "try_handle_supply_chain_cli",
+        "try_handle_verify_staged_cli"
+      ],
+      "mode": "all",
+      "message": "Fast-CLI lifecycle dispatcher must wire --verify-supply-chain and --verify-staged fail-closed supply-chain/SSOT gates"
     }
   ],
   "config_bounds": [],
