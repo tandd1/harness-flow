@@ -2,71 +2,71 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-61A",
-  "reviewed_head_sha": "b68d249bd7a1dd8eb5cf8595cb76d21251efccd9",
-  "reviewed_tree_sha": "1916c3821335aaeb8ef2583ac4d5dc4b0938fd48",
+  "reviewed_head_sha": "782153a176721096663497994c9e5a8069ef2eb4",
+  "reviewed_tree_sha": "b231f19be4ea812ce33ef7a23363f0a396b60c94",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "2b8aa217-070e-4386-866a-36c6373593ff",
-  "reviewer_transcript_sha256": "d8d82d0c58875e50bb6fe21911eb01058ebea4b64fd7e582a1dcb90d7e57eeba",
+  "reviewer_session_id": "968a22df-eb8f-4986-b56d-8803209a1a63",
+  "reviewer_transcript_sha256": "8b4f3e4e88245980b336e558b06925e4f06a0d267b6b255e33eaf910bd837865",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/git_worktree.rs:406",
-        "crates/nautilus-rust-harness/src/learning_release.rs:535",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:392",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1223"
+        "crates/nautilus-rust-harness/src/git_worktree.rs:406-415",
+        "crates/nautilus-rust-harness/src/learning_release.rs:533-537",
+        ".gitignore:43-44",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:350-407"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:668",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1938",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2203",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1292"
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1939-1953",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:667-683",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2204-2216",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1376-1450"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:27",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1247",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1608",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:406"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1244-1246",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2204-2206",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1608-1613",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:667-670",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1939-1942"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1958",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1542",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1984",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:389"
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1553-1595",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1985-1986",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1961-1991",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1608-1613"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3284",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:3276",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1312",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3735",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:635"
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:3279-3397",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:636-667",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3738-3845",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3284-3432",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1314-1431"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "task_contract.json:20",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1608",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1656",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1542"
+        "docs/specs/SPEC_WT61A_CORE_DEBT_SWEEP_ZERO_TOKEN_PROGRESS_AND_GATE_HYGIENE.md:130-177",
+        "task_contract.json:200-224",
+        "docs/reports/audit_findings_wt61a.json:470-482"
       ]
     }
   },
@@ -87,28 +87,28 @@
   "p2_deferred_backlog": [
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:395",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:394",
       "axis": "ssot_cross_layer_parity",
-      "summary": "The OPEN-row dedup CTE in sync_known_tech_debt_sql updates all OPEN rows matching (project_id, file_path, category) to the same description, which can trigger a unique constraint violation on (project_id, file_path, category, description) if >1 legacy OPEN row already exists for that key.",
-      "remediation": "Restrict the CTE UPDATE to a single row via `WHERE debt_id = (SELECT debt_id FROM harness.known_tech_debt WHERE project_id='{ep}' AND file_path='{ef}' AND category='{ec}' AND status='OPEN' ORDER BY debt_id ASC LIMIT 1)`."
+      "summary": "The OPEN-row dedup CTE updates all matching (project_id, file_path, category) OPEN rows to the same description, which could collide with the (project_id, file_path, category, description) unique constraint if multiple legacy OPEN rows already exist.",
+      "remediation": "Restrict the CTE UPDATE to a single canonical OPEN row (e.g., `AND debt_id = (SELECT debt_id FROM harness.known_tech_debt WHERE project_id='{ep}' AND file_path='{ef}' AND category='{ec}' AND status='OPEN' ORDER BY debt_id ASC LIMIT 1)`)."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1329",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1453",
       "axis": "spec_and_scope_fidelity",
-      "summary": "format_mutation_progress_tty overwrites in-place with '\\r' without clearing to end-of-line, so trailing characters from '(ETA ~Xs)' may remain visible on TTY terminals when ETA disappears at 100%.",
-      "remediation": "Append an ANSI clear-to-EOL sequence (`\\x1b[K`) or trailing padding to the TTY progress frame."
+      "summary": "format_mutation_progress_tty overwrites in-place with '\\r' without clearing to end-of-line, so transitioning from a frame with '(ETA ~Xs)' to a shorter frame without ETA can leave trailing characters on TTYs.",
+      "remediation": "Append ANSI erase-to-EOL ('\\x1b[K') or trailing spaces when writing the TTY progress frame."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1388",
-      "axis": "test_non_tautology_and_edge_cases",
-      "summary": "New atomic receipt tests for write_last_verify_receipt and update_last_verify_receipt_c3_status cover valid atomic writes and zero .tmp residue but omit a negative invalid-path failure assertion mentioned in AC-WT61A-02.",
-      "remediation": "Add a negative test case invoking both helpers with a regular file blocking the `.harness` directory path and asserting `is_err()`."
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:988",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "parse_trace_lesson_structured emits bracket-free scope_cell 'HARNESS_OS' for modern '`HARNESS_OS`' lines and 'HARNESS_OS' pg_category for all lines, but still keeps '[HARNESS_OS]' in scope_cell for legacy bracketed trace lines.",
+      "remediation": "Once legacy ledger test fixtures are migrated, strip surrounding '[...]' brackets uniformly for scope_cell as well."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797733672",
-  "harness_hmac_sha256": "a599f31e0ea362579a82fe4efe1875cc28e6e3afdcfac7c2811a852868de5c69"
+  "issued_at_utc": "epoch:1797734036",
+  "harness_hmac_sha256": "fb529acfccf74aed6638476ce5f2221f42b0b5a76f57482097cebd6a3f65adce"
 }
