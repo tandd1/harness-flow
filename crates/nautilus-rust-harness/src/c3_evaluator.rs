@@ -1219,6 +1219,122 @@ pub fn allocate_priority_tiered_diff_budgets(
     allocs
 }
 
+/// Finds the 1-indexed line number of the first top-level `#[cfg(test)]` attribute in a Rust source file (`SPEC_WT61A` R3.1).
+pub fn find_inline_cfg_test_line(src: &str) -> Option<usize> {
+    src.lines().enumerate().find_map(|(idx, line)| {
+        let trimmed = line.trim();
+        (trimmed == "#[cfg(test)]" || trimmed.starts_with("#[cfg(test)] ")).then_some(idx + 1)
+    })
+}
+
+fn parse_hunk_new_start_line(hunk_header: &str) -> Option<usize> {
+    let plus_part = hunk_header.split_once(" +")?.1;
+    let digits: String = plus_part
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse::<usize>().ok()
+}
+
+/// Splits a unified git diff of a single `.rs` file into `(production_diff, optional_inline_test_diff)`
+/// using `cfg_test_line` (1-indexed), including hunks that straddle the `#[cfg(test)]` boundary,
+/// so Tier 0 production lines are never evicted by inline test bloat (`SPEC_WT61A` R3.1).
+pub fn split_rust_diff_prod_and_inline_tests(
+    diff_chunk: &str,
+    cfg_test_line: Option<usize>,
+) -> (String, Option<String>) {
+    let Some(test_line) = cfg_test_line else {
+        return (diff_chunk.to_string(), None);
+    };
+    let mut header = String::new();
+    let mut prod_hunks = String::new();
+    let mut test_hunks = String::new();
+    let mut in_hunk = false;
+    let mut new_line_no: usize = 0;
+    let mut current_hunk_hdr = String::new();
+    let mut wrote_prod_hdr = false;
+    let mut wrote_test_hdr = false;
+
+    for line in diff_chunk.split_inclusive('\n') {
+        if line.starts_with("@@ ") {
+            in_hunk = true;
+            new_line_no = parse_hunk_new_start_line(line).unwrap_or(1);
+            current_hunk_hdr = line.to_string();
+            wrote_prod_hdr = false;
+            wrote_test_hdr = false;
+            continue;
+        }
+        if !in_hunk {
+            header.push_str(line);
+            continue;
+        }
+        if new_line_no >= test_line {
+            if !wrote_test_hdr {
+                test_hunks.push_str(&current_hunk_hdr);
+                wrote_test_hdr = true;
+            }
+            test_hunks.push_str(line);
+        } else {
+            if !wrote_prod_hdr {
+                prod_hunks.push_str(&current_hunk_hdr);
+                wrote_prod_hdr = true;
+            }
+            prod_hunks.push_str(line);
+        }
+        if line.starts_with('+') || line.starts_with(' ') {
+            new_line_no = new_line_no.saturating_add(1);
+        }
+    }
+
+    if test_hunks.is_empty() {
+        return (diff_chunk.to_string(), None);
+    }
+    let prod_out = if prod_hunks.is_empty() {
+        String::new()
+    } else {
+        format!("{header}{prod_hunks}")
+    };
+    let test_out = format!("{header}{test_hunks}");
+    (prod_out, Some(test_out))
+}
+
+/// Produces a deterministic compact summary of omitted inline `#[cfg(test)]` diff hunks listing touched test functions (`SPEC_WT61A` R3.1).
+pub fn summarize_inline_test_diff(rel: &str, test_diff: &str) -> String {
+    let mut test_fns: Vec<String> = Vec::new();
+    for line in test_diff.lines() {
+        let Some(added) = line.strip_prefix('+') else {
+            continue;
+        };
+        if added.starts_with("++") {
+            continue;
+        }
+        let trimmed = added.trim_start();
+        let after_fn = trimmed
+            .strip_prefix("fn ")
+            .or_else(|| trimmed.strip_prefix("async fn "))
+            .or_else(|| trimmed.strip_prefix("pub fn "))
+            .or_else(|| trimmed.strip_prefix("pub(crate) fn "));
+        if let Some(rest) = after_fn {
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() && !test_fns.contains(&name) {
+                test_fns.push(name);
+            }
+        }
+    }
+    let fn_summary = if test_fns.is_empty() {
+        "inline test edits".to_string()
+    } else {
+        test_fns.into_iter().take(12).collect::<Vec<_>>().join(", ")
+    };
+    format!(
+        "[INLINE_TEST_DIFF_SUMMARIZED: `{rel}` ({}B omitted under 120KB cap; touched tests: {fn_summary})]\n",
+        test_diff.len()
+    )
+}
+
 /// Builds a Clean Context Bundle (`<= 120 KB`, `0` bytes from Maker `transcript.jsonl`) for isolated C3 evaluation (`SPEC_WT55` R1).
 pub fn build_clean_c3_context_bundle(
     wt_dir: &Path,
@@ -1414,8 +1530,9 @@ pub fn build_clean_c3_context_bundle(
             .cloned()
             .collect();
 
-        // Pre-fetch all code/hook/config diffs so small files get 100% verbatim and remaining budget flows greedily to larger production files
-        let mut fetched_chunks: Vec<(String, String)> = Vec::new();
+        // Pre-fetch all code/hook/config diffs; split `crates/*/src/*.rs` production hunks (Tier 0)
+        // from inline `#[cfg(test)]` hunks (Tier 1) so test volume can never evict production diffs (`SPEC_WT61A` R3.1).
+        let mut fetched_chunks: Vec<(String, String, u8, bool)> = Vec::new();
         for rel in &code_diff_paths {
             let chunk = if let Some(ref base) = base_ref {
                 let range = format!("{base}...{head_sha}");
@@ -1425,22 +1542,45 @@ pub fn build_clean_c3_context_bundle(
                 run_git_text(wt_dir, &["show", "--format=", &head_sha, "--", rel])
                     .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
             };
-            if !chunk.trim().is_empty() {
-                fetched_chunks.push((rel.clone(), chunk));
+            if chunk.trim().is_empty() {
+                continue;
+            }
+            let base_tier = classify_c3_diff_priority_tier(rel);
+            if base_tier == 0 {
+                let cfg_test_line = fs::read_to_string(wt_dir.join(rel))
+                    .ok()
+                    .and_then(|src| find_inline_cfg_test_line(&src));
+                let (prod_chunk, inline_test_opt) =
+                    split_rust_diff_prod_and_inline_tests(&chunk, cfg_test_line);
+                if !prod_chunk.trim().is_empty() {
+                    fetched_chunks.push((rel.clone(), prod_chunk, 0, false));
+                }
+                if let Some(test_chunk) = inline_test_opt {
+                    fetched_chunks.push((rel.clone(), test_chunk, 1, true));
+                }
+            } else {
+                fetched_chunks.push((rel.clone(), chunk, base_tier, false));
             }
         }
 
-        // Compute per-file allocation: priority-weighted tier water-fill (`.rs`/`.sql`/`.toml` before `.md`)
+        // Compute per-file allocation: priority-weighted tier water-fill (prod `.rs` Tier 0 > tests/inline-tests Tier 1 > .sql > .json/.toml > .md)
         let avail_for_code = hard_cap.saturating_sub(payload.len()).saturating_sub(512);
         let tier_needs: Vec<(u8, usize)> = fetched_chunks
             .iter()
-            .map(|(rel, c)| (classify_c3_diff_priority_tier(rel), c.len() + 1))
+            .map(|(_, c, tier, _)| (*tier, c.len().saturating_add(1)))
             .collect();
         let allocs = allocate_priority_tiered_diff_budgets(&tier_needs, avail_for_code);
 
-        for ((rel, chunk), cap) in fetched_chunks.into_iter().zip(allocs.into_iter()) {
+        for ((rel, chunk, _tier, is_inline_test), cap) in
+            fetched_chunks.into_iter().zip(allocs.into_iter())
+        {
             let remaining_budget = hard_cap.saturating_sub(payload.len());
             if remaining_budget < 256 || cap < 128 {
+                if is_inline_test && remaining_budget >= 160 {
+                    let note = summarize_inline_test_diff(&rel, &chunk);
+                    let (slice, _) = truncate_utf8_to_bytes(&note, remaining_budget);
+                    payload.push_str(slice);
+                }
                 truncated = true;
                 continue;
             }
@@ -1448,6 +1588,11 @@ pub fn build_clean_c3_context_bundle(
             if chunk.len() < max_for_file {
                 payload.push_str(&chunk);
                 payload.push('\n');
+            } else if is_inline_test {
+                let note = summarize_inline_test_diff(&rel, &chunk);
+                let (slice, _) = truncate_utf8_to_bytes(&note, max_for_file);
+                payload.push_str(slice);
+                truncated = true;
             } else {
                 let (slice, _) = truncate_utf8_to_bytes(&chunk, max_for_file.saturating_sub(112));
                 payload.push_str(slice);
@@ -1793,8 +1938,8 @@ pub fn update_last_verify_receipt_c3_status(
 
     let epoch_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .context("[STOP_RECEIPT_CLOCK_ERR] System clock precedes UNIX_EPOCH")?
+        .as_secs();
     let payload = serde_json::json!({
         "wt_id": wt_id,
         "tree_digest": current_tree_digest,
@@ -1802,9 +1947,8 @@ pub fn update_last_verify_receipt_c3_status(
         "c3_verified": c3_verified,
         "issued_at_utc": format!("epoch:{epoch_secs}"),
     });
-    let tmp_path = harness_dir.join(format!("last_verify_receipt.{}.tmp", std::process::id()));
-    fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
-    fs::rename(&tmp_path, &receipt_path)?;
+    let serialized = serde_json::to_string_pretty(&payload)?;
+    crate::learning_loop_engine::write_file_atomic(&receipt_path, serialized.as_bytes())?;
     Ok(receipt_path)
 }
 
@@ -3127,6 +3271,127 @@ mod tests {
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt61a_r2_r3_inline_test_diff_split_and_atomic_receipt() -> Result<()> {
+        // 1. find_inline_cfg_test_line
+        assert_eq!(find_inline_cfg_test_line("pub fn a() {}\n"), None);
+        assert_eq!(
+            find_inline_cfg_test_line("pub fn a() {}\n\n#[cfg(test)]\nmod tests {}\n"),
+            Some(3)
+        );
+        assert_eq!(
+            find_inline_cfg_test_line("pub fn a() {}\n#[cfg(test)] mod tests {}\n"),
+            Some(2)
+        );
+
+        // 2. split_rust_diff_prod_and_inline_tests
+        let sample_diff = "diff --git a/crates/demo/src/a.rs b/crates/demo/src/a.rs\n\
+--- a/crates/demo/src/a.rs\n\
++++ b/crates/demo/src/a.rs\n\
+@@ -1,3 +1,4 @@\n\
+ pub fn prod() {}\n\
++pub fn prod_new() {}\n\
+@@ -20,2 +21,5 @@\n\
+ #[cfg(test)]\n\
+ mod tests {\n\
++    fn test_alpha() {}\n\
++    async fn test_beta() {}\n\
+ }\n";
+        let (no_split, none_t) = split_rust_diff_prod_and_inline_tests(sample_diff, None);
+        assert_eq!(no_split, sample_diff);
+        assert!(none_t.is_none());
+
+        let (prod_only, none_t2) = split_rust_diff_prod_and_inline_tests(sample_diff, Some(99));
+        assert_eq!(prod_only, sample_diff);
+        assert!(none_t2.is_none());
+
+        let (prod_part, test_part) = split_rust_diff_prod_and_inline_tests(sample_diff, Some(20));
+        assert!(prod_part.contains("prod_new"));
+        assert!(!prod_part.contains("test_alpha"));
+        let test_diff = test_part.expect("inline test hunks split");
+        assert!(test_diff.contains("diff --git a/crates/demo/src/a.rs"));
+        assert!(test_diff.contains("test_alpha"));
+        assert!(!test_diff.contains("prod_new"));
+
+        let (empty_prod, all_test) = split_rust_diff_prod_and_inline_tests(sample_diff, Some(1));
+        assert!(empty_prod.is_empty());
+        assert!(all_test.expect("all hunks test").contains("prod_new"));
+
+        // 3. summarize_inline_test_diff (dedups repeated fn names & ignores header lines)
+        let dup_diff = format!("{test_diff}+    fn test_alpha() {{}}\n");
+        let summary = summarize_inline_test_diff("crates/demo/src/a.rs", &dup_diff);
+        assert!(summary.contains("[INLINE_TEST_DIFF_SUMMARIZED: `crates/demo/src/a.rs`"));
+        assert!(summary.contains("touched tests: test_alpha, test_beta)]"));
+        let fallback_sum = summarize_inline_test_diff("crates/demo/src/a.rs", "+let x = 1;\n");
+        assert!(fallback_sum.contains("inline test edits"));
+
+        // 4. End-to-end build_clean_c3_context_bundle preserves 100% prod diff when inline #[cfg(test)] exceeds 120KB
+        let root = std::env::temp_dir().join(format!(
+            "wt61a_c3_split_{}_{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(root.join("crates/demo/src"))?;
+        fs::create_dir_all(root.join("docs/specs"))?;
+        git_ok(&root, &["init", "-b", "main"]);
+        git_ok(&root, &["config", "user.email", "t@t"]);
+        git_ok(&root, &["config", "user.name", "T"]);
+        fs::write(
+            root.join("crates/demo/src/engine.rs"),
+            "pub fn base() -> i32 { 1 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_base() {}\n}\n",
+        )?;
+        git_ok(&root, &["add", "."]);
+        git_ok(&root, &["commit", "-m", "init"]);
+        git_ok(&root, &["checkout", "-b", "feat/wt61a-split"]);
+
+        let mut huge_tests = String::from(
+            "pub fn base() -> i32 { 2 }\npub fn prod_marker_wt61a() -> i32 { 42 }\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_huge_inline_wt61a() {\n",
+        );
+        for idx in 0..1800 {
+            huge_tests.push_str(&format!(
+                "        let line_{idx} = \"{}\";\n",
+                "x".repeat(48)
+            ));
+        }
+        huge_tests.push_str("    }\n}\n");
+        fs::write(root.join("crates/demo/src/engine.rs"), &huge_tests)?;
+        git_ok(&root, &["add", "crates/demo/src/engine.rs"]);
+        git_ok(
+            &root,
+            &["commit", "-m", "feat: prod plus huge inline tests"],
+        );
+
+        let bundle = build_clean_c3_context_bundle(&root, "WT-61A", Some("main"))?;
+        assert!(bundle.payload.len() <= C3_CLEAN_BUNDLE_MAX_BYTES);
+        assert!(bundle.truncated);
+        assert!(
+            bundle.payload.contains("prod_marker_wt61a"),
+            "Tier 0 production diff must never be evicted by inline #[cfg(test)] volume"
+        );
+        assert!(
+            bundle.payload.contains("[INLINE_TEST_DIFF_SUMMARIZED:")
+                && bundle.payload.contains("test_huge_inline_wt61a"),
+            "Overflowing inline tests must emit deterministic test summary"
+        );
+
+        // 5. update_last_verify_receipt_c3_status atomic write with zero .tmp residue
+        let rp = update_last_verify_receipt_c3_status(&root, "WT-61A", "deadbeef", true)?;
+        let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&rp)?)?;
+        assert_eq!(val["c3_verified"], true);
+        let issued = val["issued_at_utc"].as_str().unwrap_or("");
+        assert!(issued.starts_with("epoch:") && issued != "epoch:0");
+        let tmps = fs::read_dir(root.join(".harness"))?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(tmps, 0);
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
         }
         Ok(())
     }

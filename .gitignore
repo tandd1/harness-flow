@@ -41,6 +41,8 @@ scratch/
 
 # Ephemeral Receipts & Static Scorecards (persisted to Postgres harness schema)
 docs/reports/preflight_receipt_*.json
+docs/reports/audit_findings_*.json
+docs/reports/ac_behavior_*.log
 docs/reports/rule_graduation_candidates.json
 docs/reports/dbtest_canary_receipt_*.json
 docs/reports/ci_attestation_receipt_*.json

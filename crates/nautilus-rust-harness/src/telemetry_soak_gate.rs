@@ -347,7 +347,26 @@ pub fn classify_defect_stage_and_bucket(d: &DefectRegistryEntry) -> (&'static st
     (st, bk)
 }
 
-/// Builds `known_tech_debt` SQL upsert.
+/// Normalizes a `known_tech_debt` file path by using forward slashes and stripping trailing `:line` / `:line:col` / `:line-line` suffixes (`SPEC_WT61A` R2.3).
+pub fn normalize_known_debt_file_path(raw: &str) -> String {
+    let mut norm = raw.trim().replace('\\', "/");
+    while let Some((lhs, rhs)) = norm.rsplit_once(':') {
+        let is_line_spec = rhs.chars().any(|c| c.is_ascii_digit())
+            && rhs.chars().all(|c| c.is_ascii_digit() || c == '-');
+        if is_line_spec && !lhs.is_empty() {
+            norm = lhs.trim_end().to_string();
+        } else {
+            break;
+        }
+    }
+    if norm.is_empty() {
+        "repo-wide".to_string()
+    } else {
+        norm
+    }
+}
+
+/// Builds `known_tech_debt` SQL upsert deduplicating `OPEN` rows per `(project_id, normalized_file_path, category)` (`SPEC_WT61A` R2.3).
 pub fn sync_known_tech_debt_sql(p: &str, f: &str, c: &str, sv: &str, d: &str, wt: &str) -> String {
     let e = |s: &str| s.replace('\'', "''");
     let p = match p.trim() {
@@ -370,20 +389,26 @@ pub fn sync_known_tech_debt_sql(p: &str, f: &str, c: &str, sv: &str, d: &str, wt
     } else {
         ct.chars().take(64).collect()
     };
-    let f = if f.trim().is_empty() {
-        "repo-wide"
-    } else {
-        f.trim()
-    };
-    let d = if d.trim().is_empty() {
+    let f_norm = normalize_known_debt_file_path(f);
+    let d_norm = d.split_whitespace().collect::<Vec<_>>().join(" ");
+    let d = if d_norm.is_empty() {
         "Unspecified debt"
     } else {
-        d.trim()
+        d_norm.as_str()
     };
     let w: String = wt.trim().chars().take(32).collect();
-    let (ep, ef, ec, ed, ew) = (e(p), e(f), e(&c), e(d), e(&w));
+    let (ep, ef, ec, ed, ew) = (e(p), e(&f_norm), e(&c), e(d), e(&w));
     format!(
-        "INSERT INTO harness.known_tech_debt (project_id,file_path,category,severity,description,status,planned_wt) VALUES ('{ep}','{ef}','{ec}','{sv}','{ed}','OPEN','{ew}') ON CONFLICT (project_id,file_path,category,description) DO UPDATE SET severity=EXCLUDED.severity,planned_wt=CASE WHEN EXCLUDED.planned_wt<>'' THEN EXCLUDED.planned_wt ELSE harness.known_tech_debt.planned_wt END;"
+        "WITH updated AS (\
+         UPDATE harness.known_tech_debt \
+         SET severity='{sv}',description='{ed}',planned_wt=CASE WHEN '{ew}'<>'' THEN '{ew}' ELSE planned_wt END,updated_at=NOW() \
+         WHERE project_id='{ep}' AND file_path='{ef}' AND category='{ec}' AND status='OPEN' \
+         RETURNING debt_id\
+         ) \
+         INSERT INTO harness.known_tech_debt (project_id,file_path,category,severity,description,status,planned_wt) \
+         SELECT '{ep}','{ef}','{ec}','{sv}','{ed}','OPEN','{ew}' \
+         WHERE NOT EXISTS (SELECT 1 FROM updated) \
+         ON CONFLICT (project_id,file_path,category,description) DO UPDATE SET severity=EXCLUDED.severity,planned_wt=CASE WHEN EXCLUDED.planned_wt<>'' THEN EXCLUDED.planned_wt ELSE harness.known_tech_debt.planned_wt END;"
     )
 }
 
@@ -641,8 +666,8 @@ pub fn write_last_verify_receipt(
     let receipt_path = harness_dir.join("last_verify_receipt.json");
     let epoch_secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .context("[STOP_RECEIPT_CLOCK_ERR] System clock precedes UNIX_EPOCH")?
+        .as_secs();
     let payload = serde_json::json!({
         "wt_id": wt_id,
         "tree_digest": tree_digest,
@@ -650,9 +675,8 @@ pub fn write_last_verify_receipt(
         "c3_verified": c3_verified,
         "issued_at_utc": format!("epoch:{epoch_secs}"),
     });
-    let tmp_path = harness_dir.join(format!("last_verify_receipt.{}.tmp", std::process::id()));
-    fs::write(&tmp_path, serde_json::to_string_pretty(&payload)?)?;
-    fs::rename(&tmp_path, &receipt_path)?;
+    let serialized = serde_json::to_string_pretty(&payload)?;
+    crate::learning_loop_engine::write_file_atomic(&receipt_path, serialized.as_bytes())?;
     Ok(receipt_path)
 }
 
@@ -1284,5 +1308,124 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
     )?;
     assert_eq!(ev_j(serde_json::json!({"cwd": &cw}))?, "continue");
     fs::remove_dir_all(&tmp)?;
+    Ok(())
+}
+
+#[test]
+fn test_wt61a_r2_known_debt_normalization_cte_and_atomic_receipt() -> Result<()> {
+    // 1. normalize_known_debt_file_path strips :line, :line:col, :line-line without breaking non-line colons
+    assert_eq!(
+        normalize_known_debt_file_path(
+            "crates\\nautilus-rust-harness\\src\\learning_loop_engine.rs:2186"
+        ),
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs"
+    );
+    assert_eq!(
+        normalize_known_debt_file_path("crates/a/src/b.rs:10:24"),
+        "crates/a/src/b.rs"
+    );
+    assert_eq!(
+        normalize_known_debt_file_path("crates/a/src/b.rs:642-655"),
+        "crates/a/src/b.rs"
+    );
+    assert_eq!(
+        normalize_known_debt_file_path("crates/a/src/b.rs:non_numeric"),
+        "crates/a/src/b.rs:non_numeric"
+    );
+    assert_eq!(
+        normalize_known_debt_file_path("crates/a/src/b.rs:-"),
+        "crates/a/src/b.rs:-"
+    );
+    assert_eq!(
+        normalize_known_debt_file_path("crates/a/src/b.rs:"),
+        "crates/a/src/b.rs:"
+    );
+    assert_eq!(normalize_known_debt_file_path(":123"), ":123");
+    assert_eq!(normalize_known_debt_file_path("   "), "repo-wide");
+
+    // 2. sync_known_tech_debt_sql emits OPEN-row dedup CTE with normalized path and collapsed whitespace
+    let sql_a = sync_known_tech_debt_sql(
+        "harness-flow",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2186",
+        "fail_closed",
+        "P2",
+        "handle_log_defect   swallows\nerror",
+        "WT-61A",
+    );
+    let sql_b = sync_known_tech_debt_sql(
+        "harness-flow",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2199",
+        "fail_closed",
+        "P2",
+        "handle_log_defect swallows error",
+        "WT-61A",
+    );
+    assert_eq!(sql_a, sql_b);
+    assert!(sql_a.starts_with("WITH updated AS (UPDATE harness.known_tech_debt"));
+    assert!(sql_a.contains("file_path='crates/nautilus-rust-harness/src/learning_loop_engine.rs'"));
+    assert!(sql_a.contains("AND status='OPEN' RETURNING debt_id)"));
+    assert!(sql_a.contains("WHERE NOT EXISTS (SELECT 1 FROM updated)"));
+    assert!(!sql_a.contains(":2186"));
+
+    // 3. write_last_verify_receipt writes atomically with non-zero epoch and leaves 0 .tmp files
+    let tmp = std::env::temp_dir().join(format!(
+        "wt61a_receipt_{}_{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    ));
+    fs::create_dir_all(&tmp)?;
+    assert!(
+        Command::new("git")
+            .current_dir(&tmp)
+            .args(["init", "-q"])
+            .status()?
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(&tmp)
+            .args(["config", "user.email", "t@t"])
+            .status()?
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(&tmp)
+            .args(["config", "user.name", "T"])
+            .status()?
+            .success()
+    );
+    fs::write(tmp.join("README.md"), "ok\n")?;
+    assert!(
+        Command::new("git")
+            .current_dir(&tmp)
+            .args(["add", "."])
+            .status()?
+            .success()
+    );
+    assert!(
+        Command::new("git")
+            .current_dir(&tmp)
+            .args(["commit", "-q", "-m", "init"])
+            .status()?
+            .success()
+    );
+
+    let rp = write_last_verify_receipt(&tmp, "WT-61A", "ACCEPTED", true)?;
+    let parsed: serde_json::Value = serde_json::from_str(&fs::read_to_string(&rp)?)?;
+    assert_eq!(parsed["wt_id"], "WT-61A");
+    assert_eq!(parsed["overall_verdict"], "ACCEPTED");
+    assert_eq!(parsed["c3_verified"], true);
+    let issued = parsed["issued_at_utc"].as_str().unwrap_or("");
+    assert!(issued.starts_with("epoch:") && issued != "epoch:0");
+    let leftover = fs::read_dir(tmp.join(".harness"))?
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    assert_eq!(leftover, 0);
+
+    if let Err(err) = fs::remove_dir_all(&tmp) {
+        eprintln!("cleanup warn: {err}");
+    }
     Ok(())
 }

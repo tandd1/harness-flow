@@ -532,6 +532,8 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
             for entry in [
                 "docs/reports/preflight_receipt_*.json",
                 "docs/reports/rule_graduation_candidates.json",
+                "docs/reports/audit_findings_*.json",
+                "docs/reports/ac_behavior_*.log",
             ] {
                 if !gi_text.contains(entry) {
                     if !gi_text.ends_with('\n') {
