@@ -386,7 +386,15 @@ pub fn push_runtime_to_project(
         .join("runtime_manifest.json");
     let manifest_json = match fs::read_to_string(&vault_manifest_path) {
         Ok(content) => content,
-        Err(_) => pin_json.clone(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => pin_json.clone(),
+        Err(err) => {
+            return Err(err).with_context(|| {
+                format!(
+                    "[VAULT_MANIFEST_READ_ERROR] Failed reading `{}`",
+                    vault_manifest_path.display()
+                )
+            });
+        }
     };
 
     for target in collect_intra_project_targets(proj_root) {
@@ -837,6 +845,10 @@ pub fn verify_staged_git_blobs(repo_root: &Path) -> Result<usize> {
                     "[STAGED_BLOB_DRIFT] Staged index blob `:{rel}` differs from working-tree file `{rel}`."
                 ));
             }
+        } else {
+            violations.push(format!(
+                "[STAGED_BLOB_DRIFT] Staged index blob `:{rel}` is missing from working tree `{rel}`."
+            ));
         }
 
         let staged_text = String::from_utf8_lossy(&staged_bytes);
@@ -985,37 +997,7 @@ pub struct ReleaseProvenanceVerdict {
     pub metadata_only_diff_files: Vec<String>,
 }
 
-/// Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.
-/// Any source code, Cargo manifest, hook, rule, SQL, or config path returns `false` (`L5_FAIL_CLOSED`).
-pub fn is_release_metadata_only_path(raw_path: &str) -> bool {
-    let p = raw_path.trim().trim_start_matches("./").replace('\\', "/");
-    if p.starts_with("bin/releases/") {
-        return true;
-    }
-    matches!(
-        p.as_str(),
-        "docs/reports/rust_binary_release_manifest.json"
-            | "docs/reports/worktree_harness_state.json"
-            | "docs/reports/harness_learning_scorecard.json"
-            | "docs/reports/learning_loop_scorecard.json"
-            | "docs/reports/defect_and_bug_registry.json"
-            | "docs/architecture/living_atlas_status.json"
-            | "docs/architecture/migration_ssot_registry.json"
-            | "docs/reports/living_architecture_6pillars.html"
-            | "docs/reports/living_architecture_dataflow.html"
-            | "docs/reports/living_architecture_interactive.html"
-            | "docs/reports/living_architecture_snapshot_prev.json"
-            | "docs/reports/migration_audit_summary.json"
-            | ".agents/harness_runtime_lock.json"
-            | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
-            | "docs/traces/HARNESS_OS_LESSONS_LEDGER.md"
-            | "docs/traces/HARNESS_INBOX_ESCALATIONS.md"
-            | "docs/traces/TRACE_REGISTRY.md"
-            | "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
-            | "harness/config/rust_runtime_registry.json"
-            | "runtime_registry.json"
-    )
-}
+pub use harness_core_pure::halt_gate_rules::is_release_metadata_only_path;
 
 /// Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,
 /// has zero unsealed merged worktrees, and has zero unapproved non-metadata changes above a
@@ -2486,6 +2468,70 @@ mod tests {
             fs::read_to_string(legacy_root.join("AGENTS.md"))?,
             "# Legacy\n"
         );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt62a_staged_deleted_worktree_drift_and_vault_manifest_io_error() -> Result<()> {
+        let root =
+            std::env::temp_dir().join(format!("wt62a_learning_release_p2_{}", std::process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let repo_dir = root.join("repo");
+        fs::create_dir_all(&repo_dir)?;
+        assert!(
+            Command::new("git")
+                .current_dir(&repo_dir)
+                .args(["init", "-q"])
+                .status()?
+                .success()
+        );
+        let staged_file = repo_dir.join("note.txt");
+        fs::write(&staged_file, "hello staged\n")?;
+        assert!(
+            Command::new("git")
+                .current_dir(&repo_dir)
+                .args(["add", "note.txt"])
+                .status()?
+                .success()
+        );
+        // Delete from working tree AFTER staging -> verify_staged_git_blobs MUST emit [STAGED_BLOB_DRIFT]
+        fs::remove_file(&staged_file)?;
+        let drift_err = verify_staged_git_blobs(&repo_dir).unwrap_err().to_string();
+        assert!(drift_err.contains("STAGED_BLOB_DRIFT"));
+        assert!(drift_err.contains("missing from working tree"));
+
+        // Non-NotFound I/O error reading vault_manifest_path (directory instead of file) -> fail-closed
+        let vault_root = root.join("vault");
+        let proj_dir = root.join("proj");
+        fs::create_dir_all(&proj_dir)?;
+        let repo_ctx = make_test_repo_context(&vault_root, true);
+        let bad_manifest_dir = repo_ctx
+            .releases_dir()
+            .join("NRH-9.9.9")
+            .join("runtime_manifest.json");
+        fs::create_dir_all(&bad_manifest_dir)?;
+        let reg = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-9.9.9".to_string(),
+            active_version: "NRH-9.9.9".to_string(),
+            binary_fnv1a64: "0123456789abcdef".to_string(),
+            source_code_fnv1a64: "fedcba9876543210".to_string(),
+            vault_path: vault_root
+                .join("bin/releases/NRH-9.9.9/nautilus-rust-harness.exe")
+                .to_string_lossy()
+                .to_string(),
+            registered_projects: vec![proj_dir.to_string_lossy().to_string()],
+        };
+        let io_err = push_runtime_to_project(&repo_ctx, &proj_dir, &reg)
+            .unwrap_err()
+            .to_string();
+        assert!(io_err.contains("VAULT_MANIFEST_READ_ERROR"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

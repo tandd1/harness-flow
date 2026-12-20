@@ -740,6 +740,24 @@ where
     (waived, violations, dirty)
 }
 
+/// Resolves `--git-common-dir` fail-closed (`SPEC_WT62A` R4.1, `L5_FAIL_CLOSED`).
+pub fn resolve_git_common_dir_checked(repo_root: &Path) -> Result<PathBuf> {
+    let out = git_stdout_checked(repo_root, &["rev-parse", "--git-common-dir"])
+        .context("[SUPPLY_CHAIN_GIT_DIR_ERROR] Failed to resolve `--git-common-dir`")?;
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!(
+            "[SUPPLY_CHAIN_GIT_DIR_ERROR] Empty output from `git rev-parse --git-common-dir`."
+        );
+    }
+    let raw = PathBuf::from(trimmed);
+    Ok(if raw.is_absolute() {
+        raw
+    } else {
+        repo_root.join(raw)
+    })
+}
+
 fn resolve_supply_chain_base_ref(repo_root: &Path, base_ref_opt: Option<&str>) -> Result<String> {
     if let Some(r) = base_ref_opt.map(str::trim).filter(|s| !s.is_empty()) {
         return Ok(r.to_string());
@@ -809,16 +827,7 @@ pub fn verify_supply_chain_in_repo(
     let (mut all_violations, mut waived_crates) = (Vec::new(), Vec::new());
 
     if !added_crates.is_empty() {
-        let common_dir = git_stdout_checked(repo_root, &["rev-parse", "--git-common-dir"])
-            .map(|out| {
-                let raw = PathBuf::from(out.trim());
-                if raw.is_absolute() {
-                    raw
-                } else {
-                    repo_root.join(raw)
-                }
-            })
-            .unwrap_or_else(|_| repo_root.join(".git"));
+        let common_dir = resolve_git_common_dir_checked(repo_root)?;
         let state_dir = common_dir.join("harness_state");
         let _guard = acquire_pid_ttl_lock(
             &state_dir.join("supply_chain_cache.lock"),
@@ -1612,6 +1621,36 @@ gha_cooldown_days = 14
             eprintln!("cleanup warn: {err}");
         }
         if let Err(err) = fs::remove_dir_all(&shallow_dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt62a_resolve_git_common_dir_checked_fail_closed() -> Result<()> {
+        let non_git =
+            std::env::temp_dir().join(format!("wt62a_non_git_common_dir_{}", std::process::id()));
+        if non_git.exists() {
+            fs::remove_dir_all(&non_git)?;
+        }
+        fs::create_dir_all(&non_git)?;
+        let err = resolve_git_common_dir_checked(&non_git)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("SUPPLY_CHAIN_GIT_DIR_ERROR"));
+
+        assert!(
+            Command::new("git")
+                .current_dir(&non_git)
+                .args(["init", "-q"])
+                .status()?
+                .success()
+        );
+        let resolved = resolve_git_common_dir_checked(&non_git)?;
+        assert!(resolved.is_dir());
+        assert!(resolved.ends_with(".git"));
+
+        if let Err(err) = fs::remove_dir_all(&non_git) {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())

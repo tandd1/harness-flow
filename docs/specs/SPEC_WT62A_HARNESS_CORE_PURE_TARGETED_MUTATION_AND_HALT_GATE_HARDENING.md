@@ -56,7 +56,14 @@ target_files:
 2. **`learning_release.rs::verify_staged_git_blobs`**: When an `ACMR`-staged path no longer exists on disk (`!wt_file.is_file()`), emit fail-closed `[STAGED_BLOB_DRIFT]` instead of silently skipping the working-tree parity check.
 3. **`learning_release.rs::push_runtime_to_project`**: Replace wildcard `Err(_)` fallback on `fs::read_to_string(&vault_manifest_path)` with `Err(e) if e.kind() == std::io::ErrorKind::NotFound => pin_json.clone()`, propagating all non-`NotFound` I/O errors fail-closed (`?`).
 
-## 2. Verification & Acceptance Criteria
+## 2. [ASSUMPTIONS_AND_OPEN_QUESTIONS]
+1. **Origin**: Owner-approved `WT-62A` split (`WT62_SPEC_AND_PLAN_DRAFT.md` + `WT-61B` C3 Round #4 P2 backlog + `NRH-1.5.16` `pre-commit` Red Line #1 root-cause deadlock discovered 2026-12-20) (`RESOLVED`).
+2. **Units & Bounds**: Exact `10 <= 10` governed files (`3` `.toml` + `7` `.rs`); `0` new external Cargo crates; `0` SQL DDL changes; `0` touches to `universal_gates.rs` (`2,494/2,500`) and `main.rs`; `quality_audit.rs <= 2,475/2,500` prod lines; `mutation_freeze_gate.rs <= 2,290/2,500` prod lines; `crates/harness-core-pure/src/lib.rs <= 1,800/2,500` prod lines; `max_regex_len = 4000` chars (`RESOLVED`).
+3. **Failure Behavior (IF)**: Empty/malformed/oversized targeted Pass-2 regex, Pass-2 `baseline_ok == false`, Pass-2 non-monotonicity (`pass2.missed > pass1.missed` or `pass2.total_viable < pass1.missed`), non-`main` release file modification, missing/corrupt `runtime_manifest.json`/`runtime_manifest.fnv1a64` checksum parity, unapproved test assertion mutation, failed `git rev-parse --git-common-dir`, deleted `ACMR`-staged file, or non-`NotFound` I/O error reading `vault_manifest_path` -> immediate fail-closed `Err` / `EXIT_AWAITING_OWNER_INPUT` (`RESOLVED`).
+4. **Auth / Risk Boundary**: `high_risk` lane (`--no-db-test`, `0` SQL DDL changes); Red Line #1 Owner release allowance is restricted strictly to `main`/`master` with verified release manifests while keeping every worktree/feature branch 100% blocked on `bin/releases/**`; unit tests execute strictly in isolated temp directories (Zero-Touch `D:\nautilus-v2` and `D:\nautilus-rust-v2`) (`RESOLVED`).
+5. **Cross-Domain Impact**: Workspace crate `crates/harness-core-pure` and `mutation_freeze_gate.rs` speedups apply immediately across `D:\harness-flow` and all downstream Rust repositories managed by `harness-rust.cmd` once packaged into the next `NRH-*` release binary (`RESOLVED`).
+
+## 3. Verification & Acceptance Criteria
 - `cargo fmt --all -- --check` -> Exit 0.
 - `cargo clippy --workspace --all-targets -- -D warnings` -> Exit 0.
 - `cargo nextest run --workspace --no-fail-fast` -> 100% PASS (both `harness-core-pure` and `nautilus-rust-harness` test suites).
