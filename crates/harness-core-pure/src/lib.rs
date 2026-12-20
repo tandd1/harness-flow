@@ -487,8 +487,17 @@ pub mod domain {
             ));
         }
         if !card.is_cicd_valid_for(current_tree) {
+            let reason = if card
+                .ci_verdict
+                .as_ref()
+                .is_some_and(CiVerdict::is_hard_failure)
+            {
+                "failed CI verification"
+            } else {
+                "lacks a seal-eligible CI/CD proof"
+            };
             errors.push(format!(
-                "[SEAL_BLOCKED: CICD_NOT_ELIGIBLE] `{}` lacks a seal-eligible CI/CD proof matching current tree `{}`.",
+                "[SEAL_BLOCKED: CICD_NOT_ELIGIBLE] `{}` {reason} matching current tree `{}`.",
                 card.wt_id,
                 current_tree.as_str()
             ));
@@ -1440,6 +1449,24 @@ mod tests {
         assert!(!card.dbtest_verified && !card.cicd_verified);
         card.refresh_derived_booleans(None);
         assert!(card.dbtest_verified && card.cicd_verified);
+        card.ci_verdict = Some(CiVerdict::Fail);
+        let fail_ci_errs = evaluate_seal(&card, &tree_a, true)
+            .err()
+            .unwrap_or_default();
+        assert!(
+            fail_ci_errs
+                .iter()
+                .any(|e| e.contains("failed CI verification"))
+        );
+        card.ci_verdict = Some(CiVerdict::LocalGatesPassedAwaitingRemoteCi);
+        let pending_ci_errs = evaluate_seal(&card, &tree_a, true)
+            .err()
+            .unwrap_or_default();
+        assert!(
+            pending_ci_errs
+                .iter()
+                .any(|e| e.contains("lacks a seal-eligible CI/CD proof"))
+        );
         card.ci_verdict = Some(CiVerdict::Fail);
         card.refresh_derived_booleans(None);
         assert!(card.dbtest_verified && !card.cicd_verified);

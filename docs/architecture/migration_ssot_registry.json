@@ -2,12 +2,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/lib.rs",
     "taxonomy_scope": "CRATE_ROOT",
-    "total_lines": 2032,
-    "executable_code_lines": 1796,
+    "total_lines": 2059,
+    "executable_code_lines": 1823,
     "safety_guard_count": 25,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants",
-    "test_assertion_count": 212,
+    "test_assertion_count": 214,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -241,140 +241,140 @@
       {
         "kind": "const",
         "name": "DEFAULT_AGENT_ERROR_MAX_CHARS",
-        "line": 518,
+        "line": 527,
         "doc_summary": "Default maximum character budget for sanitized Harness CLI, C3, and PostgreSQL error messages.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "TRUNCATED_SUFFIX",
-        "line": 521,
+        "line": 530,
         "doc_summary": "Canonical suffix appended when a sanitized message exceeds `max_chars`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_ascii_ignore_case",
-        "line": 585,
+        "line": 594,
         "doc_summary": "Case-insensitive ASCII substring search returning the byte offset of the first match.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_sanitize_agent_error",
-        "line": 847,
+        "line": 856,
         "doc_summary": "Sanitizes an error or external tool diagnostic string for safe agent/operator display (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sanitize_agent_error",
-        "line": 863,
+        "line": 872,
         "doc_summary": "Convenience wrapper over [`try_sanitize_agent_error`] returning `\"\"` when `max_chars == 0`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "format_sanitized_cli_error_line",
-        "line": 868,
+        "line": 877,
         "doc_summary": "Formats a sanitized top-level CLI error line (`Error: ...`) bounded by [`DEFAULT_AGENT_ERROR_MAX_CHARS`].",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "exit_code_from_cli_result",
-        "line": 875,
+        "line": 884,
         "doc_summary": "Converts a top-level CLI `Result` into a process [`std::process::ExitCode`], printing sanitized diagnostics on failure.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_TARGETED_MUTANT_REGEX_MAX_CHARS",
-        "line": 891,
+        "line": 900,
         "doc_summary": "Conservative cross-platform CLI length cap for `--re <regex>` passed to `cargo mutants`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "escape_regex_literal",
-        "line": 894,
+        "line": 903,
         "doc_summary": "Escapes regex metacharacters so a literal `file:line:` locator matches verbatim under `cargo mutants --re`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_missed_mutant_file_line_prefix",
-        "line": 910,
+        "line": 919,
         "doc_summary": "Extracts canonical `\"{file}:{line}:\"` prefix from a `missed_details` entry (`\"{file}:{line}: replace ...\"`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_targeted_missed_mutants_regex",
-        "line": 927,
+        "line": 936,
         "doc_summary": "Builds a deterministic `|`-joined `--re` regex targeting ONLY Pass-1 `missed` mutant locators (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "TargetedMergeSummary",
-        "line": 948,
+        "line": 957,
         "doc_summary": "Conservation-preserving merged mutant counts from Pass 1 (`-E` scoped) + Pass 2 (targeted `--re` full `-- --lib`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_targeted_fallback_counts",
-        "line": 964,
+        "line": 973,
         "doc_summary": "Fail-closed conservation-preserving merge of Pass 1 scoped outcomes with Pass 2 targeted missed-only outcomes (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ApprovedSsotVersionBump",
-        "line": 1017,
+        "line": 1026,
         "doc_summary": "Approved SSOT version token transition declared in `task_contract.json.approved_ssot_version_bumps`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_release_metadata_only_path",
-        "line": 1026,
+        "line": 1035,
         "doc_summary": "Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_release_dir_from_modified_files",
-        "line": 1058,
+        "line": 1067,
         "doc_summary": "Extracts the single canonical `bin/releases/NRH-<ver>` release directory from `modified_files` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_manifest_parity_contents",
-        "line": 1092,
+        "line": 1101,
         "doc_summary": "Verifies strict JSON + FNV-1a64 sidecar checksum parity for a packaged `NRH-*` release directory (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_authorized_main_release_commit_files",
-        "line": 1135,
+        "line": 1144,
         "doc_summary": "Returns `true` ONLY when on `main`/`master`, `manifest_parity_ok` holds, a single valid `NRH-*` release binary",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_approved_ssot_version_bump_hunk",
-        "line": 1167,
+        "line": 1176,
         "doc_summary": "Returns `true` ONLY when a deleted test assertion line (`-`) is replaced in the same diff hunk by a `+` line",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_disallowed_test_assertion_mutations",
-        "line": 1194,
+        "line": 1203,
         "doc_summary": "Scans unified `-U0` diff output for disallowed test assertion mutations, allowing only exact",
         "is_associated_item": false
       }
@@ -2094,12 +2094,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3727,
-    "executable_code_lines": 3373,
+    "total_lines": 3764,
+    "executable_code_lines": 3407,
     "safety_guard_count": 52,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-    "test_assertion_count": 193,
+    "test_assertion_count": 197,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2739,12 +2739,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3419,
-    "executable_code_lines": 3070,
+    "total_lines": 3438,
+    "executable_code_lines": 3086,
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
-    "test_assertion_count": 95,
+    "test_assertion_count": 98,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

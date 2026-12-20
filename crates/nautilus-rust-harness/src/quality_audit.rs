@@ -3383,6 +3383,25 @@ mod tests {
             "harness/config/rust_runtime_registry.json".to_string(),
         ];
         assert!(is_verified_main_release_commit(&tmp, &rel_files));
+        // End-to-end: staged authorized main release commit passes verify_candidate_diff_and_halt_gates
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["add", "bin/releases/NRH-1.5.16"])
+                .status()?
+                .success()
+        );
+        assert!(verify_candidate_diff_and_halt_gates(&tmp).is_ok());
+
+        // Non-git directory MUST fail closed with Err in verify_candidate_diff_and_halt_gates
+        let non_git =
+            std::env::temp_dir().join(format!("wt62a_non_git_halt_gate_{}", std::process::id()));
+        if non_git.exists() {
+            fs::remove_dir_all(&non_git)?;
+        }
+        fs::create_dir_all(&non_git)?;
+        assert!(verify_candidate_diff_and_halt_gates(&non_git).is_err());
+        cleanup_temp_dir(&non_git);
 
         fs::write(
             rel_dir.join("runtime_manifest.fnv1a64"),

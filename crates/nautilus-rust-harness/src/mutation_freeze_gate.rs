@@ -3688,6 +3688,43 @@ mod tests {
         assert!(merged.safety_branch_missed.is_empty());
         assert!(merged.baseline_ok);
 
+        // Partial kill_rate (< 1.0) and zero-viable boundary kill `== -> !=` on `summary.total_viable == 0`
+        let pass2_partial = MutationOutcomeEvaluation {
+            total_viable: 10,
+            caught: 8,
+            missed: 1,
+            timeout: 1,
+            unviable: 0,
+            kill_rate: 0.9,
+            required_threshold: 0.85,
+            is_core_crate: false,
+            missed_details: vec!["crates/p/src/m.rs:2: replace `f` -> `true`".into()],
+            safety_branch_missed: Vec::new(),
+            baseline_ok: true,
+            timeout_saturated: false,
+        };
+        let merged_partial = merge_scoped_and_targeted_fallback_eval(&pass1, &pass2_partial)?;
+        assert_eq!(merged_partial.missed, 1);
+        assert!((merged_partial.kill_rate - 0.99).abs() < 1e-9);
+
+        let empty_eval = MutationOutcomeEvaluation {
+            total_viable: 0,
+            caught: 0,
+            missed: 0,
+            timeout: 0,
+            unviable: 0,
+            kill_rate: 1.0,
+            required_threshold: 0.85,
+            is_core_crate: false,
+            missed_details: Vec::new(),
+            safety_branch_missed: Vec::new(),
+            baseline_ok: true,
+            timeout_saturated: false,
+        };
+        let merged_empty = merge_scoped_and_targeted_fallback_eval(&empty_eval, &empty_eval)?;
+        assert_eq!(merged_empty.total_viable, 0);
+        assert!((merged_empty.kill_rate - 1.0).abs() < 1e-9);
+
         let mut pass1_bad_base = pass1.clone();
         pass1_bad_base.baseline_ok = false;
         let merged_bad_p1 = merge_scoped_and_targeted_fallback_eval(&pass1_bad_base, &pass2_clean)?;
