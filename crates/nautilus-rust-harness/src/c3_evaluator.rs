@@ -3293,8 +3293,8 @@ mod tests {
 --- a/crates/demo/src/a.rs\n\
 +++ b/crates/demo/src/a.rs\n\
 @@ -1,3 +1,4 @@\n\
- pub fn prod() {}\n\
-+pub fn prod_new() {}\n\
+ fn prod() {}\n\
++fn prod_new() {}\n\
 @@ -20,2 +21,5 @@\n\
  #[cfg(test)]\n\
  mod tests {\n\
