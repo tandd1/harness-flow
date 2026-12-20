@@ -2,9 +2,9 @@
   "plane_owner": "CENTRAL_HARNESS_OS",
   "repository_root": "D:/harness-flow",
   "ledger_file": "docs/traces/HARNESS_OS_LESSONS_LEDGER.md",
-  "total_lessons_count": 26,
-  "average_score": 99.62,
-  "tier_a_hardened_count": 26,
+  "total_lessons_count": 27,
+  "average_score": 99.63,
+  "tier_a_hardened_count": 27,
   "open_escalations_or_defects": 0,
   "loop_status": "EXEMPLARY_SSOT",
   "lessons": [
@@ -286,6 +286,17 @@
     {
       "lesson_id": "HL-063",
       "scope": "HARNESS_OS",
+      "root_cause_score": 25,
+      "actionable_guard_score": 25,
+      "artifact_binding_score": 25,
+      "recurrence_prevention_score": 25,
+      "total_score": 100,
+      "grade_tier": "TIER_A_HARDENED",
+      "needs_repair": false
+    },
+    {
+      "lesson_id": "HL-064",
+      "scope": "[HARNESS_OS]",
       "root_cause_score": 25,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
