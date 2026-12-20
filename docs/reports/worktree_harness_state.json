@@ -1484,6 +1484,37 @@
     "sealed_head_sha": "8a8bab9315cc2ecdcfe5faca9fff538d4739f58b"
   },
   {
+    "wt_id": "WT-62A",
+    "worktree_dir_name": "wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
+    "branch_name": "feat/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
+    "allowed_crate_prefix": "task_contract.json,Cargo.toml,Cargo.lock,crates/harness-core-pure/**,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 7,
+    "owner_signature_hash": "2cdbe7d937c262c519f605b2c0ca4a9cb6c57c9f36a62578010f211a693811633eaa1046f7abcb0fea15a23db02c7b3087b9ac636c63e2141115e5ea08b3510c",
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING",
+    "spec_path": "docs/specs/SPEC_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md",
+    "plan_path": "docs/plans/PLAN_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md",
+    "trace_path": "docs/traces/TRACE_WT62A.md",
+    "rubric_score": 40,
+    "decisions_count": 5,
+    "ci_proof": {
+      "tree_digest": "db5d0688dd44ea783b9e207acae584a315493959",
+      "head_sha": "55aa8fcf535e53958530e474a9ecdda49c9e8afd",
+      "verified_at": "timestamp-1797810169"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "db5d0688dd44ea783b9e207acae584a315493959",
+    "preflight_spec_hash": "4bb43a8aa5d37ca2",
+    "owner_signed_tree_hash": "db5d0688dd44ea783b9e207acae584a315493959",
+    "sealed_head_sha": "55aa8fcf535e53958530e474a9ecdda49c9e8afd"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
