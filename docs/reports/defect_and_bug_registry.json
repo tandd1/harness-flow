@@ -583,5 +583,68 @@
     "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (3 safety missed)`.",
     "fix_applied": "PENDING_FIX",
     "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (3 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "5d11b5d9fb999dc3",
+    "attempt_count": 1,
+    "symptom": "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt=e351b93f7cf357fa, current=9994d41045a7b77a); re-run `--preflight-wt WT-62A`.",
+    "root_cause": "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `PREFLIGHT_SPEC_HASH_DRIFT` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "0a6668d5409fee5b",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT62A.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "43427e9821dfd86a",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT62A.md` documents 4 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "e4d81ee78b546ad6",
+    "attempt_count": 1,
+    "symptom": "Main-branch NRH release commit blocked by Red Line 1 pre-commit hook",
+    "root_cause": "verify_candidate_diff_and_halt_gates unconditionally rejected bin/releases and stale merged task_contract allowed_paths even on main",
+    "fix_applied": "Added is_verified_main_release_commit + harness_core_pure::halt_gate_rules requiring main/master + SLSA_LEVEL_3_VERIFIED FNV-1a64 parity",
+    "lesson_candidate": "Gate main-branch Owner release commits via strict manifest+FNV parity while keeping feature branches unconditionally blocked"
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "b653c84a7d7cc471",
+    "attempt_count": 1,
+    "symptom": "Pass-2 mutation fallback re-ran 100% of mutants (~98m) on any Pass-1 miss",
+    "root_cause": "run_diff_mutation_gate_using_programs dropped scoped filter and re-ran all in-diff mutants instead of Pass-1 missed subset",
+    "fix_applied": "Implemented targeted Pass-2 --re missed-only re-verification with conservation-preserving merge_targeted_fallback_counts",
+    "lesson_candidate": "Re-test only Pass-1 missed locators via --re under full --lib when Pass-1 caught >= 1 mutant"
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "c2959030880c15fe",
+    "attempt_count": 1,
+    "symptom": "cargo-mutants leaked multi-GB scratch folders in C: TEMP causing os error 112",
+    "root_cause": "execute_cargo_mutants_once inherited OS C: TEMP/TMP instead of directing scratch copies to distinct drive outside repo_root with RAII cleanup",
+    "fix_applied": "Added resolve_mutants_scratch_tmp_dir directing TMP/TEMP/TMPDIR to D:\\.harness_mutants_tmp outside repo_root with RAII Drop guard",
+    "lesson_candidate": "Always bind cargo-mutants scratch TMP strictly outside repo_root on the workspace drive and clean via RAII guard"
+  },
+  {
+    "wt_id": "WT-62A",
+    "failure_signature_hash": "983c55d8401bea30",
+    "attempt_count": 1,
+    "symptom": "WT-61B C3 Round 4 P2 fail-closed gaps in supply_chain_gate and learning_release",
+    "root_cause": "Silent unwrap_or_else on --git-common-dir, skipped worktree check on deleted staged files, and wildcard Err(_) on vault_manifest_path",
+    "fix_applied": "Propagated git-common-dir errors fail-closed, emitted STAGED_BLOB_DRIFT on missing worktree file, and matched ErrorKind::NotFound explicitly",
+    "lesson_candidate": "Propagate non-NotFound I/O and git metadata errors fail-closed instead of wildcard fallbacks"
   }
 ]

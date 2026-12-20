@@ -30,4 +30,9 @@
 - Worktree: WT-62A
 - Branch: feat/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening
 - Risk Lane: high_risk (--no-db-test)
-- Lifecycle: IMPLEMENTED_VERIFYING
+- Lifecycle: READY_FOR_OWNER_SIGN
+- Spec: `docs/specs/SPEC_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md`
+- Plan: `docs/plans/PLAN_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md`
+- SKIPPED: DBTest (`requires_db_test=false`, `--no-db-test` — zero SQL DDL changes in `WT-62A`).
+- UNCHECKED: Real-time live `NRH-1.5.16` release commit execution on `main` (verified end-to-end on isolated temp Git repo in `test_wt62a_main_release_commit_and_ssot_bump_halt_gates`; live release build executes immediately after `WT-62A` merges to `main`).
+- RISKS: C3 Round #1/#2 low-severity P2 backlog (strict `[CONTRACT_SCHEMA_INVALID]` on malformed non-null `approved_ssot_version_bumps`, optional on-disk FNV-1a64 recomputation of `nautilus-rust-harness.exe` bytes during `pre-commit` release checks) and remaining Group-B P2 polish + Cross-Repo Lint SSOT Unification are tracked for follow-on `WT-62B`.
