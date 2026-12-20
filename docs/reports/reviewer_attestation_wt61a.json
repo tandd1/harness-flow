@@ -1,0 +1,114 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-61A",
+  "reviewed_head_sha": "b68d249bd7a1dd8eb5cf8595cb76d21251efccd9",
+  "reviewed_tree_sha": "1916c3821335aaeb8ef2583ac4d5dc4b0938fd48",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "2b8aa217-070e-4386-866a-36c6373593ff",
+  "reviewer_transcript_sha256": "d8d82d0c58875e50bb6fe21911eb01058ebea4b64fd7e582a1dcb90d7e57eeba",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:406",
+        "crates/nautilus-rust-harness/src/learning_release.rs:535",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:392",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1223"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:668",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1938",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2203",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1292"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:27",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1247",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1608",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:406"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1958",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1542",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1984",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:389"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3284",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:3276",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1312",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3735",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:635"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:20",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1608",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1656",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1542"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/c3_evaluator.rs",
+    "crates/nautilus-rust-harness/src/git_worktree.rs",
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "task_contract.json",
+    ".gitignore",
+    "configs/gates/harness_invariants.json",
+    "harness/config/rust_runtime_registry.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:395",
+      "axis": "ssot_cross_layer_parity",
+      "summary": "The OPEN-row dedup CTE in sync_known_tech_debt_sql updates all OPEN rows matching (project_id, file_path, category) to the same description, which can trigger a unique constraint violation on (project_id, file_path, category, description) if >1 legacy OPEN row already exists for that key.",
+      "remediation": "Restrict the CTE UPDATE to a single row via `WHERE debt_id = (SELECT debt_id FROM harness.known_tech_debt WHERE project_id='{ep}' AND file_path='{ef}' AND category='{ec}' AND status='OPEN' ORDER BY debt_id ASC LIMIT 1)`."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1329",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "format_mutation_progress_tty overwrites in-place with '\\r' without clearing to end-of-line, so trailing characters from '(ETA ~Xs)' may remain visible on TTY terminals when ETA disappears at 100%.",
+      "remediation": "Append an ANSI clear-to-EOL sequence (`\\x1b[K`) or trailing padding to the TTY progress frame."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1388",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "New atomic receipt tests for write_last_verify_receipt and update_last_verify_receipt_c3_status cover valid atomic writes and zero .tmp residue but omit a negative invalid-path failure assertion mentioned in AC-WT61A-02.",
+      "remediation": "Add a negative test case invoking both helpers with a regular file blocking the `.harness` directory path and asserting `is_err()`."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797733672",
+  "harness_hmac_sha256": "a599f31e0ea362579a82fe4efe1875cc28e6e3afdcfac7c2811a852868de5c69"
+}
