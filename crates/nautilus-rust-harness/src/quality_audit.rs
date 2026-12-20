@@ -20,6 +20,11 @@ use crate::pg_store::{
 use crate::universal_gates;
 use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
+pub use harness_core_pure::halt_gate_rules::find_disallowed_test_assertion_mutations;
+use harness_core_pure::halt_gate_rules::{
+    ApprovedSsotVersionBump, extract_release_dir_from_modified_files,
+    is_authorized_main_release_commit_files, verify_release_manifest_parity_contents,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -372,6 +377,45 @@ fn check_halt_and_exit(title: &str, lines: &[String]) -> ! {
     std::process::exit(EXIT_AWAITING_OWNER_INPUT);
 }
 
+/// Verifies whether `modified_files` on `repo_root` represent an Owner-authorized `NRH-*` release commit on `main`/`master`
+/// with valid on-disk `runtime_manifest.json` + `runtime_manifest.fnv1a64` checksum parity (`SPEC_WT62A` R3.1, `L5_FAIL_CLOSED`).
+pub fn is_verified_main_release_commit(repo_root: &Path, modified_files: &[String]) -> bool {
+    let Ok(branch_out) = Command::new("git")
+        .current_dir(repo_root)
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .output()
+    else {
+        return false;
+    };
+    if !branch_out.status.success() {
+        return false;
+    }
+    let branch = String::from_utf8_lossy(&branch_out.stdout)
+        .trim()
+        .to_string();
+    let Some(release_dir) = extract_release_dir_from_modified_files(modified_files) else {
+        return false;
+    };
+    let Some(release_id) = release_dir.strip_prefix("bin/releases/") else {
+        return false;
+    };
+    let abs_release_dir = repo_root.join(&release_dir);
+    let exe_path = abs_release_dir.join("nautilus-rust-harness.exe");
+    let manifest_path = abs_release_dir.join("runtime_manifest.json");
+    let fnv_path = abs_release_dir.join("runtime_manifest.fnv1a64");
+    if !exe_path.is_file() {
+        return false;
+    }
+    let (Ok(manifest_raw), Ok(fnv_raw)) = (
+        fs::read_to_string(&manifest_path),
+        fs::read_to_string(&fnv_path),
+    ) else {
+        return false;
+    };
+    let parity_ok = verify_release_manifest_parity_contents(release_id, &manifest_raw, &fnv_raw);
+    is_authorized_main_release_commit_files(&branch, modified_files, parity_ok)
+}
+
 /// Interactive Halt Gate: verifies that working tree modifications do NOT violate Red Line 1 (scope) or Red Line 2 (test mutation).
 /// Returns `Ok(())` when clean, or exits with `EXIT_AWAITING_OWNER_INPUT` (`2`) on violations.
 pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
@@ -408,14 +452,25 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         return Ok(());
     }
 
+    if is_verified_main_release_commit(repo_root, &modified_files) {
+        return Ok(());
+    }
+
     let contract_path = repo_root.join("task_contract.json");
     let mut allowed_paths: Vec<String> = Vec::new();
     let mut forbidden_paths: Vec<String> = vec!["bin/releases/**".to_string()];
+    let mut approved_ssot_version_bumps: Vec<ApprovedSsotVersionBump> = Vec::new();
     if contract_path.exists() {
         let raw = fs::read_to_string(&contract_path)
             .context("[CONTRACT_READ_ERROR] Failed to read task_contract.json")?;
         let val: serde_json::Value = serde_json::from_str(&raw)
             .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
+        if let Some(bumps_val) = val.get("approved_ssot_version_bumps")
+            && let Ok(parsed) =
+                serde_json::from_value::<Vec<ApprovedSsotVersionBump>>(bumps_val.clone())
+        {
+            approved_ssot_version_bumps = parsed;
+        }
         if let Some(dir_name) = repo_root.file_name().and_then(|n| n.to_str())
             && dir_name.starts_with("wt")
             && !dir_name.starts_with("wt-")
@@ -527,51 +582,22 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                 .args(&diff_args)
                 .output()
             {
-                let mut current_line_is_inline_test = is_test_path;
-                let mut old_line_cursor: usize = 0;
-                for line in String::from_utf8_lossy(&diff.stdout).lines() {
-                    if let Some(after_at) = line.strip_prefix("@@ -") {
-                        let old_start = after_at
-                            .split(|c: char| !c.is_ascii_digit())
-                            .next()
-                            .and_then(|s| s.parse::<usize>().ok())
-                            .unwrap_or(0);
-                        old_line_cursor = old_start;
-                        if !is_test_path {
-                            current_line_is_inline_test = line.contains("mod tests")
-                                || line.contains("fn test_")
-                                || (!base_prod_lines.is_empty()
-                                    && old_start > 0
-                                    && !base_prod_lines.contains(&old_start));
-                        }
-                        continue;
-                    }
-                    if line.starts_with('-') && !line.starts_with("---") {
-                        let in_cfg_test = current_line_is_inline_test
-                            || (!is_test_path
-                                && !base_prod_lines.is_empty()
-                                && old_line_cursor > 0
-                                && !base_prod_lines.contains(&old_line_cursor));
-                        old_line_cursor = old_line_cursor.saturating_add(1);
-                        if in_cfg_test {
-                            let content = line[1..].trim();
-                            if content.contains("assert!(")
-                                || content.contains("assert_eq!(")
-                                || content.contains("assert_ne!(")
-                            {
-                                check_halt_and_exit(
-                                    "RED LINE 2 - TEST MUTATION DETECTED",
-                                    &[
-                                        format!(
-                                            "File `{file}` mutated existing test assertion: `{content}`"
-                                        ),
-                                        "Pre-existing tests are ground truth invariants. Never weaken assertions."
-                                            .to_string(),
-                                    ],
-                                );
-                            }
-                        }
-                    }
+                let diff_text = String::from_utf8_lossy(&diff.stdout);
+                let disallowed = find_disallowed_test_assertion_mutations(
+                    &diff_text,
+                    is_test_path,
+                    &base_prod_lines,
+                    &approved_ssot_version_bumps,
+                );
+                if let Some(content) = disallowed.first() {
+                    check_halt_and_exit(
+                        "RED LINE 2 - TEST MUTATION DETECTED",
+                        &[
+                            format!("File `{file}` mutated existing test assertion: `{content}`"),
+                            "Pre-existing tests are ground truth invariants. Never weaken assertions."
+                                .to_string(),
+                        ],
+                    );
                 }
             }
         }
@@ -3260,6 +3286,151 @@ mod tests {
             "base_commit_sha": "not-hex"
         });
         assert!(validate_worktree_binding(&tmp, &bad_wb).is_err());
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt62a_main_release_commit_and_ssot_bump_halt_gates() -> Result<()> {
+        let diff_bump = concat!(
+            "@@ -20,1 +20,1 @@ fn test_nextest_pin()\n",
+            "-        assert_eq!(NAUTILUS_PINNED_NEXTEST_VERSION, \"0.9.150\");\n",
+            "+        assert_eq!(NAUTILUS_PINNED_NEXTEST_VERSION, \"0.9.152\");\n",
+        );
+        let bumps = vec![ApprovedSsotVersionBump {
+            from: "\"0.9.150\"".to_string(),
+            to: "\"0.9.152\"".to_string(),
+        }];
+        let base_prod = std::collections::BTreeSet::from([1usize, 2, 3]);
+        assert!(
+            find_disallowed_test_assertion_mutations(diff_bump, false, &base_prod, &bumps)
+                .is_empty()
+        );
+        assert_eq!(
+            find_disallowed_test_assertion_mutations(diff_bump, false, &base_prod, &[]).len(),
+            1
+        );
+        let diff_weakened = concat!(
+            "@@ -20,1 +20,1 @@ fn test_nextest_pin()\n",
+            "-        assert_eq!(NAUTILUS_PINNED_NEXTEST_VERSION, \"0.9.150\");\n",
+            "+        assert_ne!(NAUTILUS_PINNED_NEXTEST_VERSION, \"0.9.152\");\n",
+        );
+        assert_eq!(
+            find_disallowed_test_assertion_mutations(diff_weakened, false, &base_prod, &bumps)
+                .len(),
+            1
+        );
+
+        let tmp = std::env::temp_dir().join(format!("wt62a_main_release_{}", std::process::id()));
+        if tmp.exists() {
+            fs::remove_dir_all(&tmp)?;
+        }
+        fs::create_dir_all(&tmp)?;
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["init", "-q", "-b", "main"])
+                .status()?
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["config", "user.email", "wt62a@local.test"])
+                .status()?
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["config", "user.name", "WT62A"])
+                .status()?
+                .success()
+        );
+        fs::write(tmp.join("README.md"), "# base\n")?;
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["add", "README.md"])
+                .status()?
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["commit", "-q", "-m", "init"])
+                .status()?
+                .success()
+        );
+        let rel_dir = tmp.join("bin/releases/NRH-1.5.16");
+        fs::create_dir_all(&rel_dir)?;
+        fs::write(rel_dir.join("nautilus-rust-harness.exe"), b"MZ-test-bin")?;
+        fs::write(
+            rel_dir.join("runtime_manifest.json"),
+            r#"{"release_id":"NRH-1.5.16","binary_name":"nautilus-rust-harness.exe","binary_size_bytes":11,"binary_fnv1a64":"0123456789abcdef","verification_status":"SLSA_LEVEL_3_VERIFIED"}"#,
+        )?;
+        fs::write(
+            rel_dir.join("runtime_manifest.fnv1a64"),
+            "0123456789abcdef  nautilus-rust-harness.exe",
+        )?;
+        let rel_files = vec![
+            ".agents/harness_runtime_lock.json".to_string(),
+            "bin/releases/NRH-1.5.16/nautilus-rust-harness.exe".to_string(),
+            "bin/releases/NRH-1.5.16/runtime_manifest.json".to_string(),
+            "bin/releases/NRH-1.5.16/runtime_manifest.fnv1a64".to_string(),
+            "docs/reports/rust_binary_release_manifest.json".to_string(),
+            "harness/config/rust_runtime_registry.json".to_string(),
+        ];
+        assert!(is_verified_main_release_commit(&tmp, &rel_files));
+        // End-to-end: staged authorized main release commit passes verify_candidate_diff_and_halt_gates
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["add", "bin/releases/NRH-1.5.16"])
+                .status()?
+                .success()
+        );
+        assert!(verify_candidate_diff_and_halt_gates(&tmp).is_ok());
+
+        // Non-git directory MUST fail closed with Err in verify_candidate_diff_and_halt_gates
+        let non_git =
+            std::env::temp_dir().join(format!("wt62a_non_git_halt_gate_{}", std::process::id()));
+        if non_git.exists() {
+            fs::remove_dir_all(&non_git)?;
+        }
+        fs::create_dir_all(&non_git)?;
+        assert!(verify_candidate_diff_and_halt_gates(&non_git).is_err());
+        cleanup_temp_dir(&non_git);
+
+        fs::write(
+            rel_dir.join("runtime_manifest.fnv1a64"),
+            "ffffffffffffffff  nautilus-rust-harness.exe",
+        )?;
+        assert!(!is_verified_main_release_commit(&tmp, &rel_files));
+
+        fs::write(
+            rel_dir.join("runtime_manifest.fnv1a64"),
+            "0123456789abcdef  nautilus-rust-harness.exe",
+        )?;
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["checkout", "-q", "-b", "feat/wt62a-test"])
+                .status()?
+                .success()
+        );
+        assert!(!is_verified_main_release_commit(&tmp, &rel_files));
+
+        assert!(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["checkout", "-q", "main"])
+                .status()?
+                .success()
+        );
+        fs::remove_file(rel_dir.join("nautilus-rust-harness.exe"))?;
+        assert!(!is_verified_main_release_commit(&tmp, &rel_files));
 
         cleanup_temp_dir(&tmp);
         Ok(())

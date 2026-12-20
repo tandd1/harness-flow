@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT61B",
-      "description": "Maintain DO-178C 6-section execution trace for WT-61B",
-      "evidence_path": "docs/traces/TRACE_WT61B.md",
+      "ac_id": "AC-TRACE-WT62A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-62A",
+      "evidence_path": "docs/traces/TRACE_WT62A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT61B.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-61B"
+      "target_file": "docs/traces/TRACE_WT62A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-62A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT61B",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-61B",
+      "ac_id": "AC-DOCT-SSOT-WT62A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-62A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,67 +19,71 @@
   ],
   "allowed_paths": [
     "task_contract.json",
-    "harness/tools.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
-    "configs/**",
-    ".github/workflows/harness_flow_ci.yml",
-    ".githooks/pre-commit",
-    ".githooks/pre-merge-commit",
-    ".agents/hooks/stop_verify_gate.ps1",
     "docs/**"
   ],
   "allowed_source_files": [
+    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT61B",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-61B",
-      "evidence_path": "docs/reports/ac_behavior_wt61b.log",
+      "ac_id": "AC-BEHAVIOR-WT62A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-62A",
+      "evidence_path": "docs/reports/ac_behavior_wt62a.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/nautilus-rust-harness/**",
+      "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt61B-supply-chain-cooldown-tools-toml-and-2pc-governance-sync",
-  "created_epoch_secs": 1797736991,
+  "branch_name": "feat/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
+  "created_epoch_secs": 1797775958,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-61B SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-62A SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "docs/traces/HARNESS_INBOX_ESCALATIONS.md",
-        "append_harness_escalation_ticket"
+        "crates/nautilus-rust-harness/src/vault_crypto.rs"
       ],
-      "lesson_id": "HL-006",
-      "rule_summary": "Thiết lập hộp thư `docs/traces/HARNESS_INBOX_ESCALATIONS.md` (`--escalate-harness` & `## [HARNESS_ESCALATION]`) và tự động đóng phiếu khi build `NRH-*` mới.",
-      "title": "Route Downstream Harness Upgrades Through Escalation Inbox"
+      "lesson_id": "HL-049",
+      "rule_summary": "Luôn giải mã toàn bộ bản ghi legacy vào bộ nhớ và ghi bản sao lưu `.bak` bất biến trước khi tạo tệp `.vault.key` mới trong `vault_crypto.rs`.",
+      "title": "Decrypt Legacy Vault Entries Before Writing New Key"
     },
     {
       "anchors": [
-        "sync_lessons_and_handover_from_trace"
+        "crates/nautilus-rust-harness/src/vault_crypto.rs"
       ],
-      "lesson_id": "HL-007",
-      "rule_summary": "Cấm đóng `WT-6` nếu còn bug (`Defects > 0`); tự động xuất `docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md` bàn giao cho `OWNER_FINAL_ACCEPTANCE & PHASE_NEXT_AGENT`.",
-      "title": "Emit Post-Release Maintenance Backlog on Terminal Milestone"
+      "lesson_id": "HL-053",
+      "rule_summary": "Bắt buộc cung cấp cờ opt-in một lần (`--allow-legacy-v1-ct-tag` trong `vault_crypto.rs`), vẫn fail-closed khi dữ liệu lỗi và kiểm chứng đọc lại 100% dưới v2.",
+      "title": "Require Explicit Opt-In Flag for Legacy Crypto Migration"
     },
     {
       "anchors": [
-        "run_preflight_wt",
-        "crates/nautilus-rust-harness/src/lifecycle.rs"
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs"
       ],
-      "lesson_id": "HL-009",
-      "rule_summary": "Gắn chốt chặn Station 1 Pre-Flight Lock trong `run_preflight_wt` và pre-commit hook; bắt buộc có `SPEC_<WT>` và `PLAN_<WT>` hợp lệ trước khi viết code.",
-      "title": "Enforce Station 1 Pre-Flight Lock Before Coding"
+      "lesson_id": "HL-010",
+      "rule_summary": "Luôn parse JSONL theo từng dòng từ cuối về đầu trong `c3_evaluator.rs` và tách `thread_id` để kiểm chứng ngữ cảnh độc lập (`fresh-context check`).",
+      "title": "Parse Codex JSONL Stream Line-by-Line in Reverse"
+    },
+    {
+      "anchors": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
+      ],
+      "lesson_id": "HL-011",
+      "rule_summary": "Luôn truyền `-- --lib` và `CARGO_TARGET_DIR` tách biệt trong `mutation_freeze_gate.rs`, sau đó dọn sạch thư mục tạm ngay khi đọc xong `outcomes.json`.",
+      "title": "Isolate cargo-mutants Target Dir and Scope Unit Tests"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT61B_SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC.md",
+  "plan_path": "docs/plans/PLAN_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -87,19 +91,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797736991,
+    "epoch_secs": 1797775958,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT61B_SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC.md",
+  "spec_path": "docs/specs/SPEC_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-61B",
-  "work_package_id": "WT-61B",
-  "worktree": "wt61B-supply-chain-cooldown-tools-toml-and-2pc-governance-sync",
+  "task_id": "WT-62A",
+  "work_package_id": "WT-62A",
+  "worktree": "wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
   "worktree_binding": {
-    "base_commit_sha": "e201aa444232eddf18f2cba9c33bf2a1baa15588",
-    "branch_name": "feat/wt61B-supply-chain-cooldown-tools-toml-and-2pc-governance-sync",
-    "worktree_root": "D:/harness-flow/.worktrees/wt61B-supply-chain-cooldown-tools-toml-and-2pc-governance-sync"
+    "base_commit_sha": "8dea17756e17eb8eebdcd47dcf9ffb1892e4ef79",
+    "branch_name": "feat/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
+    "worktree_root": "D:/harness-flow/.worktrees/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening"
   },
   "wt_kind": "feature"
 }

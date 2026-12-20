@@ -1,0 +1,116 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-62A",
+  "reviewed_head_sha": "7516d0dc8ba497235902a67a712e913977f98ac3",
+  "reviewed_tree_sha": "59670a19fb85c27fdd72b9fcaae6689e5924d8b3",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "317aa344-8369-4178-9b17-67f8d1695003",
+  "reviewer_transcript_sha256": "5b9b8faea67eb9f3541fc2619eb2ab9a237774d2cd8e35002e6c100f76a73ca3",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "Cargo.toml:4",
+        "crates/harness-core-pure/Cargo.toml:19",
+        "crates/nautilus-rust-harness/Cargo.toml:23",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:10",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1000"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:743",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:830",
+        "crates/nautilus-rust-harness/src/learning_release.rs:389",
+        "crates/nautilus-rust-harness/src/learning_release.rs:848"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:380",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:455",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1630",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:743"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:855",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2096",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:455",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:585",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:830"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:2477",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3622",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:3293",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:1628"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md:30",
+        "crates/harness-core-pure/src/lib.rs:1",
+        "task_contract.json:21"
+      ]
+    }
+  },
+  "paths_checked": [
+    "Cargo.toml",
+    "crates/harness-core-pure/Cargo.toml",
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/nautilus-rust-harness/Cargo.toml",
+    "crates/nautilus-rust-harness/src/domain.rs",
+    "crates/nautilus-rust-harness/src/error_sanitizer.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "crates/nautilus-rust-harness/src/supply_chain_gate.rs",
+    "task_contract.json",
+    "configs/gates/harness_invariants.json",
+    "harness/config/rust_runtime_registry.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:414",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "is_verified_main_release_commit validates checksum parity between runtime_manifest.json and runtime_manifest.fnv1a64 and checks exe_path.is_file(), but does not recompute compute_fnv1a64_hex over the on-disk nautilus-rust-harness.exe bytes.",
+      "remediation": "Compute compute_fnv1a64_hex on the on-disk nautilus-rust-harness.exe bytes (already imported in quality_audit.rs) and require it to match runtime_manifest.json's binary_fnv1a64 before granting the main-branch release commit exemption."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:468",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "Malformed approved_ssot_version_bumps in task_contract.json is silently ignored (leaving the exemption list empty, which is fail-closed but masks contract schema typos).",
+      "remediation": "Propagate serde_json::from_value::<Vec<ApprovedSsotVersionBump>> parse errors with a [CONTRACT_SCHEMA_INVALID] context instead of silently ignoring malformed arrays."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1677",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "resolve_mutants_scratch_tmp_dir places scratch directories at <drive_root>/.harness_mutants_tmp/<leaf> outside repo_root (correctly avoiding cargo-mutants recursive copy panics), whereas SPEC R2.2 text still mentions out_dir.join(\"tmp\").",
+      "remediation": "Update SPEC/PLAN wording in a follow-on doc pass to reflect the outside-repo <drive_root>/.harness_mutants_tmp/<leaf> scratch path."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797784149",
+  "harness_hmac_sha256": "02965d9237b53f12bf8b7c16a106a02444e140e88769c3bec588520a3fc7e537"
+}

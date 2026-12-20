@@ -1,0 +1,20 @@
+[package]
+name = "harness-core-pure"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+description = "Pure zero-I/O functional core for Harness Flow OS (domain state machines, secret/error sanitizer, targeted mutation planner, and fail-closed halt-gate rules)"
+
+[lib]
+name = "harness_core_pure"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
