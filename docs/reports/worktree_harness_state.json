@@ -1463,7 +1463,7 @@
     "cicd_verified": true,
     "defects_logged": 1,
     "owner_signature_hash": "4579c19283e1db93585c1b0229de5362525417984dbf0e196ab0ab0941516230b2670ae21db8ddc84c11375c5d7616742b8885e6705176eb7440c01c33e04a0b",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "merged_main_sha": "fcf471c9ff8ff35344ccea0e8ac1ad2a39c01bf0",
     "project_id": "harness-flow",
     "epoch": "epoch_04_wt61_wt80",
     "topic": "SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC",
