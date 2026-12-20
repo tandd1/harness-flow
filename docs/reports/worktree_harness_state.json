@@ -1420,5 +1420,36 @@
     "preflight_spec_hash": "3b7c602ddd4f67da",
     "owner_signed_tree_hash": "7db350f00182c50e833f78712c590a8565f890e1",
     "sealed_head_sha": "1aca0d92804a969b570b8408544f1a4c741ced79"
+  },
+  {
+    "wt_id": "WT-60A2",
+    "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
+    "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,configs/**,.agents/hooks/post_tool_lint.ps1,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 1,
+    "owner_signature_hash": "4a789fb6bb20d427735db3644889757b97d5d96dd249de2d3ddbf52a79cc3dacb3008fda458f53d04a367a5317fb21744b3a9c72ec7448450137c6e9e8b6e603",
+    "merged_main_sha": "7c4b69f57410a14d2c29f27e33c3f327068e27e5",
+    "project_id": "harness-flow",
+    "epoch": "epoch_31_wt601_wt620",
+    "topic": "CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE",
+    "spec_path": "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md",
+    "plan_path": "docs/plans/PLAN_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md",
+    "trace_path": "docs/traces/TRACE_WT60A2.md",
+    "rubric_score": 85,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "c1656983c03175e2da256b4d8e66e7ee24ddb9f4",
+      "head_sha": "50f82e99947eee6096aac417e3e6495c97635e61",
+      "verified_at": "timestamp-1797728243"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "c1656983c03175e2da256b4d8e66e7ee24ddb9f4",
+    "preflight_spec_hash": "83c8dad12847aa87",
+    "owner_signed_tree_hash": "c1656983c03175e2da256b4d8e66e7ee24ddb9f4",
+    "sealed_head_sha": "50f82e99947eee6096aac417e3e6495c97635e61"
   }
 ]
