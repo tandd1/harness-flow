@@ -565,5 +565,14 @@
     "root_cause": "All 4 parallel workers compiled into the same out_dir/target path",
     "fix_applied": "Return relative PathBuf::from(target) when jobs > 1 in build_cargo_mutants_invocation so each scratch worker dir isolates its own target dir",
     "lesson_candidate": "HL-057: Use relative CARGO_TARGET_DIR=target for cargo-mutants --jobs > 1"
+  },
+  {
+    "wt_id": "WT-60A2",
+    "failure_signature_hash": "0650eec453384ca4",
+    "attempt_count": 1,
+    "symptom": "[PG_ORDER_BY_0_AND_TIER_DRIFT] Wildcard JIT query emitted ORDER BY 0 DESC and rubric emitted TIER_C_ADVISORY",
+    "root_cause": "build_jit_lessons_query_sql emitted literal 0 when crate_tokens empty and score_single_lesson_row diverged from PG lessons_learned_lesson_tier_check",
+    "fix_applied": "Omitted crate_boost when empty, aligned TIER_C_CANDIDATE + needs_repair, scoped post-audit learning writes to main_root",
+    "lesson_candidate": "HL-063: Verify live PG CHECK constraints and SQL ordering before locking Rust wire schemas"
   }
 ]

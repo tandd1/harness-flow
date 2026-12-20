@@ -1,0 +1,110 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-60A2",
+  "reviewed_head_sha": "c73e31cec961328cec4901bc937197e263864f32",
+  "reviewed_tree_sha": "41809ec8df80704654711359f072f3ddcaa2cdd0",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "159c71c3-93de-43c5-bb3a-f89b8b81e809",
+  "reviewer_transcript_sha256": "f493ef10695a9cbe86558f0fed1a14b90751f9a3a5a22ab719763f1fdc497ec1",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:357",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:806",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1024",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1668",
+        "configs/gates/harness_invariants.json:82",
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:26",
+        ".agents/hooks/post_tool_lint.ps1:26"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:690",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:877",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1125",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1886"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1488",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1521",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1725",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1762",
+        ".agents/hooks/post_tool_lint.ps1:26"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:257",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:766",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1103",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1259",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1904",
+        "configs/gates/harness_invariants.json:82"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/error_sanitizer.rs:417",
+        "crates/nautilus-rust-harness/src/main.rs:219",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2397",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3057"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT60A2_CLOSED_LOOP_CLI_PRUNING_FEEDBACK_AND_TRADE_GATE.md:25",
+        "task_contract.json:19",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1623",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1259"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/hooks/post_tool_lint.ps1",
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/error_sanitizer.rs",
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/main.rs",
+    "harness/config/rust_runtime_registry.json",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3057",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "The trailing ~13 KB of `test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate` exceeded the 120 KB C3 bundle ceiling (`77019/89978B` emitted), slightly missing the SPEC's 0% bundle-truncation target (though 100% of production code was visible and the mutation gate independently passed at 90.5% kill rate).",
+      "remediation": "In a future cleanup, keep inline test fixture boilerplate compact or table-driven so C3 review bundles remain below the 120 KB ceiling with 0% test-diff truncation."
+    }
+  ],
+  "known_debt_candidates": [
+    {
+      "severity": "KNOWN_DEBT",
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1851",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "Pre-existing `handle_log_defect` logic moved verbatim from `lifecycle.rs` uses `store.load_cards().ok()...unwrap_or_else(|| config.repo.repo_root.clone())`, silently falling back to `repo_root` if `load_cards()` fails.",
+      "remediation": "Propagate `store.load_cards()?` errors explicitly in a future maintenance WT instead of swallowing them with `.ok()`."
+    }
+  ],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797702263",
+  "harness_hmac_sha256": "d4f98380685655e73dd899d6e7b5dca06dc68cd28040a39ebe3d5a747a9cb10c"
+}

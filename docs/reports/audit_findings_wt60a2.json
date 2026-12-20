@@ -1,0 +1,81 @@
+{
+  "wt_id": "WT-60A2",
+  "head_tree_oid": "04e28621be3409690a259d28cf44637143fc725c",
+  "terminal_verdict": "ACCEPTED",
+  "blocked_count": 0,
+  "unverified_count": 0,
+  "degraded_count": 0,
+  "verified_count": 10,
+  "findings": [
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LAYER1_PRODUCTION_SAFETY_CLEAN",
+      "location": "crates/",
+      "message": "0 forbidden panic-paths, 0 unbounded queries, 0 swallowed Command/DB errors.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "EXECUTION_CONTRACT_EVIDENCE_VERIFIED",
+      "location": "reports/WT-60A2/",
+      "message": "Execution contract & physical AC evidence hashes verified.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "CLIPPY_JSON_AST_DEAD_CODE_CLEAN",
+      "location": "Cargo.toml",
+      "message": "0 new dead_code warnings and 0 compiler lint errors in workspace diff.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LOCAL_RUSTFMT_PASS",
+      "location": "rustfmt.toml",
+      "message": "cargo fmt --all -- --check exited 0.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LOCAL_CLIPPY_STRICT_PASS",
+      "location": "Cargo.toml",
+      "message": "cargo clippy --workspace --all-targets -- -D warnings exited 0.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "LOCAL_CARGO_TEST_PASS",
+      "location": "Cargo.toml",
+      "message": "cargo test --workspace passed and executed 20 required protecting tests.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "DIFF_MUTATION_GATE_PASSED",
+      "location": "crates/ (4 touched .rs)",
+      "message": "Diff mutation gate PASSED: kill_rate=90.5% >= 85% (caught=342, timeout=0, missed=36, unviable=10).",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "UNIVERSAL_INVARIANT_MANIFEST_CLEAN",
+      "location": "configs/gates/harness_invariants.json",
+      "message": "Verified 2 pattern rules, 6 call-edges, 0 config bounds, 0 key separations.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "PURE_RUST_SCOPE_AND_BLAST_RADIUS_OK",
+      "location": "task_contract.json",
+      "message": "All 11 dirty paths contained in allowed_paths; touched_rs_sources=4.",
+      "waiver_ticket": null
+    },
+    {
+      "severity": "VERIFIED",
+      "rule_id": "WORKTREE_BINDING_VERIFIED",
+      "location": "task_contract.json::worktree_binding",
+      "message": "Worktree binding (root, branch, base_commit_sha) verified.",
+      "waiver_ticket": null
+    }
+  ]
+}

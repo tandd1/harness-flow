@@ -23,7 +23,7 @@ function Sanitize-HookMessage {
         [string]$RawMessage,
         [int]$MaxChars = 1000
     )
-    if ([string]::IsNullOrEmpty($RawMessage)) { return "" }
+    if ([string]::IsNullOrEmpty($RawMessage) -or $MaxChars -le 0) { return "" }
     $s = $RawMessage
     # 1. PEM private keys (PKCS#8, encrypted PKCS#8, RSA, EC, DSA, OPENSSH — closed or truncated)
     $s = [regex]::Replace($s, '(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)', '[REDACTED_PEM_KEY]')

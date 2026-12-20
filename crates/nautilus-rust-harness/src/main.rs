@@ -216,6 +216,22 @@ mod tests {
             "--freeze-tests".to_string(),
             "WT-56".to_string()
         ]));
+        assert!(!cli_requires_doct_scan(&[
+            "bin".to_string(),
+            "--sync-lessons".to_string(),
+            "WT-60A2".to_string()
+        ]));
+        assert!(!cli_requires_doct_scan(&[
+            "bin".to_string(),
+            "--prune-stale-lessons".to_string(),
+            "--dry-run".to_string()
+        ]));
+        assert!(!cli_requires_doct_scan(&[
+            "bin".to_string(),
+            "--validate-trade-rec".to_string(),
+            "--file".to_string(),
+            "rec.json".to_string()
+        ]));
         assert!(is_cicd_status_passed(REMOTE_CI_PASSED_STATUS));
         assert!(!is_cicd_status_passed(
             "LOCAL_GATES_PASSED_AWAITING_REMOTE_CI"
