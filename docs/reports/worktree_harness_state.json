@@ -1453,6 +1453,37 @@
     "sealed_head_sha": "d28533b139a0426d5ea89fbfdabe02edf1157796"
   },
   {
+    "wt_id": "WT-61B",
+    "worktree_dir_name": "wt61B-supply-chain-cooldown-tools-toml-and-2pc-governance-sync",
+    "branch_name": "feat/wt61B-supply-chain-cooldown-tools-toml-and-2pc-governance-sync",
+    "allowed_crate_prefix": "task_contract.json,harness/tools.toml,crates/nautilus-rust-harness/**,configs/**,.github/workflows/harness_flow_ci.yml,.githooks/pre-commit,.githooks/pre-merge-commit,.agents/hooks/stop_verify_gate.ps1,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 1,
+    "owner_signature_hash": "4579c19283e1db93585c1b0229de5362525417984dbf0e196ab0ab0941516230b2670ae21db8ddc84c11375c5d7616742b8885e6705176eb7440c01c33e04a0b",
+    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC",
+    "spec_path": "docs/specs/SPEC_WT61B_SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC.md",
+    "plan_path": "docs/plans/PLAN_WT61B_SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC.md",
+    "trace_path": "docs/traces/TRACE_WT61B.md",
+    "rubric_score": 65,
+    "decisions_count": 7,
+    "ci_proof": {
+      "tree_digest": "acd34bcbb87f9c3f6c73636ccb6338648c665ec9",
+      "head_sha": "8a8bab9315cc2ecdcfe5faca9fff538d4739f58b",
+      "verified_at": "timestamp-1797773479"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "acd34bcbb87f9c3f6c73636ccb6338648c665ec9",
+    "preflight_spec_hash": "d1fb0ae6c47b5ac9",
+    "owner_signed_tree_hash": "acd34bcbb87f9c3f6c73636ccb6338648c665ec9",
+    "sealed_head_sha": "8a8bab9315cc2ecdcfe5faca9fff538d4739f58b"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
