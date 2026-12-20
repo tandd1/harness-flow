@@ -1422,6 +1422,28 @@
     "sealed_head_sha": "1aca0d92804a969b570b8408544f1a4c741ced79"
   },
   {
+    "wt_id": "WT-61A",
+    "worktree_dir_name": "wt61A-core-debt-sweep-zero-token-progress-and-gate-hygiene",
+    "branch_name": "feat/wt61A-core-debt-sweep-zero-token-progress-and-gate-hygiene",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,.gitignore,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "dbtest_verified": false,
+    "cicd_verified": false,
+    "defects_logged": 0,
+    "owner_signature_hash": "",
+    "merged_main_sha": "",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "CORE_DEBT_SWEEP_ZERO_TOKEN_PROGRESS_AND_GATE_HYGIENE",
+    "spec_path": "docs/specs/SPEC_WT61A_CORE_DEBT_SWEEP_ZERO_TOKEN_PROGRESS_AND_GATE_HYGIENE.md",
+    "plan_path": "docs/plans/PLAN_WT61A_CORE_DEBT_SWEEP_ZERO_TOKEN_PROGRESS_AND_GATE_HYGIENE.md",
+    "trace_path": "docs/traces/TRACE_WT61A.md",
+    "rubric_score": 0,
+    "decisions_count": 1,
+    "preflight_spec_hash": "e82d99de7bf672da"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
