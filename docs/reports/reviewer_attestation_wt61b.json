@@ -1,0 +1,122 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-61B",
+  "reviewed_head_sha": "fe19f0a770c095f1c8e0b557e9c461a7c8112980",
+  "reviewed_tree_sha": "a8a5150f2e514f3f0f686f52b904b18523a20b84",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "0de09518-3266-48b9-91a1-484623bd65ee",
+  "reviewer_transcript_sha256": "82bcaed30c0335ddf4ed2f384e58280131a803bd22a12e4cf4284c8988c37c63",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "harness/tools.toml:4",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:24",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:310",
+        ".github/workflows/harness_flow_ci.yml:22",
+        "configs/gates/harness_invariants.json:102"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:713",
+        "crates/nautilus-rust-harness/src/learning_release.rs:371",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:719"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:776",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:577",
+        "crates/nautilus-rust-harness/src/learning_release.rs:266",
+        "crates/nautilus-rust-harness/src/learning_release.rs:434",
+        "crates/nautilus-rust-harness/src/learning_release.rs:785"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:43",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1263",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:64",
+        "configs/gates/harness_invariants.json:102",
+        ".github/workflows/harness_flow_ci.yml:85"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:2210",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2560",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3312",
+        "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs:1585",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:321"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT61B_SUPPLY_CHAIN_COOLDOWN_TOOLS_TOML_AND_2PC_GOVERNANCE_SYNC.md:34",
+        "task_contract.json:21",
+        ".agents/hooks/stop_verify_gate.ps1:50",
+        ".githooks/pre-commit:12",
+        ".githooks/pre-merge-commit:12"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/hooks/stop_verify_gate.ps1",
+    ".github/workflows/harness_flow_ci.yml",
+    ".githooks/pre-commit",
+    ".githooks/pre-merge-commit",
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/src/supply_chain_gate.rs",
+    "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
+    "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs",
+    "harness/config/rust_runtime_registry.json",
+    "harness/tools.toml",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_release.rs:829",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "In verify_staged_git_blobs, working-tree drift is only compared when wt_file.is_file(); if a file is staged and then deleted from the working tree, the staged-vs-working-tree drift is not flagged.",
+      "remediation": "Emit a [STAGED_BLOB_DRIFT] violation when !wt_file.is_file() for a staged ACMR path."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/supply_chain_gate.rs:821",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "verify_supply_chain_in_repo falls back via unwrap_or_else(|_| repo_root.join(\".git\")) when resolving --git-common-dir instead of propagating the error.",
+      "remediation": "Propagate the git rev-parse --git-common-dir error with ? so worktree common-dir resolution is strictly fail-closed."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_release.rs:775",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "sync_governance_to_all_projects constructs lock_dir via repo.harness_flow_root.join(\".git\").join(\"harness_state\"), which assumes .git is a directory rather than resolving --git-common-dir.",
+      "remediation": "Resolve the Git common directory via git rev-parse --git-common-dir so 2PC governance locking also works if invoked with a linked worktree root."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797769994",
+  "harness_hmac_sha256": "3efd262fdc1a280395e1e1421e7f40ce33ae9afcd4084118b0782fb7c2d9d71d"
+}

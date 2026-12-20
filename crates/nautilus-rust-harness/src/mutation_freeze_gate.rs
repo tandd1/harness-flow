@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Official `nautilus_engineering` pinned `cargo-nextest` version (`tools.toml` SSOT).
+/// Official `nautilus_engineering` pinned `cargo-nextest` version (`harness/tools.toml` SSOT).
 pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.150";
 /// Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT60B` R5.4).
 pub const MUTATION_CACHE_SCHEMA_VERSION: &str = "1.1.0";
@@ -710,8 +710,11 @@ pub fn check_mutation_tools_available(
     mutants_program: &str,
 ) -> std::result::Result<(String, String), Vec<String>> {
     let mut missing = Vec::new();
-    let pinned_nextest =
-        parse_semver_triple(NAUTILUS_PINNED_NEXTEST_VERSION).unwrap_or((0, 9, 150));
+    let Some(pinned_nextest) = parse_semver_triple(NAUTILUS_PINNED_NEXTEST_VERSION) else {
+        return Err(vec![format!(
+            "[MUTATION_TOOL_VERSION_DRIFT] Invalid pinned nextest constant `{NAUTILUS_PINNED_NEXTEST_VERSION}`"
+        )]);
+    };
     let nextest_ver = match Command::new(nextest_program)
         .args(["nextest", "--version"])
         .output()
@@ -1449,14 +1452,14 @@ pub fn read_mutants_out_progress(
     ))
 }
 
-/// Formats a single in-place `\r` TTY progress frame (`SPEC_WT61A` R1.2).
+/// Formats a single in-place `\r` TTY progress frame with ANSI erase-to-EOL (`SPEC_WT61A` R1.2, `SPEC_WT61B` R1.3).
 pub fn format_mutation_progress_tty(s: &MutationProgressSnapshot) -> String {
     let eta = match s.eta_secs {
         Some(secs) => format!(" (ETA ~{secs}s)"),
         None => String::new(),
     };
     format!(
-        "\r⏳ [MUTATION] {}/{} ({}%) | caught={} missed={} timeout={} | {}s{}",
+        "\r⏳ [MUTATION] {}/{} ({}%) | caught={} missed={} timeout={} | {}s{}\x1b[K",
         s.done, s.total, s.pct, s.caught, s.missed, s.timeout, s.elapsed_secs, eta
     )
 }
@@ -2959,7 +2962,7 @@ mod tests {
              if \"%1\"==\"mutants\" goto :do_mutants\r\n\
              exit /b 1\r\n\
              :do_nextest\r\n\
-             if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
+             if \"%2\"==\"--version\" (echo cargo-nextest {NAUTILUS_PINNED_NEXTEST_VERSION}& exit /b 0)\r\n\
              if \"%2\"==\"list\" (echo {{\"rust-suites\":{{\"demo\":{{\"testcases\":{{\"alpha::tests::t1\":{{\"ignored\":false,\"filter-match\":{{\"status\":\"matches\"}}}}}}}}}}}}& exit /b 0)\r\n\
              exit /b 1\r\n\
              :do_mutants\r\n\
@@ -3040,7 +3043,7 @@ mod tests {
             "@echo off\r\n\
              >>\"{}\" echo %*\r\n\
              if \"%1\"==\"nextest\" (\r\n\
-               if \"%2\"==\"--version\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
+               if \"%2\"==\"--version\" (echo cargo-nextest {NAUTILUS_PINNED_NEXTEST_VERSION}& exit /b 0)\r\n\
                if \"%2\"==\"list\" (exit /b 0)\r\n\
              )\r\n\
              if \"%1\"==\"mutants\" (\r\n\
@@ -3197,10 +3200,12 @@ mod tests {
         ));
 
         // 5. Anchored leading-line semver parser immune to preamble warnings
-        let noisy_out = "warning: deprecated config 9.9.9 in env\ncargo-nextest 0.9.150 (abc123)\n";
+        let noisy_out = format!(
+            "warning: deprecated config 9.9.9 in env\ncargo-nextest {NAUTILUS_PINNED_NEXTEST_VERSION} (abc123)\n"
+        );
         assert_eq!(
-            parse_anchored_tool_semver(noisy_out, "cargo-nextest"),
-            Some((0, 9, 150))
+            parse_anchored_tool_semver(&noisy_out, "cargo-nextest"),
+            parse_semver_triple(NAUTILUS_PINNED_NEXTEST_VERSION)
         );
         assert_eq!(
             parse_anchored_tool_semver("warning: cargo-nextest 9.9.9\n", "cargo-nextest"),
@@ -3235,13 +3240,15 @@ mod tests {
             let ok_cargo = dir.join("ok_tools.cmd");
             fs::write(
                 &ok_cargo,
-                "@echo off\r\n\
-                 if \"%1\"==\"nextest\" (echo cargo-nextest 0.9.150& exit /b 0)\r\n\
-                 if \"%1\"==\"mutants\" (\r\n\
-                   if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
-                   if \"%2\"==\"--list\" (echo []& exit /b 0)\r\n\
-                 )\r\n\
-                 exit /b 1\r\n",
+                format!(
+                    "@echo off\r\n\
+                     if \"%1\"==\"nextest\" (echo cargo-nextest {NAUTILUS_PINNED_NEXTEST_VERSION}& exit /b 0)\r\n\
+                     if \"%1\"==\"mutants\" (\r\n\
+                       if \"%2\"==\"--version\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+                       if \"%2\"==\"--list\" (echo []& exit /b 0)\r\n\
+                     )\r\n\
+                     exit /b 1\r\n"
+                ),
             )?;
             let ok_str = ok_cargo.to_string_lossy().to_string();
             let (nv, mv) = check_mutation_tools_available(&ok_str, &ok_str).expect("tools ok");
@@ -3302,7 +3309,7 @@ mod tests {
         assert_eq!((mid.done, mid.pct, mid.eta_secs), (4, 40, Some(30)));
         assert_eq!(
             format_mutation_progress_tty(&mid),
-            "\r⏳ [MUTATION] 4/10 (40%) | caught=2 missed=1 timeout=1 | 20s (ETA ~30s)"
+            "\r⏳ [MUTATION] 4/10 (40%) | caught=2 missed=1 timeout=1 | 20s (ETA ~30s)\x1b[K"
         );
 
         let done_eq = compute_mutation_progress_snapshot("WT-61A", 10, 8, 1, 0, 1, 40);
@@ -3312,6 +3319,7 @@ mod tests {
         );
         let done_fmt = format_mutation_progress_tty(&done_eq);
         assert!(done_fmt.starts_with('\r') && done_fmt.contains("10/10 (100%)"));
+        assert!(done_fmt.ends_with("\x1b[K"));
         assert!(!done_fmt.contains("ETA"));
 
         let over = compute_mutation_progress_snapshot("WT-61A", 10, 9, 2, 1, 0, 30);

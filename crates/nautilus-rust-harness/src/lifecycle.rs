@@ -1260,6 +1260,14 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if crate::supply_chain_gate::try_handle_supply_chain_cli(&config.repo.repo_root, args)? {
+        return Ok(true);
+    }
+
+    if crate::learning_release::try_handle_verify_staged_cli(&config.repo.repo_root, args)? {
+        return Ok(true);
+    }
+
     if args.iter().any(|a| a == "--verify-halt-gates") {
         verify_candidate_diff_and_halt_gates(&config.repo.repo_root)?;
         println!("✅ [HALT_GATES_PASS] All candidate diff & halt gates passed.");
@@ -2546,6 +2554,67 @@ mod tests {
         );
 
         fs::remove_dir_all(&root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt61b_fast_cli_routes_supply_chain_and_verify_staged() -> Result<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("nrh_wt61b_lc_{}_{nanos}", std::process::id()));
+        fs::create_dir_all(root.join("harness"))?;
+        fs::write(
+            root.join("harness/tools.toml"),
+            "[tools]\nrust_toolchain = \"1.88.0\"\ncargo_nextest = \"0.9.150\"\ncargo_mutants = \"27.1.0\"\ncargo_deny = \"0.22.3\"\n[supply_chain]\nsupply_chain_cooldown_days = 14\ngha_cooldown_days = 14\n",
+        )?;
+        let git_ok = |args: &[&str]| -> Result<()> {
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .status()?;
+            assert!(st.success(), "git {args:?} failed");
+            Ok(())
+        };
+        git_ok(&["init", "-b", "main"])?;
+        git_ok(&["config", "user.email", "t@example.com"])?;
+        git_ok(&["config", "user.name", "T"])?;
+        git_ok(&["add", "."])?;
+        git_ok(&["commit", "-m", "init"])?;
+
+        let cfg = HarnessRuntimeConfig::from_args(&[
+            "bin".to_string(),
+            "--repo-root".to_string(),
+            root.to_string_lossy().to_string(),
+            "--file-only".to_string(),
+        ]);
+        let store = StateStore::new(&cfg);
+        assert!(try_handle_fast_cli_command(
+            &cfg,
+            &store,
+            &[
+                "bin".to_string(),
+                "--verify-supply-chain".to_string(),
+                "--base-ref".to_string(),
+                "main".to_string(),
+                "--offline".to_string(),
+            ]
+        )?);
+        assert!(!try_handle_fast_cli_command(
+            &cfg,
+            &store,
+            &["bin".to_string(), "--unknown-noop-wt61b".to_string()]
+        )?);
+        assert!(try_handle_fast_cli_command(
+            &cfg,
+            &store,
+            &["bin".to_string(), "--verify-staged".to_string()]
+        )?);
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
         Ok(())
     }
 }

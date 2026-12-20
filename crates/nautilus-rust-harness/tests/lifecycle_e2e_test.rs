@@ -1546,10 +1546,12 @@ fn test_e2e_wt56_freeze_tests_red_to_green_and_tamper_blocked() -> Result<()> {
     Ok(())
 }
 
-/// WT-56 E2E (`AC-WT56-01`): Verifies fail-closed `MUTATION_TOOL_MISSING` (with pinned nextest 0.9.150)
+/// WT-56 E2E (`AC-WT56-01`): Verifies fail-closed `MUTATION_TOOL_MISSING` (with pinned nextest SSOT)
 /// and live `cargo-mutants --in-diff --test-tool nextest` blocking weak tests and passing boundary tests.
 #[test]
 fn test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked() -> Result<()> {
+    let pinned_nextest =
+        nautilus_rust_harness::mutation_freeze_gate::NAUTILUS_PINNED_NEXTEST_VERSION;
     let fx = TempGitWorktreeFixture::create("wt56_mutants", "wt56-mutants", "feat/wt56-mutants")?;
     let wt_dir = &fx.wt_dir;
 
@@ -1569,7 +1571,7 @@ fn test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked() -> Result<()
         "feat: add check_price with happy-path only test",
     )?;
 
-    // 1. Missing mutation tools must fail-closed with MUTATION_TOOL_MISSING & pinned 0.9.150 install hint
+    // 1. Missing mutation tools must fail-closed with MUTATION_TOOL_MISSING & pinned nextest install hint
     let mut missing_findings = Vec::new();
     nautilus_rust_harness::mutation_freeze_gate::run_diff_mutation_gate_using_programs(
         wt_dir,
@@ -1581,8 +1583,8 @@ fn test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked() -> Result<()
     assert!(
         missing_findings
             .iter()
-            .any(|f| f.rule_id == "MUTATION_TOOL_MISSING" && f.message.contains("0.9.150")),
-        "Expected MUTATION_TOOL_MISSING with 0.9.150 pin, got {missing_findings:?}"
+            .any(|f| f.rule_id == "MUTATION_TOOL_MISSING" && f.message.contains(pinned_nextest)),
+        "Expected MUTATION_TOOL_MISSING with {pinned_nextest} pin, got {missing_findings:?}"
     );
 
     // 2. Live execution when cargo-nextest + cargo-mutants are installed on host (`AC-WT56-01`)

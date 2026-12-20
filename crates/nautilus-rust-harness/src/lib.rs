@@ -39,6 +39,8 @@ pub mod runtime_gates;
 pub mod runtime_soak_gate;
 /// Semantic anti-regression scanners, brace-depth cfg(test) tracking, SSOT uniqueness, and surviving sibling literal detection.
 pub mod semantic_gates;
+/// Pure-std `harness/tools.toml` SSOT catalog, `Cargo.lock` cooldown verifier, and GitHub Actions 40-hex SHA pinning gate.
+pub mod supply_chain_gate;
 /// Real rubric/tech-debt telemetry, Always-On budget SSOT & session binding.
 pub mod telemetry_soak_gate;
 /// Domain-agnostic universal engineering quality gates and local Rust verification suite.

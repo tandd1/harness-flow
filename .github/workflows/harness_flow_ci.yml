@@ -19,21 +19,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
         with:
           fetch-depth: 0
 
       - name: Install Rust 1.88.0 Toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
         with:
           toolchain: "1.88.0"
           components: rustfmt, clippy
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (2026-10-20)
 
       - name: Install Pinned cargo-nextest (0.9.150)
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2 (2026-12-04)
         with:
           tool: cargo-nextest@0.9.150
 
@@ -52,29 +52,32 @@ jobs:
         run: cargo nextest run --workspace --lib --bins --profile ci
 
   lint-and-aerospace-governance:
-    name: "Job 2: Pure-Rust Living Doct, Cargo-Deny & Always-On Rules Governance"
+    name: "Job 2: Pure-Rust Living Doct, Cargo-Deny, Supply-Chain & Always-On Rules Governance"
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
         with:
           fetch-depth: 0
 
       - name: Install Rust 1.88.0 Toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
         with:
           toolchain: "1.88.0"
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (2026-10-20)
 
       - name: Verify Supply-Chain & License Policy (cargo-deny)
-        uses: EmbarkStudios/cargo-deny-action@v2
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2 (2026-11-27)
         with:
           command: check
 
       - name: Verify Living Doct & Markdown Integrity
         run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify
+
+      - name: Verify Pure-Rust Supply-Chain Cooldown & GHA 40-Hex SHA Pinning
+        run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify-supply-chain --offline
 
       - name: Audit Always-On Rules Entropy (Zero Legacy Python References)
         run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --audit-rules-entropy
@@ -87,20 +90,20 @@ jobs:
       - lint-and-aerospace-governance
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
         with:
           fetch-depth: 0
 
       - name: Install Rust 1.88.0 Toolchain
-        uses: dtolnay/rust-toolchain@master
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
         with:
           toolchain: "1.88.0"
 
       - name: Rust Cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (2026-10-20)
 
       - name: Install Pinned cargo-nextest (0.9.150)
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2 (2026-12-04)
         with:
           tool: cargo-nextest@0.9.150
 

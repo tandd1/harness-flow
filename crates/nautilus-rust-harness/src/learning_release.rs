@@ -13,13 +13,19 @@ use crate::git_worktree::{
     changed_files_between, commit_tree_digest, current_branch_name, is_rev_ancestor_of,
     is_rev_ancestor_of_head, list_dirty_non_receipt_files, resolve_main_root, resolve_ref_sha,
 };
+use crate::learning_loop_engine::write_file_atomic;
 use crate::pg_store::StateStore;
+use crate::supply_chain_gate::{
+    acquire_pid_ttl_lock, current_utc_epoch_secs, extract_external_gha_uses_refs,
+    is_valid_gha_pinned_ref, parse_tools_catalog_str,
+};
 use crate::vault_crypto::{
     compute_fnv1a64_hex, resolve_owner_public_key_and_pin, verify_owner_signature_for_tree,
 };
 use anyhow::{Context, Result};
 use ed25519_dalek::VerifyingKey;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -255,6 +261,48 @@ pub fn collect_intra_project_targets(repo_root: &Path) -> Vec<PathBuf> {
     targets
 }
 
+/// Validates and normalizes a repository root path before registering in `rust_runtime_registry.json` (`SPEC_WT61B` R4.3).
+/// Rejects malformed/quoted strings or non-existent directories to prevent Windows `os error 123` registry corruption.
+pub fn normalize_and_validate_project_root(raw_root: &Path) -> Result<String> {
+    let raw_str = raw_root.to_string_lossy();
+    if raw_str.trim().is_empty() || raw_str.contains('"') || raw_str.chars().any(|c| c.is_control())
+    {
+        anyhow::bail!(
+            "[RUNTIME_AUTO_SYNC_MALFORMED_ROOT] Refusing malformed project root path `{raw_str}`"
+        );
+    }
+    if !raw_root.is_dir() {
+        anyhow::bail!(
+            "[RUNTIME_AUTO_SYNC_MISSING_DIR] Project root directory does not exist: `{}`",
+            raw_root.display()
+        );
+    }
+    let resolved = match fs::canonicalize(raw_root) {
+        Ok(canon) => canon,
+        Err(_) => raw_root.to_path_buf(),
+    };
+    let mut norm = resolved.to_string_lossy().replace('\\', "/");
+    if let Some(stripped) = norm.strip_prefix("//?/") {
+        norm = stripped.to_string();
+    }
+    Ok(norm.trim_end_matches('/').to_string())
+}
+
+fn project_list_contains(registered: &[String], candidate: &str) -> bool {
+    registered.iter().any(|existing| {
+        let e = existing.trim().replace('\\', "/");
+        let e_trimmed = e.trim_end_matches('/');
+        #[cfg(windows)]
+        {
+            e_trimmed.eq_ignore_ascii_case(candidate)
+        }
+        #[cfg(not(windows))]
+        {
+            e_trimmed == candidate
+        }
+    })
+}
+
 /// Ensures the local repository and all worktrees have synchronized version pins (`< 5ms`).
 pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
     let norm_root = repo.repo_root.to_string_lossy().replace('\\', "/");
@@ -272,10 +320,13 @@ pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
     };
 
     let main_proj_root = resolve_main_root(&repo.repo_root);
-    let normalized_root = main_proj_root.to_string_lossy().replace('\\', "/");
-    if !reg.registered_projects.contains(&normalized_root) {
+    let normalized_root = normalize_and_validate_project_root(&main_proj_root)?;
+    if !project_list_contains(&reg.registered_projects, &normalized_root) {
         reg.registered_projects.push(normalized_root);
-        fs::write(&harness_flow_config, serde_json::to_string_pretty(&reg)?)?;
+        write_file_atomic(
+            &harness_flow_config,
+            serde_json::to_string_pretty(&reg)?.as_bytes(),
+        )?;
     }
 
     // Clean up any legacy `configs/runtime` directory inside target projects.
@@ -317,10 +368,7 @@ pub fn push_runtime_to_project(
     if norm.contains("nautilus-v2") && !norm.contains("nautilus-rust-v2") {
         return Ok(());
     }
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs().to_string())
-        .unwrap_or_else(|_| "0".to_string());
+    let timestamp = current_utc_epoch_secs()?.to_string();
 
     let pin = ProjectRuntimePin {
         schema_version: "1.0.0".to_string(),
@@ -336,8 +384,10 @@ pub fn push_runtime_to_project(
         .releases_dir()
         .join(&reg.latest_active_runtime)
         .join("runtime_manifest.json");
-    let manifest_json =
-        fs::read_to_string(&vault_manifest_path).unwrap_or_else(|_| pin_json.clone());
+    let manifest_json = match fs::read_to_string(&vault_manifest_path) {
+        Ok(content) => content,
+        Err(_) => pin_json.clone(),
+    };
 
     for target in collect_intra_project_targets(proj_root) {
         let legacy_rt = target.join("configs").join("runtime");
@@ -346,20 +396,23 @@ pub fn push_runtime_to_project(
         }
         let agents_dir = target.join(".agents");
         fs::create_dir_all(&agents_dir)?;
-        fs::write(agents_dir.join("harness_runtime_lock.json"), &pin_json)?;
+        write_file_atomic(
+            &agents_dir.join("harness_runtime_lock.json"),
+            pin_json.as_bytes(),
+        )?;
 
         let rep_dir = target.join("docs").join("reports");
         fs::create_dir_all(&rep_dir)?;
-        fs::write(
-            rep_dir.join("rust_binary_release_manifest.json"),
-            &manifest_json,
+        write_file_atomic(
+            &rep_dir.join("rust_binary_release_manifest.json"),
+            manifest_json.as_bytes(),
         )?;
     }
 
     Ok(())
 }
 
-/// Writes LF-normalized content only when `target_path` is absent or differs (avoids Windows CRLF dirty diffs).
+/// Writes LF-normalized content atomically only when `target_path` is absent or differs (avoids Windows CRLF dirty diffs).
 fn write_lf_if_changed(target_path: &Path, desired_lf: &str) -> Result<bool> {
     if let Ok(existing) = fs::read_to_string(target_path)
         && existing == desired_lf
@@ -369,16 +422,169 @@ fn write_lf_if_changed(target_path: &Path, desired_lf: &str) -> Result<bool> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(target_path, desired_lf)?;
+    write_file_atomic(target_path, desired_lf.as_bytes())?;
     Ok(true)
 }
 
-/// Synchronizes AGENTS.md 4 Red Lines and `maker_checker_policy.md`
-/// across all registered projects in `rust_runtime_registry.json` (excluding read-only legacy `nautilus-v2`).
+/// Computes lowercase hex SHA-256 of arbitrary bytes for 2PC staging verification.
+fn sha256_hex_bytes(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+/// Executes a strict 2-Phase Commit (Stage + Validate -> Backup + Atomic Swap / Rollback) guarded by a PID+TTL lock (`SPEC_WT61B` R4.1).
+pub fn execute_two_phase_file_commit(
+    lock_dir: &Path,
+    planned_writes: &[(PathBuf, String)],
+) -> Result<usize> {
+    if planned_writes.is_empty() {
+        return Ok(0);
+    }
+    let lock_path = lock_dir.join("governance_sync.lock");
+    let _lock_guard = acquire_pid_ttl_lock(&lock_path, 120, "SYNC_GOVERNANCE_LOCK_BUSY")?;
+
+    let stage_stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .context("[SYSTEM_CLOCK_ERROR] SystemTime precedes UNIX_EPOCH")?
+        .as_nanos();
+    let stage_dir = lock_dir.join(format!("gov_stage_{}_{stage_stamp}", std::process::id()));
+    fs::create_dir_all(&stage_dir).with_context(|| {
+        format!(
+            "[SYNC_GOVERNANCE_STAGE_FAILED] Failed creating staging dir `{}`",
+            stage_dir.display()
+        )
+    })?;
+
+    // Phase 1: Stage every planned file, validate JSON syntax & SHA-256 digest before touching any live file
+    struct StageDirCleanupGuard(PathBuf);
+    impl Drop for StageDirCleanupGuard {
+        fn drop(&mut self) {
+            if self.0.exists()
+                && let Err(err) = fs::remove_dir_all(&self.0)
+            {
+                eprintln!(
+                    "⚠️ Failed cleaning 2PC staging dir `{}`: {err}",
+                    self.0.display()
+                );
+            }
+        }
+    }
+    let _stage_guard = StageDirCleanupGuard(stage_dir.clone());
+    let mut staged_entries: Vec<(&PathBuf, &String)> = Vec::new();
+    for (idx, (target, desired)) in planned_writes.iter().enumerate() {
+        if target
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            && let Err(err) = serde_json::from_str::<serde_json::Value>(desired)
+        {
+            anyhow::bail!(
+                "[SYNC_GOVERNANCE_STAGE_INVALID_JSON] Invalid JSON payload staged for `{}`: {err}",
+                target.display()
+            );
+        }
+        let expected_hash = sha256_hex_bytes(desired.as_bytes());
+        let staged_file = stage_dir.join(format!("item_{idx}.staged"));
+        if let Err(err) = write_file_atomic(&staged_file, desired.as_bytes()) {
+            anyhow::bail!(
+                "[SYNC_GOVERNANCE_STAGE_FAILED] Failed staging `{}`: {err}",
+                target.display()
+            );
+        }
+        let readback = fs::read(&staged_file).with_context(|| {
+            format!(
+                "[SYNC_GOVERNANCE_STAGE_FAILED] Failed verifying staged file `{}`",
+                staged_file.display()
+            )
+        })?;
+        if sha256_hex_bytes(&readback) != expected_hash {
+            anyhow::bail!(
+                "[SYNC_GOVERNANCE_STAGE_HASH_MISMATCH] Staged SHA-256 mismatch for `{}`",
+                target.display()
+            );
+        }
+        staged_entries.push((target, desired));
+    }
+
+    // Phase 2: Backup existing targets & commit atomically; on ANY failure roll back all prior swaps
+    let mut backups: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
+    let mut commit_err: Option<anyhow::Error> = None;
+
+    for (target, desired) in staged_entries {
+        if target.is_dir() {
+            commit_err = Some(anyhow::anyhow!(
+                "[SYNC_GOVERNANCE_TARGET_IS_DIR] Target path `{}` is a directory",
+                target.display()
+            ));
+            break;
+        }
+        if target.is_file()
+            && let Ok(existing) = fs::read_to_string(target)
+            && existing == *desired
+        {
+            continue;
+        }
+        let prev_bytes = if target.is_file() {
+            match fs::read(target) {
+                Ok(b) => Some(b),
+                Err(err) => {
+                    commit_err = Some(anyhow::anyhow!(
+                        "Failed reading backup bytes for `{}`: {err}",
+                        target.display()
+                    ));
+                    break;
+                }
+            }
+        } else {
+            None
+        };
+        match write_lf_if_changed(target, desired) {
+            Ok(true) => backups.push((target.clone(), prev_bytes)),
+            Ok(false) => {}
+            Err(err) => {
+                commit_err = Some(err);
+                break;
+            }
+        }
+    }
+
+    if let Some(err) = commit_err {
+        let rolled_back = backups.len();
+        for (path, prev_opt) in backups.into_iter().rev() {
+            match prev_opt {
+                Some(old_bytes) => {
+                    if let Err(rb_err) = write_file_atomic(&path, &old_bytes) {
+                        eprintln!(
+                            "⚠️ 2PC rollback restore error on `{}`: {rb_err}",
+                            path.display()
+                        );
+                    }
+                }
+                None => {
+                    if let Err(rb_err) = fs::remove_file(&path) {
+                        eprintln!(
+                            "⚠️ 2PC rollback remove error on `{}`: {rb_err}",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+        anyhow::bail!(
+            "[SYNC_GOVERNANCE_2PC_ROLLBACK] Phase 2 commit failed (rolled back {rolled_back} file(s)): {err}"
+        );
+    }
+
+    Ok(backups.len())
+}
+
+/// Synchronizes AGENTS.md 5 Red Lines and `maker_checker_policy.md` across all registered projects via 2PC (`SPEC_WT61B` R4.1).
+/// Strictly excludes Zero-Touch read-only legacy `nautilus-v2`.
 pub fn sync_governance_to_all_projects(repo: &RepoContext) -> Result<()> {
     println!("================================================================================");
     println!(
-        "🔄 [SYNC GOVERNANCE] Synchronizing 4 Red Lines & Interactive Halt Gate across all projects"
+        "🔄 [SYNC GOVERNANCE 2PC] Synchronizing 5 Red Lines & Interactive Halt Gate across all projects"
     );
     println!("================================================================================");
 
@@ -405,14 +611,17 @@ pub fn sync_governance_to_all_projects(repo: &RepoContext) -> Result<()> {
         None
     };
 
-    let red_lines_block = r#"## 4. Zero Silent Assumptions, Ponytail Ladder & Interactive Halt Protocol (The 4 Red Lines)
+    let red_lines_block = r#"## 3. Tri-Repo Boundary & Zero Silent Assumptions (Interactive Halt Protocol — 5 Red Lines)
 - **Ponytail Ladder (`5 Rungs + 3 Hard Boundaries`)**: `1.YAGNI -> 2.Reuse-First (codegraph/graphify) -> 3.Stdlib -> 4.0-Deps -> 5.Min-Diff` (Never prune `L5_FAIL_CLOSED` `NaN`/`Inf`/Provenance, SSOT Hash/Schema Parity, or Existing Tests).
-Whenever encountering any of the 4 conditions below, Agent MUST immediately **HALT execution** and consult the Owner (via `ask_question` or interactive prompt with a structured Friction Log) rather than attempting silent self-healing:
-1. **Scope Expansion (`Discovery` vs `Mutation Scope`)**: Read-only discovery is system-wide, but mutations are strictly bounded to `task_contract.json.allowed_paths`. Never run `cargo build --release`, package binaries, or touch unrelated crates without explicit Owner authorization.
-2. **Test Mutation (Pre-Existing Tests Are Invariant)**: Never alter existing test assertions, mock fixtures, or remove checks to force tests to pass. On failure, HALT and report the exact conflict.
-3. **Gate/Doct Architecture Violation (Stop on First Breach)**: On the very first Living Doct or taxonomy rejection from `arch_doc_sync`, HALT immediately. Analyze root cause and offer 2 standard structural/naming choices.
-4. **OpenJev `SemIf` Triage (`OPT_A..OPT_G` / 1-Fail Rule)**: Permitted at most ONE (1) rapid attempt (`attempt <= 2`, `OPT_A`/`OPT_B`) for basic syntax/type fixes in `allowed_paths`. If the second attempt fails or the error is architectural/contract (`OPT_F`/`OPT_G`), HALT immediately, emit a Friction Log, and request guidance.
+Immediately **HALT** with Friction Log on:
+1. **Scope Expansion (`Discovery` vs `Mutation Scope`)**: No `--release`, `NRH-*` packaging, or out-of-scope edits outside `task_contract.json.allowed_paths` without Owner approval.
+2. **Test Mutation & Canonical Signature (`RC-0A`)**: Never weaken/delete assertions; edit the single canonical function directly and update legacy call-sites.
+3. **Gate/Doct Violation**: Stop on first Living Doct/taxonomy rejection from `harness-rust.cmd --sync --verify`; offer 2 standard options.
+4. **1-Fail Rule**: Max 1 quick syntax repair (`attempt <= 2`); HALT on 2nd fail or architectural conflict.
+5. **Anti-Hallucinated Spec**: Never invent SPEC/PLAN from branch names; ask Owner.
 "#;
+
+    let mut planned_writes: Vec<(PathBuf, String)> = Vec::new();
 
     for proj in &reg.registered_projects {
         if proj.contains("nautilus-v2") && !proj.contains("nautilus-rust-v2") {
@@ -428,10 +637,7 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
             continue;
         }
 
-        println!(
-            "  📦 Synchronizing governance for `{}`...",
-            proj_path.display()
-        );
+        println!("  📦 Staging governance for `{}`...", proj_path.display());
 
         if let Some(ref content_lf) = mc_content_lf {
             let target_mc = proj_path
@@ -439,11 +645,7 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
                 .join("rules")
                 .join("maker_checker_policy.md");
             if target_mc != canonical_maker_checker {
-                match write_lf_if_changed(&target_mc, content_lf) {
-                    Ok(true) => println!("     ✓ Updated {}", target_mc.display()),
-                    Ok(false) => println!("     ✓ {} already up-to-date (LF)", target_mc.display()),
-                    Err(e) => println!("     ⚠️ Skipped {}: {e}", target_mc.display()),
-                }
+                planned_writes.push((target_mc, content_lf.clone()));
             }
         }
 
@@ -451,18 +653,13 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
         if agents_md_path.exists() {
             let agents_text = fs::read_to_string(&agents_md_path)?;
             if !agents_text.contains("Interactive Halt Protocol")
+                && !agents_text.contains("5 Red Lines")
                 && !agents_text.contains("4 Red Lines")
             {
                 let mut updated = agents_text;
                 updated.push_str("\n\n");
                 updated.push_str(red_lines_block);
-                fs::write(&agents_md_path, updated)?;
-                println!(
-                    "     ✓ Injected 4 Red Lines into {}",
-                    agents_md_path.display()
-                );
-            } else {
-                println!("     ✓ AGENTS.md already has Interactive Halt Protocol");
+                planned_writes.push((agents_md_path, updated));
             }
         }
 
@@ -515,25 +712,21 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
             ]
         });
         let hooks_target = proj_path.join(".cloud-harness").join("hooks.json");
-        if let Ok(hooks_str) = serde_json::to_string_pretty(&canonical_hooks_json) {
-            match write_lf_if_changed(&hooks_target, &format!("{hooks_str}\n")) {
-                Ok(true) => println!("     ✓ Synchronized {}", hooks_target.display()),
-                Ok(false) => println!("     ✓ {} already up-to-date", hooks_target.display()),
-                Err(e) => println!("     ⚠️ Skipped {}: {e}", hooks_target.display()),
-            }
-        }
+        let hooks_str = serde_json::to_string_pretty(&canonical_hooks_json)?;
+        planned_writes.push((hooks_target, format!("{hooks_str}\n")));
 
         // Ensure ephemeral Factory receipts are present in project `.gitignore` (`R8.4`)
         let gitignore_path = proj_path.join(".gitignore");
-        if gitignore_path.is_file()
-            && let Ok(mut gi_text) = fs::read_to_string(&gitignore_path)
-        {
+        if gitignore_path.is_file() {
+            let mut gi_text = fs::read_to_string(&gitignore_path)?;
             let mut gi_changed = false;
             for entry in [
                 "docs/reports/preflight_receipt_*.json",
                 "docs/reports/rule_graduation_candidates.json",
                 "docs/reports/audit_findings_*.json",
                 "docs/reports/ac_behavior_*.log",
+                ".harness/last_verify_receipt.json",
+                ".harness/session_verify_state.json",
             ] {
                 if !gi_text.contains(entry) {
                     if !gi_text.ends_with('\n') {
@@ -544,8 +737,8 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
                     gi_changed = true;
                 }
             }
-            if gi_changed && let Err(e) = fs::write(&gitignore_path, gi_text) {
-                println!("     ⚠️ Failed updating {}: {e}", gitignore_path.display());
+            if gi_changed {
+                planned_writes.push((gitignore_path, gi_text));
             }
         }
 
@@ -559,18 +752,19 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
                             .join(".agents")
                             .join("rules")
                             .join("maker_checker_policy.md");
-                        if let Err(e) = write_lf_if_changed(&wt_target, content_lf) {
-                            println!("     ⚠️ Skipped {}: {e}", wt_target.display());
-                        }
+                        planned_writes.push((wt_target, content_lf.clone()));
                     }
                     let wt_agents = p.join("AGENTS.md");
                     if wt_agents.exists() {
                         let w_text = fs::read_to_string(&wt_agents)?;
-                        if !w_text.contains("Interactive Halt Protocol") {
+                        if !w_text.contains("Interactive Halt Protocol")
+                            && !w_text.contains("5 Red Lines")
+                            && !w_text.contains("4 Red Lines")
+                        {
                             let mut updated = w_text;
                             updated.push_str("\n\n");
                             updated.push_str(red_lines_block);
-                            fs::write(&wt_agents, updated)?;
+                            planned_writes.push((wt_agents, updated));
                         }
                     }
                 }
@@ -578,10 +772,122 @@ Whenever encountering any of the 4 conditions below, Agent MUST immediately **HA
         }
     }
 
+    let lock_dir = repo.harness_flow_root.join(".git").join("harness_state");
+    let committed = execute_two_phase_file_commit(&lock_dir, &planned_writes)?;
+
     println!("================================================================================");
-    println!("✅ [SYNC GOVERNANCE COMPLETE] All registered projects are 100% synchronized!");
+    println!(
+        "✅ [SYNC GOVERNANCE 2PC COMPLETE] Committed {committed} file(s) atomically across registered projects!"
+    );
     println!("================================================================================");
     Ok(())
+}
+
+/// Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).
+pub fn verify_staged_git_blobs(repo_root: &Path) -> Result<usize> {
+    let staged_out = Command::new("git")
+        .arg("-C")
+        .arg(repo_root)
+        .args(["diff", "--cached", "--name-only", "--diff-filter=ACMR"])
+        .output()
+        .with_context(|| {
+            format!(
+                "[VERIFY_STAGED_GIT_ERROR] Failed listing staged files in `{}`",
+                repo_root.display()
+            )
+        })?;
+    if !staged_out.status.success() {
+        anyhow::bail!(
+            "[VERIFY_STAGED_GIT_ERROR] `git diff --cached` failed: {}",
+            String::from_utf8_lossy(&staged_out.stderr).trim()
+        );
+    }
+
+    let staged_paths: Vec<String> = String::from_utf8_lossy(&staged_out.stdout)
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut violations = Vec::new();
+
+    for rel in &staged_paths {
+        let blob_spec = format!(":{rel}");
+        let show_out = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(["show", &blob_spec])
+            .output()
+            .with_context(|| format!("[VERIFY_STAGED_GIT_ERROR] Failed `git show {blob_spec}`"))?;
+        if !show_out.status.success() {
+            violations.push(format!(
+                "[STAGED_BLOB_UNREADABLE] Unable to read staged index blob `{blob_spec}`."
+            ));
+            continue;
+        }
+        let staged_bytes = show_out.stdout;
+
+        // 1. Catch staged-vs-working-tree drift (normalize CRLF -> LF for Windows autocrlf safety)
+        let wt_file = repo_root.join(rel);
+        if wt_file.is_file() {
+            let wt_bytes = fs::read(&wt_file)?;
+            let norm_staged = String::from_utf8_lossy(&staged_bytes).replace("\r\n", "\n");
+            let norm_wt = String::from_utf8_lossy(&wt_bytes).replace("\r\n", "\n");
+            if norm_staged != norm_wt {
+                violations.push(format!(
+                    "[STAGED_BLOB_DRIFT] Staged index blob `:{rel}` differs from working-tree file `{rel}`."
+                ));
+            }
+        }
+
+        let staged_text = String::from_utf8_lossy(&staged_bytes);
+        // 2. Validate critical SSOT staged blobs directly from index bytes
+        if rel == "harness/tools.toml"
+            && let Err(err) = parse_tools_catalog_str(&staged_text)
+        {
+            violations.push(format!(
+                "[STAGED_TOOLS_TOML_INVALID] Staged `:{rel}` failed validation: {err}"
+            ));
+        }
+        if rel.ends_with(".json")
+            && let Err(err) = serde_json::from_str::<serde_json::Value>(&staged_text)
+        {
+            violations.push(format!(
+                "[STAGED_INVALID_JSON] Staged `:{rel}` is not valid JSON: {err}"
+            ));
+        }
+        if rel.starts_with(".github/workflows/")
+            && (rel.ends_with(".yml") || rel.ends_with(".yaml"))
+        {
+            for (line_no, uses_ref) in extract_external_gha_uses_refs(&staged_text) {
+                if !is_valid_gha_pinned_ref(&uses_ref) {
+                    violations.push(format!(
+                        "[STAGED_UNPINNED_GHA] Staged `:{rel}:{line_no}` uses unpinned `{uses_ref}`."
+                    ));
+                }
+            }
+        }
+    }
+
+    if !violations.is_empty() {
+        anyhow::bail!(
+            "[VERIFY_STAGED_BLOCKED] {} staged blob violation(s):\n  - {}",
+            violations.len(),
+            violations.join("\n  - ")
+        );
+    }
+    Ok(staged_paths.len())
+}
+
+/// Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).
+pub fn try_handle_verify_staged_cli(repo_root: &Path, args: &[String]) -> Result<bool> {
+    if !args.iter().any(|a| a == "--verify-staged") {
+        return Ok(false);
+    }
+    let checked = verify_staged_git_blobs(repo_root)?;
+    println!(
+        "✅ [VERIFY_STAGED_PASS] Verified {checked} staged Git index blob(s) with 0 SSOT drift."
+    );
+    Ok(true)
 }
 
 /// Pre-Release Quality Gates: Verifies that `harness_root` code meets institutional quality standards before packaging.
@@ -693,6 +999,13 @@ pub fn is_release_metadata_only_path(raw_path: &str) -> bool {
             | "docs/reports/harness_learning_scorecard.json"
             | "docs/reports/learning_loop_scorecard.json"
             | "docs/reports/defect_and_bug_registry.json"
+            | "docs/architecture/living_atlas_status.json"
+            | "docs/architecture/migration_ssot_registry.json"
+            | "docs/reports/living_architecture_6pillars.html"
+            | "docs/reports/living_architecture_dataflow.html"
+            | "docs/reports/living_architecture_interactive.html"
+            | "docs/reports/living_architecture_snapshot_prev.json"
+            | "docs/reports/migration_audit_summary.json"
             | ".agents/harness_runtime_lock.json"
             | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
             | "docs/traces/HARNESS_OS_LESSONS_LEDGER.md"
@@ -1879,5 +2192,304 @@ mod tests {
                 "Path `{blocked}` must NEVER bypass Pre-Release Gate 3"
             );
         }
+
+        // Living Architecture Atlas outputs produced by `--sync` are permitted release metadata (`SPEC_WT61B` R4.3)
+        for allowed_atlas in [
+            "docs/architecture/living_atlas_status.json",
+            "docs/architecture/migration_ssot_registry.json",
+            "docs/reports/living_architecture_6pillars.html",
+            "docs/reports/living_architecture_dataflow.html",
+            "docs/reports/living_architecture_interactive.html",
+            "docs/reports/living_architecture_snapshot_prev.json",
+            "docs/reports/migration_audit_summary.json",
+        ] {
+            assert!(
+                is_release_metadata_only_path(allowed_atlas),
+                "Expected Living Atlas output `{allowed_atlas}` to be allowed release metadata"
+            );
+        }
+        assert!(!is_release_metadata_only_path("harness/tools.toml"));
+    }
+
+    #[test]
+    fn test_wt61b_2pc_governance_rollback_verify_staged_and_auto_sync_root_guard() -> Result<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("nrh_wt61b_2pc_{}_{nanos}", std::process::id()));
+        fs::create_dir_all(&root)?;
+
+        // 1. normalize_and_validate_project_root rejects empty/control/quoted & nonexistent paths (os error 123 root cause)
+        assert!(
+            normalize_and_validate_project_root(Path::new(""))
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_AUTO_SYNC_MALFORMED_ROOT")
+        );
+        assert!(
+            normalize_and_validate_project_root(Path::new("D:/bad\npath"))
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_AUTO_SYNC_MALFORMED_ROOT")
+        );
+        assert!(
+            normalize_and_validate_project_root(Path::new("\"D:/harness-flow\""))
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_AUTO_SYNC_MALFORMED_ROOT")
+        );
+        assert!(
+            normalize_and_validate_project_root(&root.join("missing_dir_xyz"))
+                .unwrap_err()
+                .to_string()
+                .contains("RUNTIME_AUTO_SYNC_MISSING_DIR")
+        );
+        assert_eq!(
+            sha256_hex_bytes(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let trailing = PathBuf::from(format!("{}/", root.display()));
+        let valid_norm = normalize_and_validate_project_root(&trailing)?;
+        assert!(!valid_norm.contains('\\') && !valid_norm.contains('"'));
+        assert!(!valid_norm.ends_with('/'));
+        assert!(project_list_contains(&[valid_norm.to_uppercase()], &valid_norm) || !cfg!(windows));
+        assert!(
+            project_list_contains(&[format!("{}/", valid_norm.to_uppercase())], &valid_norm)
+                || !cfg!(windows)
+        );
+        assert!(!project_list_contains(
+            &["D:/unrelated-project-path".to_string()],
+            &valid_norm
+        ));
+
+        // 2. 2PC Phase 1 rejects malformed JSON before writing ANY target & cleans staging dir via RAII guard
+        let has_gov_stage_dirs = |dir: &Path| -> bool {
+            fs::read_dir(dir).ok().is_some_and(|entries| {
+                entries.flatten().any(|e| {
+                    e.file_name()
+                        .to_str()
+                        .is_some_and(|n| n.starts_with("gov_stage_"))
+                })
+            })
+        };
+        let lock_dir = root.join("locks");
+        let file_a = root.join("a.txt");
+        let bad_json = root.join("bad.json");
+        fs::write(&file_a, "original-a")?;
+        let p1_err = execute_two_phase_file_commit(
+            &lock_dir,
+            &[
+                (file_a.clone(), "mutated-a".to_string()),
+                (bad_json.clone(), "{invalid-json".to_string()),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(p1_err.contains("SYNC_GOVERNANCE_STAGE_INVALID_JSON"));
+        assert_eq!(fs::read_to_string(&file_a)?, "original-a");
+        assert!(!bad_json.exists());
+        assert!(
+            !has_gov_stage_dirs(&lock_dir),
+            "2PC RAII guard must clean gov_stage_* dir on Phase 1 error"
+        );
+
+        // 3. 2PC Phase 2 failure rolls back prior modified AND newly created files atomically
+        let new_file_b = root.join("b.txt");
+        let dir_conflict = root.join("target_is_dir.txt");
+        fs::create_dir_all(&dir_conflict)?;
+        let p2_err = execute_two_phase_file_commit(
+            &lock_dir,
+            &[
+                (file_a.clone(), "updated-a".to_string()),
+                (new_file_b.clone(), "created-b".to_string()),
+                (dir_conflict.clone(), "boom".to_string()),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(p2_err.contains("SYNC_GOVERNANCE_2PC_ROLLBACK"));
+        assert_eq!(fs::read_to_string(&file_a)?, "original-a");
+        assert!(
+            !new_file_b.exists(),
+            "Newly created file must be removed on rollback"
+        );
+        assert!(
+            !has_gov_stage_dirs(&lock_dir),
+            "2PC RAII guard must clean gov_stage_* dir on Phase 2 rollback"
+        );
+
+        // 4. 2PC happy path commits cleanly, skips unchanged on idempotent re-run, and honors live lock contention
+        let ok_json = root.join("ok.json");
+        assert_eq!(execute_two_phase_file_commit(&lock_dir, &[])?, 0);
+        let committed = execute_two_phase_file_commit(
+            &lock_dir,
+            &[
+                (file_a.clone(), "final-a".to_string()),
+                (ok_json.clone(), "{\"ok\":true}\n".to_string()),
+            ],
+        )?;
+        assert_eq!(committed, 2);
+        assert_eq!(fs::read_to_string(&file_a)?, "final-a");
+        assert!(!lock_dir.join("governance_sync.lock").exists());
+        assert_eq!(
+            execute_two_phase_file_commit(&lock_dir, &[(file_a.clone(), "final-a".to_string())])?,
+            0
+        );
+        fs::write(
+            lock_dir.join("governance_sync.lock"),
+            format!("{}:{}\n", std::process::id(), current_utc_epoch_secs()?),
+        )?;
+        let busy_err =
+            execute_two_phase_file_commit(&lock_dir, &[(file_a.clone(), "x".to_string())])
+                .unwrap_err()
+                .to_string();
+        assert!(busy_err.contains("SYNC_GOVERNANCE_LOCK_BUSY"));
+        fs::remove_file(lock_dir.join("governance_sync.lock"))?;
+
+        // 5. --verify-staged CLI & blob checks (working-tree drift, invalid JSON, unpinned GHA workflow)
+        let git_repo = root.join("staged_repo");
+        fs::create_dir_all(git_repo.join(".github/workflows"))?;
+        fs::create_dir_all(git_repo.join("harness"))?;
+        let git_run = |args: &[&str]| -> Result<()> {
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(&git_repo)
+                .args(args)
+                .status()?;
+            assert!(st.success(), "git {args:?} failed");
+            Ok(())
+        };
+        git_run(&["init", "-b", "main"])?;
+        git_run(&["config", "user.email", "t@example.com"])?;
+        git_run(&["config", "user.name", "T"])?;
+        fs::write(
+            git_repo.join("harness/tools.toml"),
+            "[tools]\nrust_toolchain = \"1.88.0\"\ncargo_nextest = \"0.9.152\"\ncargo_mutants = \"27.1.0\"\ncargo_deny = \"0.22.3\"\n[supply_chain]\nsupply_chain_cooldown_days = 14\ngha_cooldown_days = 14\n",
+        )?;
+        git_run(&["add", "harness/tools.toml"])?;
+        assert!(!try_handle_verify_staged_cli(
+            &git_repo,
+            &["bin".into(), "--wt-status".into()]
+        )?);
+        assert!(try_handle_verify_staged_cli(
+            &git_repo,
+            &["bin".into(), "--verify-staged".into()]
+        )?);
+        assert_eq!(verify_staged_git_blobs(&git_repo)?, 1);
+
+        // Non-workflow YAML with unpinned `uses:` must NOT trigger STAGED_UNPINNED_GHA
+        fs::create_dir_all(git_repo.join("docs"))?;
+        fs::write(
+            git_repo.join("docs/note.yml"),
+            "steps:\n  - uses: actions/checkout@v4\n",
+        )?;
+        git_run(&["add", "docs/note.yml"])?;
+        assert_eq!(verify_staged_git_blobs(&git_repo)?, 2);
+
+        // Invalid staged harness/tools.toml -> STAGED_TOOLS_TOML_INVALID
+        fs::write(
+            git_repo.join("harness/tools.toml"),
+            "[tools]\nbad_key = \"1\"\n",
+        )?;
+        git_run(&["add", "harness/tools.toml"])?;
+        let toml_err = verify_staged_git_blobs(&git_repo).unwrap_err().to_string();
+        assert!(toml_err.contains("STAGED_TOOLS_TOML_INVALID"));
+
+        // Restore valid tools.toml & test working-tree drift -> STAGED_BLOB_DRIFT
+        fs::write(
+            git_repo.join("harness/tools.toml"),
+            "[tools]\nrust_toolchain = \"1.88.0\"\ncargo_nextest = \"0.9.150\"\ncargo_mutants = \"27.1.0\"\ncargo_deny = \"0.22.3\"\n[supply_chain]\nsupply_chain_cooldown_days = 14\ngha_cooldown_days = 14\n",
+        )?;
+        git_run(&["add", "harness/tools.toml"])?;
+        fs::write(git_repo.join("harness/tools.toml"), "# drifted\n")?;
+        let drift_err = verify_staged_git_blobs(&git_repo).unwrap_err().to_string();
+        assert!(drift_err.contains("STAGED_BLOB_DRIFT"));
+
+        // Stage invalid JSON -> STAGED_INVALID_JSON
+        fs::write(git_repo.join("bad.json"), "{broken")?;
+        git_run(&["add", "bad.json"])?;
+        let json_err = verify_staged_git_blobs(&git_repo).unwrap_err().to_string();
+        assert!(json_err.contains("STAGED_INVALID_JSON"));
+
+        // Stage unpinned GHA workflow -> STAGED_UNPINNED_GHA
+        fs::write(
+            git_repo.join(".github/workflows/ci.yml"),
+            "steps:\n  - uses: actions/checkout@v4\n",
+        )?;
+        git_run(&["add", ".github/workflows/ci.yml"])?;
+        let gha_err = verify_staged_git_blobs(&git_repo).unwrap_err().to_string();
+        assert!(gha_err.contains("STAGED_UNPINNED_GHA"));
+
+        // 6. End-to-end temp-dir ensure_runtime_binary_auto_synced + sync_governance_to_all_projects (Zero-Touch nautilus-v2)
+        let gov_root = root.join("gov_e2e");
+        let hf_root = gov_root.join("harness-flow");
+        let proj_root = gov_root.join("nautilus-rust-v2");
+        let legacy_root = gov_root.join("nautilus-v2");
+        let wt_sub = proj_root.join(".worktrees").join("wt1");
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(&wt_sub)?;
+        fs::create_dir_all(&legacy_root)?;
+        fs::write(
+            hf_root.join(".agents/rules/maker_checker_policy.md"),
+            "# Policy\n",
+        )?;
+        fs::write(proj_root.join("AGENTS.md"), "# Proj\n")?;
+        fs::write(proj_root.join(".gitignore"), "target/\n")?;
+        fs::write(wt_sub.join("AGENTS.md"), "# WT\n")?;
+        fs::write(legacy_root.join("AGENTS.md"), "# Legacy\n")?;
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-1.5.15".to_string(),
+            active_version: "NRH-1.5.15".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-1.5.15/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                legacy_root.to_string_lossy().replace('\\', "/"),
+                hf_root.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+        let proj_ctx = make_test_repo_context(&gov_root, false);
+        ensure_runtime_binary_auto_synced(&proj_ctx)?;
+        assert!(
+            proj_root
+                .join(".agents/harness_runtime_lock.json")
+                .is_file()
+        );
+        assert!(wt_sub.join(".agents/harness_runtime_lock.json").is_file());
+        let hf_ctx = make_test_repo_context(&gov_root, true);
+        sync_governance_to_all_projects(&hf_ctx)?;
+        assert!(fs::read_to_string(proj_root.join("AGENTS.md"))?.contains("5 Red Lines"));
+        assert!(fs::read_to_string(wt_sub.join("AGENTS.md"))?.contains("5 Red Lines"));
+        assert!(
+            proj_root
+                .join(".agents/rules/maker_checker_policy.md")
+                .is_file()
+        );
+        assert!(
+            wt_sub
+                .join(".agents/rules/maker_checker_policy.md")
+                .is_file()
+        );
+        assert!(
+            fs::read_to_string(proj_root.join(".gitignore"))?
+                .contains(".harness/session_verify_state.json")
+        );
+        assert_eq!(
+            fs::read_to_string(legacy_root.join("AGENTS.md"))?,
+            "# Legacy\n"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
     }
 }

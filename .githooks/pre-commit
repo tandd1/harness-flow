@@ -1,15 +1,16 @@
 #!/bin/sh
-# 100% Pure-Rust Pre-commit hook for D:\harness-flow (WT-41 Factory Engineering)
+# 100% Pure-Rust Pre-commit hook for D:\harness-flow (WT-41 / WT-61B Windows MSYS2 Safe)
 # Enforces Red Line Halt Gates, Living Architecture Doct SSOT, and incremental AST graph sync.
 set -e
 
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$REPO_ROOT"
+WIN_ROOT="$(cygpath -w "$REPO_ROOT" 2>/dev/null || pwd -W 2>/dev/null || printf '%s' "$REPO_ROOT")"
 
 echo "[pre-commit] Running Pure-Rust Harness Halt Gates & Living Doct Verification..."
 if [ -x "/d/harness-flow/harness-rust.cmd" ] || [ -f "D:/harness-flow/harness-rust.cmd" ]; then
-    cmd.exe /c "D:\\harness-flow\\harness-rust.cmd --verify-halt-gates --repo-root \"$REPO_ROOT\""
-    cmd.exe /c "D:\\harness-flow\\harness-rust.cmd --verify --repo-root \"$REPO_ROOT\""
+    MSYS_NO_PATHCONV=1 cmd.exe /c D:\\harness-flow\\harness-rust.cmd --verify-halt-gates --repo-root "$WIN_ROOT"
+    MSYS_NO_PATHCONV=1 cmd.exe /c D:\\harness-flow\\harness-rust.cmd --verify --repo-root "$WIN_ROOT"
 fi
 
 # Incremental CodeGraph sync (<500ms)
