@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-62A",
-  "reviewed_head_sha": "b50ac31fbf0dd6122dcfd3ca688c59f733aad846",
-  "reviewed_tree_sha": "13fed26e0417fe550d416b1c2c1b53ac2e0b05b9",
+  "reviewed_head_sha": "4eda5540edba4647c3531050d9f09232983a8adf",
+  "reviewed_tree_sha": "abce367cd50dbe541ff0b1b0ca1a92a10dc173b3",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "b196dfce-919f-432a-9612-115ba434f899",
-  "reviewer_transcript_sha256": "bea35871789d046fbc5941031073d33b395cfd2ad0714a6263c1efa629b90998",
+  "reviewer_session_id": "123bba8b-a3ee-40dc-a6b5-b2b90d4c591e",
+  "reviewer_transcript_sha256": "39a75ce77b582ecd5630dca2e842278f76609c1e2c32c33ba0c09207f83e09fe",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -18,7 +18,7 @@
       "status": "PASS",
       "citations": [
         "Cargo.toml:4",
-        "crates/harness-core-pure/Cargo.toml:20",
+        "crates/harness-core-pure/Cargo.toml:19",
         "crates/nautilus-rust-harness/Cargo.toml:23",
         "crates/nautilus-rust-harness/src/error_sanitizer.rs:10",
         "crates/nautilus-rust-harness/src/learning_release.rs:1000"
@@ -29,31 +29,34 @@
       "citations": [
         "crates/nautilus-rust-harness/src/supply_chain_gate.rs:744",
         "crates/nautilus-rust-harness/src/learning_release.rs:389",
-        "crates/nautilus-rust-harness/src/learning_release.rs:848"
+        "crates/nautilus-rust-harness/src/learning_release.rs:848",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1645"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/quality_audit.rs:382",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:585",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1630"
+        "crates/nautilus-rust-harness/src/quality_audit.rs:379",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:456",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1632",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:744"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2096",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:455",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:456",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:583",
         "crates/nautilus-rust-harness/src/supply_chain_gate.rs:830"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:2478",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3623",
         "crates/nautilus-rust-harness/src/quality_audit.rs:3294",
-        "crates/nautilus-rust-harness/src/learning_release.rs:2478",
         "crates/nautilus-rust-harness/src/supply_chain_gate.rs:1629"
       ]
     },
@@ -62,7 +65,8 @@
       "citations": [
         "task_contract.json:202",
         "crates/harness-core-pure/src/lib.rs:1",
-        "crates/nautilus-rust-harness/src/domain.rs:10"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:855",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:379"
       ]
     }
   },
@@ -83,28 +87,36 @@
   "p2_deferred_backlog": [
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:465",
+      "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:469",
       "axis": "zero_synthetic_and_fallback_audit",
-      "summary": "Malformed non-null `approved_ssot_version_bumps` in `task_contract.json` is silently ignored into an empty Vec (fail-closed, zero exemptions granted, but hides schema typos).",
-      "remediation": "When `val.get(\"approved_ssot_version_bumps\")` is present and not `Value::Null`, propagate `serde_json::from_value` errors with `[CONTRACT_SCHEMA_INVALID]` context instead of `if let Ok(...)`."
+      "summary": "Malformed `approved_ssot_version_bumps` in `task_contract.json` is silently ignored via `if let Ok(parsed)` instead of returning a `[CONTRACT_SCHEMA_INVALID]` error (though it fails closed to zero bump exemptions).",
+      "remediation": "Return `Err` with `.context(\"[CONTRACT_SCHEMA_INVALID] Invalid approved_ssot_version_bumps\")` when the field is present but fails deserialization."
     },
     {
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/quality_audit.rs:403",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "`is_verified_main_release_commit` checks `exe_path.is_file()` and manifest/fnv1a64 content parity per SPEC R3.1, but does not recompute the FNV-1a64 digest over the `.exe` bytes on disk.",
-      "remediation": "Optionally compute `compute_fnv1a64_hex` on `exe_path` bytes and verify it matches `binary_fnv1a64` in `runtime_manifest.json` in a follow-on hardening WT."
+      "summary": "`is_verified_main_release_commit` checks `exe_path.is_file()` and parity between `runtime_manifest.json` and `runtime_manifest.fnv1a64` per SPEC R3.1, but does not verify the FNV-1a64 hash of the `.exe` bytes on disk against the manifest.",
+      "remediation": "Optionally hash `exe_path` bytes with `compute_fnv1a64_hex` and compare against `binary_fnv1a64` in `runtime_manifest.json`."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1677",
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1941",
       "axis": "spec_and_scope_fidelity",
-      "summary": "`resolve_mutants_scratch_tmp_dir` places the per-run scratch temp directory at `<repo_drive>:\\.harness_mutants_tmp\\...` outside `repo_root` rather than `out_dir.join(\"tmp\")` as worded in SPEC R2.2 (intentional to avoid recursive copy inside `cargo-mutants`).",
-      "remediation": "Document the outside-`repo_root` drive-local path adjustment in `TRACE_WT62A.md` decisions for future readers."
+      "summary": "`resolve_mutants_scratch_tmp_dir` places the per-run scratch temp dir at `<repo_drive>:\\.harness_mutants_tmp\\<leaf>` outside `repo_root` to avoid recursive copy panics inside `cargo-mutants`, whereas SPEC R2.2 text mentions `out_dir.join(\"tmp\")`.",
+      "remediation": "Update SPEC R2.2 documentation note to reflect the external `<repo_drive>:\\.harness_mutants_tmp\\<leaf>` path chosen to prevent recursive tree-copy panics."
     }
   ],
-  "known_debt_candidates": [],
+  "known_debt_candidates": [
+    {
+      "severity": "KNOWN_DEBT",
+      "file_line": "crates/harness-core-pure/src/lib.rs:156",
+      "axis": "wiring_and_reachability",
+      "summary": "Pre-existing `CiVerdict::is_hard_failure` method migrated verbatim from `crates/nautilus-rust-harness/src/domain.rs` has 0 production call-sites across `crates/*/src` (flagged by Layer 2 `UNWIRED_DEAD_ARTIFACT` in `audit_findings_wt62a.json`).",
+      "remediation": "Either wire `CiVerdict::is_hard_failure` at a production CI verdict check site or gate/remove it in a dedicated cleanup WT alongside its unit test."
+    }
+  ],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797778972",
-  "harness_hmac_sha256": "0297dd361ddb4e33f11854b125f45c230a965ee92bc550a63a292e7182109d8b"
+  "issued_at_utc": "epoch:1797781337",
+  "harness_hmac_sha256": "0b2ac6ca703a1cc20ab5414b687c61aada5b1c89b37067845f91f9190bb99560"
 }
