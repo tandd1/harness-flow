@@ -403,13 +403,15 @@ fn is_ephemeral_harness_receipt_path(raw_path: &str) -> bool {
             | "learning_loop_scorecard.json"
             | "harness_learning_scorecard.json"
             | "rust_binary_release_manifest.json"
-    ) || (file_name.ends_with(".json")
-        && (file_name.starts_with("watchdog_cognitive_report_")
-            || file_name.starts_with("audit_findings_")
-            || file_name.starts_with("ci_attestation_receipt_")
-            || file_name.starts_with("dbtest_canary_receipt_")
-            || file_name.starts_with("settled_state_card_")
-            || file_name.starts_with("aerr_checkpoint_")))
+    ) || (file_name.ends_with(".log") && file_name.starts_with("ac_behavior_"))
+        || (file_name.ends_with(".json")
+            && (file_name.starts_with("watchdog_cognitive_report_")
+                || file_name.starts_with("audit_findings_")
+                || file_name.starts_with("preflight_receipt_")
+                || file_name.starts_with("ci_attestation_receipt_")
+                || file_name.starts_with("dbtest_canary_receipt_")
+                || file_name.starts_with("settled_state_card_")
+                || file_name.starts_with("aerr_checkpoint_")))
 }
 
 fn strip_windows_verbatim_prefix(path: &Path) -> PathBuf {
@@ -630,5 +632,39 @@ mod tests {
             eprintln!("cleanup warning: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt61a_r4_ephemeral_harness_receipt_paths() {
+        for allowed in [
+            "docs/reports/ac_behavior_wt61a.log",
+            "docs/reports/audit_findings_wt61a.json",
+            "docs/reports/preflight_receipt_wt61a.json",
+            "docs/reports/watchdog_cognitive_report_wt61a.json",
+            "docs/reports/ci_attestation_receipt_wt61a.json",
+            "docs/reports/dbtest_canary_receipt_wt61a.json",
+            "docs/reports/settled_state_card_wt61a.json",
+            "docs/reports/aerr_checkpoint_wt61a.json",
+            "docs/reports/defect_and_bug_registry.json",
+            r"docs\reports\ac_behavior_wt60a.log",
+        ] {
+            assert!(
+                is_ephemeral_harness_receipt_path(allowed),
+                "Expected ephemeral receipt path: {allowed}"
+            );
+        }
+        for rejected in [
+            "docs/reports/nested/ac_behavior_wt61a.log",
+            "docs/reports/ac_behavior_wt61a.txt",
+            "docs/reports/audit_findings_wt61a.txt",
+            "docs/reports/other_output.log",
+            "docs/reports/reviewer_attestation_wt61a.json",
+            "crates/nautilus-rust-harness/src/git_worktree.rs",
+        ] {
+            assert!(
+                !is_ephemeral_harness_receipt_path(rejected),
+                "Must not treat as ephemeral receipt: {rejected}"
+            );
+        }
     }
 }

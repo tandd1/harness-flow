@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Official `nautilus_engineering` pinned `cargo-nextest` version (`tools.toml` SSOT).
 pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.150";
@@ -1300,7 +1301,7 @@ fn required_threshold_for_touched_rs(touched_rs: &[String]) -> f64 {
     }
 }
 
-fn resolve_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
+fn resolve_harness_state_file(repo_root: &Path, wt_id: &str, prefix: &str) -> Option<PathBuf> {
     let out = Command::new("git")
         .arg("-C")
         .arg(repo_root)
@@ -1333,8 +1334,162 @@ fn resolve_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf>
     Some(
         abs_git_dir
             .join("harness_state")
-            .join(format!("mutation_cache_{safe_slug}.json")),
+            .join(format!("{prefix}_{safe_slug}.json")),
     )
+}
+
+fn resolve_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
+    resolve_harness_state_file(repo_root, wt_id, "mutation_cache")
+}
+
+/// Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).
+pub fn resolve_mutation_progress_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
+    resolve_harness_state_file(repo_root, wt_id, "mutation_progress")
+}
+
+/// Zero-token live progress snapshot for `cargo-mutants` runs (`SPEC_WT61A` R1.1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MutationProgressSnapshot {
+    /// Active Worktree ID.
+    pub wt_id: String,
+    /// Number of mutants completed so far (`caught + missed + timeout + unviable`).
+    pub done: usize,
+    /// Total mutants planned in `mutants.json`.
+    pub total: usize,
+    /// Completion percentage clamped to `0..=100` (`0` when `total == 0`).
+    pub pct: u8,
+    /// Caught mutant count.
+    pub caught: usize,
+    /// Missed mutant count.
+    pub missed: usize,
+    /// Timeout mutant count.
+    pub timeout: usize,
+    /// Unviable mutant count.
+    pub unviable: usize,
+    /// Elapsed wall-clock seconds since spawn.
+    pub elapsed_secs: u64,
+    /// Estimated remaining seconds (`None` when `done == 0`, `done >= total`, or `elapsed_secs == 0`).
+    pub eta_secs: Option<u64>,
+}
+
+/// Computes a bounded, div-by-zero-safe [`MutationProgressSnapshot`] (`SPEC_WT61A` R1.1, `L5_FAIL_CLOSED`).
+pub fn compute_mutation_progress_snapshot(
+    wt_id: &str,
+    total: usize,
+    caught: usize,
+    missed: usize,
+    timeout: usize,
+    unviable: usize,
+    elapsed_secs: u64,
+) -> MutationProgressSnapshot {
+    let done = caught
+        .saturating_add(missed)
+        .saturating_add(timeout)
+        .saturating_add(unviable);
+    let pct = if total == 0 {
+        0
+    } else {
+        ((done.min(total).saturating_mul(100)) / total) as u8
+    };
+    let eta_secs = if done == 0 || done >= total || elapsed_secs == 0 {
+        None
+    } else {
+        let remaining = (total - done) as u64;
+        Some(remaining.saturating_mul(elapsed_secs) / (done as u64))
+    };
+    MutationProgressSnapshot {
+        wt_id: wt_id.to_string(),
+        done,
+        total,
+        pct,
+        caught,
+        missed,
+        timeout,
+        unviable,
+        elapsed_secs,
+        eta_secs,
+    }
+}
+
+fn count_non_empty_lines(path: &Path) -> usize {
+    fs::read_to_string(path)
+        .map(|raw| raw.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
+}
+
+/// Reads incremental `cargo-mutants` `mutants.out/` progress files (`mutants.json`, `caught.txt`, `missed.txt`, `timeout.txt`, `unviable.txt`) (`SPEC_WT61A` R1.1).
+pub fn read_mutants_out_progress(
+    out_dir: &Path,
+    wt_id: &str,
+    elapsed_secs: u64,
+) -> Option<MutationProgressSnapshot> {
+    let nested = out_dir.join("mutants.out");
+    let base = if nested.join("mutants.json").is_file() {
+        nested
+    } else if out_dir.join("mutants.json").is_file() {
+        out_dir.to_path_buf()
+    } else {
+        return None;
+    };
+    let raw = fs::read_to_string(base.join("mutants.json")).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let total = val.as_array()?.len();
+    let caught = count_non_empty_lines(&base.join("caught.txt"));
+    let missed = count_non_empty_lines(&base.join("missed.txt"));
+    let timeout = count_non_empty_lines(&base.join("timeout.txt"));
+    let unviable = count_non_empty_lines(&base.join("unviable.txt"));
+    Some(compute_mutation_progress_snapshot(
+        wt_id,
+        total,
+        caught,
+        missed,
+        timeout,
+        unviable,
+        elapsed_secs,
+    ))
+}
+
+/// Formats a single in-place `\r` TTY progress frame (`SPEC_WT61A` R1.2).
+pub fn format_mutation_progress_tty(s: &MutationProgressSnapshot) -> String {
+    let eta = match s.eta_secs {
+        Some(secs) => format!(" (ETA ~{secs}s)"),
+        None => String::new(),
+    };
+    format!(
+        "\r⏳ [MUTATION] {}/{} ({}%) | caught={} missed={} timeout={} | {}s{}",
+        s.done, s.total, s.pct, s.caught, s.missed, s.timeout, s.elapsed_secs, eta
+    )
+}
+
+pub(crate) fn should_emit_mutation_progress(
+    is_tty: bool,
+    last_seen: Option<(usize, usize)>,
+    current: (usize, usize),
+) -> bool {
+    is_tty || last_seen != Some(current)
+}
+
+/// Emits mutation progress in TTY (`\r` in-place) or Piped/Agent mode (0 stderr bytes + atomic JSON file) (`SPEC_WT61A` R1.2).
+pub fn emit_mutation_progress_update(
+    snapshot: &MutationProgressSnapshot,
+    is_tty: bool,
+    tty_sink: &mut dyn Write,
+    json_path: Option<&Path>,
+) -> Result<()> {
+    if is_tty {
+        let frame = format_mutation_progress_tty(snapshot);
+        tty_sink.write_all(frame.as_bytes())?;
+        tty_sink.flush()?;
+        return Ok(());
+    }
+    if let Some(path) = json_path {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let json = serde_json::to_string(snapshot)?;
+        crate::learning_loop_engine::write_file_atomic(path, json.as_bytes())?;
+    }
+    Ok(())
 }
 
 fn save_verified_mutation_cache(
@@ -1460,9 +1615,11 @@ fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn execute_cargo_mutants_once(
     repo_root: &Path,
+    wt_id: &str,
     mutants_program: &str,
     patch_path: &Path,
     out_dir: &Path,
+    progress_json_path: Option<&Path>,
     has_nextest_profile: bool,
     has_mutants_nextest_profile: bool,
     jobs: usize,
@@ -1490,6 +1647,8 @@ fn execute_cargo_mutants_once(
     let mut cmd = Command::new(mutants_program);
     cmd.args(&mutants_args)
         .current_dir(repo_root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .env("CARGO_TARGET_DIR", &isolated_target_dir)
         .env_remove("NEXTEST_PROFILE")
         .env_remove("NEXTEST_TEST_THREADS")
@@ -1497,12 +1656,90 @@ fn execute_cargo_mutants_once(
         .env_remove("HARNESS_MUTATION_FULL_SUITE")
         .env_remove("HARNESS_MUTANTS_JOBS");
 
-    let output = cmd.output().with_context(|| {
+    let mut child = cmd.spawn().with_context(|| {
         format!(
             "Failed to spawn `cargo mutants` in `{}`",
             repo_root.display()
         )
     })?;
+
+    // Drain stdout and stderr on dedicated threads to prevent Windows 4 KB pipe deadlocks (`SPEC_WT61A` R1.2).
+    let stdout_handle = child.stdout.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _read_ok = pipe.read_to_end(&mut buf).is_ok();
+            buf
+        })
+    });
+    let stderr_handle = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _read_ok = pipe.read_to_end(&mut buf).is_ok();
+            buf
+        })
+    });
+
+    let stderr_is_tty = std::io::stderr().is_terminal();
+    let started = Instant::now();
+    let mut last_poll: Option<Instant> = None;
+    let mut last_seen: Option<(usize, usize)> = None;
+    let mut emitted_tty = false;
+    let exit_status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            last_poll = Some(Instant::now());
+            if let Some(snap) =
+                read_mutants_out_progress(out_dir, wt_id, started.elapsed().as_secs())
+            {
+                let key = (snap.done, snap.total);
+                if should_emit_mutation_progress(stderr_is_tty, last_seen, key) {
+                    let _emitted = emit_mutation_progress_update(
+                        &snap,
+                        stderr_is_tty,
+                        &mut std::io::stderr(),
+                        progress_json_path,
+                    )
+                    .is_ok();
+                    last_seen = Some(key);
+                    if stderr_is_tty {
+                        emitted_tty = true;
+                    }
+                }
+            }
+        }
+        // Bounded 200ms sync child-process poll interval inside CLI subprocess monitor (`SPEC_WT61A` R1.2).
+        #[allow(clippy::disallowed_methods)]
+        std::thread::sleep(Duration::from_millis(200));
+    };
+
+    if let Some(snap) = read_mutants_out_progress(out_dir, wt_id, started.elapsed().as_secs()) {
+        let key = (snap.done, snap.total);
+        if should_emit_mutation_progress(stderr_is_tty, last_seen, key) {
+            let _emitted = emit_mutation_progress_update(
+                &snap,
+                stderr_is_tty,
+                &mut std::io::stderr(),
+                progress_json_path,
+            )
+            .is_ok();
+            if stderr_is_tty {
+                emitted_tty = true;
+            }
+        }
+    }
+    if emitted_tty {
+        let _nl = std::io::stderr().write_all(b"\n").is_ok();
+        let _flushed = std::io::stderr().flush().is_ok();
+    }
+
+    if let Some(h) = stdout_handle {
+        let _joined = h.join().is_ok();
+    }
+    let stderr_bytes = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
 
     let nested_outcomes = out_dir.join("mutants.out").join("outcomes.json");
     let direct_outcomes = out_dir.join("outcomes.json");
@@ -1513,7 +1750,7 @@ fn execute_cargo_mutants_once(
     };
 
     if !outcomes_path.is_file() {
-        let stderr_tail: String = String::from_utf8_lossy(&output.stderr)
+        let stderr_tail: String = String::from_utf8_lossy(&stderr_bytes)
             .lines()
             .rev()
             .take(8)
@@ -1528,7 +1765,7 @@ fn execute_cargo_mutants_once(
             location: outcomes_path.to_string_lossy().replace('\\', "/"),
             message: format!(
                 "[MUTATION_OUTCOMES_MISSING] cargo-mutants exited with `{:?}` without writing outcomes.json: {stderr_tail}",
-                output.status.code()
+                exit_status.code()
             ),
             waiver_ticket: None,
         }));
@@ -1721,11 +1958,14 @@ pub fn run_diff_mutation_gate_using_programs(
     let active_scoped = candidate_scoped
         .filter(|expr| verify_scoped_filter_covers_all_modules(repo_root, nextest_program, expr));
 
+    let progress_json_path = resolve_mutation_progress_path(repo_root, wt_id);
     let first_attempt = execute_cargo_mutants_once(
         repo_root,
+        wt_id,
         mutants_program,
         &patch_path,
         &out_dir,
+        progress_json_path.as_deref(),
         has_nextest_profile,
         has_mutants_nextest_profile,
         jobs,
@@ -1745,9 +1985,11 @@ pub fn run_diff_mutation_gate_using_programs(
     let final_attempt = if scoped_needs_full_fallback {
         execute_cargo_mutants_once(
             repo_root,
+            wt_id,
             mutants_program,
             &patch_path,
             &out_dir,
+            progress_json_path.as_deref(),
             has_nextest_profile,
             has_mutants_nextest_profile,
             jobs,
@@ -3034,6 +3276,157 @@ mod tests {
                     .all(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT"))
             );
         }
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt61a_r1_zero_token_mutation_progress_snapshot_and_io() -> Result<()> {
+        // 1. Boundary & arithmetic invariants of compute_mutation_progress_snapshot
+        let zero = compute_mutation_progress_snapshot("WT-61A", 0, 0, 0, 0, 0, 10);
+        assert_eq!((zero.done, zero.pct, zero.eta_secs), (0, 0, None));
+
+        let idle = compute_mutation_progress_snapshot("WT-61A", 10, 0, 0, 0, 0, 5);
+        assert_eq!((idle.done, idle.pct, idle.eta_secs), (0, 0, None));
+
+        let zero_elapsed = compute_mutation_progress_snapshot("WT-61A", 10, 4, 0, 0, 0, 0);
+        assert_eq!(
+            (zero_elapsed.done, zero_elapsed.pct, zero_elapsed.eta_secs),
+            (4, 40, None)
+        );
+
+        let mid = compute_mutation_progress_snapshot("WT-61A", 10, 2, 1, 1, 0, 20);
+        assert_eq!((mid.done, mid.pct, mid.eta_secs), (4, 40, Some(30)));
+        assert_eq!(
+            format_mutation_progress_tty(&mid),
+            "\r⏳ [MUTATION] 4/10 (40%) | caught=2 missed=1 timeout=1 | 20s (ETA ~30s)"
+        );
+
+        let done_eq = compute_mutation_progress_snapshot("WT-61A", 10, 8, 1, 0, 1, 40);
+        assert_eq!(
+            (done_eq.done, done_eq.pct, done_eq.eta_secs),
+            (10, 100, None)
+        );
+        let done_fmt = format_mutation_progress_tty(&done_eq);
+        assert!(done_fmt.starts_with('\r') && done_fmt.contains("10/10 (100%)"));
+        assert!(!done_fmt.contains("ETA"));
+
+        let over = compute_mutation_progress_snapshot("WT-61A", 10, 9, 2, 1, 0, 30);
+        assert_eq!((over.done, over.pct, over.eta_secs), (12, 100, None));
+
+        // 2. read_mutants_out_progress (missing, corrupt, non-array, direct, nested)
+        let dir = std::env::temp_dir().join(format!(
+            "wt61a_mut_prog_{}_{}",
+            std::process::id(),
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+        ));
+        fs::create_dir_all(&dir)?;
+        assert!(read_mutants_out_progress(&dir, "WT-61A", 5).is_none());
+
+        fs::write(dir.join("mutants.json"), "{bad-json")?;
+        assert!(read_mutants_out_progress(&dir, "WT-61A", 5).is_none());
+        fs::write(dir.join("mutants.json"), r#"{"not":"array"}"#)?;
+        assert!(read_mutants_out_progress(&dir, "WT-61A", 5).is_none());
+
+        fs::write(
+            dir.join("mutants.json"),
+            r#"[{"a":1},{"a":2},{"a":3},{"a":4}]"#,
+        )?;
+        fs::write(dir.join("caught.txt"), "m1\n\n  \nm2\n")?;
+        fs::write(dir.join("missed.txt"), "m3\n")?;
+        let direct = read_mutants_out_progress(&dir, "WT-61A", 15).expect("direct snap");
+        assert_eq!(
+            (
+                direct.total,
+                direct.caught,
+                direct.missed,
+                direct.timeout,
+                direct.unviable,
+                direct.pct,
+                direct.eta_secs
+            ),
+            (4, 2, 1, 0, 0, 75, Some(5))
+        );
+
+        let nested = dir.join("mutants.out");
+        fs::create_dir_all(&nested)?;
+        fs::write(nested.join("mutants.json"), r#"[{"a":1},{"a":2}]"#)?;
+        fs::write(nested.join("timeout.txt"), "t1\n")?;
+        fs::write(nested.join("unviable.txt"), "u1\n")?;
+        let nested_snap = read_mutants_out_progress(&dir, "WT-61A", 10).expect("nested snap");
+        assert_eq!(
+            (
+                nested_snap.total,
+                nested_snap.timeout,
+                nested_snap.unviable,
+                nested_snap.done,
+                nested_snap.pct
+            ),
+            (2, 1, 1, 2, 100)
+        );
+
+        // 3. emit_mutation_progress_update: TTY writes \r frame & no JSON; Piped writes 0 stderr bytes + atomic JSON
+        let mut tty_buf: Vec<u8> = Vec::new();
+        let json_path = dir.join("state").join("mutation_progress_wt61a.json");
+        emit_mutation_progress_update(&mid, true, &mut tty_buf, Some(&json_path))?;
+        assert_eq!(
+            String::from_utf8(tty_buf)?,
+            format_mutation_progress_tty(&mid)
+        );
+        assert!(!json_path.exists());
+
+        let mut piped_buf: Vec<u8> = Vec::new();
+        emit_mutation_progress_update(&mid, false, &mut piped_buf, Some(&json_path))?;
+        assert!(
+            piped_buf.is_empty(),
+            "Piped mode must emit 0 bytes to stderr"
+        );
+        let parsed: MutationProgressSnapshot =
+            serde_json::from_str(&fs::read_to_string(&json_path)?)?;
+        assert_eq!(parsed, mid);
+        let leftover_tmps = fs::read_dir(dir.join("state"))?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftover_tmps, 0);
+
+        // 3b. should_emit_mutation_progress 4-case truth table
+        assert!(should_emit_mutation_progress(true, Some((2, 10)), (2, 10)));
+        assert!(!should_emit_mutation_progress(
+            false,
+            Some((2, 10)),
+            (2, 10)
+        ));
+        assert!(should_emit_mutation_progress(false, Some((2, 10)), (3, 10)));
+        assert!(should_emit_mutation_progress(false, None, (0, 10)));
+
+        // 4. resolve_mutation_progress_path in real git repo
+        let git_repo = dir.join("repo");
+        fs::create_dir_all(&git_repo)?;
+        assert!(
+            Command::new("git")
+                .current_dir(&git_repo)
+                .args(["init", "-q"])
+                .status()?
+                .success()
+        );
+        let resolved = resolve_mutation_progress_path(&git_repo, "WT-61A").expect("progress path");
+        assert!(
+            resolved
+                .to_string_lossy()
+                .replace('\\', "/")
+                .ends_with("/harness_state/mutation_progress_wt61a.json")
+        );
+        let empty_wt = resolve_mutation_progress_path(&git_repo, "---").expect("fallback slug");
+        assert!(
+            empty_wt
+                .to_string_lossy()
+                .replace('\\', "/")
+                .ends_with("/harness_state/mutation_progress_wt.json")
+        );
 
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");

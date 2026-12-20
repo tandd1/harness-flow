@@ -1605,10 +1605,12 @@ pub fn try_handle_fast_cli_command(
                 );
             }
         }
-        crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
-            config,
-            &res.receipt.known_debt_candidates,
-        )?;
+        if c3_approved {
+            crate::telemetry_soak_gate::persist_c3_known_debt_candidates(
+                config,
+                &res.receipt.known_debt_candidates,
+            )?;
+        }
         println!(
             "================================================================================"
         );

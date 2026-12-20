@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static ATOMIC_TMP_NONCE: AtomicU64 = AtomicU64::new(0);
 
-fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
     let nonce = ATOMIC_TMP_NONCE.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -671,16 +671,20 @@ pub fn extract_anchors_from_text(text: &str) -> Vec<String> {
         if LESSON_PREFIXES.iter().any(|p| norm.starts_with(p))
             || norm.starts_with("WT-")
             || norm.starts_with("NRH-")
+            || norm.contains('*')
+            || norm.contains('?')
         {
             continue;
         }
+        let fname = norm.rsplit('/').next().unwrap_or(&norm);
         let is_file = [
             ".rs", ".md", ".json", ".toml", ".sql", ".ps1", ".cmd", ".yml", ".yaml",
         ]
         .iter()
-        .any(|ext| norm.ends_with(ext));
+        .any(|ext| fname.ends_with(ext) && !fname.starts_with('.'));
         let is_sym = !norm.contains('/')
             && (norm.contains('_') || norm.contains("::"))
+            && norm.chars().any(|c| c.is_ascii_lowercase())
             && norm
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':'));
@@ -981,8 +985,10 @@ fn parse_trace_lesson_structured(
         return Ok(None);
     }
     crate::telemetry_soak_gate::validate_trace_lesson_candidate(cl)?;
-    let (scope_cell, pg_category) = if tr.contains("[HARNESS_OS]") || tr.contains("`HARNESS_OS`") {
+    let (scope_cell, pg_category) = if tr.contains("[HARNESS_OS]") {
         ("[HARNESS_OS]".to_string(), "HARNESS_OS".to_string())
+    } else if tr.contains("`HARNESS_OS`") {
+        ("HARNESS_OS".to_string(), "HARNESS_OS".to_string())
     } else if tr.contains("[ALL]") {
         ("[ALL]".to_string(), "ALL".to_string())
     } else {
@@ -1219,14 +1225,27 @@ pub fn sync_lessons_and_handover_from_trace(
     defects: usize,
     c_h: f64,
 ) -> Result<usize> {
+    sync_lessons_and_handover_from_trace_in_dir(cfg, wt_id, None, tier3, defects, c_h)
+}
+
+pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
+    cfg: &HarnessRuntimeConfig,
+    wt_id: &str,
+    trace_search_dir: Option<&Path>,
+    tier3: usize,
+    defects: usize,
+    c_h: f64,
+) -> Result<usize> {
     let (_, wt, slug) = normalize_wt_id_parts(wt_id);
     let tr_rel = format!("docs/traces/TRACE_{slug}.md");
-    let wt_tr = cfg.repo.repo_root.join(&tr_rel);
-    let tr_p = if wt_tr.is_file() {
-        wt_tr
-    } else {
-        cfg.repo.main_root.join(&tr_rel)
-    };
+    let tr_p = trace_search_dir
+        .map(|d| d.join(&tr_rel))
+        .filter(|p| p.is_file())
+        .or_else(|| {
+            let wt_tr = cfg.repo.repo_root.join(&tr_rel);
+            wt_tr.is_file().then_some(wt_tr)
+        })
+        .unwrap_or_else(|| cfg.repo.main_root.join(&tr_rel));
     if !tr_p.is_file() {
         anyhow::bail!("[TRACE_NOT_FOUND] `{}`", tr_p.display());
     }
@@ -1965,7 +1984,8 @@ pub fn run_post_audit_learning_loop(
     c_h: f64,
     audit_passed: bool,
 ) -> Result<usize> {
-    let new_lessons = sync_lessons_and_handover_from_trace(cfg, wt_id, tier3, defects, c_h)?;
+    let new_lessons =
+        sync_lessons_and_handover_from_trace_in_dir(cfg, wt_id, Some(wt_dir), tier3, defects, c_h)?;
     let outcome_score = if audit_passed && defects == 0 {
         1.0
     } else if audit_passed {
@@ -2183,14 +2203,13 @@ pub fn handle_log_defect(
         arg_or("--lesson", "Document root cause in TRACE_WT*.md"),
     );
     let sig_hash = compute_fnv1a64_hex(format!("{wt_id}|{symptom}|{root_cause}").as_bytes());
-    let defect_root = store
+    let cards = store
         .load_cards()
-        .ok()
-        .and_then(|cs| {
-            cs.into_iter()
-                .find(|c| c.wt_id == wt_id)
-                .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
-        })
+        .context("[DEFECT_CARD_LOAD_FAILED] Fail-closed: unable to load worktree cards")?;
+    let defect_root = cards
+        .into_iter()
+        .find(|c| c.wt_id == wt_id)
+        .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
         .unwrap_or_else(|| config.repo.repo_root.clone());
     let mut entries = try_load_defect_registry(&defect_root)?;
     let updated = if let Some(ex) = entries
@@ -3712,6 +3731,115 @@ mod tests {
         print_prepare_wt_learning_summary(&cfg, "WT-60A2")?;
 
         fs::remove_dir_all(&tmp)?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt61a_r2_r4_anchor_hardening_trace_dir_and_fail_closed_defect() -> Result<()> {
+        // 1. Anchor extractor rejects bare extensions, globs, and ALL_CAPS env/enum tokens
+        let anchors = extract_anchors_from_text(
+            "`.cmd` `.rs` `sql/*.sql` `foo?.rs` `GIT_DIFF` `TIER_C_ADVISORY` `HARNESS_OS` `.agents/harness_runtime_lock.json` `crates/nautilus-rust-harness/src/lifecycle.rs` `normalize_known_debt_file_path`",
+        );
+        assert_eq!(
+            anchors,
+            vec![
+                ".agents/harness_runtime_lock.json".to_string(),
+                "crates/nautilus-rust-harness/src/lifecycle.rs".to_string(),
+                "normalize_known_debt_file_path".to_string(),
+            ]
+        );
+
+        // 2. Modern `(`HARNESS_OS` | `HIGH`)` trace lines emit clean `HARNESS_OS` scope_cell without brackets
+        let modern_line = "- **`HL-064`** (`HARNESS_OS` | `HIGH`): **Clean Scope Cell** — Nguyên nhân: lỗi bracket | Luôn giữ `lifecycle.rs` sạch.";
+        let parsed =
+            parse_trace_lesson_structured(modern_line, &modern_line[2..], "WT-61A", "WT61A")?
+                .context("parsed modern lesson")?;
+        assert_eq!(parsed.scope_cell, "HARNESS_OS");
+        assert_eq!(parsed.pg_category, "HARNESS_OS");
+
+        // 3. Worktree-first TRACE_<WT>.md lookup when invoked from main_root (`sync_lessons_and_handover_from_trace_in_dir`)
+        let tmp = std::env::temp_dir().join(format!(
+            "wt61a_lle_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let main_root = tmp.join("main");
+        let wt_root = main_root.join(".worktrees/wt61a");
+        fs::create_dir_all(main_root.join("docs/traces"))?;
+        fs::create_dir_all(main_root.join("docs/reports"))?;
+        fs::create_dir_all(wt_root.join("docs/traces"))?;
+        fs::write(
+            main_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            "# Ledger\n| ID | Scope | Sev | Title | Summary | Rule |\n| --- | --- | --- | --- | --- | --- |\n",
+        )?;
+        fs::write(
+            main_root.join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"),
+            "# Handover\n| WT | D | T | C | L |\n| --- | --- | --- | --- | --- |\n",
+        )?;
+        // Put TRACE_WT61A.md ONLY inside wt_root (NOT main_root)
+        fs::write(
+            wt_root.join("docs/traces/TRACE_WT61A.md"),
+            format!(
+                "# TRACE_WT61A\n## [LESSON_CANDIDATES]\n{modern_line}\n## [HARNESS_ESCALATION]\n- NONE\n"
+            ),
+        )?;
+        let mut pg = PgConnectionConfig::from_env();
+        pg.docker_container = "no_pg_61a".into();
+        let cfg = HarnessRuntimeConfig {
+            repo: RepoContext {
+                repo_root: main_root.clone(),
+                main_root: main_root.clone(),
+                project_id: "harness-flow".into(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp.join("legacy"),
+                harness_flow_root: main_root.clone(),
+                nautilus_rust_root: tmp.join("nr"),
+                vault_root: tmp.join("vault"),
+            },
+            state_backend: StateBackend::FileOnly,
+            pg,
+            config_errors: Vec::new(),
+        };
+        let added = sync_lessons_and_handover_from_trace_in_dir(
+            &cfg,
+            "WT-61A",
+            Some(&wt_root),
+            20,
+            0,
+            0.2,
+        )?;
+        assert_eq!(added, 1);
+        let ledger =
+            fs::read_to_string(main_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"))?;
+        assert!(ledger.contains("| **`HL-064`** | `HARNESS_OS` | `HIGH` |"));
+        assert!(
+            !wt_root
+                .join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md")
+                .exists()
+        );
+
+        // 4. handle_log_defect fails closed when store.load_cards() fails (corrupt state JSON)
+        fs::write(
+            main_root.join("docs/reports/worktree_harness_state.json"),
+            "{corrupt-cards-json",
+        )?;
+        let store = StateStore::new(&cfg);
+        let err = handle_log_defect(
+            &cfg,
+            &store,
+            "WT-61A",
+            &["nrh".into(), "--log-defect".into(), "WT-61A".into()],
+        )
+        .err()
+        .context("corrupt cards must fail closed")?;
+        assert!(err.to_string().contains("DEFECT_CARD_LOAD_FAILED"));
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
         Ok(())
     }
 }
