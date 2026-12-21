@@ -24,9 +24,13 @@ syn = { version = "2", features = ["full", "visit"] }
 [workspace.lints.rust]
 nonstandard_style = { level = "deny", priority = -1 }
 unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+unused_qualifications = "warn"
 
 [workspace.lints.clippy]
 await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
 dbg_macro = "deny"
 float_cmp = "deny"
 let_underscore_must_use = "deny"
@@ -36,6 +40,18 @@ unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
 wildcard_enum_match_arm = "warn"
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+large_stack_arrays = "warn"
+manual_let_else = "warn"
+panic_in_result_fn = "warn"
+redundant_clone = "warn"
+semicolon_if_nothing_returned = "warn"
+suspicious_doc_comments = "warn"
+uninlined_format_args = "warn"
+unnecessary_to_owned = "warn"
+unnested_or_patterns = "warn"
+use_self = "warn"
 
 [profile.nextest]
 inherits = "test"

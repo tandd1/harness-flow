@@ -1744,6 +1744,21 @@ pub fn provision_worktree_contract_and_git_dir(
         "UNCOMMITTED_NON_GIT".to_string()
     };
 
+    let approved_ssot_version_bumps: Vec<
+        harness_core_pure::halt_gate_rules::ApprovedSsotVersionBump,
+    > = match spec_path {
+        Some(sp) if sp.is_file() => {
+            let raw = fs::read_to_string(sp).with_context(|| {
+                format!(
+                    "[SPEC_READ_ERROR] Failed reading SPEC `{}` for approved_ssot_version_bumps",
+                    sp.display()
+                )
+            })?;
+            harness_core_pure::halt_gate_rules::extract_yaml_approved_ssot_bumps_from_spec_str(&raw)
+        }
+        _ => Vec::new(),
+    };
+
     let contract_json = serde_json::json!({
         "schema_version": "1.0.0",
         "task_id": wt_upper,
@@ -1764,6 +1779,7 @@ pub fn provision_worktree_contract_and_git_dir(
         "requires_db_test": card.requires_db_test,
         "allowed_paths": allowed_paths,
         "allowed_source_files": allowed_source_files,
+        "approved_ssot_version_bumps": approved_ssot_version_bumps,
         "permitted_dependencies": permitted_deps,
         "forbidden_paths": forbidden_paths,
         "required_sql_objects": required_sql_objects,

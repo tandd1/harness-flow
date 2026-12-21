@@ -751,6 +751,7 @@ fn verify_workspace_directory_and_file_placement(
             && file_name != "main.rs"
             && file_name != "arch_doc_sync.rs"
             && !rel.starts_with("crates/nautilus-rust-harness/")
+            && !rel.starts_with("crates/harness-core-pure/")
         {
             if !file_name.starts_with("shared_") {
                 directives.push(format!(
@@ -2742,11 +2743,39 @@ mod tests {
         fs::create_dir_all(tmp.join("docs").join("specs"))?;
         fs::create_dir_all(tmp.join("docs").join("bad_folder"))?;
         fs::create_dir_all(tmp.join(".agents").join("rules"))?;
+        fs::create_dir_all(tmp.join("crates").join("harness-core-pure").join("src"))?;
+        fs::write(
+            tmp.join("crates")
+                .join("harness-core-pure")
+                .join("src")
+                .join("helper.rs"),
+            "pub fn ok() {}\n",
+        )?;
+        fs::create_dir_all(tmp.join("crates").join("module-a-data-plane").join("src"))?;
+        fs::write(
+            tmp.join("crates")
+                .join("module-a-data-plane")
+                .join("src")
+                .join("bad_name.rs"),
+            "pub fn bad() {}\n",
+        )?;
         fs::write(tmp.join("AGENTS.md"), "a".repeat(34_000))?;
 
         let repo_ctx = RepoContext::from_repo_root(tmp.clone());
         let mut directives = Vec::new();
         verify_workspace_directory_and_file_placement(&repo_ctx, &mut directives)?;
+        assert!(
+            !directives
+                .iter()
+                .any(|d| d.contains("harness-core-pure/src/helper.rs")),
+            "crates/harness-core-pure/ submodules must be exempt from shared_ prefix"
+        );
+        assert!(
+            directives
+                .iter()
+                .any(|d| d.contains("[INVALID_FILE_TAXONOMY_PREFIX]") && d.contains("bad_name.rs")),
+            "non-exempt crate submodules without shared_ prefix must be rejected"
+        );
         assert!(
             directives
                 .iter()

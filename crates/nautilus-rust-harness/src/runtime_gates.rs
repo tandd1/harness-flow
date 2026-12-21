@@ -2093,6 +2093,7 @@ mod tests {
             root.join("crates/nautilus-rust-harness/src/lib.rs"),
             "pub fn add_two(x: i32) -> i32 {\n    x + 2\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn it_works() {\n        assert_eq!(add_two(1), 3);\n    }\n}\n",
         )?;
+        fs::write(root.join(".gitignore"), "target/\n")?;
         fs::write(root.join("rustfmt.toml"), "max_width = 100\n")?;
         fs::write(
             root.join(".github/workflows/harness_flow_ci.yml"),
@@ -2222,6 +2223,7 @@ mod tests {
             root.join("crates/node/src/lib.rs"),
             "pub fn ok() -> i32 {\n    1\n}\n",
         )?;
+        fs::write(root.join(".gitignore"), "target/\n")?;
         fs::write(root.join("rustfmt.toml"), "max_width = 100\n")?;
         // Deliberately omit `governance-and-signature-attestation` from nautilus-rust-v2 workflow
         fs::write(

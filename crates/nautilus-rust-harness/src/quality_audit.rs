@@ -406,13 +406,26 @@ pub fn is_verified_main_release_commit(repo_root: &Path, modified_files: &[Strin
     if !exe_path.is_file() {
         return false;
     }
-    let (Ok(manifest_raw), Ok(fnv_raw)) = (
+    let (Ok(exe_bytes), Ok(manifest_raw), Ok(fnv_raw)) = (
+        fs::read(&exe_path),
         fs::read_to_string(&manifest_path),
         fs::read_to_string(&fnv_path),
     ) else {
         return false;
     };
-    let parity_ok = verify_release_manifest_parity_contents(release_id, &manifest_raw, &fnv_raw);
+    let actual_exe_hash = compute_fnv1a64_hex(&exe_bytes);
+    let manifest_exe_parity = serde_json::from_str::<serde_json::Value>(&manifest_raw)
+        .ok()
+        .is_some_and(|v| {
+            v.get("binary_fnv1a64")
+                .and_then(|h| h.as_str())
+                .is_some_and(|h| h == actual_exe_hash)
+                && v.get("binary_size_bytes")
+                    .and_then(serde_json::Value::as_u64)
+                    .is_some_and(|sz| sz == exe_bytes.len() as u64)
+        });
+    let parity_ok = manifest_exe_parity
+        && verify_release_manifest_parity_contents(release_id, &manifest_raw, &fnv_raw);
     is_authorized_main_release_commit_files(&branch, modified_files, parity_ok)
 }
 
@@ -432,21 +445,7 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         );
     }
 
-    let mut modified_set: std::collections::BTreeSet<String> =
-        String::from_utf8_lossy(&status_out.stdout)
-            .lines()
-            .filter(|line| line.len() > 3)
-            .filter_map(|line| {
-                let rest = &line[3..];
-                let file_path = rest.rsplit(" -> ").next().unwrap_or(rest).trim();
-                let cleaned = file_path.trim_matches('"').replace('\\', "/");
-                (!cleaned.is_empty()).then_some(cleaned)
-            })
-            .collect();
-    for committed in crate::semantic_gates::collect_live_diff_paths(repo_root) {
-        modified_set.insert(committed);
-    }
-    let modified_files: Vec<String> = modified_set.into_iter().collect();
+    let modified_files: Vec<String> = crate::semantic_gates::collect_live_diff_paths(repo_root);
 
     if modified_files.is_empty() {
         return Ok(());
@@ -466,10 +465,12 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         let val: serde_json::Value = serde_json::from_str(&raw)
             .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
         if let Some(bumps_val) = val.get("approved_ssot_version_bumps")
-            && let Ok(parsed) =
-                serde_json::from_value::<Vec<ApprovedSsotVersionBump>>(bumps_val.clone())
+            && !bumps_val.is_null()
         {
-            approved_ssot_version_bumps = parsed;
+            approved_ssot_version_bumps =
+                serde_json::from_value::<Vec<ApprovedSsotVersionBump>>(bumps_val.clone()).context(
+                    "[CONTRACT_SCHEMA_INVALID] task_contract.json `approved_ssot_version_bumps` must be an array of {from, to} objects",
+                )?;
         }
         if let Some(dir_name) = repo_root.file_name().and_then(|n| n.to_str())
             && dir_name.starts_with("wt")
@@ -554,9 +555,9 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         if !file.ends_with(".rs") {
             continue;
         }
-        let is_test_path = file.starts_with("tests/") || file.contains("/tests/");
-        let base_prod_lines: std::collections::BTreeSet<usize> = if is_test_path {
-            std::collections::BTreeSet::new()
+        let is_test_path = harness_core_pure::halt_gate_rules::is_rust_test_file_path(file);
+        let base_prod_lines: BTreeSet<usize> = if is_test_path {
+            BTreeSet::new()
         } else {
             Command::new("git")
                 .current_dir(repo_root)
@@ -1126,7 +1127,7 @@ pub fn audit_code_hygiene_and_safety_boundaries(
         let is_test_file = rel.contains("/tests/");
         let content = fs::read_to_string(&f)?;
         let prod_lines = crate::semantic_gates::extract_production_code_lines(&content);
-        let prod_line_map: std::collections::BTreeMap<usize, String> = prod_lines
+        let prod_line_map: BTreeMap<usize, String> = prod_lines
             .into_iter()
             .map(|(ln, _, code)| (ln, code))
             .collect();
@@ -3365,14 +3366,19 @@ mod tests {
         );
         let rel_dir = tmp.join("bin/releases/NRH-1.5.16");
         fs::create_dir_all(&rel_dir)?;
-        fs::write(rel_dir.join("nautilus-rust-harness.exe"), b"MZ-test-bin")?;
+        let exe_bytes = b"MZ-test-bin";
+        let exe_hash = crate::vault_crypto::compute_fnv1a64_hex(exe_bytes);
+        fs::write(rel_dir.join("nautilus-rust-harness.exe"), exe_bytes)?;
         fs::write(
             rel_dir.join("runtime_manifest.json"),
-            r#"{"release_id":"NRH-1.5.16","binary_name":"nautilus-rust-harness.exe","binary_size_bytes":11,"binary_fnv1a64":"0123456789abcdef","verification_status":"SLSA_LEVEL_3_VERIFIED"}"#,
+            format!(
+                r#"{{"release_id":"NRH-1.5.16","binary_name":"nautilus-rust-harness.exe","binary_size_bytes":{},"binary_fnv1a64":"{exe_hash}","verification_status":"SLSA_LEVEL_3_VERIFIED"}}"#,
+                exe_bytes.len()
+            ),
         )?;
         fs::write(
             rel_dir.join("runtime_manifest.fnv1a64"),
-            "0123456789abcdef  nautilus-rust-harness.exe",
+            format!("{exe_hash}  nautilus-rust-harness.exe"),
         )?;
         let rel_files = vec![
             ".agents/harness_runtime_lock.json".to_string(),
@@ -3411,8 +3417,38 @@ mod tests {
 
         fs::write(
             rel_dir.join("runtime_manifest.fnv1a64"),
-            "0123456789abcdef  nautilus-rust-harness.exe",
+            format!("{exe_hash}  nautilus-rust-harness.exe"),
         )?;
+        // Tampered on-disk exe bytes MUST fail closed even when JSON/fnv sidecars agree
+        fs::write(rel_dir.join("nautilus-rust-harness.exe"), b"MZ-tampered")?;
+        assert!(!is_verified_main_release_commit(&tmp, &rel_files));
+        fs::write(rel_dir.join("nautilus-rust-harness.exe"), exe_bytes)?;
+        assert!(is_verified_main_release_commit(&tmp, &rel_files));
+
+        // Malformed approved_ssot_version_bumps in task_contract.json MUST fail closed with CONTRACT_SCHEMA_INVALID
+        let bad_contract_repo =
+            std::env::temp_dir().join(format!("wt62b_bad_bumps_contract_{}", std::process::id()));
+        if bad_contract_repo.exists() {
+            fs::remove_dir_all(&bad_contract_repo)?;
+        }
+        fs::create_dir_all(&bad_contract_repo)?;
+        assert!(
+            Command::new("git")
+                .current_dir(&bad_contract_repo)
+                .args(["init", "-q", "-b", "feat/test"])
+                .status()?
+                .success()
+        );
+        fs::write(
+            bad_contract_repo.join("task_contract.json"),
+            r#"{"allowed_paths":["README.md"],"approved_ssot_version_bumps":"not-an-array"}"#,
+        )?;
+        fs::write(bad_contract_repo.join("README.md"), "# dirty\n")?;
+        let bad_err = verify_candidate_diff_and_halt_gates(&bad_contract_repo)
+            .unwrap_err()
+            .to_string();
+        assert!(bad_err.contains("CONTRACT_SCHEMA_INVALID"));
+        cleanup_temp_dir(&bad_contract_repo);
         assert!(
             Command::new("git")
                 .current_dir(&tmp)

@@ -646,5 +646,41 @@
     "root_cause": "Silent unwrap_or_else on --git-common-dir, skipped worktree check on deleted staged files, and wildcard Err(_) on vault_manifest_path",
     "fix_applied": "Propagated git-common-dir errors fail-closed, emitted STAGED_BLOB_DRIFT on missing worktree file, and matched ErrorKind::NotFound explicitly",
     "lesson_candidate": "Propagate non-NotFound I/O and git metadata errors fail-closed instead of wildcard fallbacks"
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "9a482f2f94cd6f55",
+    "attempt_count": 4,
+    "symptom": "semantic_gates::collect_live_diff_paths omitted -uall; quality_audit skipped exe FNV-1a64 parity & strict JSON bump parse; telemetry CTE lacked LIMIT 1; lint_ssot had 3 while-loop timeout mutants",
+    "root_cause": "Untracked release directories emitted trailing slashes without -uall; manifest parity checked JSON only; SQL UPDATE lacked LIMIT 1; manual while loops created infinite-loop mutants",
+    "fix_applied": "Added -uall in semantic_gates.rs, exe bytes FNV-1a64 + strict CONTRACT_SCHEMA_INVALID in quality_audit.rs, ORDER BY debt_id ASC LIMIT 1 in telemetry_soak_gate.rs, and bounded enumerate loops + C3 P2 fail-closed guards in lint_ssot/learning_release.rs",
+    "lesson_candidate": "Run clippy dry-runs before enabling workspace lints and prefer bounded enumerate iterators over manual index while loops"
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "2953bea3f18e186e",
+    "attempt_count": 1,
+    "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `halt_gate_rules` uses `.unwrap_or_default(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
+    "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/pg_store.rs:1754`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-62B`)",
+    "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/pg_store.rs:1754`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "20b38b37b0d2bc6f",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 7 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/harness-core-pure/src/lib.rs:1520: replace `lint_ssot::parse_toml_string_array` -> `||` ; crates/nautilus-rust-harness/src/doct_scanner.rs:754: replace `verify_workspace_directory_and_file_placement` -> `` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `==` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `<` ; crates/nautilus-rust-harness/src/quality_audit.rs:455: replace `verify_candidate_diff_and_halt_gates` -> `` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `>=` ; crates/nautilus-rust-harness/src/quality_audit.rs:571: replace `verify_candidate_diff_and_halt_gates` -> `&&`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (7 safety missed)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-62B`)",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (7 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "53412fe1dbef2034",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `crates/nautilus-rust-harness/src/domain.rs` is `TIER_1_SKELETON_BASELINE` (exec_lines=96, guards=0, asserts=46).",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
+    "fix_applied": "Added explicit `matches!(TreeDigest::parse(\"bad\"), Err(_))` guard assertion in `domain.rs` tests restoring `22/22` Tier-3 Verified maturity.",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]

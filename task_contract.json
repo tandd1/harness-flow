@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT62A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-62A",
-      "evidence_path": "docs/traces/TRACE_WT62A.md",
+      "ac_id": "AC-TRACE-WT62B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-62B",
+      "evidence_path": "docs/traces/TRACE_WT62B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT62A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-62A"
+      "target_file": "docs/traces/TRACE_WT62B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-62B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT62A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-62A",
+      "ac_id": "AC-DOCT-SSOT-WT62B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-62B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,11 +19,14 @@
   ],
   "allowed_paths": [
     "task_contract.json",
+    "harness/config/lint_ssot_baseline.toml",
+    "harness/tools.toml",
     "Cargo.toml",
-    "Cargo.lock",
+    ".github/workflows/harness_flow_ci.yml",
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
-    "docs/**"
+    "docs/**",
+    "Cargo.lock"
   ],
   "allowed_source_files": [
     "crates/harness-core-pure/**",
@@ -31,59 +34,54 @@
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT62A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-62A",
-      "evidence_path": "docs/reports/ac_behavior_wt62a.log",
+      "ac_id": "AC-BEHAVIOR-WT62B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-62B",
+      "evidence_path": "docs/reports/ac_behavior_wt62b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
-  "created_epoch_secs": 1797775958,
+  "branch_name": "feat/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
+  "created_epoch_secs": 1797812127,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-62A SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-62B SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/vault_crypto.rs"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+        "record_gate_history_event"
       ],
-      "lesson_id": "HL-049",
-      "rule_summary": "Luôn giải mã toàn bộ bản ghi legacy vào bộ nhớ và ghi bản sao lưu `.bak` bất biến trước khi tạo tệp `.vault.key` mới trong `vault_crypto.rs`.",
-      "title": "Decrypt Legacy Vault Entries Before Writing New Key"
+      "lesson_id": "HL-012",
+      "rule_summary": "Lưu lịch sử cổng vào `git rev-parse --git-dir` + `/harness_state/` trong `telemetry_soak_gate.rs` để vừa vô hình với `git status` vừa fail-closed khi lỗi I/O.",
+      "title": "Persist Gate History Telemetry Under Git Dir"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/vault_crypto.rs"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+        "run_soak_poll_loop"
       ],
-      "lesson_id": "HL-053",
-      "rule_summary": "Bắt buộc cung cấp cờ opt-in một lần (`--allow-legacy-v1-ct-tag` trong `vault_crypto.rs`), vẫn fail-closed khi dữ liệu lỗi và kiểm chứng đọc lại 100% dưới v2.",
-      "title": "Require Explicit Opt-In Flag for Legacy Crypto Migration"
+      "lesson_id": "HL-013",
+      "rule_summary": "Luôn tách state machine vòng lặp thuần (`run_soak_poll_loop` trong `runtime_soak_gate.rs`) với closure tiêm phụ thuộc để unit test diệt `>= 90%` mutant.",
+      "title": "Separate Pure Poll State Loops From Live I/O Shells"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+        "drain_pipe_bounded"
       ],
-      "lesson_id": "HL-010",
-      "rule_summary": "Luôn parse JSONL theo từng dòng từ cuối về đầu trong `c3_evaluator.rs` và tách `thread_id` để kiểm chứng ngữ cảnh độc lập (`fresh-context check`).",
-      "title": "Parse Codex JSONL Stream Line-by-Line in Reverse"
-    },
-    {
-      "anchors": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
-      ],
-      "lesson_id": "HL-011",
-      "rule_summary": "Luôn truyền `-- --lib` và `CARGO_TARGET_DIR` tách biệt trong `mutation_freeze_gate.rs`, sau đó dọn sạch thư mục tạm ngay khi đọc xong `outcomes.json`.",
-      "title": "Isolate cargo-mutants Target Dir and Scope Unit Tests"
+      "lesson_id": "HL-014",
+      "rule_summary": "Luôn spawn luồng đọc giới hạn bộ nhớ (`drain_pipe_bounded` trong `runtime_soak_gate.rs`) ngay trong RAII guard và join đầy đủ khi `finish` hoặc `Drop`.",
+      "title": "Drain Child Process Pipes Concurrently in Watchdogs"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md",
+  "plan_path": "docs/plans/PLAN_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -91,19 +89,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797775958,
+    "epoch_secs": 1797812127,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT62A_HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING.md",
+  "spec_path": "docs/specs/SPEC_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-62A",
-  "work_package_id": "WT-62A",
-  "worktree": "wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
+  "task_id": "WT-62B",
+  "work_package_id": "WT-62B",
+  "worktree": "wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
   "worktree_binding": {
-    "base_commit_sha": "8dea17756e17eb8eebdcd47dcf9ffb1892e4ef79",
-    "branch_name": "feat/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening",
-    "worktree_root": "D:/harness-flow/.worktrees/wt62A-harness-core-pure-targeted-mutation-and-halt-gate-hardening"
+    "base_commit_sha": "d2f6c4e0984508d3f09a9122f6899dda9a97f8be",
+    "branch_name": "feat/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
+    "worktree_root": "D:/harness-flow/.worktrees/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish"
   },
   "wt_kind": "feature"
 }

@@ -1,3 +1,5 @@
+#![allow(clippy::panic_in_result_fn, clippy::redundant_clone)]
+
 use anyhow::{Context, Result};
 use ed25519_dalek::SigningKey;
 use nautilus_rust_harness::c3_evaluator::{

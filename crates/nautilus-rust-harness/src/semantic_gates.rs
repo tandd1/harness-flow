@@ -107,6 +107,7 @@ pub fn collect_live_diff_paths(repo_root: &Path) -> Vec<String> {
             repo_root.to_str().unwrap_or("."),
             "status",
             "--porcelain",
+            "-uall",
         ])
         .output()
         && res.status.success()
@@ -114,7 +115,12 @@ pub fn collect_live_diff_paths(repo_root: &Path) -> Vec<String> {
         for line in String::from_utf8_lossy(&res.stdout).lines() {
             if line.len() >= 4 {
                 let raw = line[3..].trim();
-                let path = raw.rsplit(" -> ").next().unwrap_or(raw).replace('\\', "/");
+                let path = raw
+                    .rsplit(" -> ")
+                    .next()
+                    .unwrap_or(raw)
+                    .trim_matches('"')
+                    .replace('\\', "/");
                 if !path.is_empty() {
                     out.insert(path);
                 }

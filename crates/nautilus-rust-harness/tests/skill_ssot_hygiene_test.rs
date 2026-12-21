@@ -7,6 +7,9 @@
 //! @q3_bounds: Zero active legacy Python/nautilus-v2/5432/5433 drift; every SKILL.md <= 150 lines; 100% valid relative links; CI nextest pin == NAUTILUS_PINNED_NEXTEST_VERSION
 //! @q4_test: crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs::test_wt60b_agents_ssot_hygiene_links_and_tool_pin_parity
 
+#![allow(clippy::panic_in_result_fn)]
+
+use nautilus_rust_harness::learning_release::verify_lint_ssot_for_repo;
 use nautilus_rust_harness::mutation_freeze_gate::NAUTILUS_PINNED_NEXTEST_VERSION;
 use nautilus_rust_harness::supply_chain_gate::{
     load_tools_catalog, verify_gha_workflows_pinned_and_aged,
@@ -369,5 +372,13 @@ fn test_wt60b_agents_ssot_hygiene_links_and_tool_pin_parity()
             );
         }
     }
+    // 7. Cross-Repo Rust Lint & Toolchain SSOT parity (`SPEC_WT62B` R1/R2)
+    let lint_rep = verify_lint_ssot_for_repo(&root, &root)?;
+    assert!(
+        lint_rep.rust_lints_verified >= 5
+            && lint_rep.clippy_lints_verified >= 23
+            && lint_rep.cooldown_days_verified >= 14,
+        "Cross-repo Lint SSOT report below baseline floor: {lint_rep:?}"
+    );
     Ok(())
 }

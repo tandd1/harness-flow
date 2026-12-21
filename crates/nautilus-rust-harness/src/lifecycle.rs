@@ -171,7 +171,7 @@ pub fn run_prepare_wt(
 
     let wt_dir_candidate =
         resolve_worktree_git_dir(&config.repo.repo_root, &cards[idx].worktree_dir_name);
-    let resolve_wt_first = |rel: &str| -> Option<std::path::PathBuf> {
+    let resolve_wt_first = |rel: &str| -> Option<PathBuf> {
         let trimmed = rel.trim();
         if trimmed.is_empty() {
             return None;
@@ -831,6 +831,7 @@ pub fn run_pre_sign_audit(
     cards[card_idx].lifecycle_state = LifecycleState::ReadyForOwnerSign.as_str().to_string();
     cards[card_idx].refresh_derived_booleans(Some(&tree_digest));
     store.upsert_card(&cards[card_idx])?;
+    crate::telemetry_soak_gate::clear_session_verify_state_best_effort(&target_git_dir);
 
     println!("🛑 [AWAITING_OWNER_APPROVAL] {wt_id} passed all Pre-Sign Audits!");
     println!("👉 Owner Approval Action (16-char shortcut): run `\\vault\\sign {wt_id}`");
@@ -923,12 +924,14 @@ pub fn run_post_sign_ci(
 
     match receipt.verdict {
         CiVerdict::RemoteCiPassed => {
+            crate::telemetry_soak_gate::clear_session_verify_state_best_effort(&target_git_dir);
             println!(
                 "✅ [CICD_REMOTE_CI_PASSED] `{wt_id}` passed both local Rust verification and remote GitHub Actions CI."
             );
             Ok(receipt)
         }
         CiVerdict::LocalGatesPassedAwaitingRemoteCi => {
+            crate::telemetry_soak_gate::clear_session_verify_state_best_effort(&target_git_dir);
             println!(
                 "⏳ [CICD_AWAITING_REMOTE_CI] `{wt_id}` passed all local CI parity gates; awaiting remote GitHub Actions GREEN status (`gh run watch`)."
             );
@@ -1265,6 +1268,10 @@ pub fn try_handle_fast_cli_command(
     }
 
     if crate::learning_release::try_handle_verify_staged_cli(&config.repo.repo_root, args)? {
+        return Ok(true);
+    }
+
+    if crate::learning_release::try_handle_verify_lint_ssot_cli(&config.repo, args)? {
         return Ok(true);
     }
 
@@ -1713,7 +1720,7 @@ fn collect_required_tests_for_prefix(repo_root: &Path, allowed_crate_prefix: &st
     req_tests
 }
 
-fn collect_rs_files_under(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+fn collect_rs_files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
