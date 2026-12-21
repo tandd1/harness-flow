@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-62B",
-  "reviewed_head_sha": "1ed291904a9a216eb6952bb629f531928d5b3744",
-  "reviewed_tree_sha": "66fccd084f96ecdcd88efcd2bb349d480b5aa247",
+  "reviewed_head_sha": "1c664764ce033e708266b4ae07df3e167a6cfbc4",
+  "reviewed_tree_sha": "b6ff786a4106936b74197d987af8daf8c72b1f6e",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "1d4571cc-9067-4254-9d8b-6a0e0dffa907",
-  "reviewer_transcript_sha256": "e0b25df645a4c3bab6ee3541a67c70f69fc7084087773f3c98ca775ff3c51de6",
+  "reviewer_session_id": "fda71154-f0dc-44f5-b40d-aecb576d70ac",
+  "reviewer_transcript_sha256": "f88d036b8d6cec1b7543797aa13294c8f38eca8c360a01d57d6966d5a0a2ccbe",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -19,10 +19,8 @@
       "citations": [
         "harness/config/lint_ssot_baseline.toml:1",
         "Cargo.toml:24",
-        "crates/harness-core-pure/src/lib.rs:1351",
-        "crates/nautilus-rust-harness/src/pg_store.rs:1767",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:467",
-        ".github/workflows/harness_flow_ci.yml:82"
+        "crates/harness-core-pure/src/lib.rs:1594",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:375"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
@@ -30,17 +28,16 @@
       "citations": [
         "crates/nautilus-rust-harness/src/pg_store.rs:1747",
         "crates/nautilus-rust-harness/src/quality_audit.rs:467",
-        "crates/nautilus-rust-harness/src/learning_release.rs:828",
-        "crates/harness-core-pure/src/lib.rs:1592"
+        "crates/nautilus-rust-harness/src/learning_release.rs:828"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/quality_audit.rs:409",
-        "crates/nautilus-rust-harness/src/learning_release.rs:753",
-        "crates/nautilus-rust-harness/src/learning_release.rs:883",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:405"
+        "crates/nautilus-rust-harness/src/quality_audit.rs:467",
+        "crates/harness-core-pure/src/lib.rs:1760",
+        "crates/nautilus-rust-harness/src/learning_release.rs:909"
       ]
     },
     "wiring_and_reachability": {
@@ -49,29 +46,27 @@
         "crates/nautilus-rust-harness/src/lifecycle.rs:834",
         "crates/nautilus-rust-harness/src/lifecycle.rs:927",
         "crates/nautilus-rust-harness/src/lifecycle.rs:1274",
-        "crates/nautilus-rust-harness/src/pg_store.rs:1757",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:448",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:110"
+        "crates/nautilus-rust-harness/src/learning_release.rs:753",
+        ".github/workflows/harness_flow_ci.yml:82"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/harness-core-pure/src/lib.rs:3084",
-        "crates/nautilus-rust-harness/src/learning_release.rs:2690",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:3426",
+        "crates/harness-core-pure/src/lib.rs:3082",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2688",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:3421",
         "crates/nautilus-rust-harness/src/doct_scanner.rs:2746",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1260",
-        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:375"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1260"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "task_contract.json:228",
-        "harness/config/lint_ssot_baseline.toml:1",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:754",
-        "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs:1"
+        "task_contract.json:229",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:111",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:405",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:754"
       ]
     }
   },
@@ -85,6 +80,7 @@
     "crates/nautilus-rust-harness/src/lifecycle.rs",
     "crates/nautilus-rust-harness/src/pg_store.rs",
     "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "crates/nautilus-rust-harness/src/runtime_gates.rs",
     "crates/nautilus-rust-harness/src/semantic_gates.rs",
     "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
@@ -98,19 +94,19 @@
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/lib.rs:46",
       "axis": "spec_and_scope_fidelity",
-      "summary": "Unconditional #[allow(unused_qualifications)] added on production modules `runtime_gates` and `runtime_soak_gate` to stay within the WT-62B 13-file scope budget instead of cleaning up pre-existing redundant path prefixes in those two untouched modules.",
-      "remediation": "In a follow-up cleanup WT, remove redundant `std::` path qualifications in `runtime_gates.rs` and `runtime_soak_gate.rs` and delete the two `#[allow(unused_qualifications)]` module attributes in `lib.rs`."
+      "summary": "Unconditional `#[allow(unused_qualifications)]` was placed on production modules `runtime_gates` (line 46) and `runtime_soak_gate` (line 49) to avoid expanding WT-62B scope into `runtime_soak_gate.rs`.",
+      "remediation": "In a follow-up cleanup WT, remove redundant `std::` path qualifications in `runtime_gates.rs` and `runtime_soak_gate.rs` and delete both module-level `#[allow(unused_qualifications)]` attributes in `crates/nautilus-rust-harness/src/lib.rs`."
     },
     {
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:1747",
       "axis": "test_non_tautology_and_edge_cases",
-      "summary": "YAML frontmatter parsing for `approved_ssot_version_bumps` is unit-tested in `harness-core-pure` and strict contract parsing is tested in `quality_audit.rs`, but `provision_worktree_contract_and_git_dir` lacks a direct end-to-end unit test asserting the serialized `task_contract.json` carries the extracted bumps.",
-      "remediation": "Add a focused unit test in `pg_store.rs` invoking `provision_worktree_contract_and_git_dir` with a temp SPEC containing `approved_ssot_version_bumps` and asserting the generated `task_contract.json` contains the expected array."
+      "summary": "`extract_yaml_approved_ssot_bumps_from_spec_str` is unit-tested in `harness-core-pure`, but `provision_worktree_contract_and_git_dir` has no dedicated integration test verifying end-to-end JSON propagation of `approved_ssot_version_bumps` into `task_contract.json`.",
+      "remediation": "Add a unit test in `pg_store.rs` invoking `provision_worktree_contract_and_git_dir` with a temp SPEC containing YAML `approved_ssot_version_bumps` and asserting the generated `task_contract.json` array matches."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797821349",
-  "harness_hmac_sha256": "35481313f27c88b1d86992a8222a02dd130aecc3f488f06e2379e8a1cdfdefe0"
+  "issued_at_utc": "epoch:1797822767",
+  "harness_hmac_sha256": "74596a1e90ceb6fc7a61a4df7e3347cc0f2a91d43593d999d7cd35510ddc36eb"
 }
