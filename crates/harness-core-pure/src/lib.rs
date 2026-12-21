@@ -7,6 +7,10 @@
 //! @q3_bounds: Zero I/O, zero syn/crypto deps; TreeDigest/CommitSha 40 lower-hex; max_chars >= 1; targeted regex <= max_regex_len; release commit exemption restricted strictly to main/master with verified SLSA_LEVEL_3_VERIFIED FNV-1a64 parity
 //! @q4_test: crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants
 
+/// Pure zero-I/O Aerospace DAL-A protection, Google Arid-Node exclusions, Pass-2 decision engine,
+/// sccache wrapper resolver, and Windows `rust-lld` Cargo config merger (`SPEC_WT65`).
+pub mod mutation_policy;
+
 /// Pure zero-I/O lifecycle state machines, cryptographic proof models, and fail-closed gate evaluators.
 pub mod domain {
     use serde::{Deserialize, Serialize};
@@ -1448,6 +1452,10 @@ pub mod lint_ssot {
         pub financial_priority_crates: Vec<String>,
         /// Additional financial trading clippy lints.
         pub financial_clippy_lints: BTreeMap<String, LintLevel>,
+        /// Optional Windows MSVC linker SSOT parsed from `[build_linker]` (`SPEC_WT65` R1).
+        pub build_linker: Option<crate::mutation_policy::BuildLinkerSsot>,
+        /// Tiered mutation policy SSOT parsed from `[mutation_policy]` (`SPEC_WT65` R1/R2).
+        pub mutation_policy: crate::mutation_policy::MutationPolicySsot,
     }
 
     /// In-memory file contents loaded for a target repository to verify against [`LintSsotBaseline`].
@@ -1465,6 +1473,8 @@ pub mod lint_ssot {
         pub deny_toml: Option<String>,
         /// Raw `harness/tools.toml` contents.
         pub tools_toml: Option<String>,
+        /// Raw `.cargo/config.toml` contents (`SPEC_WT65` R1).
+        pub cargo_config_toml: Option<String>,
     }
 
     /// Summary emitted when a repository satisfies 100% of [`LintSsotBaseline`].
@@ -1620,6 +1630,13 @@ pub mod lint_ssot {
         let mut financial_rollout_mode: Option<String> = None;
         let mut financial_priority_crates: Option<Vec<String>> = None;
         let mut financial_clippy_lints = BTreeMap::new();
+        let mut build_linker_windows_msvc: Option<String> = None;
+        let mut mut_max_pass2: Option<usize> = None;
+        let mut mut_dal_a_crates: Option<Vec<String>> = None;
+        let mut mut_dal_a_subs: Option<Vec<String>> = None;
+        let mut mut_arid_globs: Option<Vec<String>> = None;
+        let mut mut_arid_regexes: Option<Vec<String>> = None;
+        let mut saw_mutation_policy = false;
 
         for (idx, line) in raw.lines().enumerate() {
             let cleaned = strip_toml_comment(line).trim();
@@ -1749,6 +1766,46 @@ pub mod lint_ssot {
                     let lvl = parse_workspace_lint_level(val, key)?;
                     financial_clippy_lints.insert(key.to_string(), lvl);
                 }
+                "build_linker" => match key {
+                    "windows_msvc_linker" => {
+                        build_linker_windows_msvc = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [build_linker]."
+                        ));
+                    }
+                },
+                "mutation_policy" => {
+                    saw_mutation_policy = true;
+                    match key {
+                        "max_pass2_fallback_mutants" => {
+                            mut_max_pass2 = Some(parse_toml_usize(val, key)?);
+                        }
+                        "dal_a_core_crates" => {
+                            mut_dal_a_crates = Some(parse_toml_string_array(val, key)?);
+                        }
+                        "dal_a_protected_path_substrings" => {
+                            mut_dal_a_subs = Some(parse_toml_string_array(val, key)?);
+                        }
+                        "arid_exclude_file_globs" => {
+                            mut_arid_globs = Some(parse_toml_string_array(val, key)?);
+                        }
+                        "arid_exclude_fn_regexes" => {
+                            mut_arid_regexes = Some(
+                                parse_toml_string_array(val, key)?
+                                    .into_iter()
+                                    .map(|s| s.replace("\\\\", "\\"))
+                                    .collect(),
+                            );
+                        }
+                        _ => {
+                            return Err(format!(
+                                "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [mutation_policy]."
+                            ));
+                        }
+                    }
+                }
                 other => {
                     return Err(format!(
                         "[LINT_SSOT_PARSE_ERROR] Unknown section `[{other}]` in lint_ssot_baseline.toml."
@@ -1786,9 +1843,51 @@ pub mod lint_ssot {
             ));
         }
 
+        let schema_version = schema_version
+            .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `schema_version`.".to_string())?;
+        let is_v110 = schema_version == "1.1.0";
+        let build_linker = match build_linker_windows_msvc {
+            Some(windows_msvc_linker) => Some(crate::mutation_policy::BuildLinkerSsot {
+                windows_msvc_linker,
+            }),
+            None if is_v110 => {
+                return Err(
+                    "[LINT_SSOT_PARSE_ERROR] Missing [build_linker] `windows_msvc_linker` for schema_version 1.1.0."
+                        .to_string(),
+                );
+            }
+            None => None,
+        };
+        let mutation_policy = if saw_mutation_policy || is_v110 {
+            crate::mutation_policy::MutationPolicySsot {
+                max_pass2_fallback_mutants: mut_max_pass2.ok_or_else(|| {
+                    "[LINT_SSOT_PARSE_ERROR] Missing `mutation_policy.max_pass2_fallback_mutants`."
+                        .to_string()
+                })?,
+                dal_a_core_crates: mut_dal_a_crates.ok_or_else(|| {
+                    "[LINT_SSOT_PARSE_ERROR] Missing `mutation_policy.dal_a_core_crates`."
+                        .to_string()
+                })?,
+                dal_a_protected_path_substrings: mut_dal_a_subs.ok_or_else(|| {
+                    "[LINT_SSOT_PARSE_ERROR] Missing `mutation_policy.dal_a_protected_path_substrings`."
+                        .to_string()
+                })?,
+                arid_exclude_file_globs: mut_arid_globs.ok_or_else(|| {
+                    "[LINT_SSOT_PARSE_ERROR] Missing `mutation_policy.arid_exclude_file_globs`."
+                        .to_string()
+                })?,
+                arid_exclude_fn_regexes: mut_arid_regexes.ok_or_else(|| {
+                    "[LINT_SSOT_PARSE_ERROR] Missing `mutation_policy.arid_exclude_fn_regexes`."
+                        .to_string()
+                })?,
+            }
+        } else {
+            crate::mutation_policy::MutationPolicySsot::default()
+        };
+        crate::mutation_policy::validate_mutation_policy(&mutation_policy)?;
+
         Ok(LintSsotBaseline {
-            schema_version: schema_version
-                .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `schema_version`.".to_string())?,
+            schema_version,
             toolchain_channel: toolchain_channel.ok_or_else(|| {
                 "[LINT_SSOT_PARSE_ERROR] Missing `toolchain.channel`.".to_string()
             })?,
@@ -1844,6 +1943,8 @@ pub mod lint_ssot {
             financial_priority_crates: financial_priority_crates
                 .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `priority_crates`.".to_string())?,
             financial_clippy_lints,
+            build_linker,
+            mutation_policy,
         })
     }
 
@@ -2175,6 +2276,22 @@ pub mod lint_ssot {
             violations.push(format!(
                 "[LINT_SSOT_DRIFT] `{repo_label}` missing `harness/tools.toml`."
             ));
+        }
+
+        // 7. .cargo/config.toml Windows MSVC linker parity (`SPEC_WT65` R1)
+        if let Some(ref linker) = baseline.build_linker {
+            let linker_ok = inputs.cargo_config_toml.as_deref().is_some_and(|raw| {
+                crate::mutation_policy::cargo_config_has_windows_linker(
+                    raw,
+                    &linker.windows_msvc_linker,
+                )
+            });
+            if !linker_ok {
+                violations.push(format!(
+                    "[LINT_SSOT_LINKER_DRIFT] `{repo_label}` .cargo/config.toml must set `[target.x86_64-pc-windows-msvc]` `linker = \"{}\"`.",
+                    linker.windows_msvc_linker
+                ));
+            }
         }
 
         if violations.is_empty() {
@@ -3280,6 +3397,7 @@ disallowed-methods = [
                 "[tools]\nrust_toolchain = \"1.88.0\"\n[supply_chain]\nsupply_chain_cooldown_days = 14\n"
                     .to_string(),
             ),
+            cargo_config_toml: None,
         };
         let report = verify_repo_lint_ssot_contents("demo-repo", &baseline, &valid_inputs)
             .unwrap_or_else(|errs| panic!("expected pass, got {errs:?}"));
@@ -3412,5 +3530,90 @@ disallowed-methods = [
         assert_eq!(parsed_bumps[1].from, "1.88.0");
         assert_eq!(parsed_bumps[1].to, "1.89.0");
         assert!(extract_yaml_approved_ssot_bumps_from_spec_str("# no frontmatter").is_empty());
+    }
+
+    #[test]
+    fn test_wt65_single_parser_v110_and_linker_drift() {
+        let v110_raw = include_str!("../../../harness/config/lint_ssot_baseline.toml");
+        let v110_lf = v110_raw.replace("\r\n", "\n");
+        let parsed = parse_lint_ssot_baseline(&v110_lf)
+            .unwrap_or_else(|e| panic!("real v1.1.0 lint_ssot_baseline.toml failed: {e}"));
+        assert_eq!(parsed.schema_version, "1.1.0");
+        assert_eq!(
+            parsed
+                .build_linker
+                .as_ref()
+                .map(|b| b.windows_msvc_linker.as_str()),
+            Some("rust-lld")
+        );
+        assert_eq!(
+            parsed.mutation_policy,
+            crate::mutation_policy::MutationPolicySsot::default()
+        );
+
+        // Missing [build_linker] or [mutation_policy] on v1.1.0 fails closed
+        let missing_linker =
+            v110_lf.replace("[build_linker]\nwindows_msvc_linker = \"rust-lld\"", "");
+        assert!(parse_lint_ssot_baseline(&missing_linker).is_err());
+        let bad_key_linker = v110_lf.replace(
+            "windows_msvc_linker = \"rust-lld\"",
+            "windows_msvc_linker = \"rust-lld\"\nunknown_k = \"x\"",
+        );
+        assert!(parse_lint_ssot_baseline(&bad_key_linker).is_err());
+        let bad_key_pol = v110_lf.replace(
+            "max_pass2_fallback_mutants = 30",
+            "max_pass2_fallback_mutants = 30\nunknown_p = 1",
+        );
+        assert!(parse_lint_ssot_baseline(&bad_key_pol).is_err());
+        let invalid_cap = v110_lf.replace(
+            "max_pass2_fallback_mutants = 30",
+            "max_pass2_fallback_mutants = 0",
+        );
+        assert!(
+            parse_lint_ssot_baseline(&invalid_cap)
+                .unwrap_err()
+                .contains("MUTATION_POLICY_INVALID")
+        );
+        // Legacy v1.0.0 with explicit [mutation_policy] still parses custom cap (kills `|| -> &&`)
+        let v100_custom_pol = v110_lf
+            .replace("schema_version = \"1.1.0\"", "schema_version = \"1.0.0\"")
+            .replace(
+                "max_pass2_fallback_mutants = 30",
+                "max_pass2_fallback_mutants = 12",
+            );
+        let parsed_v100_pol = parse_lint_ssot_baseline(&v100_custom_pol)
+            .unwrap_or_else(|e| panic!("v1.0.0 with custom policy failed: {e}"));
+        assert_eq!(
+            parsed_v100_pol.mutation_policy.max_pass2_fallback_mutants,
+            12
+        );
+
+        // verify_repo_lint_ssot_contents enforces LINT_SSOT_LINKER_DRIFT on v1.1.0
+        let empty_errs =
+            verify_repo_lint_ssot_contents("empty-v110", &parsed, &RepoLintSsotInputs::default())
+                .err()
+                .unwrap_or_default();
+        assert_eq!(empty_errs.len(), 7);
+        assert!(
+            empty_errs
+                .iter()
+                .any(|e| e.contains("LINT_SSOT_LINKER_DRIFT"))
+        );
+
+        let with_linker = RepoLintSsotInputs {
+            cargo_config_toml: Some(
+                "[target.x86_64-pc-windows-msvc]\nlinker = \"rust-lld\"\n".to_string(),
+            ),
+            ..RepoLintSsotInputs::default()
+        };
+        let with_linker_errs = verify_repo_lint_ssot_contents("linker-ok", &parsed, &with_linker)
+            .err()
+            .unwrap_or_default();
+        assert_eq!(with_linker_errs.len(), 6);
+        assert!(
+            !with_linker_errs
+                .iter()
+                .any(|e| e.contains("LINT_SSOT_LINKER_DRIFT"))
+        );
     }
 }

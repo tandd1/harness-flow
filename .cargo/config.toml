@@ -1,3 +1,6 @@
 # Official Central Harness OS Cross-Platform Cargo Configuration
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
+
 [env]
 RUST_BACKTRACE = "1"
