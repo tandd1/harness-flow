@@ -1,0 +1,107 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-65",
+  "reviewed_head_sha": "bdde470d0e0de88d0805ab1c5d0e7d6b9aa101fa",
+  "reviewed_tree_sha": "d2fb5106620a159633da96ba02d785e724891205",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "a93e9743-5188-4f4e-94a4-d80f85e041ee",
+  "reviewer_transcript_sha256": "b81383f903784ed5865765ac89af1f518b071f2595af1603fbd194925a53ff98",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "harness/config/lint_ssot_baseline.toml:5",
+        "harness/config/lint_ssot_baseline.toml:76",
+        "crates/harness-core-pure/src/lib.rs:1769",
+        "crates/harness-core-pure/src/mutation_policy.rs:65",
+        ".cargo/config.toml:2"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1849",
+        "crates/harness-core-pure/src/mutation_policy.rs:151",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2069",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2085"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:2282",
+        "crates/harness-core-pure/src/mutation_policy.rs:142",
+        "crates/harness-core-pure/src/mutation_policy.rs:212",
+        "crates/harness-core-pure/src/mutation_policy.rs:297",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1637"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:12",
+        "crates/nautilus-rust-harness/src/learning_release.rs:762",
+        "crates/nautilus-rust-harness/src/learning_release.rs:786",
+        "crates/nautilus-rust-harness/src/learning_release.rs:899",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:27",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:885",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1275"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:3536",
+        "crates/harness-core-pure/src/mutation_policy.rs:608",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2885",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3899"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:21",
+        "crates/harness-core-pure/src/mutation_policy.rs:256",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1024",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1377"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".cargo/config.toml",
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/harness-core-pure/src/mutation_policy.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "harness/config/lint_ssot_baseline.toml",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/harness-core-pure/src/lib.rs:1848",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "`is_v110` checks exact equality `schema_version == \"1.1.0\"`, so a future `1.2.0` bump would silently fall back to legacy `1.0.0` optional parsing for `[build_linker]` and `[mutation_policy]`.",
+      "remediation": "Check `schema_version != \"1.0.0\"` (or parse major/minor semver `>= (1, 1)`) so all schema versions >= 1.1.0 require `[build_linker]` and `[mutation_policy]` fail-closed."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/harness-core-pure/src/mutation_policy.rs:365",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "`simple_suffix_glob_matches` only handles single-wildcard `**/*tail`, `**/prefix*tail`, `**/exact`, and exact path globs; future custom globs with multiple `*` wildcards or non-`**/` wildcards would not match.",
+      "remediation": "Extend `simple_suffix_glob_matches` to support general `*` wildcard segments or reject unsupported glob patterns in `validate_mutation_policy`."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797868654",
+  "harness_hmac_sha256": "da766235a87019e3d11eb14bfdb6c93f5012b90696bbbe1d8a17e08e8131c063"
+}

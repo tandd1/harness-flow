@@ -736,5 +736,41 @@
     "root_cause": "Unspecified root cause",
     "fix_applied": "Scoped SCATTERED_LITERAL_CALL_SITES to diff lines via find_touched_line_matching, normalized Docker DB/Redis hosts to 127.0.0.1 with NAUTILUS_REPO_ROOT and redacted premature exit tail, and added updated_at DDL column to harness.known_tech_debt",
     "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-65",
+    "failure_signature_hash": "062da792c4f3ff87",
+    "attempt_count": 1,
+    "symptom": "merge_cargo_config_windows_linker accepted trailing newline before control-char check",
+    "root_cause": "Called .trim() prior to checking char::is_control",
+    "fix_applied": "Validated windows_linker.chars().any(char::is_control) before trimming",
+    "lesson_candidate": "Always validate raw untrusted tokens for control chars before trimming"
+  },
+  {
+    "wt_id": "WT-65",
+    "failure_signature_hash": "0e0d988d891fd639",
+    "attempt_count": 1,
+    "symptom": "test_wt65_single_parser_v110_and_linker_drift failed on Windows CRLF include_str fixtures in cross-platform tests",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-65",
+    "failure_signature_hash": "112af52d7f7dd2f3",
+    "attempt_count": 1,
+    "symptom": "test_t7 reported mutation_freeze_gate.rs at 2538 production lines (> 2500 ceiling)",
+    "root_cause": "Added WT-65 options and policy wiring while keeping pure progress snapshot structs inline",
+    "fix_applied": "Moved pure MutationProgressSnapshot helpers and parse_opt_in_copy_target_env to harness-core-pure::mutation_policy with pub use re-exports",
+    "lesson_candidate": "Keep pure zero-IO domain helpers in harness-core-pure to preserve <= 2500 prod line ceiling"
+  },
+  {
+    "wt_id": "WT-65",
+    "failure_signature_hash": "8516f1546910a685",
+    "attempt_count": 1,
+    "symptom": "test_e2e_wt56 second cargo-mutants run failed baseline under auto-started sccache",
+    "root_cause": "sccache daemon inherited ephemeral scratch_tmp_dir as TEMP which Drop deleted after run 1",
+    "fix_applied": "Pre-started sccache --start-server in parent OS environment before overriding child TEMP",
+    "lesson_candidate": "Pre-start persistent sccache daemon in real OS TEMP before spawning child builds with ephemeral TEMP"
   }
 ]

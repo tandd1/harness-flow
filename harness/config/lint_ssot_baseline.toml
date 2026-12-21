@@ -2,7 +2,7 @@
 # Consumed by `crates/harness-core-pure` (`lint_ssot`) and `harness-rust.cmd --verify-lint-ssot`.
 
 [meta]
-schema_version = "1.0.0"
+schema_version = "1.1.0"
 
 [toolchain]
 channel = "1.88.0"
@@ -72,3 +72,13 @@ indexing_slicing = "warn"
 cast_possible_truncation = "warn"
 cast_sign_loss = "warn"
 cast_precision_loss = "warn"
+
+[build_linker]
+windows_msvc_linker = "rust-lld"
+
+[mutation_policy]
+max_pass2_fallback_mutants = 30
+dal_a_core_crates = ["module-b-strategy-core", "module-e-risk-recon", "common-icd", "harness-core-pure", "nautilus-rust-harness"]
+dal_a_protected_path_substrings = ["fail_closed", "risk", "vault", "ed25519", "guard", "order", "position", "execution", "mutation_freeze_gate", "mutation_policy", "git_worktree"]
+arid_exclude_file_globs = ["**/shared_dashboard_html.rs", "**/*_html.rs", "**/living_architecture_html*.rs"]
+arid_exclude_fn_regexes = ["::<impl .*Display for .*>::fmt", "(?:^|::)format_.*_tty\\b", "(?:^|::)render_.*html\\b", "(?:^|::)print_.*banner\\b"]

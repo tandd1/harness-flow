@@ -759,11 +759,36 @@ Immediately **HALT** with Friction Log on:
                 "rustfmt.toml",
                 "rust-toolchain.toml",
                 "harness/tools.toml",
+                "harness/config/lint_ssot_baseline.toml",
             ] {
                 let src_cfg = repo.harness_flow_root.join(rel_cfg);
                 if src_cfg.is_file() {
                     let src_lf = fs::read_to_string(&src_cfg)?.replace("\r\n", "\n");
                     planned_writes.push((proj_path.join(rel_cfg), src_lf));
+                }
+            }
+            let src_baseline = repo
+                .harness_flow_root
+                .join("harness/config/lint_ssot_baseline.toml");
+            if src_baseline.is_file() {
+                let baseline_raw = fs::read_to_string(&src_baseline)?;
+                let baseline =
+                    harness_core_pure::lint_ssot::parse_lint_ssot_baseline(&baseline_raw)
+                        .map_err(|e| anyhow::anyhow!(e))?;
+                if let Some(ref linker) = baseline.build_linker {
+                    let target_cargo_cfg = proj_path.join(".cargo/config.toml");
+                    let existing_cfg = if target_cargo_cfg.is_file() {
+                        Some(fs::read_to_string(&target_cargo_cfg)?)
+                    } else {
+                        None
+                    };
+                    let merged_cfg =
+                        harness_core_pure::mutation_policy::merge_cargo_config_windows_linker(
+                            existing_cfg.as_deref(),
+                            &linker.windows_msvc_linker,
+                        )
+                        .map_err(|e| anyhow::anyhow!(e))?;
+                    planned_writes.push((target_cargo_cfg, merged_cfg));
                 }
             }
             let src_deny = repo.harness_flow_root.join("deny.toml");
@@ -871,6 +896,7 @@ pub fn verify_lint_ssot_for_repo(
         rust_toolchain_toml: read_opt("rust-toolchain.toml")?,
         deny_toml: read_opt("deny.toml")?,
         tools_toml: read_opt("harness/tools.toml")?,
+        cargo_config_toml: read_opt(".cargo/config.toml")?,
     };
     let label = repo_root.to_string_lossy().replace('\\', "/");
     harness_core_pure::lint_ssot::verify_repo_lint_ssot_contents(&label, &baseline, &inputs)
@@ -2711,6 +2737,7 @@ mod tests {
         for rel in [
             "harness/config/lint_ssot_baseline.toml",
             "harness/tools.toml",
+            ".cargo/config.toml",
             "clippy.toml",
             "rustfmt.toml",
             "rust-toolchain.toml",
@@ -2848,6 +2875,102 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(no_target_err.contains("LINT_SSOT_NO_TARGETS"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt65_2pc_sync_preserves_crt_static_and_detects_linker_drift() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("wt65_linker_2pc_{}", std::process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let hf_root = root.join("harness-flow");
+        let proj_root = root.join("nautilus-rust-v2");
+        let legacy_root = root.join("nautilus-v2");
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(proj_root.join(".cargo"))?;
+        fs::create_dir_all(&legacy_root)?;
+
+        let real_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root")
+            .to_path_buf();
+        for rel in [
+            "harness/config/lint_ssot_baseline.toml",
+            "harness/tools.toml",
+            ".cargo/config.toml",
+            "clippy.toml",
+            "rustfmt.toml",
+            "rust-toolchain.toml",
+            "deny.toml",
+            "Cargo.toml",
+        ] {
+            let dst = hf_root.join(rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(real_root.join(rel), &dst)?;
+        }
+        fs::write(
+            hf_root.join(".agents/rules/maker_checker_policy.md"),
+            "# Policy\n",
+        )?;
+        fs::write(
+            proj_root.join("Cargo.toml"),
+            fs::read_to_string(real_root.join("Cargo.toml"))?,
+        )?;
+        fs::write(
+            proj_root.join(".cargo/config.toml"),
+            "[target.x86_64-pc-windows-msvc]\nrustflags = [\"-C\", \"target-feature=+crt-static\"]\n\n[target.x86_64-unknown-linux-gnu]\nrustflags = [\"-C\", \"target-cpu=x86-64-v3\"]\n",
+        )?;
+        fs::write(legacy_root.join("AGENTS.md"), "# Legacy\n")?;
+
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.2".to_string(),
+            active_version: "NRH-2.0.2".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.2/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                legacy_root.to_string_lossy().replace('\\', "/"),
+                proj_root.to_string_lossy().replace('\\', "/"),
+                hf_root.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+
+        let pre_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
+            .unwrap_err()
+            .to_string();
+        assert!(pre_err.contains("LINT_SSOT_LINKER_DRIFT"));
+
+        let hf_ctx = make_test_repo_context(&root, true);
+        sync_governance_to_all_projects(&hf_ctx)?;
+
+        let synced_cfg = fs::read_to_string(proj_root.join(".cargo/config.toml"))?;
+        assert!(synced_cfg.contains("linker = \"rust-lld\""));
+        assert!(synced_cfg.contains("target-feature=+crt-static"));
+        assert!(synced_cfg.contains("target-cpu=x86-64-v3"));
+        assert!(
+            proj_root
+                .join("harness/config/lint_ssot_baseline.toml")
+                .is_file()
+        );
+        assert!(!legacy_root.join(".cargo/config.toml").exists());
+
+        let rep = verify_lint_ssot_for_repo(&proj_root, &hf_root)?;
+        assert_eq!(rep.cooldown_days_verified, 14);
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
