@@ -1066,8 +1066,7 @@ pub fn audit_sql_to_rust_bidirectional_coverage(
         .join("configs")
         .join("gates")
         .join("sql_table_classification.json");
-    let mut classifications: std::collections::BTreeMap<String, String> =
-        std::collections::BTreeMap::new();
+    let mut classifications: BTreeMap<String, String> = BTreeMap::new();
     if class_path.is_file() {
         let raw = fs::read_to_string(&class_path)?;
         let val: serde_json::Value = serde_json::from_str(&raw)?;

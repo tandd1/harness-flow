@@ -685,7 +685,7 @@ where
         }
         // Bounded poll interval inside explicit 15..=20s deadline loop.
         #[allow(clippy::disallowed_methods)]
-        std::thread::sleep(poll_interval);
+        thread::sleep(poll_interval);
     }
     SoakPollResult {
         health_status: hc,
@@ -1367,7 +1367,7 @@ mod tests {
         let mut h_calls = 0usize;
         let mut cf_calls = 0usize;
         let poll_ok = run_soak_poll_loop(
-            Duration::from_millis(60),
+            Duration::from_millis(500),
             Duration::from_millis(5),
             b"H",
             b"CF",

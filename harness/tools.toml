@@ -3,7 +3,7 @@
 
 [tools]
 rust_toolchain = "1.88.0"
-cargo_nextest = "0.9.150"
+cargo_nextest = "0.9.152"
 cargo_mutants = "27.1.0"
 cargo_deny = "0.22.3"
 

@@ -723,9 +723,10 @@ Immediately **HALT** with Friction Log on:
         let hooks_str = serde_json::to_string_pretty(&canonical_hooks_json)?;
         planned_writes.push((hooks_target, format!("{hooks_str}\n")));
 
-        // Ensure ephemeral Factory receipts are present in project `.gitignore` (`R8.4`)
+        // Ensure ephemeral Factory receipts are present in downstream project `.gitignore` (`R8.4`, `SPEC_WT63` R2).
+        // Skip mutating `harness_flow_root/.gitignore` during release builds so main-branch release commits stay pure.
         let gitignore_path = proj_path.join(".gitignore");
-        if gitignore_path.is_file() {
+        if proj_path != repo.harness_flow_root && gitignore_path.is_file() {
             let mut gi_text = fs::read_to_string(&gitignore_path)?;
             let mut gi_changed = false;
             for entry in [
@@ -2566,6 +2567,7 @@ mod tests {
         )?;
         fs::write(proj_root.join("AGENTS.md"), "# Proj\n")?;
         fs::write(proj_root.join(".gitignore"), "target/\n")?;
+        fs::write(hf_root.join(".gitignore"), "target/\n")?;
         fs::write(wt_sub.join("AGENTS.md"), "# WT\n")?;
         fs::write(legacy_root.join("AGENTS.md"), "# Legacy\n")?;
         let reg_val = RustRuntimeRegistry {
@@ -2611,6 +2613,7 @@ mod tests {
             fs::read_to_string(proj_root.join(".gitignore"))?
                 .contains(".harness/session_verify_state.json")
         );
+        assert_eq!(fs::read_to_string(hf_root.join(".gitignore"))?, "target/\n");
         assert_eq!(
             fs::read_to_string(legacy_root.join("AGENTS.md"))?,
             "# Legacy\n"

@@ -38,6 +38,8 @@ harness/generated/
 graphify-out/
 scratch/
 .harness/
+.harness/last_verify_receipt.json
+.harness/session_verify_state.json
 
 # Ephemeral Receipts & Static Scorecards (persisted to Postgres harness schema)
 docs/reports/preflight_receipt_*.json

@@ -43,10 +43,8 @@ pub mod pg_store;
 /// Quality audit, execution contract binding, cognitive watchdog, and C3 reviewer attestation gates.
 pub mod quality_audit;
 /// Runtime DBTest canary, CI/CD verification, and bounded SQL/runtime hygiene probes.
-#[allow(unused_qualifications)]
 pub mod runtime_gates;
 /// R1 Staging E2E bounded runtime soak gate (`15..=20s`) for downstream trading repositories.
-#[allow(unused_qualifications)]
 pub mod runtime_soak_gate;
 /// Semantic anti-regression scanners, brace-depth cfg(test) tracking, SSOT uniqueness, and surviving sibling literal detection.
 pub mod semantic_gates;

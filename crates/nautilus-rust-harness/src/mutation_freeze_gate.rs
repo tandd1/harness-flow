@@ -26,7 +26,7 @@ pub use harness_core_pure::mutation_planner::{
 };
 
 /// Official `nautilus_engineering` pinned `cargo-nextest` version (`harness/tools.toml` SSOT).
-pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.150";
+pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.152";
 /// Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT60B` R5.4).
 pub const MUTATION_CACHE_SCHEMA_VERSION: &str = "1.1.0";
 /// Maximum permissible timeout fraction of viable mutants before fail-closed saturation triggers (`SPEC_WT60B` R5.4).
@@ -3430,7 +3430,7 @@ mod tests {
             )?;
             let ok_str = ok_cargo.to_string_lossy().to_string();
             let (nv, mv) = check_mutation_tools_available(&ok_str, &ok_str).expect("tools ok");
-            assert_eq!(nv, "cargo-nextest 0.9.150");
+            assert_eq!(nv, "cargo-nextest 0.9.152");
             assert_eq!(mv, "cargo-mutants 27.1.0");
 
             // Verify empty `--list --json` and non-zero exit both fall back cleanly to touched_rs
