@@ -2335,13 +2335,13 @@ mod tests {{
         let src_dir = root.join("crates/demo/src");
         assert!(fs::create_dir_all(&src_dir).is_ok());
         let src = "\
-pub fn evaluate_entry_gates<T>(_s: T) {}
-pub fn legacy_one() { evaluate_entry_gates(\"live_production\"); }
-pub fn legacy_two() { evaluate_entry_gates(\"live_production\"); }
-pub fn legacy_three() { evaluate_entry_gates(\"live_production\"); }
-pub fn clean_param_caller(mode: &str) { evaluate_entry_gates(mode); }
-pub fn turbo_caller() { evaluate_entry_gates::<&str>(\"paper\"); }
-pub fn multiline_caller() {
+fn evaluate_entry_gates<T>(_s: T) {}
+fn legacy_one() { evaluate_entry_gates(\"live_production\"); }
+fn legacy_two() { evaluate_entry_gates(\"live_production\"); }
+fn legacy_three() { evaluate_entry_gates(\"live_production\"); }
+fn clean_param_caller(mode: &str) { evaluate_entry_gates(mode); }
+fn turbo_caller() { evaluate_entry_gates::<&str>(\"paper\"); }
+fn multiline_caller() {
     evaluate_entry_gates(
         \"shadow\"
     );

@@ -365,8 +365,8 @@ fn is_loopback_host(host: &str) -> bool {
     )
 }
 
-/// Redacts embedded URI credentials (`://user:pass@`), `password=`/`secret=`/`token=`/`api_key=`,
-/// `Bearer <token>`, and compact or spaced JSON `"password"`/`"secret"`/`"token"`/`"api_key"` values (`SPEC_WT64` R4).
+/// Redacts embedded URI credentials (scheme + authority), key-value credential pairs,
+/// bearer authorization tokens, and compact or spaced JSON secret values (`SPEC_WT64` R4).
 pub fn redact_soak_log_secrets(raw: &str) -> String {
     let mut cleaned = Vec::new();
     let mut mask_next = false;
