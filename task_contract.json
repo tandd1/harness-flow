@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT62B",
-      "description": "Maintain DO-178C 6-section execution trace for WT-62B",
-      "evidence_path": "docs/traces/TRACE_WT62B.md",
+      "ac_id": "AC-TRACE-WT63",
+      "description": "Maintain DO-178C 6-section execution trace for WT-63",
+      "evidence_path": "docs/traces/TRACE_WT63.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT62B.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-62B"
+      "target_file": "docs/traces/TRACE_WT63.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-63"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT62B",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-62B",
+      "ac_id": "AC-DOCT-SSOT-WT63",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-63",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,69 +19,72 @@
   ],
   "allowed_paths": [
     "task_contract.json",
-    "harness/config/lint_ssot_baseline.toml",
-    "harness/tools.toml",
-    "Cargo.toml",
+    ".gitignore",
+    ".agents/hooks/stop_verify_gate.ps1",
     ".github/workflows/harness_flow_ci.yml",
-    "crates/harness-core-pure/**",
+    "harness/tools.toml",
     "crates/nautilus-rust-harness/**",
-    "docs/**",
-    "Cargo.lock"
+    "docs/**"
   ],
   "allowed_source_files": [
-    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
+  ],
+  "approved_ssot_version_bumps": [
+    {
+      "from": "0.9.150",
+      "to": "0.9.152"
+    }
   ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT62B",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-62B",
-      "evidence_path": "docs/reports/ac_behavior_wt62b.log",
+      "ac_id": "AC-BEHAVIOR-WT63",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-63",
+      "evidence_path": "docs/reports/ac_behavior_wt63.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/harness-core-pure/**",
+      "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
-  "created_epoch_secs": 1797812127,
+  "branch_name": "feat/wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152",
+  "created_epoch_secs": 1797830271,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-62B SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-63 SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
-        "record_gate_history_event"
+        "crates/nautilus-rust-harness/src/pg_store.rs",
+        "build_sync_worktree_card_sql"
       ],
-      "lesson_id": "HL-012",
-      "rule_summary": "Lưu lịch sử cổng vào `git rev-parse --git-dir` + `/harness_state/` trong `telemetry_soak_gate.rs` để vừa vô hình với `git status` vừa fail-closed khi lỗi I/O.",
-      "title": "Persist Gate History Telemetry Under Git Dir"
+      "lesson_id": "HL-048",
+      "rule_summary": "Luôn xóa các khóa được quản lý bằng toán tử `- 'key'` trước khi `||` trong `build_sync_worktree_card_sql` (`pg_store.rs`) để bằng chứng bị thu hồi không tồn dư.",
+      "title": "Strip Managed JSONB Keys Before Shallow Merge"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
-        "run_soak_poll_loop"
+        "extract_yaml_target_files_from_spec",
+        "crates/nautilus-rust-harness/src/pg_store.rs"
       ],
-      "lesson_id": "HL-013",
-      "rule_summary": "Luôn tách state machine vòng lặp thuần (`run_soak_poll_loop` trong `runtime_soak_gate.rs`) với closure tiêm phụ thuộc để unit test diệt `>= 90%` mutant.",
-      "title": "Separate Pure Poll State Loops From Live I/O Shells"
+      "lesson_id": "HL-050",
+      "rule_summary": "Luôn soạn `SPEC_WT<X>_<TOPIC>.md` với danh sách YAML `target_files` chuẩn xác trước khi chạy `--prepare-wt <WT-X> --force-contract`.",
+      "title": "Author SPEC YAML target_files Before --prepare-wt"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
-        "drain_pipe_bounded"
+        "crates/nautilus-rust-harness/src/learning_release.rs",
+        "parse_cargo_artifact_executable"
       ],
-      "lesson_id": "HL-014",
-      "rule_summary": "Luôn spawn luồng đọc giới hạn bộ nhớ (`drain_pipe_bounded` trong `runtime_soak_gate.rs`) ngay trong RAII guard và join đầy đủ khi `finish` hoặc `Drop`.",
-      "title": "Drain Child Process Pipes Concurrently in Watchdogs"
+      "lesson_id": "HL-052",
+      "rule_summary": "Luôn gọi `cargo build --message-format=json-render-diagnostics` và phân giải `compiler-artifact.executable` qua `parse_cargo_artifact_executable` (`learning_release.rs`).",
+      "title": "Resolve Release Executables via Cargo JSON Artifacts"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md",
+  "plan_path": "docs/plans/PLAN_WT63_RELEASE_HYGIENE_STOP_GATE_PARITY_AND_NEXTEST_0_9_152.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -89,19 +92,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1797812127,
+    "epoch_secs": 1797830271,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md",
+  "spec_path": "docs/specs/SPEC_WT63_RELEASE_HYGIENE_STOP_GATE_PARITY_AND_NEXTEST_0_9_152.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-62B",
-  "work_package_id": "WT-62B",
-  "worktree": "wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
+  "task_id": "WT-63",
+  "work_package_id": "WT-63",
+  "worktree": "wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152",
   "worktree_binding": {
-    "base_commit_sha": "d2f6c4e0984508d3f09a9122f6899dda9a97f8be",
-    "branch_name": "feat/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
-    "worktree_root": "D:/harness-flow/.worktrees/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish"
+    "base_commit_sha": "5500dcc727f6c6491c5b30e81f4236597c916818",
+    "branch_name": "feat/wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152",
+    "worktree_root": "D:/harness-flow/.worktrees/wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152"
   },
   "wt_kind": "feature"
 }

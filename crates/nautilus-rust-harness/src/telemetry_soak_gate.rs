@@ -559,11 +559,14 @@ fn is_stop_gate_code_config_sql_path(rel_path: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    if trimmed.starts_with("docs/")
+    if trimmed == ".agents/harness_runtime_lock.json"
+        || trimmed == "harness/config/rust_runtime_registry.json"
+        || trimmed.starts_with("docs/")
         || trimmed.starts_with(".harness/")
         || trimmed.starts_with(".cloud-harness/")
         || trimmed.starts_with("graphify-out/")
         || trimmed.starts_with(".codegraph/")
+        || trimmed.starts_with("bin/releases/")
     {
         return false;
     }
@@ -1260,6 +1263,17 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
     assert!(!is_stop_gate_code_config_sql_path(
         ".harness/last_verify_receipt.json"
     ));
+    assert!(!is_stop_gate_code_config_sql_path(
+        ".agents/harness_runtime_lock.json"
+    ));
+    assert!(!is_stop_gate_code_config_sql_path(
+        "harness/config/rust_runtime_registry.json"
+    ));
+    assert!(!is_stop_gate_code_config_sql_path(
+        "bin/releases/NRH-2.0.0/runtime_manifest.json"
+    ));
+    assert!(is_stop_gate_code_config_sql_path("crates/a.rs"));
+    assert!(is_stop_gate_code_config_sql_path("harness/tools.toml"));
     fs::write(
         &sg_sp,
         r#"{"conversationId":"c-m","dirty_files":["crates/a.rs"]}"#,

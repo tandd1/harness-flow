@@ -682,5 +682,32 @@
     "root_cause": "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
     "fix_applied": "Added explicit `matches!(TreeDigest::parse(\"bad\"), Err(_))` guard assertion in `domain.rs` tests restoring `22/22` Tier-3 Verified maturity.",
     "lesson_candidate": "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-63",
+    "failure_signature_hash": "5dcb4d39c0e7809d",
+    "attempt_count": 1,
+    "symptom": "runtime_soak_gate 60ms poll deadline flaked on Windows 15.6ms timer ticks during Pre-Release Gate 2",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Raised poll_ok mock deadline from 60ms to 500ms in runtime_soak_gate.rs",
+    "lesson_candidate": "Keep Windows thread::sleep test deadlines >= 500ms"
+  },
+  {
+    "wt_id": "WT-63",
+    "failure_signature_hash": "c22eee2e058bc5b8",
+    "attempt_count": 1,
+    "symptom": "sync_governance_to_all_projects mutated self .gitignore during release packaging causing Red Line 1 commit rejection",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Added explicit .harness lines to .gitignore and guarded .gitignore sync with proj_path \\harness-flow\\.worktrees\\wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-63",
+    "failure_signature_hash": "69b85012261d2928",
+    "attempt_count": 1,
+    "symptom": "Stop Gate blocked on uncommitted release metadata files during Owner release packaging",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Aligned Rust and PowerShell Stop Gate exclusions on all 3 release metadata paths with unit tests",
+    "lesson_candidate": "Keep Stop Gate Rust and PowerShell exclusion lists in 1:1 parity"
   }
 ]

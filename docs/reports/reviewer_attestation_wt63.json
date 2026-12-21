@@ -1,0 +1,105 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-63",
+  "reviewed_head_sha": "87035d8d072dde9c315f91e4cb4a3675a815cc36",
+  "reviewed_tree_sha": "29ae7e5bf76c23be48d3201363d1f018a9d02820",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "df6d0152-55b4-4194-8e5c-9a4c9e2c8312",
+  "reviewer_transcript_sha256": "c3e7aac344720023dc867c8b46cfdd918a06b8aeffd3cdb72ea8eaadc38fb670",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "harness/tools.toml:6",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:29",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3433",
+        ".github/workflows/harness_flow_ci.yml:39",
+        ".github/workflows/harness_flow_ci.yml:112",
+        ".agents/hooks/stop_verify_gate.ps1:50",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:562"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:730",
+        "crates/nautilus-rust-harness/src/lib.rs:46",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:1069",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:688"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        ".agents/hooks/stop_verify_gate.ps1:50",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:562",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1276",
+        "task_contract.json:235"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:730",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:562",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:29",
+        "crates/nautilus-rust-harness/src/lib.rs:46"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:2570",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2616",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1266",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1370",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3433"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT63_RELEASE_HYGIENE_STOP_GATE_PARITY_AND_NEXTEST_0_9_152.md:136",
+        "task_contract.json:204",
+        "task_contract.json:216",
+        ".gitignore:41"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".agents/hooks/stop_verify_gate.ps1",
+    ".github/workflows/harness_flow_ci.yml",
+    ".gitignore",
+    "configs/gates/harness_invariants.json",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/runtime_gates.rs",
+    "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "harness/config/rust_runtime_registry.json",
+    "harness/tools.toml",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_release.rs:730",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Direct PathBuf inequality (`proj_path != repo.harness_flow_root`) is case-sensitive on Windows if a future registry entry uses different drive-letter or directory casing.",
+      "remediation": "Compare canonicalized or case-normalized paths on Windows when skipping `harness_flow_root/.gitignore` updates."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797830679",
+  "harness_hmac_sha256": "14794f390eacba842e41ce4bd1f51130ed1eea2cdf555b721fecea6bb059bbc5"
+}
