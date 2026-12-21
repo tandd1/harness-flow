@@ -39,6 +39,7 @@ mod tests {
             !LifecycleState::PreparedLessonsInjected.can_transition_to(LifecycleState::OwnerSigned)
         );
         assert!(LifecycleState::parse("BOGUS").is_err());
+        assert!(matches!(TreeDigest::parse("bad"), Err(e) if !e.is_empty()));
 
         // 2. CiVerdict semantics
         assert!(CiVerdict::RemoteCiPassed.is_seal_eligible());

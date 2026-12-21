@@ -662,7 +662,7 @@
     "attempt_count": 1,
     "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `halt_gate_rules` uses `.unwrap_or_default(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
     "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/pg_store.rs:1754`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-62B`)",
     "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/pg_store.rs:1754`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -671,7 +671,16 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 7 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/harness-core-pure/src/lib.rs:1520: replace `lint_ssot::parse_toml_string_array` -> `||` ; crates/nautilus-rust-harness/src/doct_scanner.rs:754: replace `verify_workspace_directory_and_file_placement` -> `` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `==` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `<` ; crates/nautilus-rust-harness/src/quality_audit.rs:455: replace `verify_candidate_diff_and_halt_gates` -> `` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `>=` ; crates/nautilus-rust-harness/src/quality_audit.rs:571: replace `verify_candidate_diff_and_halt_gates` -> `&&`",
     "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (7 safety missed)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-62B`)",
     "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (7 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "53412fe1dbef2034",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: BELOW_TIER_3_MATURITY] File `crates/nautilus-rust-harness/src/domain.rs` is `TIER_1_SKELETON_BASELINE` (exec_lines=96, guards=0, asserts=46).",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: BELOW_TIER_3_MATURITY` failed at `close-prepare`.",
+    "fix_applied": "Added explicit `matches!(TreeDigest::parse(\"bad\"), Err(_))` guard assertion in `domain.rs` tests restoring `22/22` Tier-3 Verified maturity.",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: BELOW_TIER_3_MATURITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]

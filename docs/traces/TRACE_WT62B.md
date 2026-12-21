@@ -15,6 +15,7 @@
 - Fixed `crates/harness-core-pure/src/lib.rs::lint_ssot` 3 infinite-loop mutation timeout hotspots by replacing manual `while` index loops with bounded `for ... .enumerate()` iterators and hardening 24 boundary assertions (pinpoint kill rate improved to 96.1%, 0 safety missed, 0 timeouts).
 - Fixed Audit Round #1 blockers (`AST_FAIL_OPEN_SAFETY` on `pg_store.rs:1754` replaced `.unwrap_or_default()` with explicit fail-closed `fs::read_to_string(sp).with_context(...)?`; killed all 7 `MUTATION_SAFETY_BRANCH_MISSED` by adding `["rustfmt"x` test in `harness-core-pure`, `harness-core-pure/src/helper.rs` + `bad_name.rs` taxonomy tests in `doct_scanner.rs`, deduplicating porcelain parsing in `quality_audit.rs` via `semantic_gates::collect_live_diff_paths`, and extracting tested pure `halt_gate_rules::is_rust_test_file_path`).
 - Fixed `runtime_gates::tests::test_cicd_verification_bugs_fixed_and_tree_bound_proof` Windows `MAX_PATH` (`Filename too long`) baseline failure under `cargo-mutants` (`CARGO_TARGET_DIR=target` + `D:\.harness_mutants_tmp\...`) by writing `.gitignore` (`target/\n`) in the temp git repo so `git add .` never indexes `target/debug/incremental/...`.
+- Restored `crates/nautilus-rust-harness/src/domain.rs` to `TIER_3_PRODUCTION_VERIFIED` (`22 Tier-3 Verified | 0 Tier-2 | 1 Tier-1 Skeleton`) by adding explicit `assert!(matches!(TreeDigest::parse("bad"), Err(_)))` in `domain.rs` unit tests.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed (`ec34161fca8da884`, 0 duplicate symbols, Graphify fresh).
