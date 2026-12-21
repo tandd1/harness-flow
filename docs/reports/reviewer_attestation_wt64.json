@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-64",
-  "reviewed_head_sha": "1e544127a2f561c0fa6e6ea8cfafb0dc8c568213",
-  "reviewed_tree_sha": "fa44c0ec52bd3780ff46ef464f68657c4b0f9523",
+  "reviewed_head_sha": "20e749a3d99855a0e0c3a0c05c7034afab92921c",
+  "reviewed_tree_sha": "ee9dcd1b1ed9b14cb4cc6e5b03a1d4aedca86db3",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "1d28ab75-0865-4f54-ae4f-c1c24377a8bb",
-  "reviewer_transcript_sha256": "aeef0f282ca0835143e1484e4475b15c26a4bda64e83f0afcb18cc0053e3ab73",
+  "reviewer_session_id": "1952c47c-6005-4fe3-940c-0fc8033a7851",
+  "reviewer_transcript_sha256": "33a5929eb399515fa4f8cd45868c70c11cf91e135b5dfd0124c13d721aa4a460",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -19,16 +19,16 @@
       "citations": [
         "sql/06_harness_v2_escape_telemetry.sql:25",
         "sql/06_harness_v2_escape_telemetry.sql:29",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1451",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:207"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1458",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:213"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/universal_gates.rs:605",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:458",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:1256"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:450",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1024",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:605"
       ]
     },
     "fail_closed_and_auth_boundary": {
@@ -36,7 +36,8 @@
       "citations": [
         "crates/nautilus-rust-harness/src/git_worktree.rs:197",
         "crates/nautilus-rust-harness/src/git_worktree.rs:272",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:606"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:599",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:605"
       ]
     },
     "wiring_and_reachability": {
@@ -44,26 +45,29 @@
       "citations": [
         "crates/nautilus-rust-harness/src/universal_gates.rs:605",
         "crates/nautilus-rust-harness/src/git_worktree.rs:276",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:1272",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:607",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:852"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:843",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1163"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/universal_gates.rs:3493",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:704",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:2441",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1869",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:703",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:2333",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1861",
         "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1451"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "docs/specs/SPEC_WT64_CROSS_REPO_AUDIT_SOAK_AND_DEBT_DDL_PARITY.md:27",
-        "task_contract.json:35"
+        "task_contract.json:35",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:605",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:207",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1158",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:450",
+        "sql/06_harness_v2_escape_telemetry.sql:25"
       ]
     }
   },
@@ -80,21 +84,21 @@
   "p2_deferred_backlog": [
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/semantic_gates.rs:1107",
+      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:399",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "find_bare_literal_call_line_ranges and find_matching_close_paren treat any '\"' byte as starting a string literal without skipping Rust char literals ('\"' / b'\"') or raw string literals (r#\"...\"#), which could desynchronize quote tracking if a scanned file contains a quote char literal prior to an added choke-point call.",
-      "remediation": "Skip single-quoted char literals (including escaped chars and byte char literals) and raw string literals in find_bare_literal_call_line_ranges and find_matching_close_paren."
+      "summary": "redact_soak_log_secrets splits on whitespace and then calls tok.split_once(':'), which redacts standalone or spaced JSON key/value tokens but will miss secret keys after the first field inside a compact multi-key JSON object without spaces (e.g., {\"level\":\"ERROR\",\"password\":\"secret\"}).",
+      "remediation": "Split or scan comma-separated JSON key-value segments (or perform key-pattern scanning across the full string) so compact multi-key JSON log lines also redact password/secret/token/api_key values."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:410",
-      "axis": "fail_closed_and_auth_boundary",
-      "summary": "redact_soak_log_secrets splits on whitespace before matching JSON key-value tokens, so spaced JSON formatting like '\"password\": \"secret\"' redacts the key token while leaving the subsequent value token unredacted.",
-      "remediation": "When a token matches a sensitive JSON key and ends with ':' (no value attached in the same token) and idx + 1 < tokens.len(), redact and advance past tokens[idx + 1] in the same way as the Bearer branch."
+      "file_line": "crates/nautilus-rust-harness/src/semantic_gates.rs:1024",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "find_bare_literal_call_line_ranges strips comments with l.split(\"//\").next() and counts parentheses in find_closing_paren_offset without tracking string literal quotes, which can truncate or mis-balance calls whose string arguments contain \"//\" or unbalanced parentheses.",
+      "remediation": "Use a quote-aware lexer pass when stripping line comments and matching closing parentheses, and include prefix newline count in end_ln."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797850213",
-  "harness_hmac_sha256": "32c5bd88b34e49ba7605398e494e8fc15a4594c7cdb9a7b6375d8278832e6e12"
+  "issued_at_utc": "epoch:1797859010",
+  "harness_hmac_sha256": "01f19a2a2058cb49dee7442a1e60e67ba63dc9fb206efb950cc22cab2e4439f8"
 }
