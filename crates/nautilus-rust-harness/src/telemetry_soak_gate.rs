@@ -1446,3 +1446,36 @@ fn test_wt61a_r2_known_debt_normalization_cte_and_atomic_receipt() -> Result<()>
     }
     Ok(())
 }
+
+#[test]
+fn test_wt64_r5_known_tech_debt_ddl_has_updated_at_parity() -> Result<()> {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .ok_or_else(|| anyhow::anyhow!("cannot resolve harness-flow workspace root"))?;
+    let ddl = fs::read_to_string(repo_root.join("sql/06_harness_v2_escape_telemetry.sql"))?;
+    assert!(
+        ddl.contains("updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"),
+        "sql/06_harness_v2_escape_telemetry.sql must define updated_at on harness.known_tech_debt"
+    );
+    assert!(
+        ddl.contains(
+            "ALTER TABLE harness.known_tech_debt ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();"
+        ),
+        "sql/06_harness_v2_escape_telemetry.sql must idempotently add updated_at for upgraded DBs"
+    );
+    let upsert_sql = sync_known_tech_debt_sql(
+        "nautilus-rust-v2",
+        "crates/a.rs:10",
+        "SPEC",
+        "P2",
+        "Deferred item",
+        "WT-70",
+    );
+    assert!(
+        upsert_sql.contains("updated_at=NOW()"),
+        "sync_known_tech_debt_sql must remain aligned with updated_at column"
+    );
+    Ok(())
+}

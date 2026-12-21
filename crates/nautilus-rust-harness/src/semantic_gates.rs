@@ -1013,13 +1013,19 @@ pub fn audit_scattered_literal_call_sites(
     let mut rs_files = Vec::new();
     collect_rs_files_rec(&crates_dir, &mut rs_files);
     rs_files.sort();
-    let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
+    let full_repo_scan = added_lines.is_empty() && untracked_rs.is_empty();
 
     let mut sites_by_callee: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut touched_callees: BTreeSet<String> = BTreeSet::new();
 
     struct ScatteredVisitor<'a> {
         rel: &'a str,
+        content: &'a str,
+        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
+        untracked_rs: &'a BTreeSet<String>,
+        full_repo_scan: bool,
         sites_by_callee: &'a mut BTreeMap<String, Vec<String>>,
+        touched_callees: &'a mut BTreeSet<String>,
     }
     fn is_choke_callee(name: &str) -> bool {
         name.starts_with("persist_")
@@ -1048,6 +1054,20 @@ pub fn audit_scattered_literal_call_sites(
             {
                 let callee = seg.ident.to_string();
                 if is_choke_callee(&callee) && i.args.iter().any(is_bare_context_literal) {
+                    if !self.full_repo_scan {
+                        let pat = format!("{callee}(");
+                        if find_touched_line_matching(
+                            self.rel,
+                            self.content,
+                            self.added_lines,
+                            self.untracked_rs,
+                            |_idx, line, _lines| line.contains(&pat),
+                        )
+                        .is_some()
+                        {
+                            self.touched_callees.insert(callee.clone());
+                        }
+                    }
                     self.sites_by_callee
                         .entry(callee)
                         .or_default()
@@ -1060,6 +1080,20 @@ pub fn audit_scattered_literal_call_sites(
         fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
             let callee = i.method.to_string();
             if is_choke_callee(&callee) && i.args.iter().any(is_bare_context_literal) {
+                if !self.full_repo_scan {
+                    let pat = format!(".{callee}(");
+                    if find_touched_line_matching(
+                        self.rel,
+                        self.content,
+                        self.added_lines,
+                        self.untracked_rs,
+                        |_idx, line, _lines| line.contains(&pat),
+                    )
+                    .is_some()
+                    {
+                        self.touched_callees.insert(callee.clone());
+                    }
+                }
                 self.sites_by_callee
                     .entry(callee)
                     .or_default()
@@ -1086,13 +1120,18 @@ pub fn audit_scattered_literal_call_sites(
         };
         let mut visitor = ScatteredVisitor {
             rel: &rel,
+            content: &content,
+            added_lines,
+            untracked_rs,
+            full_repo_scan,
             sites_by_callee: &mut sites_by_callee,
+            touched_callees: &mut touched_callees,
         };
         visitor.visit_file(&ast);
     }
 
     for (callee, locs) in sites_by_callee {
-        let touches_diff = touched_rs.is_empty() || locs.iter().any(|l| touched_rs.contains(l));
+        let touches_diff = full_repo_scan || touched_callees.contains(&callee);
         if locs.len() >= 3 && touches_diff {
             findings.push(AuditFinding {
                 severity: FindingSeverity::Blocked,
@@ -2247,5 +2286,75 @@ mod tests {{
                 .any(|f| f.rule_id == "DUAL_PATH_WRAPPER_DRIFT"),
             "WT-56 must not self-block on DUAL_PATH_WRAPPER_DRIFT: {self_findings:?}"
         );
+    }
+
+    #[test]
+    fn test_wt64_r3_scattered_literal_call_sites_is_diff_line_scoped() {
+        let root = temp_dir("wt64_r3_scattered");
+        let src_dir = root.join("crates/demo/src");
+        assert!(fs::create_dir_all(&src_dir).is_ok());
+        let src = "\
+pub fn evaluate_entry_gates(_s: &str) {}
+pub fn legacy_one() { evaluate_entry_gates(\"live_production\"); }
+pub fn legacy_two() { evaluate_entry_gates(\"live_production\"); }
+pub fn legacy_three() { evaluate_entry_gates(\"live_production\"); }
+pub fn unrelated_change() -> usize { 42 }
+";
+        assert!(fs::write(src_dir.join("lib.rs"), src).is_ok());
+
+        // 1. Diff touches only unrelated line 5 -> MUST NOT block on pre-existing lines 2..4
+        let mut unrelated_added = BTreeMap::new();
+        unrelated_added.insert(
+            "crates/demo/src/lib.rs".to_string(),
+            BTreeSet::from([5usize]),
+        );
+        let mut findings_unrelated = Vec::new();
+        audit_scattered_literal_call_sites(
+            &root,
+            &unrelated_added,
+            &BTreeSet::new(),
+            &mut findings_unrelated,
+        );
+        assert!(
+            findings_unrelated.is_empty(),
+            "untouched legacy call sites must not block unrelated diff: {findings_unrelated:?}"
+        );
+
+        // 2. Diff adds/touches call site on line 4 -> MUST block
+        let mut touched_added = BTreeMap::new();
+        touched_added.insert(
+            "crates/demo/src/lib.rs".to_string(),
+            BTreeSet::from([4usize]),
+        );
+        let mut findings_touched = Vec::new();
+        audit_scattered_literal_call_sites(
+            &root,
+            &touched_added,
+            &BTreeSet::new(),
+            &mut findings_touched,
+        );
+        assert!(
+            findings_touched
+                .iter()
+                .any(|f| f.rule_id == "SCATTERED_LITERAL_CALL_SITES"),
+            "new scattered literal call site on diff line must block: {findings_touched:?}"
+        );
+
+        // 3. Whole-repo scan (empty added_lines & untracked_rs) -> MUST still detect
+        let mut findings_full = Vec::new();
+        audit_scattered_literal_call_sites(
+            &root,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            &mut findings_full,
+        );
+        assert!(
+            findings_full
+                .iter()
+                .any(|f| f.rule_id == "SCATTERED_LITERAL_CALL_SITES"),
+            "whole-repo scan must still detect scattered literal call sites: {findings_full:?}"
+        );
+
+        let _removed = fs::remove_dir_all(&root);
     }
 }
