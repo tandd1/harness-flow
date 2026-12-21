@@ -1,0 +1,115 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-62B",
+  "reviewed_head_sha": "40caa9e093025ef132e8664824ab278dd0b7ed8f",
+  "reviewed_tree_sha": "a766e0edd0012954dcc8337d3218419993dd5ffe",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "6433eee3-8377-4578-8caa-bf3bb4c0af99",
+  "reviewer_transcript_sha256": "b9e183b33c25cd7a439d4fe11a925ef7cf7d1071162e8b72a01e0f4734341e52",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "harness/config/lint_ssot_baseline.toml:34",
+        "Cargo.toml:24",
+        ".github/workflows/harness_flow_ci.yml:82",
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:376"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:483",
+        "crates/harness-core-pure/src/lib.rs:1592",
+        "crates/nautilus-rust-harness/src/learning_release.rs:852"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:416",
+        "crates/nautilus-rust-harness/src/learning_release.rs:885",
+        "crates/harness-core-pure/src/lib.rs:1869"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1274",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:834",
+        "crates/nautilus-rust-harness/src/pg_store.rs:1747",
+        "crates/nautilus-rust-harness/src/learning_release.rs:753"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:3079",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2689",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:3435",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1260"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:228",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:110",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:754",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:405"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".github/workflows/harness_flow_ci.yml",
+    "Cargo.toml",
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
+    "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs",
+    "harness/config/lint_ssot_baseline.toml",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/lib.rs:46",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "Unconditional `#[allow(unused_qualifications)]` attributes were added to production modules `runtime_gates` and `runtime_soak_gate` to avoid touching those two files within WT-62B's file cap, slightly relaxing the `unused_qualifications` style lint on those two modules.",
+      "remediation": "In a follow-on cleanup WT, remove the two `#[allow(unused_qualifications)]` module attributes in `crates/nautilus-rust-harness/src/lib.rs` and clean up redundant `std::` path qualifications in `runtime_gates.rs` and `runtime_soak_gate.rs`."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:1749",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "`provision_worktree_contract_and_git_dir` uses `fs::read_to_string(sp).ok()` + `.unwrap_or_default()` when reading `spec_path` for `approved_ssot_version_bumps`; while failing closed to an empty list at gate time, an unreadable SPEC file is silently ignored during provisioning.",
+      "remediation": "Propagate the I/O error with `.with_context(...)` when `spec_path` is `Some(sp)` and `sp.is_file()` so corrupted/unreadable SPEC files surface immediately during `--prepare-wt`."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_release.rs:761",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "`sync_governance_to_all_projects` skips syncing `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `harness/tools.toml`, or `deny.toml` if the source file is absent in `harness_flow_root` via `if src_cfg.is_file()`.",
+      "remediation": "Fail closed with `anyhow::bail!(\"[SSOT_SOURCE_MISSING] ...\")` if any mandatory lint/toolchain SSOT source file is missing from `repo.harness_flow_root`."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797818894",
+  "harness_hmac_sha256": "1d41272729f082ac3b88436742e6b4ceab1090ecc4b7c688bd9af2806e7aedb7"
+}
