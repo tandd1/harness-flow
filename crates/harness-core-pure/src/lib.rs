@@ -1989,9 +1989,16 @@ pub mod lint_ssot {
                         ));
                 }
             }
+            let clippy_no_comments: String = clippy_raw
+                .lines()
+                .map(strip_toml_comment)
+                .collect::<Vec<_>>()
+                .join("\n");
             for method in &baseline.clippy_disallowed_methods {
                 let needle = format!("\"{method}\"");
-                if !clippy_raw.contains("disallowed-methods") || !clippy_raw.contains(&needle) {
+                if !clippy_no_comments.contains("disallowed-methods")
+                    || !clippy_no_comments.contains(&needle)
+                {
                     violations.push(format!(
                             "[LINT_SSOT_DRIFT] `{repo_label}` clippy.toml missing disallowed method `{method}`."
                         ));
@@ -3280,7 +3287,7 @@ disallowed-methods = [
                 .to_string(),
         );
         drifted.clippy_toml = Some(
-            "allow-unwrap-in-tests = false\ncognitive-complexity-threshold = 99\ntoo-many-arguments-threshold = 0\ndisallowed-methods = []\n"
+            "allow-unwrap-in-tests = false\ncognitive-complexity-threshold = 99\ntoo-many-arguments-threshold = 0\ndisallowed-methods = [\n# { path = \"std::thread::sleep\" }\n]\n"
                 .to_string(),
         );
         drifted.rustfmt_toml =

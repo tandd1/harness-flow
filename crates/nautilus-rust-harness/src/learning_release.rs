@@ -908,6 +908,11 @@ pub fn try_handle_verify_lint_ssot_cli(repo: &RepoContext, args: &[String]) -> R
                 targets.push(p);
             }
         }
+        if targets.is_empty() {
+            anyhow::bail!(
+                "[LINT_SSOT_NO_TARGETS] No registered projects resolved on disk for --verify-lint-ssot --all-projects."
+            );
+        }
     } else {
         targets.push(repo.repo_root.clone());
     }
@@ -2815,6 +2820,31 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(hf_drift_err.contains("LINT_SSOT_DRIFT"));
+
+        // Registry with zero resolvable non-legacy projects MUST fail closed with LINT_SSOT_NO_TARGETS
+        let empty_reg = RustRuntimeRegistry {
+            registered_projects: vec![
+                legacy_root.to_string_lossy().replace('\\', "/"),
+                root.join("nonexistent_proj")
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            ],
+            ..reg_val
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&empty_reg)?,
+        )?;
+        let no_target_err = try_handle_verify_lint_ssot_cli(
+            &hf_ctx,
+            &[
+                "--verify-lint-ssot".to_string(),
+                "--all-projects".to_string(),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(no_target_err.contains("LINT_SSOT_NO_TARGETS"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

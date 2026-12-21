@@ -646,5 +646,14 @@
     "root_cause": "Silent unwrap_or_else on --git-common-dir, skipped worktree check on deleted staged files, and wildcard Err(_) on vault_manifest_path",
     "fix_applied": "Propagated git-common-dir errors fail-closed, emitted STAGED_BLOB_DRIFT on missing worktree file, and matched ErrorKind::NotFound explicitly",
     "lesson_candidate": "Propagate non-NotFound I/O and git metadata errors fail-closed instead of wildcard fallbacks"
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "9a482f2f94cd6f55",
+    "attempt_count": 4,
+    "symptom": "Unspecified symptom",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
   }
 ]
