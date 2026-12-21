@@ -4,14 +4,13 @@ risk_lane: high_risk
 status: READY
 target_files:
   - harness/config/lint_ssot_baseline.toml
-  - harness/tools.toml
   - Cargo.toml
   - .github/workflows/harness_flow_ci.yml
   - crates/harness-core-pure/src/lib.rs
   - crates/nautilus-rust-harness/src/lib.rs
   - crates/nautilus-rust-harness/src/learning_release.rs
   - crates/nautilus-rust-harness/src/lifecycle.rs
-  - crates/nautilus-rust-harness/src/mutation_freeze_gate.rs
+  - crates/nautilus-rust-harness/src/pg_store.rs
   - crates/nautilus-rust-harness/src/quality_audit.rs
   - crates/nautilus-rust-harness/src/semantic_gates.rs
   - crates/nautilus-rust-harness/src/doct_scanner.rs
@@ -28,7 +27,7 @@ target_files:
 - **Plan**: [`PLAN_WT62B`](../plans/PLAN_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md)
 - **Prerequisites**: `WT-62A` sealed & merged to `main` (`397af22`), `NRH-1.5.16` released & pushed (`c98d03d`).
 - **Follow-on Milestone**: Downstream `D:\nautilus-rust-v2` worktree applying the `WT-62B` baseline (`[workspace.lints]`, `deny.toml`, `harness/tools.toml`, `cooldown = 14`, crate-by-crate `financial_trading` rollout starting with `module-b-strategy-core` & `module-e-risk-recon`) -> Owner builds `NRH-2.0.0`.
-- **Budget**: `3` `.toml` + `11` `.rs` = **`14 <= 15` governed files** (within hard cap `ATOMIC_SCOPE_BLOCK_LIMIT = 15`, `0` mega-WT waivers, `0` new external Cargo crates, `0` SQL DDL changes -> `--no-db-test`, `0` touches to `universal_gates.rs` and `main.rs`).
+- **Budget**: `2` `.toml` + `11` `.rs` = **`13 <= 15` governed files** (within hard cap `ATOMIC_SCOPE_BLOCK_LIMIT = 15`, `0` mega-WT waivers, `0` new external Cargo crates, `0` SQL DDL changes -> `--no-db-test`, `0` touches to `universal_gates.rs` and `main.rs`).
 
 ## 1. Normative Requirements (`L1`..`L5_FAIL_CLOSED`)
 
@@ -62,11 +61,9 @@ target_files:
    - `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`, `harness/tools.toml` (LF-normalized SSOT), and
    - `deny.toml` via `merge_deny_toml_preserving_advisories_ignore` (preserving target repo's `advisories.ignore`).
 
-### R4 — Bump `cargo_nextest` Floor `0.9.150 -> 0.9.152` Using `WT-62A` Red Line #2 SSOT-Version-Bump Rule
-1. Update `cargo_nextest` uniformly from `"0.9.150"` to `"0.9.152"` across:
-   - `harness/tools.toml` (`cargo_nextest = "0.9.152"`),
-   - `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs` (`pub const NAUTILUS_PINNED_NEXTEST_VERSION: &str = "0.9.152";` and its pinned-version unit test assertion line declared via `task_contract.json.approved_ssot_version_bumps`),
-   - `.github/workflows/harness_flow_ci.yml` (`cargo-nextest@0.9.152` in Jobs 1 & 3).
+### R4 — Automate `approved_ssot_version_bumps` YAML Propagation in `--prepare-wt` (`pg_store.rs` + `harness-core-pure`)
+1. Per Owner decision (2026-12-21), keep `cargo_nextest = "0.9.150"` pinned in `WT-62B` and close the bootstrap gap permanently by wiring `extract_yaml_approved_ssot_bumps_from_spec_str` (`harness-core-pure::halt_gate_rules`) into `pg_store.rs::provision_worktree_contract_and_git_dir` so future SPEC files declaring `approved_ssot_version_bumps` in YAML frontmatter auto-populate `task_contract.json` with zero manual JSON editing.
+2. Bump `cargo_nextest` `0.9.150 -> 0.9.152` cleanly in the follow-on `NRH-2.0.0` / downstream sync WT once the updated binary ships.
 
 ### R5 — Close `WT-62A` C3 P2 & High-Value Group-B P2 Fail-Closed Hardening
 1. **`quality_audit.rs` (`WT-62A` C3 P2 #1 & #2)**:
@@ -80,7 +77,7 @@ target_files:
 
 ## 2. [ASSUMPTIONS_AND_OPEN_QUESTIONS]
 1. **Origin**: Owner-approved `WT-62B` blueprint (`WT62_SPEC_AND_PLAN_DRAFT.md` Section 4 + 3 resolved Owner decisions on 2026-12-20: split `WT-62A/WT-62B`, crate-by-crate `financial_trading` rollout on `nautilus-rust-v2`, per-repo `advisories.ignore` preservation in `deny.toml` + `WT-62A` C3 P2 backlog + `semantic_gates.rs -uall` defect observed during `NRH-1.5.16` commit) (`RESOLVED`).
-2. **Units & Bounds**: Exact `14 <= 15` governed files (`3` `.toml` + `11` `.rs`, strictly inside `ATOMIC_SCOPE_BLOCK_LIMIT = 15` with `0` waivers); `0` new external Cargo crates; `0` SQL DDL changes; `0` touches to `universal_gates.rs` and `main.rs`; `min_cooldown_days = 14`; `cargo_nextest = "0.9.152"`; every Rust module stays `<= 2,500` prod lines (`crates/harness-core-pure/src/lib.rs <= 2,100`, `learning_release.rs <= 2,000`, `lifecycle.rs <= 2,050`, `quality_audit.rs <= 2,485`, `mutation_freeze_gate.rs <= 2,380`) (`RESOLVED`).
+2. **Units & Bounds**: Exact `13 <= 15` governed files (`2` `.toml` + `11` `.rs`, strictly inside `ATOMIC_SCOPE_BLOCK_LIMIT = 15` with `0` waivers); `0` new external Cargo crates; `0` SQL DDL changes; `0` touches to `universal_gates.rs` and `main.rs`; `min_cooldown_days = 14`; `cargo_nextest` remains `"0.9.150"` until the automated SPEC-YAML bump ships in the next binary; every Rust module stays `<= 2,500` prod lines (`crates/harness-core-pure/src/lib.rs <= 2,200`, `learning_release.rs <= 2,000`, `lifecycle.rs <= 2,050`, `quality_audit.rs <= 2,485`) (`RESOLVED`).
 3. **Failure Behavior (IF)**: Missing/malformed `lint_ssot_baseline.toml`, unknown section/key, missing or downgraded workspace lint (`warn` instead of `deny`), missing `deny.toml` or unsafe `wildcards`/`unknown-registry`/`unknown-git`, `cooldown_days < 14`, mismatched `exe_path` FNV-1a64 hash in `is_verified_main_release_commit`, malformed `approved_ssot_version_bumps` JSON, or 2PC staging/readback error -> immediate fail-closed `Err` (`[LINT_SSOT_DRIFT]` / `[CONTRACT_SCHEMA_INVALID]` / rollback) (`RESOLVED`).
 4. **Auth / Risk Boundary**: `high_risk` lane (`--no-db-test`, `0` SQL DDL changes); all mutations bounded strictly to `D:\harness-flow` worktree `WT-62B` (Zero-Touch `D:\nautilus-v2` and `D:\nautilus-rust-v2` during `WT-62B`; unit tests run exclusively in isolated temp dirs); `nautilus-rust-v2` lint adoption occurs in a dedicated downstream worktree after `WT-62B` seals (`RESOLVED`).
 5. **Cross-Domain Impact**: `harness/config/lint_ssot_baseline.toml`, `--verify-lint-ssot`, and 2PC lint sync establish the permanent cross-repo Rust lint & supply-chain SSOT contract across `D:\harness-flow` and `D:\nautilus-rust-v2`, unblocking the `NRH-2.0.0` release binary (`RESOLVED`).

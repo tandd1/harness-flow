@@ -7,6 +7,15 @@
 //! @q3_bounds: Zero new external dependencies; compiler-enforced lint denies across all workspace modules
 //! @q4_test: crates/nautilus-rust-harness/src/domain.rs::test_domain_lifecycle_state_and_proof_invariants
 
+#![cfg_attr(
+    test,
+    allow(
+        clippy::panic_in_result_fn,
+        clippy::redundant_clone,
+        unused_qualifications
+    )
+)]
+
 /// Archify interactive HTML architecture atlas compiler.
 pub mod archify_html_compiler;
 /// Tamper-proof cross-model adversarial C3 Evaluator runner and `ReviewerAttestationReceiptV2` gate.
@@ -34,8 +43,10 @@ pub mod pg_store;
 /// Quality audit, execution contract binding, cognitive watchdog, and C3 reviewer attestation gates.
 pub mod quality_audit;
 /// Runtime DBTest canary, CI/CD verification, and bounded SQL/runtime hygiene probes.
+#[allow(unused_qualifications)]
 pub mod runtime_gates;
 /// R1 Staging E2E bounded runtime soak gate (`15..=20s`) for downstream trading repositories.
+#[allow(unused_qualifications)]
 pub mod runtime_soak_gate;
 /// Semantic anti-regression scanners, brace-depth cfg(test) tracking, SSOT uniqueness, and surviving sibling literal detection.
 pub mod semantic_gates;

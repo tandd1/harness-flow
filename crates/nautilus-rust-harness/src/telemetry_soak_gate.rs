@@ -402,7 +402,7 @@ pub fn sync_known_tech_debt_sql(p: &str, f: &str, c: &str, sv: &str, d: &str, wt
         "WITH updated AS (\
          UPDATE harness.known_tech_debt \
          SET severity='{sv}',description='{ed}',planned_wt=CASE WHEN '{ew}'<>'' THEN '{ew}' ELSE planned_wt END,updated_at=NOW() \
-         WHERE project_id='{ep}' AND file_path='{ef}' AND category='{ec}' AND status='OPEN' \
+         WHERE debt_id = (SELECT debt_id FROM harness.known_tech_debt WHERE project_id='{ep}' AND file_path='{ef}' AND category='{ec}' AND status='OPEN' ORDER BY debt_id ASC LIMIT 1) AND status='OPEN' \
          RETURNING debt_id\
          ) \
          INSERT INTO harness.known_tech_debt (project_id,file_path,category,severity,description,status,planned_wt) \
@@ -1257,6 +1257,9 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
         "graphify-out/graph.json"
     ));
     assert!(!is_stop_gate_code_config_sql_path(".codegraph/index.json"));
+    assert!(!is_stop_gate_code_config_sql_path(
+        ".harness/last_verify_receipt.json"
+    ));
     fs::write(
         &sg_sp,
         r#"{"conversationId":"c-m","dirty_files":["crates/a.rs"]}"#,

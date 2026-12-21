@@ -1,0 +1,74 @@
+# Central Cross-Repo Rust Lint, Toolchain & Supply-Chain SSOT Baseline (SPEC_WT62B R1)
+# Consumed by `crates/harness-core-pure` (`lint_ssot`) and `harness-rust.cmd --verify-lint-ssot`.
+
+[meta]
+schema_version = "1.0.0"
+
+[toolchain]
+channel = "1.88.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+
+[rustfmt]
+edition = "2024"
+max_width = 100
+newline_style = "Auto"
+
+[clippy_config]
+allow_unwrap_in_tests = true
+allow_expect_in_tests = true
+allow_panic_in_tests = true
+cognitive_complexity_threshold = 25
+too_many_arguments_threshold = 8
+type_complexity_threshold = 300
+disallowed_methods = ["std::thread::sleep"]
+
+[supply_chain]
+min_cooldown_days = 14
+require_deny_toml = true
+deny_wildcards = "deny"
+deny_unknown_registry = "deny"
+deny_unknown_git = "deny"
+
+[profile.base_rust.rust]
+nonstandard_style = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+unused_qualifications = "warn"
+
+[profile.base_rust.clippy]
+await_holding_lock = "deny"
+await_holding_refcell_ref = "deny"
+dbg_macro = "deny"
+float_cmp = "deny"
+let_underscore_must_use = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+wildcard_enum_match_arm = "warn"
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+large_stack_arrays = "warn"
+manual_let_else = "warn"
+panic_in_result_fn = "warn"
+redundant_clone = "warn"
+semicolon_if_nothing_returned = "warn"
+suspicious_doc_comments = "warn"
+uninlined_format_args = "warn"
+unnecessary_to_owned = "warn"
+unnested_or_patterns = "warn"
+use_self = "warn"
+
+[profile.financial_trading]
+extends = "base_rust"
+rollout_mode = "crate_by_crate"
+priority_crates = ["module-b-strategy-core", "module-e-risk-recon"]
+
+[profile.financial_trading.clippy]
+indexing_slicing = "warn"
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+cast_precision_loss = "warn"

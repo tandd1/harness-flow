@@ -1271,6 +1271,1016 @@ pub mod halt_gate_rules {
         );
         violations
     }
+
+    /// Extracts optional `approved_ssot_version_bumps` (`from` / `to` pairs) from a SPEC Markdown YAML frontmatter block (`SPEC_WT62B` R4).
+    /// Supports both `- "0.9.150 -> 0.9.152"` shorthand and `- from: "0.9.150"` / `to: "0.9.152"` YAML list entries.
+    pub fn extract_yaml_approved_ssot_bumps_from_spec_str(
+        raw: &str,
+    ) -> Vec<ApprovedSsotVersionBump> {
+        let mut lines = raw.lines();
+        let Some(first) = lines.next() else {
+            return Vec::new();
+        };
+        if first.trim() != "---" {
+            return Vec::new();
+        }
+        let mut in_bumps = false;
+        let mut out: Vec<ApprovedSsotVersionBump> = Vec::new();
+        let mut pending_from: Option<String> = None;
+
+        let clean_yaml_scalar = |s: &str| -> String {
+            s.trim()
+                .trim_matches('"')
+                .trim_matches('\'')
+                .trim()
+                .to_string()
+        };
+
+        for line in lines {
+            let trimmed = line.trim();
+            if trimmed == "---" {
+                break;
+            }
+            if trimmed == "approved_ssot_version_bumps:"
+                || trimmed.starts_with("approved_ssot_version_bumps:")
+            {
+                in_bumps = true;
+                pending_from = None;
+                continue;
+            }
+            if !in_bumps {
+                continue;
+            }
+            if !line.starts_with(' ') && !line.starts_with('\t') && !trimmed.is_empty() {
+                in_bumps = false;
+                pending_from = None;
+                continue;
+            }
+            if let Some(rest) = trimmed.strip_prefix("- ") {
+                let item = rest.trim();
+                if let Some(from_val) = item.strip_prefix("from:") {
+                    let f = clean_yaml_scalar(from_val);
+                    pending_from = (!f.is_empty()).then_some(f);
+                } else if let Some((lhs, rhs)) = item.split_once("->") {
+                    let from = clean_yaml_scalar(lhs);
+                    let to = clean_yaml_scalar(rhs);
+                    if !from.is_empty() && !to.is_empty() && from != to {
+                        out.push(ApprovedSsotVersionBump { from, to });
+                    }
+                    pending_from = None;
+                }
+            } else if let Some(to_val) = trimmed.strip_prefix("to:") {
+                let to = clean_yaml_scalar(to_val);
+                if let Some(from) = pending_from.take()
+                    && !to.is_empty()
+                    && from != to
+                {
+                    out.push(ApprovedSsotVersionBump { from, to });
+                }
+            } else if let Some(from_val) = trimmed.strip_prefix("from:") {
+                let f = clean_yaml_scalar(from_val);
+                pending_from = (!f.is_empty()).then_some(f);
+            }
+        }
+        out
+    }
+}
+
+/// Pure-std cross-repo Rust lint, toolchain, supply-chain cooldown, and `deny.toml` SSOT parity engine (`SPEC_WT62B` R1..R3).
+pub mod lint_ssot {
+    use std::collections::BTreeMap;
+
+    /// Minimum permitted supply-chain cooldown window in days (`SPEC_WT62B` R1 / `L5_FAIL_CLOSED`).
+    pub const MIN_REQUIRED_COOLDOWN_DAYS: u64 = 14;
+
+    /// Strict workspace lint enforcement level.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum LintLevel {
+        /// Compiler hard deny (`deny`).
+        Deny,
+        /// Compiler warning (`warn`, promoted to error via `-D warnings`).
+        Warn,
+    }
+
+    impl LintLevel {
+        /// Parses `"deny"` or `"warn"` fail-closed.
+        pub fn parse(raw: &str) -> Result<Self, String> {
+            match raw.trim() {
+                "deny" => Ok(Self::Deny),
+                "warn" => Ok(Self::Warn),
+                other => Err(format!(
+                    "[LINT_SSOT_INVALID_LEVEL] Unsupported lint level `{other}` (expected `deny` or `warn`)."
+                )),
+            }
+        }
+
+        /// Canonical lowercase name.
+        pub const fn as_str(self) -> &'static str {
+            match self {
+                Self::Deny => "deny",
+                Self::Warn => "warn",
+            }
+        }
+
+        /// Returns `true` when `self` is at least as strict as `required` (`deny >= warn`).
+        pub const fn satisfies(self, required: Self) -> bool {
+            match (self, required) {
+                (Self::Deny, _) => true,
+                (Self::Warn, Self::Warn) => true,
+                (Self::Warn, Self::Deny) => false,
+            }
+        }
+    }
+
+    /// Parsed central SSOT baseline loaded from `harness/config/lint_ssot_baseline.toml`.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct LintSsotBaseline {
+        /// Schema version string (`1.0.0`).
+        pub schema_version: String,
+        /// Required Rust toolchain channel (`1.88.0`).
+        pub toolchain_channel: String,
+        /// Required rustup toolchain profile (`minimal`).
+        pub toolchain_profile: String,
+        /// Required rustup components (`rustfmt`, `clippy`).
+        pub toolchain_components: Vec<String>,
+        /// Required rustfmt edition (`2024`).
+        pub rustfmt_edition: String,
+        /// Required rustfmt max line width (`100`).
+        pub rustfmt_max_width: usize,
+        /// Required rustfmt newline style (`Auto`).
+        pub rustfmt_newline_style: String,
+        /// Whether `clippy.toml` permits unwrap in tests.
+        pub clippy_allow_unwrap_in_tests: bool,
+        /// Whether `clippy.toml` permits expect in tests.
+        pub clippy_allow_expect_in_tests: bool,
+        /// Whether `clippy.toml` permits panic in tests.
+        pub clippy_allow_panic_in_tests: bool,
+        /// Maximum cognitive complexity threshold.
+        pub clippy_cognitive_complexity: usize,
+        /// Maximum function argument count threshold.
+        pub clippy_too_many_arguments: usize,
+        /// Maximum type complexity threshold.
+        pub clippy_type_complexity: usize,
+        /// Disallowed method paths that must appear in `clippy.toml`.
+        pub clippy_disallowed_methods: Vec<String>,
+        /// Minimum required supply-chain cooldown days (`>= 14`).
+        pub min_cooldown_days: u64,
+        /// Whether `deny.toml` is mandatory.
+        pub require_deny_toml: bool,
+        /// Expected `[bans] wildcards` value in `deny.toml`.
+        pub deny_wildcards: String,
+        /// Expected `[sources] unknown-registry` value in `deny.toml`.
+        pub deny_unknown_registry: String,
+        /// Expected `[sources] unknown-git` value in `deny.toml`.
+        pub deny_unknown_git: String,
+        /// Required `[workspace.lints.rust]` entries for `[profile.base_rust]`.
+        pub base_rust_lints: BTreeMap<String, LintLevel>,
+        /// Required `[workspace.lints.clippy]` entries for `[profile.base_rust]`.
+        pub base_clippy_lints: BTreeMap<String, LintLevel>,
+        /// Financial profile rollout mode (`crate_by_crate`).
+        pub financial_rollout_mode: String,
+        /// Priority trading crates for crate-by-crate financial lint rollout.
+        pub financial_priority_crates: Vec<String>,
+        /// Additional financial trading clippy lints.
+        pub financial_clippy_lints: BTreeMap<String, LintLevel>,
+    }
+
+    /// In-memory file contents loaded for a target repository to verify against [`LintSsotBaseline`].
+    #[derive(Debug, Clone, Default)]
+    pub struct RepoLintSsotInputs {
+        /// Raw `Cargo.toml` contents.
+        pub cargo_toml: Option<String>,
+        /// Raw `clippy.toml` contents.
+        pub clippy_toml: Option<String>,
+        /// Raw `rustfmt.toml` contents.
+        pub rustfmt_toml: Option<String>,
+        /// Raw `rust-toolchain.toml` contents.
+        pub rust_toolchain_toml: Option<String>,
+        /// Raw `deny.toml` contents.
+        pub deny_toml: Option<String>,
+        /// Raw `harness/tools.toml` contents.
+        pub tools_toml: Option<String>,
+    }
+
+    /// Summary emitted when a repository satisfies 100% of [`LintSsotBaseline`].
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct LintSsotReport {
+        /// Repository identifier or path label.
+        pub repo_label: String,
+        /// Count of verified `[workspace.lints.rust]` entries.
+        pub rust_lints_verified: usize,
+        /// Count of verified `[workspace.lints.clippy]` entries.
+        pub clippy_lints_verified: usize,
+        /// Verified `supply_chain_cooldown_days` value from `harness/tools.toml`.
+        pub cooldown_days_verified: u64,
+    }
+
+    fn strip_toml_comment(line: &str) -> &str {
+        let mut in_quotes = false;
+        let mut escaped = false;
+        for (idx, ch) in line.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' && in_quotes {
+                escaped = true;
+                continue;
+            }
+            if ch == '"' {
+                in_quotes = !in_quotes;
+                continue;
+            }
+            if ch == '#' && !in_quotes {
+                return &line[..idx];
+            }
+        }
+        line
+    }
+
+    fn parse_toml_quoted_string(raw: &str, field: &str) -> Result<String, String> {
+        let trimmed = raw.trim();
+        if trimmed.len() >= 2 && trimmed.starts_with('"') && trimmed.ends_with('"') {
+            let inner = &trimmed[1..trimmed.len() - 1];
+            if inner.trim().is_empty() {
+                return Err(format!(
+                    "[LINT_SSOT_PARSE_ERROR] Field `{field}` cannot be empty."
+                ));
+            }
+            Ok(inner.to_string())
+        } else {
+            Err(format!(
+                "[LINT_SSOT_PARSE_ERROR] Field `{field}` must be a quoted string (found `{trimmed}`)."
+            ))
+        }
+    }
+
+    fn parse_toml_string_array(raw: &str, field: &str) -> Result<Vec<String>, String> {
+        let trimmed = raw.trim();
+        if !(trimmed.starts_with('[') && trimmed.ends_with(']')) {
+            return Err(format!(
+                "[LINT_SSOT_PARSE_ERROR] Field `{field}` must be a string array `[...]`."
+            ));
+        }
+        let inner = trimmed[1..trimmed.len() - 1].trim();
+        if inner.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for item in inner.split(',') {
+            let item_t = item.trim();
+            if item_t.is_empty() {
+                continue;
+            }
+            out.push(parse_toml_quoted_string(item_t, field)?);
+        }
+        Ok(out)
+    }
+
+    fn parse_toml_bool(raw: &str, field: &str) -> Result<bool, String> {
+        match raw.trim() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            other => Err(format!(
+                "[LINT_SSOT_PARSE_ERROR] Field `{field}` must be boolean `true`/`false` (found `{other}`)."
+            )),
+        }
+    }
+
+    fn parse_toml_usize(raw: &str, field: &str) -> Result<usize, String> {
+        raw.trim().parse::<usize>().map_err(|_| {
+            format!(
+                "[LINT_SSOT_PARSE_ERROR] Field `{field}` must be an unsigned integer (found `{}`)",
+                raw.trim()
+            )
+        })
+    }
+
+    fn parse_toml_u64(raw: &str, field: &str) -> Result<u64, String> {
+        raw.trim().parse::<u64>().map_err(|_| {
+            format!(
+                "[LINT_SSOT_PARSE_ERROR] Field `{field}` must be an unsigned integer (found `{}`)",
+                raw.trim()
+            )
+        })
+    }
+
+    fn parse_workspace_lint_level(raw: &str, lint_name: &str) -> Result<LintLevel, String> {
+        let trimmed = raw.trim();
+        if trimmed.starts_with('"') {
+            let val = parse_toml_quoted_string(trimmed, lint_name)?;
+            return LintLevel::parse(&val);
+        }
+        if trimmed.starts_with('{') && trimmed.ends_with('}') {
+            let inner = &trimmed[1..trimmed.len() - 1];
+            for part in inner.split(',') {
+                if let Some((k, v)) = part.split_once('=')
+                    && k.trim() == "level"
+                {
+                    let val = parse_toml_quoted_string(v, lint_name)?;
+                    return LintLevel::parse(&val);
+                }
+            }
+        }
+        Err(format!(
+            "[LINT_SSOT_PARSE_ERROR] Lint `{lint_name}` has unsupported level syntax `{trimmed}`."
+        ))
+    }
+
+    /// Strictly parses `harness/config/lint_ssot_baseline.toml` (`L5_FAIL_CLOSED`).
+    pub fn parse_lint_ssot_baseline(raw: &str) -> Result<LintSsotBaseline, String> {
+        let mut section = String::new();
+        let mut schema_version: Option<String> = None;
+        let mut toolchain_channel: Option<String> = None;
+        let mut toolchain_profile: Option<String> = None;
+        let mut toolchain_components: Option<Vec<String>> = None;
+        let mut rustfmt_edition: Option<String> = None;
+        let mut rustfmt_max_width: Option<usize> = None;
+        let mut rustfmt_newline_style: Option<String> = None;
+        let mut clippy_allow_unwrap_in_tests: Option<bool> = None;
+        let mut clippy_allow_expect_in_tests: Option<bool> = None;
+        let mut clippy_allow_panic_in_tests: Option<bool> = None;
+        let mut clippy_cognitive_complexity: Option<usize> = None;
+        let mut clippy_too_many_arguments: Option<usize> = None;
+        let mut clippy_type_complexity: Option<usize> = None;
+        let mut clippy_disallowed_methods: Option<Vec<String>> = None;
+        let mut min_cooldown_days: Option<u64> = None;
+        let mut require_deny_toml: Option<bool> = None;
+        let mut deny_wildcards: Option<String> = None;
+        let mut deny_unknown_registry: Option<String> = None;
+        let mut deny_unknown_git: Option<String> = None;
+        let mut base_rust_lints = BTreeMap::new();
+        let mut base_clippy_lints = BTreeMap::new();
+        let mut financial_extends: Option<String> = None;
+        let mut financial_rollout_mode: Option<String> = None;
+        let mut financial_priority_crates: Option<Vec<String>> = None;
+        let mut financial_clippy_lints = BTreeMap::new();
+
+        for (idx, line) in raw.lines().enumerate() {
+            let cleaned = strip_toml_comment(line).trim();
+            if cleaned.is_empty() {
+                continue;
+            }
+            if cleaned.starts_with('[') && cleaned.ends_with(']') {
+                section = cleaned[1..cleaned.len() - 1].trim().to_string();
+                continue;
+            }
+            let Some((k_raw, v_raw)) = cleaned.split_once('=') else {
+                return Err(format!(
+                    "[LINT_SSOT_PARSE_ERROR] Line {} missing `=` separator: `{cleaned}`",
+                    idx + 1
+                ));
+            };
+            let key = k_raw.trim();
+            let val = v_raw.trim();
+            match section.as_str() {
+                "meta" => match key {
+                    "schema_version" => {
+                        schema_version = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [meta]."
+                        ));
+                    }
+                },
+                "toolchain" => match key {
+                    "channel" => toolchain_channel = Some(parse_toml_quoted_string(val, key)?),
+                    "profile" => toolchain_profile = Some(parse_toml_quoted_string(val, key)?),
+                    "components" => {
+                        toolchain_components = Some(parse_toml_string_array(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [toolchain]."
+                        ));
+                    }
+                },
+                "rustfmt" => match key {
+                    "edition" => rustfmt_edition = Some(parse_toml_quoted_string(val, key)?),
+                    "max_width" => rustfmt_max_width = Some(parse_toml_usize(val, key)?),
+                    "newline_style" => {
+                        rustfmt_newline_style = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [rustfmt]."
+                        ));
+                    }
+                },
+                "clippy_config" => match key {
+                    "allow_unwrap_in_tests" => {
+                        clippy_allow_unwrap_in_tests = Some(parse_toml_bool(val, key)?);
+                    }
+                    "allow_expect_in_tests" => {
+                        clippy_allow_expect_in_tests = Some(parse_toml_bool(val, key)?);
+                    }
+                    "allow_panic_in_tests" => {
+                        clippy_allow_panic_in_tests = Some(parse_toml_bool(val, key)?);
+                    }
+                    "cognitive_complexity_threshold" => {
+                        clippy_cognitive_complexity = Some(parse_toml_usize(val, key)?);
+                    }
+                    "too_many_arguments_threshold" => {
+                        clippy_too_many_arguments = Some(parse_toml_usize(val, key)?);
+                    }
+                    "type_complexity_threshold" => {
+                        clippy_type_complexity = Some(parse_toml_usize(val, key)?);
+                    }
+                    "disallowed_methods" => {
+                        clippy_disallowed_methods = Some(parse_toml_string_array(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [clippy_config]."
+                        ));
+                    }
+                },
+                "supply_chain" => match key {
+                    "min_cooldown_days" => {
+                        min_cooldown_days = Some(parse_toml_u64(val, key)?);
+                    }
+                    "require_deny_toml" => {
+                        require_deny_toml = Some(parse_toml_bool(val, key)?);
+                    }
+                    "deny_wildcards" => {
+                        deny_wildcards = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    "deny_unknown_registry" => {
+                        deny_unknown_registry = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    "deny_unknown_git" => {
+                        deny_unknown_git = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [supply_chain]."
+                        ));
+                    }
+                },
+                "profile.base_rust.rust" => {
+                    let lvl = parse_workspace_lint_level(val, key)?;
+                    base_rust_lints.insert(key.to_string(), lvl);
+                }
+                "profile.base_rust.clippy" => {
+                    let lvl = parse_workspace_lint_level(val, key)?;
+                    base_clippy_lints.insert(key.to_string(), lvl);
+                }
+                "profile.financial_trading" => match key {
+                    "extends" => financial_extends = Some(parse_toml_quoted_string(val, key)?),
+                    "rollout_mode" => {
+                        financial_rollout_mode = Some(parse_toml_quoted_string(val, key)?);
+                    }
+                    "priority_crates" => {
+                        financial_priority_crates = Some(parse_toml_string_array(val, key)?);
+                    }
+                    _ => {
+                        return Err(format!(
+                            "[LINT_SSOT_PARSE_ERROR] Unknown key `{key}` in [profile.financial_trading]."
+                        ));
+                    }
+                },
+                "profile.financial_trading.clippy" => {
+                    let lvl = parse_workspace_lint_level(val, key)?;
+                    financial_clippy_lints.insert(key.to_string(), lvl);
+                }
+                other => {
+                    return Err(format!(
+                        "[LINT_SSOT_PARSE_ERROR] Unknown section `[{other}]` in lint_ssot_baseline.toml."
+                    ));
+                }
+            }
+        }
+
+        let min_cooldown_days = min_cooldown_days
+            .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `min_cooldown_days`.".to_string())?;
+        if min_cooldown_days < MIN_REQUIRED_COOLDOWN_DAYS {
+            return Err(format!(
+                "[LINT_SSOT_PARSE_ERROR] `min_cooldown_days` ({min_cooldown_days}) must be >= {MIN_REQUIRED_COOLDOWN_DAYS}."
+            ));
+        }
+        if base_rust_lints.is_empty() || base_clippy_lints.is_empty() {
+            return Err(
+                    "[LINT_SSOT_PARSE_ERROR] [profile.base_rust.rust] and [profile.base_rust.clippy] must both be non-empty."
+                        .to_string(),
+                );
+        }
+        if financial_extends.as_deref() != Some("base_rust") {
+            return Err(
+                    "[LINT_SSOT_PARSE_ERROR] [profile.financial_trading] must set `extends = \"base_rust\"`."
+                        .to_string(),
+                );
+        }
+        let financial_rollout_mode = financial_rollout_mode.ok_or_else(|| {
+            "[LINT_SSOT_PARSE_ERROR] Missing `rollout_mode` in [profile.financial_trading]."
+                .to_string()
+        })?;
+        if financial_rollout_mode != "crate_by_crate" && financial_rollout_mode != "workspace" {
+            return Err(format!(
+                "[LINT_SSOT_PARSE_ERROR] Unsupported financial rollout_mode `{financial_rollout_mode}`."
+            ));
+        }
+
+        Ok(LintSsotBaseline {
+            schema_version: schema_version
+                .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `schema_version`.".to_string())?,
+            toolchain_channel: toolchain_channel.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `toolchain.channel`.".to_string()
+            })?,
+            toolchain_profile: toolchain_profile.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `toolchain.profile`.".to_string()
+            })?,
+            toolchain_components: toolchain_components.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `toolchain.components`.".to_string()
+            })?,
+            rustfmt_edition: rustfmt_edition
+                .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `rustfmt.edition`.".to_string())?,
+            rustfmt_max_width: rustfmt_max_width.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `rustfmt.max_width`.".to_string()
+            })?,
+            rustfmt_newline_style: rustfmt_newline_style.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `rustfmt.newline_style`.".to_string()
+            })?,
+            clippy_allow_unwrap_in_tests: clippy_allow_unwrap_in_tests.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `allow_unwrap_in_tests`.".to_string()
+            })?,
+            clippy_allow_expect_in_tests: clippy_allow_expect_in_tests.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `allow_expect_in_tests`.".to_string()
+            })?,
+            clippy_allow_panic_in_tests: clippy_allow_panic_in_tests.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `allow_panic_in_tests`.".to_string()
+            })?,
+            clippy_cognitive_complexity: clippy_cognitive_complexity.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `cognitive_complexity_threshold`.".to_string()
+            })?,
+            clippy_too_many_arguments: clippy_too_many_arguments.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `too_many_arguments_threshold`.".to_string()
+            })?,
+            clippy_type_complexity: clippy_type_complexity.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `type_complexity_threshold`.".to_string()
+            })?,
+            clippy_disallowed_methods: clippy_disallowed_methods.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `disallowed_methods`.".to_string()
+            })?,
+            min_cooldown_days,
+            require_deny_toml: require_deny_toml.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `require_deny_toml`.".to_string()
+            })?,
+            deny_wildcards: deny_wildcards
+                .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `deny_wildcards`.".to_string())?,
+            deny_unknown_registry: deny_unknown_registry.ok_or_else(|| {
+                "[LINT_SSOT_PARSE_ERROR] Missing `deny_unknown_registry`.".to_string()
+            })?,
+            deny_unknown_git: deny_unknown_git
+                .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `deny_unknown_git`.".to_string())?,
+            base_rust_lints,
+            base_clippy_lints,
+            financial_rollout_mode,
+            financial_priority_crates: financial_priority_crates
+                .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `priority_crates`.".to_string())?,
+            financial_clippy_lints,
+        })
+    }
+
+    fn parse_simple_sections(raw: &str) -> BTreeMap<String, BTreeMap<String, String>> {
+        let mut out: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        let mut section = String::new();
+        for line in raw.lines() {
+            let cleaned = strip_toml_comment(line).trim();
+            if cleaned.is_empty() {
+                continue;
+            }
+            if cleaned.starts_with('[') && cleaned.ends_with(']') {
+                section = cleaned[1..cleaned.len() - 1].trim().to_string();
+                continue;
+            }
+            if let Some((k, v)) = cleaned.split_once('=') {
+                out.entry(section.clone())
+                    .or_default()
+                    .insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+        out
+    }
+
+    /// Verifies a repository's `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,
+    /// `deny.toml`, and `harness/tools.toml` against [`LintSsotBaseline`] (`L5_FAIL_CLOSED`).
+    pub fn verify_repo_lint_ssot_contents(
+        repo_label: &str,
+        baseline: &LintSsotBaseline,
+        inputs: &RepoLintSsotInputs,
+    ) -> Result<LintSsotReport, Vec<String>> {
+        let mut violations = Vec::new();
+        let mut rust_lints_verified = 0usize;
+        let mut clippy_lints_verified = 0usize;
+        let mut cooldown_days_verified = 0u64;
+
+        // 1. Cargo.toml ([workspace.lints.rust], [workspace.lints.clippy], optional [workspace.metadata.cooldown])
+        if let Some(ref cargo_raw) = inputs.cargo_toml {
+            let sections = parse_simple_sections(cargo_raw);
+            let rust_map = sections.get("workspace.lints.rust");
+            for (lint, req) in &baseline.base_rust_lints {
+                match rust_map.and_then(|m| m.get(lint)) {
+                        Some(raw_val) => match parse_workspace_lint_level(raw_val, lint) {
+                            Ok(actual) if actual.satisfies(*req) => {
+                                rust_lints_verified += 1;
+                            }
+                            Ok(actual) => violations.push(format!(
+                                "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml [workspace.lints.rust] `{lint}` is `{}` (required `{}`)",
+                                actual.as_str(),
+                                req.as_str()
+                            )),
+                            Err(e) => violations.push(format!(
+                                "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml [workspace.lints.rust] `{lint}` invalid: {e}"
+                            )),
+                        },
+                        None => violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml missing [workspace.lints.rust] `{lint} = \"{}\"`",
+                            req.as_str()
+                        )),
+                    }
+            }
+            let clippy_map = sections.get("workspace.lints.clippy");
+            for (lint, req) in &baseline.base_clippy_lints {
+                match clippy_map.and_then(|m| m.get(lint)) {
+                        Some(raw_val) => match parse_workspace_lint_level(raw_val, lint) {
+                            Ok(actual) if actual.satisfies(*req) => {
+                                clippy_lints_verified += 1;
+                            }
+                            Ok(actual) => violations.push(format!(
+                                "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml [workspace.lints.clippy] `{lint}` is `{}` (required `{}`)",
+                                actual.as_str(),
+                                req.as_str()
+                            )),
+                            Err(e) => violations.push(format!(
+                                "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml [workspace.lints.clippy] `{lint}` invalid: {e}"
+                            )),
+                        },
+                        None => violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml missing [workspace.lints.clippy] `{lint} = \"{}\"`",
+                            req.as_str()
+                        )),
+                    }
+            }
+            if let Some(cd_map) = sections.get("workspace.metadata.cooldown")
+                && let Some(days_raw) = cd_map.get("days")
+            {
+                match parse_toml_u64(days_raw, "workspace.metadata.cooldown.days") {
+                        Ok(days) if days >= baseline.min_cooldown_days => {}
+                        Ok(days) => violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml [workspace.metadata.cooldown] days={days} (< required {})",
+                            baseline.min_cooldown_days
+                        )),
+                        Err(e) => violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` Cargo.toml invalid cooldown days: {e}"
+                        )),
+                    }
+            }
+        } else {
+            violations.push(format!(
+                "[LINT_SSOT_DRIFT] `{repo_label}` missing `Cargo.toml`."
+            ));
+        }
+
+        // 2. clippy.toml
+        if let Some(ref clippy_raw) = inputs.clippy_toml {
+            let root_map = parse_simple_sections(clippy_raw)
+                .remove("")
+                .unwrap_or_default();
+            for (key, expected_bool) in [
+                (
+                    "allow-unwrap-in-tests",
+                    baseline.clippy_allow_unwrap_in_tests,
+                ),
+                (
+                    "allow-expect-in-tests",
+                    baseline.clippy_allow_expect_in_tests,
+                ),
+                ("allow-panic-in-tests", baseline.clippy_allow_panic_in_tests),
+            ] {
+                let ok = root_map
+                    .get(key)
+                    .and_then(|v| parse_toml_bool(v, key).ok())
+                    .is_some_and(|b| b == expected_bool);
+                if !ok {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` clippy.toml must set `{key} = {expected_bool}`."
+                        ));
+                }
+            }
+            for (key, expected_num) in [
+                (
+                    "cognitive-complexity-threshold",
+                    baseline.clippy_cognitive_complexity,
+                ),
+                (
+                    "too-many-arguments-threshold",
+                    baseline.clippy_too_many_arguments,
+                ),
+                ("type-complexity-threshold", baseline.clippy_type_complexity),
+            ] {
+                let ok = root_map
+                    .get(key)
+                    .and_then(|v| parse_toml_usize(v, key).ok())
+                    .is_some_and(|n| n <= expected_num && n > 0);
+                if !ok {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` clippy.toml must set `{key} <= {expected_num}` (positive)."
+                        ));
+                }
+            }
+            for method in &baseline.clippy_disallowed_methods {
+                let needle = format!("\"{method}\"");
+                if !clippy_raw.contains("disallowed-methods") || !clippy_raw.contains(&needle) {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` clippy.toml missing disallowed method `{method}`."
+                        ));
+                }
+            }
+        } else {
+            violations.push(format!(
+                "[LINT_SSOT_DRIFT] `{repo_label}` missing `clippy.toml`."
+            ));
+        }
+
+        // 3. rustfmt.toml
+        if let Some(ref fmt_raw) = inputs.rustfmt_toml {
+            let root_map = parse_simple_sections(fmt_raw)
+                .remove("")
+                .unwrap_or_default();
+            let edition_ok = root_map
+                .get("edition")
+                .and_then(|v| parse_toml_quoted_string(v, "edition").ok())
+                .is_some_and(|s| s == baseline.rustfmt_edition);
+            if !edition_ok {
+                violations.push(format!(
+                    "[LINT_SSOT_DRIFT] `{repo_label}` rustfmt.toml must set `edition = \"{}\"`.",
+                    baseline.rustfmt_edition
+                ));
+            }
+            let width_ok = root_map
+                .get("max_width")
+                .and_then(|v| parse_toml_usize(v, "max_width").ok())
+                .is_some_and(|w| w == baseline.rustfmt_max_width);
+            if !width_ok {
+                violations.push(format!(
+                    "[LINT_SSOT_DRIFT] `{repo_label}` rustfmt.toml must set `max_width = {}`.",
+                    baseline.rustfmt_max_width
+                ));
+            }
+            let nl_ok = root_map
+                .get("newline_style")
+                .and_then(|v| parse_toml_quoted_string(v, "newline_style").ok())
+                .is_some_and(|s| s == baseline.rustfmt_newline_style);
+            if !nl_ok {
+                violations.push(format!(
+                        "[LINT_SSOT_DRIFT] `{repo_label}` rustfmt.toml must set `newline_style = \"{}\"`.",
+                        baseline.rustfmt_newline_style
+                    ));
+            }
+        } else {
+            violations.push(format!(
+                "[LINT_SSOT_DRIFT] `{repo_label}` missing `rustfmt.toml`."
+            ));
+        }
+
+        // 4. rust-toolchain.toml
+        if let Some(ref tc_raw) = inputs.rust_toolchain_toml {
+            let sections = parse_simple_sections(tc_raw);
+            let tc_map = sections.get("toolchain");
+            let ch_ok = tc_map
+                .and_then(|m| m.get("channel"))
+                .and_then(|v| parse_toml_quoted_string(v, "channel").ok())
+                .is_some_and(|s| s == baseline.toolchain_channel);
+            if !ch_ok {
+                violations.push(format!(
+                        "[LINT_SSOT_DRIFT] `{repo_label}` rust-toolchain.toml must set `channel = \"{}\"`.",
+                        baseline.toolchain_channel
+                    ));
+            }
+            let prof_ok = tc_map
+                .and_then(|m| m.get("profile"))
+                .and_then(|v| parse_toml_quoted_string(v, "profile").ok())
+                .is_some_and(|s| s == baseline.toolchain_profile);
+            if !prof_ok {
+                violations.push(format!(
+                        "[LINT_SSOT_DRIFT] `{repo_label}` rust-toolchain.toml must set `profile = \"{}\"`.",
+                        baseline.toolchain_profile
+                    ));
+            }
+            let comps = tc_map
+                .and_then(|m| m.get("components"))
+                .and_then(|v| parse_toml_string_array(v, "components").ok())
+                .unwrap_or_default();
+            for req_comp in &baseline.toolchain_components {
+                if !comps.iter().any(|c| c == req_comp) {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` rust-toolchain.toml missing component `{req_comp}`."
+                        ));
+                }
+            }
+        } else {
+            violations.push(format!(
+                "[LINT_SSOT_DRIFT] `{repo_label}` missing `rust-toolchain.toml`."
+            ));
+        }
+
+        // 5. deny.toml
+        if baseline.require_deny_toml {
+            if let Some(ref deny_raw) = inputs.deny_toml {
+                let sections = parse_simple_sections(deny_raw);
+                let wildcards_ok = sections
+                    .get("bans")
+                    .and_then(|m| m.get("wildcards"))
+                    .and_then(|v| parse_toml_quoted_string(v, "wildcards").ok())
+                    .is_some_and(|s| s == baseline.deny_wildcards);
+                if !wildcards_ok {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` deny.toml [bans] must set `wildcards = \"{}\"`.",
+                            baseline.deny_wildcards
+                        ));
+                }
+                let reg_ok = sections
+                    .get("sources")
+                    .and_then(|m| m.get("unknown-registry"))
+                    .and_then(|v| parse_toml_quoted_string(v, "unknown-registry").ok())
+                    .is_some_and(|s| s == baseline.deny_unknown_registry);
+                if !reg_ok {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` deny.toml [sources] must set `unknown-registry = \"{}\"`.",
+                            baseline.deny_unknown_registry
+                        ));
+                }
+                let git_ok = sections
+                    .get("sources")
+                    .and_then(|m| m.get("unknown-git"))
+                    .and_then(|v| parse_toml_quoted_string(v, "unknown-git").ok())
+                    .is_some_and(|s| s == baseline.deny_unknown_git);
+                if !git_ok {
+                    violations.push(format!(
+                            "[LINT_SSOT_DRIFT] `{repo_label}` deny.toml [sources] must set `unknown-git = \"{}\"`.",
+                            baseline.deny_unknown_git
+                        ));
+                }
+            } else {
+                violations.push(format!(
+                    "[LINT_SSOT_DRIFT] `{repo_label}` missing mandatory `deny.toml`."
+                ));
+            }
+        }
+
+        // 6. harness/tools.toml (cooldown >= min_cooldown_days + rust_toolchain parity)
+        if let Some(ref tools_raw) = inputs.tools_toml {
+            let sections = parse_simple_sections(tools_raw);
+            let tc_ok = sections
+                .get("tools")
+                .and_then(|m| m.get("rust_toolchain"))
+                .and_then(|v| parse_toml_quoted_string(v, "rust_toolchain").ok())
+                .is_some_and(|s| s == baseline.toolchain_channel);
+            if !tc_ok {
+                violations.push(format!(
+                        "[LINT_SSOT_DRIFT] `{repo_label}` harness/tools.toml [tools] must set `rust_toolchain = \"{}\"`.",
+                        baseline.toolchain_channel
+                    ));
+            }
+            match sections
+                    .get("supply_chain")
+                    .and_then(|m| m.get("supply_chain_cooldown_days"))
+                    .and_then(|v| parse_toml_u64(v, "supply_chain_cooldown_days").ok())
+                {
+                    Some(days) if days >= baseline.min_cooldown_days => {
+                        cooldown_days_verified = days;
+                    }
+                    Some(days) => violations.push(format!(
+                        "[LINT_SSOT_DRIFT] `{repo_label}` harness/tools.toml supply_chain_cooldown_days={days} (< required {})",
+                        baseline.min_cooldown_days
+                    )),
+                    None => violations.push(format!(
+                        "[LINT_SSOT_DRIFT] `{repo_label}` harness/tools.toml missing `supply_chain_cooldown_days`."
+                    )),
+                }
+        } else {
+            violations.push(format!(
+                "[LINT_SSOT_DRIFT] `{repo_label}` missing `harness/tools.toml`."
+            ));
+        }
+
+        if violations.is_empty() {
+            Ok(LintSsotReport {
+                repo_label: repo_label.to_string(),
+                rust_lints_verified,
+                clippy_lints_verified,
+                cooldown_days_verified,
+            })
+        } else {
+            Err(violations)
+        }
+    }
+
+    fn find_advisories_ignore_line_span(lines: &[&str]) -> Result<Option<(usize, usize)>, String> {
+        let mut in_advisories = false;
+        for (idx, line) in lines.iter().enumerate() {
+            let cleaned = strip_toml_comment(line).trim();
+            if cleaned.starts_with('[') && cleaned.ends_with(']') {
+                in_advisories = cleaned == "[advisories]";
+                continue;
+            }
+            if in_advisories
+                && let Some((k, v)) = cleaned.split_once('=')
+                && k.trim() == "ignore"
+            {
+                let v_trim = v.trim();
+                if !v_trim.starts_with('[') {
+                    return Err(
+                        "[DENY_MERGE_INVALID] `[advisories] ignore` must be an array `[...]`."
+                            .to_string(),
+                    );
+                }
+                let mut depth = 0i32;
+                for (end, scan_line) in lines.iter().enumerate().skip(idx) {
+                    let scan = strip_toml_comment(scan_line);
+                    let mut in_q = false;
+                    let mut esc = false;
+                    for ch in scan.chars() {
+                        if esc {
+                            esc = false;
+                            continue;
+                        }
+                        if ch == '\\' && in_q {
+                            esc = true;
+                            continue;
+                        }
+                        if ch == '"' {
+                            in_q = !in_q;
+                            continue;
+                        }
+                        if !in_q {
+                            if ch == '[' {
+                                depth += 1;
+                            } else if ch == ']' {
+                                depth -= 1;
+                            }
+                        }
+                    }
+                    if depth == 0 {
+                        return Ok(Some((idx, end)));
+                    }
+                }
+                return Err(
+                    "[DENY_MERGE_INVALID] Unclosed `[advisories] ignore = [...]` array."
+                        .to_string(),
+                );
+            }
+        }
+        Ok(None)
+    }
+
+    /// Synchronizes SSOT `deny.toml` (`licenses`, `bans`, `sources`, `advisories.yanked`) while strictly
+    /// preserving any existing target repository `[advisories] ignore = [...]` block (`SPEC_WT62B` R2/R3).
+    /// For fresh target repositories (`existing_target_raw == None`), emits empty `ignore = []` so
+    /// `harness-flow`-specific CVE exemptions never leak into downstream repositories.
+    pub fn merge_deny_toml_preserving_advisories_ignore(
+        ssot_deny_raw: &str,
+        existing_target_raw: Option<&str>,
+    ) -> Result<String, String> {
+        let ssot_lf = ssot_deny_raw.replace("\r\n", "\n");
+        let ssot_lines: Vec<&str> = ssot_lf.lines().collect();
+        let Some((ssot_start, ssot_end)) = find_advisories_ignore_line_span(&ssot_lines)? else {
+            return Err(
+                    "[DENY_MERGE_INVALID_SSOT] SSOT deny.toml missing `[advisories]` `ignore = [...]` block."
+                        .to_string(),
+                );
+        };
+
+        let target_ignore_block: Vec<String> = if let Some(existing_raw) = existing_target_raw {
+            let existing_lf = existing_raw.replace("\r\n", "\n");
+            let existing_lines: Vec<&str> = existing_lf.lines().collect();
+            if let Some((t_start, t_end)) = find_advisories_ignore_line_span(&existing_lines)? {
+                existing_lines[t_start..=t_end]
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect()
+            } else {
+                vec!["ignore = []".to_string()]
+            }
+        } else {
+            vec!["ignore = []".to_string()]
+        };
+
+        let mut merged: Vec<String> = Vec::with_capacity(ssot_lines.len());
+        for line in &ssot_lines[..ssot_start] {
+            merged.push((*line).to_string());
+        }
+        merged.extend(target_ignore_block);
+        for line in &ssot_lines[(ssot_end + 1)..] {
+            merged.push((*line).to_string());
+        }
+        let mut out = merged.join("\n");
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -1278,6 +2288,7 @@ mod tests {
     use super::domain::*;
     use super::error_sanitizer::*;
     use super::halt_gate_rules::*;
+    use super::lint_ssot::*;
     use super::mutation_planner::*;
 
     fn sample_tree(ch: char) -> TreeDigest {
@@ -1889,7 +2900,7 @@ mod tests {
             &with_empty_in_rel,
             true
         ));
-        let mut with_traversal = release_files.clone();
+        let mut with_traversal = release_files;
         with_traversal.push("bin/releases/NRH-1.5.16/../x".to_string());
         assert!(!is_authorized_main_release_commit_files(
             "main",
@@ -2055,5 +3066,336 @@ mod tests {
             .len(),
             1
         );
+    }
+
+    #[test]
+    fn test_wt62b_lint_ssot_baseline_verify_and_deny_merge() {
+        assert_eq!(LintLevel::parse("deny").ok(), Some(LintLevel::Deny));
+        assert_eq!(LintLevel::parse("warn").ok(), Some(LintLevel::Warn));
+        assert!(LintLevel::parse("allow").is_err());
+        assert_eq!(LintLevel::Deny.as_str(), "deny");
+        assert_eq!(LintLevel::Warn.as_str(), "warn");
+        assert!(LintLevel::Deny.satisfies(LintLevel::Deny));
+        assert!(LintLevel::Deny.satisfies(LintLevel::Warn));
+        assert!(LintLevel::Warn.satisfies(LintLevel::Warn));
+        assert!(!LintLevel::Warn.satisfies(LintLevel::Deny));
+
+        let baseline_raw = r#"
+[meta]
+schema_version = "1.0.0"
+
+[toolchain]
+channel = "1.88.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+
+[rustfmt]
+edition = "2024"
+max_width = 100
+newline_style = "Auto"
+
+[clippy_config]
+allow_unwrap_in_tests = true
+allow_expect_in_tests = true
+allow_panic_in_tests = true
+cognitive_complexity_threshold = 25
+too_many_arguments_threshold = 8
+type_complexity_threshold = 300
+disallowed_methods = ["std::thread::sleep"]
+
+[supply_chain]
+min_cooldown_days = 14
+require_deny_toml = true
+deny_wildcards = "deny"
+deny_unknown_registry = "deny"
+deny_unknown_git = "deny"
+
+[profile.base_rust.rust]
+nonstandard_style = "deny"
+unused_qualifications = "warn"
+
+[profile.base_rust.clippy]
+float_cmp = "deny"
+use_self = "warn"
+
+[profile.financial_trading]
+extends = "base_rust"
+rollout_mode = "crate_by_crate"
+priority_crates = ["module-b-strategy-core", "module-e-risk-recon"]
+
+[profile.financial_trading.clippy]
+indexing_slicing = "warn"
+"#;
+        let baseline = parse_lint_ssot_baseline(baseline_raw)
+            .unwrap_or_else(|e| panic!("valid baseline failed: {e}"));
+        assert_eq!(baseline.schema_version, "1.0.0");
+        assert_eq!(baseline.rustfmt_max_width, 100);
+        assert_eq!(baseline.clippy_cognitive_complexity, 25);
+        assert_eq!(baseline.clippy_too_many_arguments, 8);
+        assert_eq!(baseline.clippy_type_complexity, 300);
+        assert_eq!(baseline.min_cooldown_days, 14);
+        assert_eq!(baseline.financial_rollout_mode, "crate_by_crate");
+        assert_eq!(baseline.financial_priority_crates.len(), 2);
+        assert_eq!(baseline.financial_clippy_lints.len(), 1);
+
+        let comment_baseline = parse_lint_ssot_baseline(
+            &baseline_raw
+                .replace(
+                    "schema_version = \"1.0.0\"",
+                    "schema_version = \"1.0#\\\"a\" # trailing comment",
+                )
+                .replace(
+                    "allow_unwrap_in_tests = true",
+                    "allow_unwrap_in_tests = false",
+                ),
+        )
+        .unwrap_or_else(|e| panic!("escaped comment baseline failed: {e}"));
+        assert_eq!(comment_baseline.schema_version, "1.0#\\\"a");
+        assert!(!comment_baseline.clippy_allow_unwrap_in_tests);
+
+        // Fail-closed baseline parser rejections
+        assert!(
+            parse_lint_ssot_baseline(
+                &baseline_raw.replace("min_cooldown_days = 14", "min_cooldown_days = 3")
+            )
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(
+                &baseline_raw.replace("extends = \"base_rust\"", "extends = \"other\"")
+            )
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(&baseline_raw.replace(
+                "rollout_mode = \"crate_by_crate\"",
+                "rollout_mode = \"chaos\""
+            ))
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(&format!("{baseline_raw}\n[unknown_sec]\nx = \"1\"\n"))
+                .is_err()
+        );
+        assert!(parse_lint_ssot_baseline("[meta]\nschema_version = \"\"\n").is_err());
+        assert!(parse_lint_ssot_baseline("[meta]\nschema_version = \"\n").is_err());
+        assert!(parse_lint_ssot_baseline("[meta]\nschema_version = \"unclosed\n").is_err());
+        assert!(parse_lint_ssot_baseline("[meta]\nschema_version = unopened\"\n").is_err());
+        assert!(parse_lint_ssot_baseline("[meta]\nbad_line_without_equals\n").is_err());
+        assert!(
+            parse_lint_ssot_baseline(&baseline_raw.replace(
+                "components = [\"rustfmt\", \"clippy\"]",
+                "components = [\"rustfmt\""
+            ))
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(&baseline_raw.replace(
+                "components = [\"rustfmt\", \"clippy\"]",
+                "components = \"rustfmt\"]"
+            ))
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(&baseline_raw.replace(
+                "allow_unwrap_in_tests = true",
+                "allow_unwrap_in_tests = maybe"
+            ))
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(&baseline_raw.replace("max_width = 100", "max_width = abc"))
+                .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(
+                &baseline_raw.replace("float_cmp = \"deny\"\nuse_self = \"warn\"", "")
+            )
+            .is_err()
+        );
+        assert!(
+            parse_lint_ssot_baseline(
+                &baseline_raw.replace("float_cmp = \"deny\"", "float_cmp = { level = \"deny\"")
+            )
+            .is_err()
+        );
+
+        let valid_inputs = RepoLintSsotInputs {
+            cargo_toml: Some(
+                r#"
+[workspace.metadata.cooldown]
+days = 14
+
+[workspace.lints.rust]
+nonstandard_style = { level = "deny", priority = -1 }
+unused_qualifications = "deny"
+
+[workspace.lints.clippy]
+float_cmp = "deny"
+use_self = "warn"
+"#
+                .to_string(),
+            ),
+            clippy_toml: Some(
+                r#"
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+cognitive-complexity-threshold = 25
+too-many-arguments-threshold = 8
+type-complexity-threshold = 300
+disallowed-methods = [
+    { path = "std::thread::sleep", reason = "no sleep" }
+]
+"#
+                .to_string(),
+            ),
+            rustfmt_toml: Some(
+                "edition = \"2024\"\nmax_width = 100\nnewline_style = \"Auto\"\n".to_string(),
+            ),
+            rust_toolchain_toml: Some(
+                "[toolchain]\nchannel = \"1.88.0\"\ncomponents = [\"rustfmt\", \"clippy\"]\nprofile = \"minimal\"\n"
+                    .to_string(),
+            ),
+            deny_toml: Some(
+                "[advisories]\nyanked = \"warn\"\nignore = []\n[bans]\nwildcards = \"deny\"\n[sources]\nunknown-registry = \"deny\"\nunknown-git = \"deny\"\n"
+                    .to_string(),
+            ),
+            tools_toml: Some(
+                "[tools]\nrust_toolchain = \"1.88.0\"\n[supply_chain]\nsupply_chain_cooldown_days = 14\n"
+                    .to_string(),
+            ),
+        };
+        let report = verify_repo_lint_ssot_contents("demo-repo", &baseline, &valid_inputs)
+            .unwrap_or_else(|errs| panic!("expected pass, got {errs:?}"));
+        assert_eq!(report.repo_label, "demo-repo");
+        assert_eq!(report.rust_lints_verified, 2);
+        assert_eq!(report.clippy_lints_verified, 2);
+        assert_eq!(report.cooldown_days_verified, 14);
+
+        // Downgraded lint, short cooldown, wrong profile, missing deny.toml, and missing files fail closed
+        let mut drifted = valid_inputs;
+        drifted.cargo_toml = Some(
+            "[workspace.metadata.cooldown]\ndays = 3\n[workspace.lints.rust]\nnonstandard_style = \"warn\"\n[workspace.lints.clippy]\nfloat_cmp = \"warn\"\n"
+                .to_string(),
+        );
+        drifted.clippy_toml = Some(
+            "allow-unwrap-in-tests = false\ncognitive-complexity-threshold = 99\ntoo-many-arguments-threshold = 0\ndisallowed-methods = []\n"
+                .to_string(),
+        );
+        drifted.rustfmt_toml =
+            Some("edition = \"2021\"\nmax_width = 120\nnewline_style = \"Unix\"\n".to_string());
+        drifted.rust_toolchain_toml = Some("[toolchain]\nchannel = \"1.85.0\"\nprofile = \"default\"\ncomponents = [\"rustfmt\"]\n".to_string());
+        drifted.deny_toml = None;
+        drifted.tools_toml = Some("[tools]\nrust_toolchain = \"1.85.0\"\n[supply_chain]\nsupply_chain_cooldown_days = 3\n".to_string());
+        let errs = verify_repo_lint_ssot_contents("drifted-repo", &baseline, &drifted)
+            .err()
+            .unwrap_or_default();
+        assert!(
+            errs.len() >= 10,
+            "expected >= 10 drift errors, got {errs:?}"
+        );
+        assert!(errs.iter().any(|e| e.contains("nonstandard_style")));
+        assert!(errs.iter().any(|e| e.contains("float_cmp")));
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("Cargo.toml [workspace.metadata.cooldown] days=3"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("cognitive-complexity-threshold"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("too-many-arguments-threshold"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("missing disallowed method `std::thread::sleep`"))
+        );
+        assert!(
+            !errs
+                .iter()
+                .any(|e| e.contains("missing component `rustfmt`"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("missing component `clippy`"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("missing mandatory `deny.toml`"))
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e.contains("supply_chain_cooldown_days=3"))
+        );
+
+        let empty_errs =
+            verify_repo_lint_ssot_contents("empty-repo", &baseline, &RepoLintSsotInputs::default())
+                .err()
+                .unwrap_or_default();
+        assert_eq!(empty_errs.len(), 6);
+
+        // deny.toml section-preserving merge (fresh repo gets ignore = [], existing keeps its own ignore)
+        let ssot_deny = "[advisories]\nyanked = \"warn\"\nignore = [\n  { id = \"RUSTSEC-2026-0620\", reason = \"hf-only\" },\n]\n\n[bans]\nwildcards = \"deny\"\n";
+        let fresh = merge_deny_toml_preserving_advisories_ignore(ssot_deny, None)
+            .unwrap_or_else(|e| panic!("fresh merge failed: {e}"));
+        assert!(fresh.contains("ignore = []"));
+        assert!(!fresh.contains("RUSTSEC-2026-0620"));
+        assert!(fresh.contains("wildcards = \"deny\""));
+        assert!(fresh.ends_with('\n') && !fresh.ends_with("\n\n"));
+
+        let ssot_single = "[advisories]\nignore = []\n[bans]\nwildcards = \"deny\"";
+        let merged_single = merge_deny_toml_preserving_advisories_ignore(ssot_single, None)
+            .unwrap_or_else(|e| panic!("single merge failed: {e}"));
+        assert_eq!(merged_single.matches("ignore =").count(), 1);
+        assert!(merged_single.ends_with('\n') && !merged_single.ends_with("\n\n"));
+
+        let existing_target = "[advisories]\nignore = [\n  { id = \"RUSTSEC-2099-0001\", reason = \"trading \\\" ] only\" },\n]\n[bans]\nwildcards = \"allow\"\n";
+        let preserved =
+            merge_deny_toml_preserving_advisories_ignore(ssot_deny, Some(existing_target))
+                .unwrap_or_else(|e| panic!("preserved merge failed: {e}"));
+        assert!(preserved.contains("RUSTSEC-2099-0001"));
+        assert!(!preserved.contains("RUSTSEC-2026-0620"));
+        assert!(preserved.contains("wildcards = \"deny\""));
+        assert!(!preserved.contains("wildcards = \"allow\""));
+
+        assert!(
+            merge_deny_toml_preserving_advisories_ignore("[bans]\nwildcards = \"deny\"\n", None)
+                .is_err()
+        );
+        assert!(
+            merge_deny_toml_preserving_advisories_ignore("[advisories]\nignore = [\n", None)
+                .is_err()
+        );
+        assert!(
+            merge_deny_toml_preserving_advisories_ignore("[advisories\nignore = []\n", None)
+                .is_err()
+        );
+
+        // SPEC YAML frontmatter approved_ssot_version_bumps parser (`SPEC_WT62B` R4)
+        let yaml_spec = concat!(
+            "---\n",
+            "wt_id: WT-99\n",
+            "approved_ssot_version_bumps:\n",
+            "  - from: \"0.9.150\"\n",
+            "    to: \"0.9.152\"\n",
+            "  - \"1.88.0 -> 1.89.0\"\n",
+            "  - \"0.9.150 -> 0.9.150\"\n",
+            "target_files:\n",
+            "  - harness/tools.toml\n",
+            "---\n",
+            "# Body\n",
+            "approved_ssot_version_bumps:\n",
+            "  - \"9.9.9 -> 9.9.10\"\n",
+        );
+        let parsed_bumps = extract_yaml_approved_ssot_bumps_from_spec_str(yaml_spec);
+        assert_eq!(parsed_bumps.len(), 2);
+        assert_eq!(parsed_bumps[0].from, "0.9.150");
+        assert_eq!(parsed_bumps[0].to, "0.9.152");
+        assert_eq!(parsed_bumps[1].from, "1.88.0");
+        assert_eq!(parsed_bumps[1].to, "1.89.0");
+        assert!(extract_yaml_approved_ssot_bumps_from_spec_str("# no frontmatter").is_empty());
     }
 }

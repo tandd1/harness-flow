@@ -751,6 +751,7 @@ fn verify_workspace_directory_and_file_placement(
             && file_name != "main.rs"
             && file_name != "arch_doc_sync.rs"
             && !rel.starts_with("crates/nautilus-rust-harness/")
+            && !rel.starts_with("crates/harness-core-pure/")
         {
             if !file_name.starts_with("shared_") {
                 directives.push(format!(

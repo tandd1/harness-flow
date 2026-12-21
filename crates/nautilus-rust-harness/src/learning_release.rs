@@ -750,6 +750,40 @@ Immediately **HALT** with Friction Log on:
             }
         }
 
+        // Sync canonical Rust lint/toolchain/supply-chain SSOT configs at project root only (`SPEC_WT62B` R3).
+        // Never overwrite `harness_flow_root` itself and never touch `.worktrees/*` or Zero-Touch `nautilus-v2`.
+        if proj_path != repo.harness_flow_root {
+            for rel_cfg in [
+                "clippy.toml",
+                "rustfmt.toml",
+                "rust-toolchain.toml",
+                "harness/tools.toml",
+            ] {
+                let src_cfg = repo.harness_flow_root.join(rel_cfg);
+                if src_cfg.is_file() {
+                    let src_lf = fs::read_to_string(&src_cfg)?.replace("\r\n", "\n");
+                    planned_writes.push((proj_path.join(rel_cfg), src_lf));
+                }
+            }
+            let src_deny = repo.harness_flow_root.join("deny.toml");
+            if src_deny.is_file() {
+                let ssot_deny_raw = fs::read_to_string(&src_deny)?;
+                let target_deny_path = proj_path.join("deny.toml");
+                let existing_target_raw = if target_deny_path.is_file() {
+                    Some(fs::read_to_string(&target_deny_path)?)
+                } else {
+                    None
+                };
+                let merged_deny =
+                    harness_core_pure::lint_ssot::merge_deny_toml_preserving_advisories_ignore(
+                        &ssot_deny_raw,
+                        existing_target_raw.as_deref(),
+                    )
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                planned_writes.push((target_deny_path, merged_deny));
+            }
+        }
+
         let wt_dir = proj_path.join(".worktrees");
         if wt_dir.exists() {
             for entry in fs::read_dir(&wt_dir)?.flatten() {
@@ -789,6 +823,114 @@ Immediately **HALT** with Friction Log on:
     );
     println!("================================================================================");
     Ok(())
+}
+
+/// Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against
+/// `harness/config/lint_ssot_baseline.toml` (`SPEC_WT62B` R2, `L5_FAIL_CLOSED`).
+pub fn verify_lint_ssot_for_repo(
+    repo_root: &Path,
+    harness_flow_root: &Path,
+) -> Result<harness_core_pure::lint_ssot::LintSsotReport> {
+    let local_baseline = repo_root
+        .join("harness")
+        .join("config")
+        .join("lint_ssot_baseline.toml");
+    let baseline_path = if local_baseline.is_file() {
+        local_baseline
+    } else {
+        harness_flow_root
+            .join("harness")
+            .join("config")
+            .join("lint_ssot_baseline.toml")
+    };
+    let baseline_raw = fs::read_to_string(&baseline_path).with_context(|| {
+        format!(
+            "[LINT_SSOT_BASELINE_MISSING] Failed reading `{}`",
+            baseline_path.display()
+        )
+    })?;
+    let baseline = harness_core_pure::lint_ssot::parse_lint_ssot_baseline(&baseline_raw)
+        .map_err(|e| anyhow::anyhow!(e))?;
+
+    let read_opt = |rel: &str| -> Result<Option<String>> {
+        let p = repo_root.join(rel);
+        if p.is_file() {
+            Ok(Some(fs::read_to_string(&p).with_context(|| {
+                format!("[LINT_SSOT_READ_ERROR] Failed reading `{}`", p.display())
+            })?))
+        } else {
+            Ok(None)
+        }
+    };
+
+    let inputs = harness_core_pure::lint_ssot::RepoLintSsotInputs {
+        cargo_toml: read_opt("Cargo.toml")?,
+        clippy_toml: read_opt("clippy.toml")?,
+        rustfmt_toml: read_opt("rustfmt.toml")?,
+        rust_toolchain_toml: read_opt("rust-toolchain.toml")?,
+        deny_toml: read_opt("deny.toml")?,
+        tools_toml: read_opt("harness/tools.toml")?,
+    };
+    let label = repo_root.to_string_lossy().replace('\\', "/");
+    harness_core_pure::lint_ssot::verify_repo_lint_ssot_contents(&label, &baseline, &inputs)
+        .map_err(|errs| {
+            anyhow::anyhow!(
+                "[LINT_SSOT_DRIFT] `{label}` failed Cross-Repo Lint SSOT verification ({} violation(s)):\n  - {}",
+                errs.len(),
+                errs.join("\n  - ")
+            )
+        })
+}
+
+/// Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).
+pub fn try_handle_verify_lint_ssot_cli(repo: &RepoContext, args: &[String]) -> Result<bool> {
+    if !args.iter().any(|a| a == "--verify-lint-ssot") {
+        return Ok(false);
+    }
+    let all_projects = args.iter().any(|a| a == "--all-projects");
+    let mut targets: Vec<PathBuf> = Vec::new();
+    if all_projects {
+        let reg_path = repo.runtime_registry_path();
+        let raw = fs::read_to_string(&reg_path).with_context(|| {
+            format!(
+                "[LINT_SSOT_REGISTRY_MISSING] Failed reading `{}`",
+                reg_path.display()
+            )
+        })?;
+        let reg: RustRuntimeRegistry = serde_json::from_str(&raw)?;
+        for proj in &reg.registered_projects {
+            if proj.contains("nautilus-v2") && !proj.contains("nautilus-rust-v2") {
+                println!("  🔒 Skipping Zero-Touch read-only legacy baseline `{proj}`.");
+                continue;
+            }
+            let p = PathBuf::from(proj);
+            if p.is_dir() {
+                targets.push(p);
+            }
+        }
+    } else {
+        targets.push(repo.repo_root.clone());
+    }
+
+    let mut failures: Vec<String> = Vec::new();
+    for target in &targets {
+        match verify_lint_ssot_for_repo(target, &repo.harness_flow_root) {
+            Ok(rep) => {
+                println!(
+                    "✅ [LINT_SSOT_PASS] `{}` verified ({} rust lints, {} clippy lints, cooldown={}d).",
+                    rep.repo_label,
+                    rep.rust_lints_verified,
+                    rep.clippy_lints_verified,
+                    rep.cooldown_days_verified
+                );
+            }
+            Err(e) => failures.push(e.to_string()),
+        }
+    }
+    if !failures.is_empty() {
+        anyhow::bail!("{}", failures.join("\n"));
+    }
+    Ok(true)
 }
 
 /// Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).
@@ -2532,6 +2674,147 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(io_err.contains("VAULT_MANIFEST_READ_ERROR"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt62b_verify_lint_ssot_and_2pc_lint_sync() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("wt62b_lint_ssot_{}", std::process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let hf_root = root.join("harness-flow");
+        let proj_root = root.join("nautilus-rust-v2");
+        let legacy_root = root.join("nautilus-v2");
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(&proj_root)?;
+        fs::create_dir_all(&legacy_root)?;
+
+        let real_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root")
+            .to_path_buf();
+        for rel in [
+            "harness/config/lint_ssot_baseline.toml",
+            "harness/tools.toml",
+            "clippy.toml",
+            "rustfmt.toml",
+            "rust-toolchain.toml",
+            "deny.toml",
+            "Cargo.toml",
+        ] {
+            let dst = hf_root.join(rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(real_root.join(rel), &dst)?;
+        }
+        fs::write(
+            hf_root.join(".agents/rules/maker_checker_policy.md"),
+            "# Policy\n",
+        )?;
+        // Pre-seed downstream repo with custom advisories.ignore + outdated bans
+        fs::write(
+            proj_root.join("deny.toml"),
+            "[advisories]\nignore = [\n  { id = \"RUSTSEC-2099-0001\", reason = \"proj-only\" },\n]\n[bans]\nwildcards = \"allow\"\n",
+        )?;
+        fs::write(
+            proj_root.join("Cargo.toml"),
+            fs::read_to_string(real_root.join("Cargo.toml"))?,
+        )?;
+        fs::write(legacy_root.join("AGENTS.md"), "# Legacy\n")?;
+
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-1.5.16".to_string(),
+            active_version: "NRH-1.5.16".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-1.5.16/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                legacy_root.to_string_lossy().replace('\\', "/"),
+                proj_root.to_string_lossy().replace('\\', "/"),
+                hf_root.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+
+        // Before 2PC sync: single-repo `--verify-lint-ssot` on compliant hf_root passes,
+        // while `--all-projects` fails closed on drifted `proj_root` (kills `== -> !=` on `--all-projects`).
+        let hf_ctx = make_test_repo_context(&root, true);
+        let pre_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
+            .unwrap_err()
+            .to_string();
+        assert!(pre_err.contains("LINT_SSOT_DRIFT"));
+        assert!(try_handle_verify_lint_ssot_cli(
+            &hf_ctx,
+            &["--verify-lint-ssot".to_string()]
+        )?);
+        let all_pre_err = try_handle_verify_lint_ssot_cli(
+            &hf_ctx,
+            &[
+                "--verify-lint-ssot".to_string(),
+                "--all-projects".to_string(),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(all_pre_err.contains("LINT_SSOT_DRIFT"));
+
+        // Run 2PC sync -> downstream repo receives all 5 configs while preserving its own advisories.ignore
+        sync_governance_to_all_projects(&hf_ctx)?;
+        assert!(proj_root.join("clippy.toml").is_file());
+        assert!(proj_root.join("rustfmt.toml").is_file());
+        assert!(proj_root.join("rust-toolchain.toml").is_file());
+        assert!(proj_root.join("harness/tools.toml").is_file());
+        let synced_deny = fs::read_to_string(proj_root.join("deny.toml"))?;
+        assert!(synced_deny.contains("RUSTSEC-2099-0001"));
+        assert!(!synced_deny.contains("RUSTSEC-2026-0620"));
+        assert!(synced_deny.contains("wildcards = \"deny\""));
+        // Zero-Touch legacy nautilus-v2 untouched
+        assert!(!legacy_root.join("deny.toml").exists());
+        assert!(!legacy_root.join("clippy.toml").exists());
+
+        // After 2PC sync, downstream repo passes verify_lint_ssot_for_repo & CLI --all-projects
+        let rep = verify_lint_ssot_for_repo(&proj_root, &hf_root)?;
+        assert_eq!(rep.rust_lints_verified, 5);
+        assert_eq!(rep.clippy_lints_verified, 23);
+        assert_eq!(rep.cooldown_days_verified, 14);
+        assert!(try_handle_verify_lint_ssot_cli(
+            &hf_ctx,
+            &[
+                "--verify-lint-ssot".to_string(),
+                "--all-projects".to_string()
+            ]
+        )?);
+        assert!(!try_handle_verify_lint_ssot_cli(
+            &hf_ctx,
+            &["--other".to_string()]
+        )?);
+
+        // Corrupting hf_root (which does not contain "nautilus-rust-v2") MUST still be caught by --all-projects
+        // (kills `&& -> ||` on the `nautilus-v2 && !nautilus-rust-v2` Zero-Touch filter).
+        fs::write(hf_root.join("rustfmt.toml"), "edition = \"2018\"\n")?;
+        let hf_drift_err = try_handle_verify_lint_ssot_cli(
+            &hf_ctx,
+            &[
+                "--verify-lint-ssot".to_string(),
+                "--all-projects".to_string(),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(hf_drift_err.contains("LINT_SSOT_DRIFT"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

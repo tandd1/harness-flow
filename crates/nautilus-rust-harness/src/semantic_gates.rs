@@ -107,6 +107,7 @@ pub fn collect_live_diff_paths(repo_root: &Path) -> Vec<String> {
             repo_root.to_str().unwrap_or("."),
             "status",
             "--porcelain",
+            "-uall",
         ])
         .output()
         && res.status.success()
