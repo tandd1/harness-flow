@@ -1494,7 +1494,7 @@
     "cicd_verified": true,
     "defects_logged": 7,
     "owner_signature_hash": "2cdbe7d937c262c519f605b2c0ca4a9cb6c57c9f36a62578010f211a693811633eaa1046f7abcb0fea15a23db02c7b3087b9ac636c63e2141115e5ea08b3510c",
-    "merged_main_sha": "SEALED_AND_READY_FOR_FF_MERGE",
+    "merged_main_sha": "406790c86d3e0cbdda278bf760c6c1acb1d07d19",
     "project_id": "harness-flow",
     "epoch": "epoch_04_wt61_wt80",
     "topic": "HARNESS_CORE_PURE_TARGETED_MUTATION_AND_HALT_GATE_HARDENING",
