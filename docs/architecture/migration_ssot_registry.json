@@ -1790,12 +1790,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2854,
-    "executable_code_lines": 2536,
+    "total_lines": 2857,
+    "executable_code_lines": 2538,
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-    "test_assertion_count": 116,
+    "test_assertion_count": 117,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1903,98 +1903,98 @@
       {
         "kind": "fn",
         "name": "verify_lint_ssot_for_repo",
-        "line": 830,
+        "line": 831,
         "doc_summary": "Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_lint_ssot_cli",
-        "line": 886,
+        "line": 887,
         "doc_summary": "Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_staged_git_blobs",
-        "line": 942,
+        "line": 943,
         "doc_summary": "Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_staged_cli",
-        "line": 1041,
+        "line": 1042,
         "doc_summary": "Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 1136,
+        "line": 1137,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 1152,
+        "line": 1153,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1327,
+        "line": 1328,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1370,
+        "line": 1371,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_artifact_executable",
-        "line": 1405,
+        "line": 1406,
         "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_harness_source_fnv1a64",
-        "line": 1476,
+        "line": 1477,
         "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1511,
+        "line": 1512,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1769,
+        "line": 1770,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1785,
+        "line": 1786,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1840,
+        "line": 1841,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -2020,8 +2020,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lib.rs",
     "taxonomy_scope": "CRATE_ROOT",
-    "total_lines": 63,
-    "executable_code_lines": 32,
+    "total_lines": 61,
+    "executable_code_lines": 30,
     "safety_guard_count": 0,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/domain.rs::test_domain_lifecycle_state_and_proof_invariants",
@@ -3105,8 +3105,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/runtime_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2332,
-    "executable_code_lines": 2130,
+    "total_lines": 2331,
+    "executable_code_lines": 2129,
     "safety_guard_count": 40,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_gates.rs::test_cicd_verification_bugs_fixed_and_tree_bound_proof",
@@ -3204,42 +3204,42 @@
       {
         "kind": "fn",
         "name": "extract_rust_sql_table_references",
-        "line": 1149,
+        "line": 1148,
         "doc_summary": "Extracts literal SQL table/view references (`INSERT INTO`, `UPDATE`, `DELETE FROM`, `FROM`, `JOIN`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "bounded_runtime_probe_to_finding",
-        "line": 1274,
+        "line": 1273,
         "doc_summary": "Converts a `RuntimeProbeStatus` into a deterministic 4-state `AuditFinding`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_bounded_runtime_verification",
-        "line": 1305,
+        "line": 1304,
         "doc_summary": "Executes Layer-3 Bounded Live Container & DB Runtime Freshness Probe (`--runtime-verify <WT-X>`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "probe_bounded_runtime_status",
-        "line": 1314,
+        "line": 1313,
         "doc_summary": "Executes bounded live container, PostgreSQL `:5442`, TimescaleDB `:5443`, and HTTP `:8089` freshness probes (`[150ms..2000ms]` timeouts).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "send_bounded_http_request",
-        "line": 1594,
+        "line": 1593,
         "doc_summary": "Sends a bounded HTTP/1.1 request to `127.0.0.1:<port>` reading up to 64 KB and returning `(status_code, decoded_body)`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "strip_rust_string_literals_line",
-        "line": 1663,
+        "line": 1662,
         "doc_summary": "Strips string/char literals and line comments from a single Rust source line so static scanners",
         "is_associated_item": false
       }
@@ -3754,12 +3754,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1434,
-    "executable_code_lines": 1326,
+    "total_lines": 1448,
+    "executable_code_lines": 1340,
     "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 121,
+    "test_assertion_count": 126,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3923,21 +3923,21 @@
       {
         "kind": "fn",
         "name": "compute_working_tree_digest",
-        "line": 579,
+        "line": 582,
         "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "write_last_verify_receipt",
-        "line": 657,
+        "line": 660,
         "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_stop_gate_json",
-        "line": 684,
+        "line": 687,
         "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
         "is_associated_item": false
       }

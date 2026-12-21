@@ -1546,6 +1546,37 @@
     "sealed_head_sha": "d7adbe378921630a2bde34c9fea91ab14463d4f8"
   },
   {
+    "wt_id": "WT-63",
+    "worktree_dir_name": "wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152",
+    "branch_name": "feat/wt63-release-hygiene-stop-gate-parity-and-nextest-0-9-152",
+    "allowed_crate_prefix": "task_contract.json,.gitignore,.agents/hooks/stop_verify_gate.ps1,.github/workflows/harness_flow_ci.yml,harness/tools.toml,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 3,
+    "owner_signature_hash": "af8badb90e7d15e46a774d9a0f322b9d7c0ac0738fe1344b17d7cea77327b8254f662c129d92e9585918b2479ad47cd341a69d48501585df01509ad1548f2a08",
+    "merged_main_sha": "9698561ded1f7be75990819bdadadbd45b507195",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "RELEASE_HYGIENE_STOP_GATE_PARITY_AND_NEXTEST_0_9_152",
+    "spec_path": "docs/specs/SPEC_WT63_RELEASE_HYGIENE_STOP_GATE_PARITY_AND_NEXTEST_0_9_152.md",
+    "plan_path": "docs/plans/PLAN_WT63_RELEASE_HYGIENE_STOP_GATE_PARITY_AND_NEXTEST_0_9_152.md",
+    "trace_path": "docs/traces/TRACE_WT63.md",
+    "rubric_score": 100,
+    "decisions_count": 5,
+    "ci_proof": {
+      "tree_digest": "7002bdc04d6edeecdf2d0d6e5157b9b7a57e9a29",
+      "head_sha": "35b4758405ebdacd45bc5eb024a519db63bf270d",
+      "verified_at": "timestamp-1797834373"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "7002bdc04d6edeecdf2d0d6e5157b9b7a57e9a29",
+    "preflight_spec_hash": "ed2df3d27ad814d8",
+    "owner_signed_tree_hash": "7002bdc04d6edeecdf2d0d6e5157b9b7a57e9a29",
+    "sealed_head_sha": "35b4758405ebdacd45bc5eb024a519db63bf270d"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
