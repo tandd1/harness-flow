@@ -1577,6 +1577,42 @@
     "sealed_head_sha": "35b4758405ebdacd45bc5eb024a519db63bf270d"
   },
   {
+    "wt_id": "WT-64",
+    "worktree_dir_name": "wt64-cross-repo-audit-soak-and-debt-ddl-parity",
+    "branch_name": "feat/wt64-cross-repo-audit-soak-and-debt-ddl-parity",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,sql/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 3,
+    "owner_signature_hash": "1e441c48b2e438ee1fb924ebd311c4543a8101b14801cab9906bf91745f20bc293e782b9f791d8f4c8df328694661c052f834d634a54b14bbcb443a0065a2201",
+    "merged_main_sha": "641ae44f1f6364ef2bed18785424dc620625cf7e",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "CROSS_REPO_AUDIT_SOAK_AND_DEBT_DDL_PARITY",
+    "spec_path": "docs/specs/SPEC_WT64_CROSS_REPO_AUDIT_SOAK_AND_DEBT_DDL_PARITY.md",
+    "plan_path": "docs/plans/PLAN_WT64_CROSS_REPO_AUDIT_SOAK_AND_DEBT_DDL_PARITY.md",
+    "trace_path": "docs/traces/TRACE_WT64.md",
+    "rubric_score": 50,
+    "decisions_count": 5,
+    "dbtest_proof": {
+      "tree_digest": "6528e3f080b206cfa6513a217c2c13268c053075",
+      "head_sha": "3d52eaf0c424fc4f53eea055f00fdbae7099427b",
+      "verified_at": "timestamp-1797864601"
+    },
+    "ci_proof": {
+      "tree_digest": "6528e3f080b206cfa6513a217c2c13268c053075",
+      "head_sha": "3d52eaf0c424fc4f53eea055f00fdbae7099427b",
+      "verified_at": "timestamp-1797864934"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "6528e3f080b206cfa6513a217c2c13268c053075",
+    "preflight_spec_hash": "351219aa405cbd6a",
+    "owner_signed_tree_hash": "6528e3f080b206cfa6513a217c2c13268c053075",
+    "sealed_head_sha": "3d52eaf0c424fc4f53eea055f00fdbae7099427b"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
