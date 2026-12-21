@@ -2,12 +2,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/lib.rs",
     "taxonomy_scope": "CRATE_ROOT",
-    "total_lines": 3416,
-    "executable_code_lines": 3056,
-    "safety_guard_count": 61,
+    "total_lines": 3619,
+    "executable_code_lines": 3243,
+    "safety_guard_count": 64,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants",
-    "test_assertion_count": 287,
+    "test_assertion_count": 299,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -24,448 +24,448 @@
       {
         "kind": "struct",
         "name": "TreeDigest",
-        "line": 18,
+        "line": 22,
         "doc_summary": "Strictly validated 40-character lowercase hexadecimal Git tree OID (`HEAD^{tree}`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 22,
+        "line": 26,
         "doc_summary": "Parses and validates a 40-character lowercase hexadecimal Git tree OID (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 33,
+        "line": 37,
         "doc_summary": "Returns the validated 40-character lowercase hexadecimal string slice.",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "CommitSha",
-        "line": 47,
+        "line": 51,
         "doc_summary": "Strictly validated 40-character lowercase hexadecimal Git commit SHA (`HEAD`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 51,
+        "line": 55,
         "doc_summary": "Parses and validates a 40-character lowercase hexadecimal Git commit SHA (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 62,
+        "line": 66,
         "doc_summary": "Returns the validated 40-character lowercase hexadecimal string slice.",
         "is_associated_item": true
       },
       {
         "kind": "enum",
         "name": "LifecycleState",
-        "line": 75,
+        "line": 79,
         "doc_summary": "Strongly-typed deterministic Worktree lifecycle state with monotonic rank ordering (`0..=4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 90,
+        "line": 94,
         "doc_summary": "Parses a wire string into a strongly-typed `LifecycleState` (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 102,
+        "line": 106,
         "doc_summary": "Returns the canonical wire string representation.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "rank",
-        "line": 113,
+        "line": 117,
         "doc_summary": "Returns the monotonic lifecycle rank (`0..=4`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "can_transition_to",
-        "line": 124,
+        "line": 128,
         "doc_summary": "Returns `true` when transitioning from `self` to `next` obeys forward progression or idempotent re-entry.",
         "is_associated_item": true
       },
       {
         "kind": "enum",
         "name": "CiVerdict",
-        "line": 131,
+        "line": 135,
         "doc_summary": "Strongly-typed CI/CD verification verdict (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 142,
+        "line": 146,
         "doc_summary": "Parses a CI status wire string into a `CiVerdict`; unknown values fail closed to `Fail`.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_seal_eligible",
-        "line": 151,
+        "line": 155,
         "doc_summary": "Returns `true` ONLY when remote + local CI passed and the worktree is eligible to seal.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_hard_failure",
-        "line": 156,
+        "line": 160,
         "doc_summary": "Returns `true` when CI verification encountered a hard failure requiring non-zero exit.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 161,
+        "line": 165,
         "doc_summary": "Returns the canonical wire string stored in receipts and database records.",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "AttestationProof",
-        "line": 172,
+        "line": 176,
         "doc_summary": "Cryptographic tree-bound attestation proof preventing TOCTOU post-check mutations.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "matches_tree",
-        "line": 183,
+        "line": 187,
         "doc_summary": "Returns `true` iff this attestation proof matches `current_tree` byte-for-byte.",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "DefectRegistryEntry",
-        "line": 190,
+        "line": 194,
         "doc_summary": "Defect / Bug entry persisted in `docs/reports/defect_and_bug_registry.json` and `harness.defect_registry`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "WorktreeHarnessCardState",
-        "line": 215,
+        "line": 219,
         "doc_summary": "Canonical definition of one Worktree Execution Card (`WT-0` .. `WT-N`) in the Harness Pipeline.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parsed_lifecycle_state",
-        "line": 287,
+        "line": 291,
         "doc_summary": "Parses `self.lifecycle_state` into a strongly-typed `LifecycleState`.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_dbtest_valid_for",
-        "line": 293,
+        "line": 297,
         "doc_summary": "Returns `true` iff DBTest is not required OR `dbtest_proof` matches `current_tree` (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_pre_sign_valid_for",
-        "line": 303,
+        "line": 307,
         "doc_summary": "Returns `true` iff `pre_sign_tree_hash` matches `current_tree` byte-for-byte (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_owner_signed_for",
-        "line": 308,
+        "line": 312,
         "doc_summary": "Returns `true` iff Owner signed `current_tree` with a well-formed 128-char hex Ed25519 signature.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_cicd_valid_for",
-        "line": 315,
+        "line": 319,
         "doc_summary": "Returns `true` iff `ci_proof` matches `current_tree` AND `ci_verdict` is seal-eligible (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "refresh_derived_booleans",
-        "line": 327,
+        "line": 331,
         "doc_summary": "Recomputes derived `dbtest_verified` and `cicd_verified` wire booleans strictly from cryptographic proofs.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "canonical_owner_sign_payload",
-        "line": 354,
+        "line": 358,
         "doc_summary": "Builds the canonical Ed25519 Owner approval payload shared by `--owner-sign` and `--complete-seal`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_placeholder_merged_sha",
-        "line": 366,
+        "line": 370,
         "doc_summary": "Returns `true` when `merged_main_sha` is empty or an unresolved merge placeholder.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_pre_sign",
-        "line": 374,
+        "line": 378,
         "doc_summary": "Pure fail-closed gate evaluator for Pre-Sign Audit (`--close-prepare` and `--pipeline` Pass 1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_owner_sign",
-        "line": 403,
+        "line": 407,
         "doc_summary": "Pure fail-closed gate evaluator for Owner Ed25519 signoff (`--owner-sign`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_seal",
-        "line": 443,
+        "line": 447,
         "doc_summary": "Pure fail-closed gate evaluator for final sealing (`--complete-seal` and `--pipeline` Pass 2).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_AGENT_ERROR_MAX_CHARS",
-        "line": 527,
+        "line": 531,
         "doc_summary": "Default maximum character budget for sanitized Harness CLI, C3, and PostgreSQL error messages.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "TRUNCATED_SUFFIX",
-        "line": 530,
+        "line": 534,
         "doc_summary": "Canonical suffix appended when a sanitized message exceeds `max_chars`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_ascii_ignore_case",
-        "line": 594,
+        "line": 598,
         "doc_summary": "Case-insensitive ASCII substring search returning the byte offset of the first match.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_sanitize_agent_error",
-        "line": 856,
+        "line": 860,
         "doc_summary": "Sanitizes an error or external tool diagnostic string for safe agent/operator display (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sanitize_agent_error",
-        "line": 872,
+        "line": 876,
         "doc_summary": "Convenience wrapper over [`try_sanitize_agent_error`] returning `\"\"` when `max_chars == 0`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "format_sanitized_cli_error_line",
-        "line": 877,
+        "line": 881,
         "doc_summary": "Formats a sanitized top-level CLI error line (`Error: ...`) bounded by [`DEFAULT_AGENT_ERROR_MAX_CHARS`].",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "exit_code_from_cli_result",
-        "line": 884,
+        "line": 888,
         "doc_summary": "Converts a top-level CLI `Result` into a process [`std::process::ExitCode`], printing sanitized diagnostics on failure.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_TARGETED_MUTANT_REGEX_MAX_CHARS",
-        "line": 900,
+        "line": 904,
         "doc_summary": "Conservative cross-platform CLI length cap for `--re <regex>` passed to `cargo mutants`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "escape_regex_literal",
-        "line": 903,
+        "line": 907,
         "doc_summary": "Escapes regex metacharacters so a literal `file:line:` locator matches verbatim under `cargo mutants --re`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_missed_mutant_file_line_prefix",
-        "line": 919,
+        "line": 923,
         "doc_summary": "Extracts canonical `\"{file}:{line}:\"` prefix from a `missed_details` entry (`\"{file}:{line}: replace ...\"`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_targeted_missed_mutants_regex",
-        "line": 936,
+        "line": 940,
         "doc_summary": "Builds a deterministic `|`-joined `--re` regex targeting ONLY Pass-1 `missed` mutant locators (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "TargetedMergeSummary",
-        "line": 957,
+        "line": 961,
         "doc_summary": "Conservation-preserving merged mutant counts from Pass 1 (`-E` scoped) + Pass 2 (targeted `--re` full `-- --lib`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_targeted_fallback_counts",
-        "line": 973,
+        "line": 977,
         "doc_summary": "Fail-closed conservation-preserving merge of Pass 1 scoped outcomes with Pass 2 targeted missed-only outcomes (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ApprovedSsotVersionBump",
-        "line": 1026,
+        "line": 1030,
         "doc_summary": "Approved SSOT version token transition declared in `task_contract.json.approved_ssot_version_bumps`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_release_metadata_only_path",
-        "line": 1035,
+        "line": 1039,
         "doc_summary": "Returns `true` ONLY for auto-synced release/ledger metadata paths allowed above a sealed commit on `main`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_release_dir_from_modified_files",
-        "line": 1067,
+        "line": 1071,
         "doc_summary": "Extracts the single canonical `bin/releases/NRH-<ver>` release directory from `modified_files` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_manifest_parity_contents",
-        "line": 1101,
+        "line": 1105,
         "doc_summary": "Verifies strict JSON + FNV-1a64 sidecar checksum parity for a packaged `NRH-*` release directory (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_authorized_main_release_commit_files",
-        "line": 1144,
+        "line": 1148,
         "doc_summary": "Returns `true` ONLY when on `main`/`master`, `manifest_parity_ok` holds, a single valid `NRH-*` release binary",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_approved_ssot_version_bump_hunk",
-        "line": 1176,
+        "line": 1180,
         "doc_summary": "Returns `true` ONLY when a deleted test assertion line (`-`) is replaced in the same diff hunk by a `+` line",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_rust_test_file_path",
-        "line": 1202,
+        "line": 1206,
         "doc_summary": "Returns `true` when `file` is a Rust integration test path (`tests/...` or `.../tests/...`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_disallowed_test_assertion_mutations",
-        "line": 1208,
+        "line": 1212,
         "doc_summary": "Scans unified `-U0` diff output for disallowed test assertion mutations, allowing only exact",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_yaml_approved_ssot_bumps_from_spec_str",
-        "line": 1282,
+        "line": 1286,
         "doc_summary": "Extracts optional `approved_ssot_version_bumps` (`from` / `to` pairs) from a SPEC Markdown YAML frontmatter block (`SPEC_WT62B` R4).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_REQUIRED_COOLDOWN_DAYS",
-        "line": 1359,
+        "line": 1363,
         "doc_summary": "Minimum permitted supply-chain cooldown window in days (`SPEC_WT62B` R1 / `L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "LintLevel",
-        "line": 1363,
+        "line": 1367,
         "doc_summary": "Strict workspace lint enforcement level.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 1372,
+        "line": 1376,
         "doc_summary": "Parses `\"deny\"` or `\"warn\"` fail-closed.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 1383,
+        "line": 1387,
         "doc_summary": "Canonical lowercase name.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "satisfies",
-        "line": 1391,
+        "line": 1395,
         "doc_summary": "Returns `true` when `self` is at least as strict as `required` (`deny >= warn`).",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "LintSsotBaseline",
-        "line": 1402,
+        "line": 1406,
         "doc_summary": "Parsed central SSOT baseline loaded from `harness/config/lint_ssot_baseline.toml`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RepoLintSsotInputs",
-        "line": 1455,
+        "line": 1463,
         "doc_summary": "In-memory file contents loaded for a target repository to verify against [`LintSsotBaseline`].",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LintSsotReport",
-        "line": 1472,
+        "line": 1482,
         "doc_summary": "Summary emitted when a repository satisfies 100% of [`LintSsotBaseline`].",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_lint_ssot_baseline",
-        "line": 1596,
+        "line": 1606,
         "doc_summary": "Strictly parses `harness/config/lint_ssot_baseline.toml` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_repo_lint_ssot_contents",
-        "line": 1873,
+        "line": 1974,
         "doc_summary": "Verifies a repository's `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_deny_toml_preserving_advisories_ignore",
-        "line": 2254,
+        "line": 2371,
         "doc_summary": "Synchronizes SSOT `deny.toml` (`licenses`, `bans`, `sources`, `advisories.yanked`) while strictly",
         "is_associated_item": false
       }
@@ -475,7 +475,196 @@
       "test_wt62a_error_sanitizer_invariants",
       "test_wt62a_mutation_planner_targeted_regex_and_merge",
       "test_wt62a_halt_gate_rules_release_and_ssot_bump",
-      "test_wt62b_lint_ssot_baseline_verify_and_deny_merge"
+      "test_wt62b_lint_ssot_baseline_verify_and_deny_merge",
+      "test_wt65_single_parser_v110_and_linker_drift"
+    ]
+  },
+  {
+    "rel_path": "crates/harness-core-pure/src/mutation_policy.rs",
+    "taxonomy_scope": "NODE_AUDITOR",
+    "total_lines": 860,
+    "executable_code_lines": 735,
+    "safety_guard_count": 15,
+    "stub_violation_count": 0,
+    "protecting_test_target": "crates/harness-core-pure/src/mutation_policy.rs::test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
+    "test_assertion_count": 78,
+    "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
+    "legacy_origins_evidence": [],
+    "tags": {
+      "@icd_layers": "L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED",
+      "@module": "HARNESS_CORE_PURE",
+      "@pillar": "P2_DOMAIN_MODELS_AND_STATE_MACHINES",
+      "@python_origin": "(Pure-Rust)",
+      "@q1_owner": "Pure zero-I/O Aerospace DAL-A exclusion guard, Google Arid-Node filter resolver, Anthropic Fail-Fast Pass-2 planner, sccache toggle resolver, and Windows rust-lld Cargo config merger",
+      "@q2_coupling": "Upstream(harness-core-pure::lib, nautilus-rust-harness::{mutation_freeze_gate, learning_release}) -> Downstream(std, serde; zero filesystem/process/network I/O)",
+      "@q3_bounds": "max_pass2_fallback_mutants in [1, 100]; DAL-A crates/paths/safety regex keywords strictly non-excludable; deterministic BTreeSet ordering; fail-closed on conflict",
+      "@q4_test": "crates/harness-core-pure/src/mutation_policy.rs::test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants"
+    },
+    "symbols": [
+      {
+        "kind": "const",
+        "name": "MIN_PASS2_FALLBACK_MUTANTS",
+        "line": 17,
+        "doc_summary": "Minimum allowed Pass-2 fallback mutant cap (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "MAX_PASS2_FALLBACK_MUTANTS_CEILING",
+        "line": 19,
+        "doc_summary": "Maximum allowed Pass-2 fallback mutant cap (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "DEFAULT_MAX_PASS2_FALLBACK_MUTANTS",
+        "line": 21,
+        "doc_summary": "Default Pass-2 fallback mutant cap when omitted from a legacy `1.0.0` baseline.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "DEFAULT_WINDOWS_MSVC_LINKER",
+        "line": 23,
+        "doc_summary": "Canonical built-in Windows Rust linker (`SPEC_WT65` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "DEFAULT_DAL_A_CORE_CRATES",
+        "line": 25,
+        "doc_summary": "Unified 5-crate Aerospace DAL-A core safety list (`SPEC_WT65` R2, `RC-0A`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "BuildLinkerSsot",
+        "line": 47,
+        "doc_summary": "Declarative linker SSOT parsed from `[build_linker]` in `lint_ssot_baseline.toml`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "MutationPolicySsot",
+        "line": 55,
+        "doc_summary": "Declarative tiered mutation policy parsed from `[mutation_policy]` in `lint_ssot_baseline.toml`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "ResolvedMutationExclusions",
+        "line": 106,
+        "doc_summary": "Resolved exclusions passed to `cargo mutants` (`--list` & run) after DAL-A fail-closed verification.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "enum",
+        "name": "Pass2Decision",
+        "line": 115,
+        "doc_summary": "Deterministic decision after Pass #1 scoped mutation evaluation (`SPEC_WT65` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "effective_pass2_baseline_ok",
+        "line": 144,
+        "doc_summary": "Computes fail-closed effective Pass-2 baseline status (`SPEC_WT65` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "validate_mutation_policy",
+        "line": 153,
+        "doc_summary": "Validates bounds and DAL-A non-excludability invariants on [`MutationPolicySsot`] (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "is_dal_a_protected_path",
+        "line": 193,
+        "doc_summary": "Checks whether a repository-relative `.rs` path belongs to a DAL-A safety-critical scope.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "resolve_dal_arid_exclusions",
+        "line": 213,
+        "doc_summary": "Resolves deterministic `--exclude` globs and `--exclude-re` patterns, failing closed if any",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "derive_crate_scoped_nextest_filter",
+        "line": 257,
+        "doc_summary": "Derives a crate-scoped nextest filter expression (`package(a) | package(b)`) for Pass #2 fallback.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "decide_pass2_fallback",
+        "line": 280,
+        "doc_summary": "Decides Pass-2 strategy from Pass-1 summary using Fail-Fast budget & timeout caps (`SPEC_WT65` R3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "merge_cargo_config_windows_linker",
+        "line": 321,
+        "doc_summary": "Idempotently merges `linker = \"<windows_linker>\"` under `[target.x86_64-pc-windows-msvc]`",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "cargo_config_has_windows_linker",
+        "line": 384,
+        "doc_summary": "Checks whether `.cargo/config.toml` sets `linker = \"<expected_linker>\"` under `[target.x86_64-pc-windows-msvc]`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "resolve_sccache_wrapper_mode",
+        "line": 429,
+        "doc_summary": "Resolves whether `cargo-mutants` should wrap `rustc` with `sccache` (`CARGO_INCREMENTAL=0`) (`SPEC_WT65` R4).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "parse_opt_in_copy_target_env",
+        "line": 455,
+        "doc_summary": "Parses opt-in `HARNESS_MUTANTS_COPY_TARGET` (`default = false`, fail-closed `[MUTATION_INVALID_COPY_TARGET]`, `SPEC_WT65` R4).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "MutationProgressSnapshot",
+        "line": 470,
+        "doc_summary": "Zero-token live progress snapshot for `cargo-mutants` runs (`SPEC_WT61A` R1.1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "compute_mutation_progress_snapshot",
+        "line": 494,
+        "doc_summary": "Computes a bounded, div-by-zero-safe [`MutationProgressSnapshot`] (`SPEC_WT61A` R1.1, `L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "format_mutation_progress_tty",
+        "line": 533,
+        "doc_summary": "Formats a single in-place `\\r` TTY progress frame with ANSI erase-to-EOL (`SPEC_WT61A` R1.2, `SPEC_WT61B` R1.3).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "should_emit_mutation_progress",
+        "line": 545,
+        "doc_summary": "Returns whether a mutation progress update should be emitted for the current `(done, total)` pair.",
+        "is_associated_item": false
+      }
+    ],
+    "unit_tests": [
+      "test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants"
     ]
   },
   {
@@ -1805,12 +1994,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2857,
-    "executable_code_lines": 2538,
-    "safety_guard_count": 60,
+    "total_lines": 2980,
+    "executable_code_lines": 2653,
+    "safety_guard_count": 62,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-    "test_assertion_count": 117,
+    "test_assertion_count": 124,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1918,98 +2107,98 @@
       {
         "kind": "fn",
         "name": "verify_lint_ssot_for_repo",
-        "line": 831,
+        "line": 856,
         "doc_summary": "Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_lint_ssot_cli",
-        "line": 887,
+        "line": 913,
         "doc_summary": "Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_staged_git_blobs",
-        "line": 943,
+        "line": 969,
         "doc_summary": "Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_staged_cli",
-        "line": 1042,
+        "line": 1068,
         "doc_summary": "Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 1137,
+        "line": 1163,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 1153,
+        "line": 1179,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1328,
+        "line": 1354,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1371,
+        "line": 1397,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_artifact_executable",
-        "line": 1406,
+        "line": 1432,
         "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_harness_source_fnv1a64",
-        "line": 1477,
+        "line": 1503,
         "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1512,
+        "line": 1538,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1770,
+        "line": 1796,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1786,
+        "line": 1812,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1841,
+        "line": 1867,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -2029,7 +2218,8 @@
       "test_wt59_release_metadata_allowlist_defect_registry_and_fail_closed_contract",
       "test_wt61b_2pc_governance_rollback_verify_staged_and_auto_sync_root_guard",
       "test_wt62a_staged_deleted_worktree_drift_and_vault_manifest_io_error",
-      "test_wt62b_verify_lint_ssot_and_2pc_lint_sync"
+      "test_wt62b_verify_lint_ssot_and_2pc_lint_sync",
+      "test_wt65_2pc_sync_preserves_crt_static_and_detects_linker_drift"
     ]
   },
   {
@@ -2216,12 +2406,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3764,
-    "executable_code_lines": 3407,
-    "safety_guard_count": 52,
+    "total_lines": 4073,
+    "executable_code_lines": 3702,
+    "safety_guard_count": 58,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-    "test_assertion_count": 197,
+    "test_assertion_count": 223,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2238,266 +2428,259 @@
       {
         "kind": "const",
         "name": "NAUTILUS_PINNED_NEXTEST_VERSION",
-        "line": 29,
+        "line": 38,
         "doc_summary": "Official `nautilus_engineering` pinned `cargo-nextest` version (`harness/tools.toml` SSOT).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MUTATION_CACHE_SCHEMA_VERSION",
-        "line": 31,
+        "line": 40,
         "doc_summary": "Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_MUTATION_TIMEOUT_RATIO",
-        "line": 33,
+        "line": 42,
         "doc_summary": "Maximum permissible timeout fraction of viable mutants before fail-closed saturation triggers (`SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_TIMEOUT_SATURATION_SAMPLES",
-        "line": 35,
+        "line": 44,
         "doc_summary": "Minimum timeout sample count required before timeout saturation triggers (allows isolated infinite-loop timeouts).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_MUTATION_TIMEOUT_MULTIPLIER",
-        "line": 37,
+        "line": 46,
         "doc_summary": "Relative timeout multiplier passed to `cargo mutants --timeout-multiplier` (`SPEC_WT60B` R5.3).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_MUTATION_MIN_TEST_TIMEOUT_SECS",
-        "line": 39,
+        "line": 48,
         "doc_summary": "Minimum per-mutant test timeout floor in seconds (`cargo mutants --minimum-test-timeout`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "CORE_CRATE_MUTATION_THRESHOLD",
-        "line": 41,
+        "line": 50,
         "doc_summary": "Minimum mutation kill rate required for core trading / risk / harness crates (`Q2 = A`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "STANDARD_CRATE_MUTATION_THRESHOLD",
-        "line": 43,
+        "line": 52,
         "doc_summary": "Minimum mutation kill rate required for standard crates (`Q2 = A`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "ATOMIC_SCOPE_ADVISORY_LIMIT",
-        "line": 45,
+        "line": 54,
         "doc_summary": "Advisory threshold for changed code/config/SQL files in a single atomic worktree (`GAP-H8`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "ATOMIC_SCOPE_BLOCK_LIMIT",
-        "line": 47,
+        "line": 56,
         "doc_summary": "Hard blocking ceiling for changed code/config/SQL files without an Owner mega-WT waiver (`GAP-H8`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "FrozenAcceptanceTestEntry",
-        "line": 59,
+        "line": 62,
         "doc_summary": "Single frozen acceptance test entry persisted under `task_contract.json.frozen_acceptance_tests`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationOutcomeEvaluation",
-        "line": 74,
+        "line": 77,
         "doc_summary": "Deterministic evaluation summary of a `cargo-mutants` `outcomes.json` report.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_timeout_saturated",
-        "line": 105,
+        "line": 110,
         "doc_summary": "Evaluates whether mutation testing suffered CPU/runtime timeout saturation (`L5_FAIL_CLOSED`, `SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationGateCacheReceipt",
-        "line": 118,
+        "line": 123,
         "doc_summary": "Fail-closed SHA-256 digest cache receipt persisted inside `<git-dir>/harness_state/` (`SPEC_WT59` R4.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_file_sha256_hex",
-        "line": 152,
+        "line": 157,
         "doc_summary": "Computes the lowercase hexadecimal SHA-256 digest of an on-disk file.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_freeze_tests_command",
-        "line": 246,
+        "line": 251,
         "doc_summary": "Freezes one or more acceptance test files into `task_contract.json.frozen_acceptance_tests`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_frozen_acceptance_tests",
-        "line": 334,
+        "line": 339,
         "doc_summary": "Audits `task_contract.json.frozen_acceptance_tests` during G-5 `--audit-quality`:",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_and_evaluate_mutants_outcomes",
-        "line": 532,
+        "line": 537,
         "doc_summary": "Parses `cargo-mutants` `outcomes.json` and computes deterministic kill-rate & safety-branch metrics.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_anchored_tool_semver",
-        "line": 690,
+        "line": 696,
         "doc_summary": "Parses a `major.minor.patch` semver strictly from a line anchored with `tool_prefix` (`SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "check_mutation_tools_available",
-        "line": 713,
+        "line": 719,
         "doc_summary": "Verifies whether `cargo-nextest` (>= pinned SSOT version) and `cargo-mutants` binaries are runnable on the host.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate",
-        "line": 843,
+        "line": 849,
         "doc_summary": "Runs Layer 3B Incremental Diff Mutation Testing (`cargo mutants --in-diff --test-tool nextest`)",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "MutationInvocationOptions",
+        "line": 859,
+        "doc_summary": "Optional invocation controls for tiered exclusions, Pass-2 `--baseline skip`, `--re`, and opt-in `--copy-target` (`SPEC_WT65`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_mutants_invocation",
-        "line": 855,
+        "line": 877,
         "doc_summary": "Builds deterministic `cargo mutants` CLI arguments (`--timeout-multiplier 3.0`, `--minimum-test-timeout 60`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_mutation_cache_key_sha256",
-        "line": 930,
+        "line": 974,
         "doc_summary": "Computes a deterministic SHA-256 cache digest over mutation thresholds, sorted `touched_rs`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_load_verified_mutation_cache",
-        "line": 1134,
+        "line": 1179,
         "doc_summary": "Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutants_jobs",
-        "line": 1160,
+        "line": 1205,
         "doc_summary": "Resolves bounded `cargo mutants --jobs <N>` worker concurrency (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_nextest_test_threads",
-        "line": 1184,
+        "line": 1229,
         "doc_summary": "Resolves bounded per-worker `cargo nextest --test-threads <N>` (`1..=16`, fail-closed `[MUTATION_INVALID_TEST_THREADS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_mutant_files_from_list_json",
-        "line": 1206,
+        "line": 1251,
         "doc_summary": "Parses deduplicated repository-relative `.rs` file paths emitted by `cargo mutants --list --json` (`SPEC_WT60B` R5.3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "derive_scoped_nextest_filter",
-        "line": 1262,
+        "line": 1332,
         "doc_summary": "Derives a mathematically monotonic leaf-module nextest filterset (`test(<stem>::) | ...`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "resolve_mutation_progress_path",
-        "line": 1360,
-        "doc_summary": "Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "struct",
-        "name": "MutationProgressSnapshot",
-        "line": 1366,
-        "doc_summary": "Zero-token live progress snapshot for `cargo-mutants` runs (`SPEC_WT61A` R1.1).",
+        "name": "reset_mutation_progress_snapshot",
+        "line": 1377,
+        "doc_summary": "Immediately zeroes `<git-dir>/harness_state/mutation_progress_<wt>.json` before spawning a fresh `cargo-mutants` run (`SPEC_WT65` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "compute_mutation_progress_snapshot",
-        "line": 1390,
-        "doc_summary": "Computes a bounded, div-by-zero-safe [`MutationProgressSnapshot`] (`SPEC_WT61A` R1.1, `L5_FAIL_CLOSED`).",
+        "name": "resolve_mutation_progress_path",
+        "line": 1447,
+        "doc_summary": "Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "read_mutants_out_progress",
-        "line": 1435,
+        "line": 1458,
         "doc_summary": "Reads incremental `cargo-mutants` `mutants.out/` progress files (`mutants.json`, `caught.txt`, `missed.txt`, `timeout.txt`, `unviable.txt`) (`SPEC_WT61A` R1.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "format_mutation_progress_tty",
-        "line": 1467,
-        "doc_summary": "Formats a single in-place `\\r` TTY progress frame with ANSI erase-to-EOL (`SPEC_WT61A` R1.2, `SPEC_WT61B` R1.3).",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
         "name": "emit_mutation_progress_update",
-        "line": 1487,
+        "line": 1490,
         "doc_summary": "Emits mutation progress in TTY (`\\r` in-place) or Piped/Agent mode (0 stderr bytes + atomic JSON file) (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_scoped_and_targeted_fallback_eval",
-        "line": 1630,
-        "doc_summary": "Fail-closed conservation-preserving merge of Pass-1 scoped evaluation with Pass-2 targeted missed-only evaluation (`SPEC_WT62A` R2).",
+        "line": 1633,
+        "doc_summary": "Fail-closed conservation-preserving merge of Pass-1 scoped evaluation with Pass-2 targeted missed-only evaluation (`SPEC_WT62A` R2, `SPEC_WT65` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutants_scratch_tmp_dir",
-        "line": 1677,
+        "line": 1683,
         "doc_summary": "Resolves a per-run scratch temp directory STRICTLY outside `repo_root` (preventing recursive tree-copy panics",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate_using_programs",
-        "line": 1901,
+        "line": 1926,
         "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_atomic_scope_cap",
-        "line": 2302,
+        "line": 2379,
         "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
         "is_associated_item": false
       }
@@ -2510,7 +2693,8 @@
       "test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e",
       "test_wt60b_fast_fail_closed_mutation_engine_invariants",
       "test_wt61a_r1_zero_token_mutation_progress_snapshot_and_io",
-      "test_wt62a_targeted_pass2_invocation_and_merge_invariants"
+      "test_wt62a_targeted_pass2_invocation_and_merge_invariants",
+      "test_wt65_tiered_exclusions_skip_baseline_progress_reset_and_cache"
     ]
   },
   {

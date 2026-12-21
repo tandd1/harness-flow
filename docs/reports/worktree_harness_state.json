@@ -1613,6 +1613,37 @@
     "sealed_head_sha": "3d52eaf0c424fc4f53eea055f00fdbae7099427b"
   },
   {
+    "wt_id": "WT-65",
+    "worktree_dir_name": "wt65-fast-tiered-mutation-and-linker-ssot",
+    "branch_name": "feat/wt65-fast-tiered-mutation-and-linker-ssot",
+    "allowed_crate_prefix": "task_contract.json,harness/config/lint_ssot_baseline.toml,.cargo/config.toml,crates/harness-core-pure/**,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 4,
+    "owner_signature_hash": "48ff3e22325c7fec49136c1d1c24dce00ab4b938ebebbbf4bdb0335ee8c17e58da27ee919a42ba87a58031aa2b96a9003012a011c62e6edc23919acba685cc0c",
+    "merged_main_sha": "59197675bf5486f97c45ed0f4b65ffa54f09e315",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "FAST_TIERED_MUTATION_AND_LINKER_SSOT",
+    "spec_path": "docs/specs/SPEC_WT65_FAST_TIERED_MUTATION_AND_LINKER_SSOT.md",
+    "plan_path": "docs/plans/PLAN_WT65_FAST_TIERED_MUTATION_AND_LINKER_SSOT.md",
+    "trace_path": "docs/traces/TRACE_WT65.md",
+    "rubric_score": 90,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "0fc11febee3c601deb3859ddaf1261dbcc9996dc",
+      "head_sha": "400100e14c6dc69f036f56c8adced9c0f7aeeca4",
+      "verified_at": "timestamp-1797869316"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "0fc11febee3c601deb3859ddaf1261dbcc9996dc",
+    "preflight_spec_hash": "efa0835d1d60e3d2",
+    "owner_signed_tree_hash": "0fc11febee3c601deb3859ddaf1261dbcc9996dc",
+    "sealed_head_sha": "400100e14c6dc69f036f56c8adced9c0f7aeeca4"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
