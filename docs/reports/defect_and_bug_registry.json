@@ -709,5 +709,32 @@
     "root_cause": "Unspecified root cause",
     "fix_applied": "Aligned Rust and PowerShell Stop Gate exclusions on all 3 release metadata paths with unit tests",
     "lesson_candidate": "Keep Stop Gate Rust and PowerShell exclusion lists in 1:1 parity"
+  },
+  {
+    "wt_id": "WT-64",
+    "failure_signature_hash": "55bd26c7312bebff",
+    "attempt_count": 1,
+    "symptom": "Untracked .harness/mutants_out scratch files triggered 648 false UNTRACKED_FILE_OUTSIDE_SCOPE and inflated atomic scope cap",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Excluded untracked .harness/ ephemeral artifacts inside collect_git_changed_paths_since_base while keeping tracked .harness files fail-closed",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-64",
+    "failure_signature_hash": "ce03c5e2f16a13e8",
+    "attempt_count": 1,
+    "symptom": "Pre-commit auto-staged Living Doct metadata JSONs triggered false REVIEWER_ATTESTATION_STALE_HEAD on delta-1 C3 receipt commit",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Allowed the 5 pre-commit Living Doct metadata artifacts alongside mandatory C3 receipt in verify_reviewer_head_binding",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+  },
+  {
+    "wt_id": "WT-64",
+    "failure_signature_hash": "1948b73c5edea0a7",
+    "attempt_count": 1,
+    "symptom": "SCATTERED_LITERAL_CALL_SITES blocked unrelated worktrees on pre-existing untouched call lines and runtime_soak_gate omitted loopback host overrides and exit log tail",
+    "root_cause": "Unspecified root cause",
+    "fix_applied": "Scoped SCATTERED_LITERAL_CALL_SITES to diff lines via find_touched_line_matching, normalized Docker DB/Redis hosts to 127.0.0.1 with NAUTILUS_REPO_ROOT and redacted premature exit tail, and added updated_at DDL column to harness.known_tech_debt",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md"
   }
 ]

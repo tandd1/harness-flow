@@ -602,6 +602,9 @@ pub fn collect_git_dirty_paths(repo_root: &Path) -> Result<Vec<(String, bool)>> 
 pub fn collect_git_changed_paths_since_base(repo_root: &Path) -> Result<Vec<(String, bool)>> {
     let mut merged: BTreeMap<String, bool> = BTreeMap::new();
     for (path, is_untracked) in collect_git_dirty_paths(repo_root)? {
+        if crate::git_worktree::is_untracked_ephemeral_harness_artifact(&path, is_untracked) {
+            continue;
+        }
         merged
             .entry(path)
             .and_modify(|u| *u = *u || is_untracked)
@@ -3484,5 +3487,84 @@ mod tests {
         ));
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_wt64_r1_untracked_ephemeral_harness_excluded_tracked_blocked() {
+        use crate::git_worktree::is_untracked_ephemeral_harness_artifact;
+        assert!(is_untracked_ephemeral_harness_artifact(".harness", true));
+        assert!(is_untracked_ephemeral_harness_artifact(
+            ".harness/mutants_out/outcomes.json",
+            true
+        ));
+        assert!(is_untracked_ephemeral_harness_artifact(
+            r".harness\wt_diff.patch",
+            true
+        ));
+        assert!(!is_untracked_ephemeral_harness_artifact(".harness", false));
+        assert!(!is_untracked_ephemeral_harness_artifact(
+            ".harness/tracked.rs",
+            false
+        ));
+        assert!(!is_untracked_ephemeral_harness_artifact(
+            ".harness_other/a.rs",
+            true
+        ));
+        assert!(!is_untracked_ephemeral_harness_artifact(
+            "crates/a.rs",
+            true
+        ));
+
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt64_r1_scope_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(64)
+        ));
+        fs::create_dir_all(tmp.join(".harness/mutants_out")).unwrap();
+        let run_git = |args: &[&str]| {
+            let st = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(st.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-q"]);
+        run_git(&["config", "user.email", "wt64@test"]);
+        run_git(&["config", "user.name", "WT64"]);
+        fs::write(tmp.join("README.md"), "init\n").unwrap();
+        run_git(&["add", "README.md"]);
+        run_git(&["commit", "-q", "-m", "init"]);
+
+        // Untracked .harness scratch + untracked stray + tracked .harness file
+        fs::write(tmp.join(".harness/mutants_out/outcomes.json"), "{}").unwrap();
+        fs::write(tmp.join("stray.rs"), "fn x() {}\n").unwrap();
+        fs::write(tmp.join(".harness/tracked.rs"), "fn t() {}\n").unwrap();
+        run_git(&["add", "-f", ".harness/tracked.rs"]);
+
+        let changed = collect_git_changed_paths_since_base(&tmp).unwrap();
+        assert!(
+            !changed
+                .iter()
+                .any(|(p, _)| p == ".harness/mutants_out/outcomes.json"),
+            "untracked .harness scratch must be excluded: {changed:?}"
+        );
+        assert!(
+            changed.iter().any(|(p, u)| p == "stray.rs" && *u),
+            "untracked stray.rs must remain flagged: {changed:?}"
+        );
+        assert!(
+            changed
+                .iter()
+                .any(|(p, u)| p == ".harness/tracked.rs" && !*u),
+            "tracked .harness/tracked.rs must remain fail-closed: {changed:?}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
     }
 }

@@ -358,6 +358,88 @@ pub fn load_soak_vault_envs(vault_root: &Path) -> Result<BTreeMap<String, String
     Ok(envs)
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    matches!(
+        host.trim().to_ascii_lowercase().as_str(),
+        "127.0.0.1" | "localhost" | "::1"
+    )
+}
+
+/// Redacts embedded URI credentials (scheme + authority), key-value credential pairs,
+/// bearer authorization tokens, and compact or spaced JSON secret values (`SPEC_WT64` R4).
+pub fn redact_soak_log_secrets(raw: &str) -> String {
+    let mut cleaned = Vec::new();
+    let mut mask_next = false;
+    for tok in raw.split_whitespace() {
+        if mask_next {
+            cleaned.push("***".to_string());
+            mask_next = false;
+            continue;
+        }
+        let lower = tok.to_ascii_lowercase();
+        if lower == "bearer" {
+            cleaned.push("Bearer".to_string());
+            mask_next = true;
+            continue;
+        }
+        if let Some((scheme, rest)) = tok.split_once("://")
+            && let Some((_, host_and_path)) = rest.rsplit_once('@')
+        {
+            cleaned.push(format!("{scheme}://***@{host_and_path}"));
+            continue;
+        }
+        if let Some((k, _)) = tok.split_once('=')
+            && ["password", "secret", "token", "api_key"]
+                .iter()
+                .any(|kw| k.to_ascii_lowercase().contains(kw))
+        {
+            cleaned.push(format!("{k}=***"));
+            continue;
+        }
+        if let Some((k, v)) = tok.split_once(':')
+            && ["\"password\"", "\"secret\"", "\"token\"", "\"api_key\""]
+                .iter()
+                .any(|kw| k.to_ascii_lowercase().contains(kw))
+        {
+            if v.is_empty() {
+                cleaned.push(format!("{k}:"));
+                mask_next = true;
+            } else {
+                cleaned.push(format!("{k}:\"***\""));
+            }
+            continue;
+        }
+        cleaned.push(tok.to_string());
+    }
+    cleaned.join(" ")
+}
+
+/// Formats a bounded (`<= max_chars`), secret-redacted tail of soak child logs (`SPEC_WT64` R4).
+pub fn format_redacted_soak_log_tail(raw: &str, max_chars: usize) -> String {
+    if max_chars == 0 {
+        return String::new();
+    }
+    let non_empty: Vec<&str> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if non_empty.is_empty() {
+        return String::new();
+    }
+    let joined = non_empty.join(" | ");
+    let redacted = redact_soak_log_secrets(&joined);
+    let total_chars = redacted.chars().count();
+    if total_chars <= max_chars {
+        redacted
+    } else {
+        redacted
+            .chars()
+            .skip(total_chars.saturating_sub(max_chars))
+            .collect()
+    }
+}
+
 /// Builds the authoritative environment map for the `nautilus-rust-node` soak child process.
 /// Safety overrides ALWAYS take precedence over decrypted Vault values.
 pub fn build_soak_child_env(
@@ -365,6 +447,11 @@ pub fn build_soak_child_env(
     vault_envs: &BTreeMap<String, String>,
 ) -> BTreeMap<String, String> {
     let mut envs = vault_envs.clone();
+    for host_key in ["POSTGRES_HOST", "TIMESCALE_HOST", "REDIS_HOST"] {
+        if envs.get(host_key).is_none_or(|v| !is_loopback_host(v)) {
+            envs.insert(host_key.to_string(), "127.0.0.1".to_string());
+        }
+    }
     let overrides = [
         ("NAUTILUS_EXECUTION_MODE", "DAEMON".to_string()),
         ("NAUTILUS_NODE_ID", cfg.session_id.clone()),
@@ -509,12 +596,17 @@ fn evaluate_soak_with_runner(
     }
     let cap = runner.execute_soak(cfg)?;
     if let Some(exit_code) = cap.child_exited_early {
+        let tail = format_redacted_soak_log_tail(&cap.proc_logs, 320);
+        let mut summary = format!(
+            "Soak child exited prematurely (code={exit_code}) before completing {}s soak window.",
+            cfg.duration_secs
+        );
+        if !tail.is_empty() {
+            summary.push_str(&format!(" tail={tail}"));
+        }
         return Ok(fail_soak(
             "RUNTIME_SOAK_PREMATURE_EXIT",
-            format!(
-                "Soak child exited prematurely (code={exit_code}) before completing {}s soak window.",
-                cfg.duration_secs
-            ),
+            summary,
             cap.cleaned_rows,
         ));
     }
@@ -748,7 +840,11 @@ impl SoakRunner for LiveSoakRunner<'_> {
         }
         let since = epoch_secs_from_time(SystemTime::now())?;
         let vault_envs = load_soak_vault_envs(&self.vault_root)?;
-        let child_envs = build_soak_child_env(cfg, &vault_envs);
+        let mut child_envs = build_soak_child_env(cfg, &vault_envs);
+        child_envs.insert(
+            "NAUTILUS_REPO_ROOT".to_string(),
+            self.wt_dir.to_string_lossy().into_owned(),
+        );
         let port_s = cfg.port.to_string();
         let spawned = Command::new(&bin)
             .current_dir(self.wt_dir)
@@ -1758,6 +1854,105 @@ mod tests {
             "expected >=64 KiB drained on both stdout ({}) and stderr ({})",
             noisy_out.stdout.len(),
             noisy_out.stderr.len()
+        );
+    }
+
+    #[test]
+    fn test_wt64_r4_soak_loopback_host_override_and_redacted_premature_exit_tail() {
+        let mut vault_docker = BTreeMap::new();
+        vault_docker.insert(
+            "POSTGRES_HOST".into(),
+            "nautilus-rust-v2-postgres".to_string(),
+        );
+        vault_docker.insert(
+            "TIMESCALE_HOST".into(),
+            "nautilus-rust-v2-timescale".to_string(),
+        );
+        vault_docker.insert("REDIS_HOST".into(), "nautilus-rust-v2-redis".to_string());
+        let env_docker = build_soak_child_env(&base_cfg(), &vault_docker);
+        assert_eq!(
+            env_docker.get("POSTGRES_HOST").map(String::as_str),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            env_docker.get("TIMESCALE_HOST").map(String::as_str),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            env_docker.get("REDIS_HOST").map(String::as_str),
+            Some("127.0.0.1")
+        );
+
+        // Existing loopback host (localhost / ::1) is preserved
+        let mut vault_local = BTreeMap::new();
+        vault_local.insert("POSTGRES_HOST".into(), "localhost".to_string());
+        vault_local.insert("TIMESCALE_HOST".into(), "::1".to_string());
+        let env_local = build_soak_child_env(&base_cfg(), &vault_local);
+        assert_eq!(
+            env_local.get("POSTGRES_HOST").map(String::as_str),
+            Some("localhost")
+        );
+        assert_eq!(
+            env_local.get("TIMESCALE_HOST").map(String::as_str),
+            Some("::1")
+        );
+        assert_eq!(
+            env_local.get("REDIS_HOST").map(String::as_str),
+            Some("127.0.0.1")
+        );
+
+        // Premature exit tail redacts URI credentials, password/api_key/Bearer/JSON (compact & spaced) and respects max_chars
+        assert_eq!(format_redacted_soak_log_tail("   \n\n", 80), "");
+        assert_eq!(format_redacted_soak_log_tail("boot failed", 0), "");
+        let uri_scheme = "postgresql";
+        let uri_auth = ["u", ":", "TopSecretPass99"].concat();
+        let uri_sample = [uri_scheme, "://", &uri_auth, "@127.0.0.1:5442/db"].concat();
+        let raw_log = format!(
+            "ERR {uri_sample} {}={} {}={} Bearer {} \"{}\":\"{}\" \"{}\": \"{}\"\n",
+            "password",
+            "LeakMe123",
+            "api_key",
+            "KeyLeak77",
+            "JwtLeak88",
+            "token",
+            "JsonLeak66",
+            "secret",
+            "SpacedLeak55"
+        );
+        let tail = format_redacted_soak_log_tail(&raw_log, 240);
+        assert!(
+            tail.contains("***@127.0.0.1:5442/db")
+                && tail.contains("password=***")
+                && tail.contains("api_key=***")
+                && tail.contains("Bearer ***")
+                && !tail.contains("TopSecretPass99")
+                && !tail.contains("LeakMe123")
+                && !tail.contains("KeyLeak77")
+                && !tail.contains("JwtLeak88")
+                && !tail.contains("JsonLeak66")
+                && !tail.contains("SpacedLeak55")
+                && tail.chars().count() <= 240,
+            "unexpected redacted tail: {tail}"
+        );
+
+        let long_tail = format_redacted_soak_log_tail(&"X".repeat(500), 64);
+        assert_eq!(long_tail.chars().count(), 64);
+
+        let cap = SoakCapture {
+            child_exited_early: Some(1),
+            proc_logs: "FATAL missing config key".to_string(),
+            ..clean_cap()
+        };
+        let report = evaluate_soak_with_runner(&base_cfg(), &MockRunner(cap)).unwrap();
+        assert!(!report.passed);
+        assert_eq!(
+            report.blocked_code.as_deref(),
+            Some("RUNTIME_SOAK_PREMATURE_EXIT")
+        );
+        assert!(
+            report.summary.contains("tail=FATAL missing config key"),
+            "premature exit summary must include diagnostic tail: {}",
+            report.summary
         );
     }
 }

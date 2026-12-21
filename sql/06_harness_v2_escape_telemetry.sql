@@ -22,9 +22,11 @@ description TEXT NOT NULL,
 status VARCHAR(32) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','PLANNED','RESOLVED','DEFERRED')),
 planned_wt VARCHAR(32) NOT NULL DEFAULT '',
 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 resolved_at TIMESTAMPTZ,
 CONSTRAINT uq_known_tech_debt_identity UNIQUE (project_id,file_path,category,description)
 );
+ALTER TABLE harness.known_tech_debt ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 CREATE INDEX IF NOT EXISTS idx_known_tech_debt_project_status ON harness.known_tech_debt (project_id,status);
 CREATE OR REPLACE VIEW harness.v_defect_escape_scorecard AS
 WITH ranked_wts AS (
