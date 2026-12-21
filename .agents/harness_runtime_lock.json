@@ -1,8 +1,8 @@
 {
   "schema_version": "1.0.0",
-  "runtime_version_pin": "NRH-1.5.15",
-  "central_vault_path": "D:/harness-flow/bin/releases/NRH-1.5.15/nautilus-rust-harness.exe",
-  "binary_fnv1a64": "b1bbe9798c006cff",
-  "source_code_fnv1a64": "ada247803f12f89d",
-  "synced_at": "1797730278"
+  "runtime_version_pin": "NRH-1.5.16",
+  "central_vault_path": "D:/harness-flow/bin/releases/NRH-1.5.16/nautilus-rust-harness.exe",
+  "binary_fnv1a64": "c05274743cd8269f",
+  "source_code_fnv1a64": "42d4eb314db08319",
+  "synced_at": "1797811538"
 }
