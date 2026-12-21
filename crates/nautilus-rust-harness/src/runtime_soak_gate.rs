@@ -1905,7 +1905,9 @@ mod tests {
         assert_eq!(format_redacted_soak_log_tail("   \n\n", 80), "");
         assert_eq!(format_redacted_soak_log_tail("boot failed", 0), "");
         let raw_log = format!(
-            "ERR postgresql://u:{}@127.0.0.1:5442/db {}={} {}={} Bearer {} \"{}\":\"{}\" \"{}\": \"{}\"\n",
+            "ERR {}://{}:{}@127.0.0.1:5442/db {}={} {}={} Bearer {} \"{}\":\"{}\" \"{}\": \"{}\"\n",
+            "postgresql",
+            "u",
             "TopSecretPass99",
             "password",
             "LeakMe123",
