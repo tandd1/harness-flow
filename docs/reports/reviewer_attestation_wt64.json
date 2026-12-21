@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-64",
-  "reviewed_head_sha": "7c30376c0add3abc7fc11c6489c05ddb16db75c0",
-  "reviewed_tree_sha": "e63dd81da0222379366f190084530943a8023fa4",
+  "reviewed_head_sha": "bde2fac0b31a727ae17335aa42963d986b503b3a",
+  "reviewed_tree_sha": "c65bb38dc3ad13778649cb1075d9e7f93052e4c6",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "d087f2fa-f59d-4479-a5f1-d87d09206741",
-  "reviewer_transcript_sha256": "09549a53c7c34c4be336400148c753168cb8890078ca0ab1a8afeaeac70aaaf6",
+  "reviewer_session_id": "cc2a3e76-1b64-4f1b-bbd8-351b84d2a50c",
+  "reviewer_transcript_sha256": "03181ec15f0eb9c3db822603d8c5046fad664edb9c52dc6b52d1857e70bec108",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -26,16 +26,16 @@
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:197",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:450",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:1158",
-        "crates/nautilus-rust-harness/src/universal_gates.rs:605"
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1158"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/git_worktree.rs:197",
         "crates/nautilus-rust-harness/src/git_worktree.rs:272",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:605",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:370",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:599"
       ]
@@ -46,15 +46,14 @@
         "crates/nautilus-rust-harness/src/universal_gates.rs:605",
         "crates/nautilus-rust-harness/src/git_worktree.rs:276",
         "crates/nautilus-rust-harness/src/semantic_gates.rs:1163",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:599",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:843"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:844"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/universal_gates.rs:3493",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:703",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:704",
         "crates/nautilus-rust-harness/src/semantic_gates.rs:2333",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1861",
         "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1451"
@@ -63,7 +62,7 @@
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "docs/specs/SPEC_WT64_CROSS_REPO_AUDIT_SOAK_AND_DEBT_DDL_PARITY.md:30",
+        "docs/specs/SPEC_WT64_CROSS_REPO_AUDIT_SOAK_AND_DEBT_DDL_PARITY.md:27",
         "task_contract.json:33"
       ]
     }
@@ -81,29 +80,14 @@
   "p2_deferred_backlog": [
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/semantic_gates.rs:1024",
-      "axis": "spec_and_scope_fidelity",
-      "summary": "find_bare_literal_call_line_ranges strips `//` naively (which can truncate URL string literals containing `://`), does not skip parentheses inside string literals in find_closing_paren_offset, and omits newlines inside `prefix` when computing `end_ln`.",
-      "remediation": "Use a lightweight string-aware comment/paren scanner or `proc-macro2` span line numbers if enabled, and include `prefix` newline count when computing `end_ln`."
-    },
-    {
-      "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:370",
-      "axis": "fail_closed_and_auth_boundary",
-      "summary": "redact_soak_log_secrets splits strictly on whitespace, so compact multi-field JSON without spaces (e.g. `{\"host\":\"localhost\",\"token\":\"secret\"}`) would only inspect the first key before `:`.",
-      "remediation": "Also split or scan comma-separated JSON key-value segments so secret keys appearing after non-secret keys in compact JSON objects are redacted."
-    }
-  ],
-  "known_debt_candidates": [
-    {
-      "severity": "KNOWN_DEBT",
-      "file_line": "crates/nautilus-rust-harness/src/semantic_gates.rs:2338",
+      "file_line": "crates/nautilus-rust-harness/src/semantic_gates.rs:1006",
       "axis": "wiring_and_reachability",
-      "summary": "Pre-existing UNWIRED_DEAD_ARTIFACT scanner in audit-quality flags `fn ...` declarations embedded inside unit-test raw string fixtures as unwired public production symbols.",
-      "remediation": "Exclude `#[cfg(test)]` modules and string literal contents from the UNWIRED_DEAD_ARTIFACT symbol detector in a dedicated follow-up worktree."
+      "summary": "find_bare_literal_call_line_ranges strips `//` via raw split and counts parentheses without tracking string literal boundaries, so a bare string literal containing `//` or an unbalanced `)` could prevent matching that call site's line range.",
+      "remediation": "Make comment stripping and closing-paren scanning quote-aware (skipping escaped characters inside string/char literals) or use proc-macro2 span-locations if enabled."
     }
   ],
+  "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797860868",
-  "harness_hmac_sha256": "80f2eaaefeb723a93ca6528c865adb63e44dfe01a33087e937aa9a266046b471"
+  "issued_at_utc": "epoch:1797864553",
+  "harness_hmac_sha256": "88351051ae21500d4c2d3b52cf49bacab77ceac100e36e2dbb96868fc25e8a47"
 }
