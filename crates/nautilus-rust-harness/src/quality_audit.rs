@@ -445,20 +445,7 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         );
     }
 
-    let mut modified_set: BTreeSet<String> = String::from_utf8_lossy(&status_out.stdout)
-        .lines()
-        .filter(|line| line.len() > 3)
-        .filter_map(|line| {
-            let rest = &line[3..];
-            let file_path = rest.rsplit(" -> ").next().unwrap_or(rest).trim();
-            let cleaned = file_path.trim_matches('"').replace('\\', "/");
-            (!cleaned.is_empty()).then_some(cleaned)
-        })
-        .collect();
-    for committed in crate::semantic_gates::collect_live_diff_paths(repo_root) {
-        modified_set.insert(committed);
-    }
-    let modified_files: Vec<String> = modified_set.into_iter().collect();
+    let modified_files: Vec<String> = crate::semantic_gates::collect_live_diff_paths(repo_root);
 
     if modified_files.is_empty() {
         return Ok(());
@@ -568,7 +555,7 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
         if !file.ends_with(".rs") {
             continue;
         }
-        let is_test_path = file.starts_with("tests/") || file.contains("/tests/");
+        let is_test_path = harness_core_pure::halt_gate_rules::is_rust_test_file_path(file);
         let base_prod_lines: BTreeSet<usize> = if is_test_path {
             BTreeSet::new()
         } else {

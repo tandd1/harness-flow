@@ -1746,12 +1746,18 @@ pub fn provision_worktree_contract_and_git_dir(
 
     let approved_ssot_version_bumps: Vec<
         harness_core_pure::halt_gate_rules::ApprovedSsotVersionBump,
-    > = spec_path
-        .and_then(|sp| fs::read_to_string(sp).ok())
-        .map(|raw| {
+    > = match spec_path {
+        Some(sp) if sp.is_file() => {
+            let raw = fs::read_to_string(sp).with_context(|| {
+                format!(
+                    "[SPEC_READ_ERROR] Failed reading SPEC `{}` for approved_ssot_version_bumps",
+                    sp.display()
+                )
+            })?;
             harness_core_pure::halt_gate_rules::extract_yaml_approved_ssot_bumps_from_spec_str(&raw)
-        })
-        .unwrap_or_default();
+        }
+        _ => Vec::new(),
+    };
 
     let contract_json = serde_json::json!({
         "schema_version": "1.0.0",

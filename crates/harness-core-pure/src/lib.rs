@@ -1198,6 +1198,11 @@ pub mod halt_gate_rules {
         false
     }
 
+    /// Returns `true` when `file` is a Rust integration test path (`tests/...` or `.../tests/...`).
+    pub fn is_rust_test_file_path(file: &str) -> bool {
+        file.starts_with("tests/") || file.contains("/tests/")
+    }
+
     /// Scans unified `-U0` diff output for disallowed test assertion mutations, allowing only exact
     /// `approved_ssot_version_bumps` substitutions within the same hunk (`SPEC_WT62A` R3.2, `L5_FAIL_CLOSED`).
     pub fn find_disallowed_test_assertion_mutations(
@@ -3192,7 +3197,7 @@ indexing_slicing = "warn"
         assert!(
             parse_lint_ssot_baseline(&baseline_raw.replace(
                 "components = [\"rustfmt\", \"clippy\"]",
-                "components = [\"rustfmt\""
+                "components = [\"rustfmt\"x"
             ))
             .is_err()
         );
@@ -3203,6 +3208,9 @@ indexing_slicing = "warn"
             ))
             .is_err()
         );
+        assert!(is_rust_test_file_path("tests/integration.rs"));
+        assert!(is_rust_test_file_path("crates/demo/tests/e2e.rs"));
+        assert!(!is_rust_test_file_path("crates/demo/src/lib.rs"));
         assert!(
             parse_lint_ssot_baseline(&baseline_raw.replace(
                 "allow_unwrap_in_tests = true",

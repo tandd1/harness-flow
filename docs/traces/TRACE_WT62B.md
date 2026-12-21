@@ -13,6 +13,7 @@
 - Fixed `quality_audit.rs` 9 production `unused_qualifications` warnings, missing on-disk `exe_path` FNV-1a64 parity verification, and silent `if let Ok(...)` swallow on malformed `approved_ssot_version_bumps`.
 - Fixed `telemetry_soak_gate.rs:405` unbounded multi-row `OPEN` UPDATE CTE by scoping `WHERE debt_id = (... ORDER BY debt_id ASC LIMIT 1) AND status='OPEN'`.
 - Fixed `crates/harness-core-pure/src/lib.rs::lint_ssot` 3 infinite-loop mutation timeout hotspots by replacing manual `while` index loops with bounded `for ... .enumerate()` iterators and hardening 24 boundary assertions (pinpoint kill rate improved to 96.1%, 0 safety missed, 0 timeouts).
+- Fixed Audit Round #1 blockers (`AST_FAIL_OPEN_SAFETY` on `pg_store.rs:1754` replaced `.unwrap_or_default()` with explicit fail-closed `fs::read_to_string(sp).with_context(...)?`; killed all 7 `MUTATION_SAFETY_BRANCH_MISSED` by adding `["rustfmt"x` test in `harness-core-pure`, `harness-core-pure/src/helper.rs` + `bad_name.rs` taxonomy tests in `doct_scanner.rs`, deduplicating porcelain parsing in `quality_audit.rs` via `semantic_gates::collect_live_diff_paths`, and extracting tested pure `halt_gate_rules::is_rust_test_file_path`).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed (`ec34161fca8da884`, 0 duplicate symbols, Graphify fresh).

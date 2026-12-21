@@ -651,9 +651,27 @@
     "wt_id": "WT-62B",
     "failure_signature_hash": "9a482f2f94cd6f55",
     "attempt_count": 4,
-    "symptom": "Unspecified symptom",
-    "root_cause": "Unspecified root cause",
-    "fix_applied": "Pending fix",
-    "lesson_candidate": "Document root cause in TRACE_WT*.md"
+    "symptom": "semantic_gates::collect_live_diff_paths omitted -uall; quality_audit skipped exe FNV-1a64 parity & strict JSON bump parse; telemetry CTE lacked LIMIT 1; lint_ssot had 3 while-loop timeout mutants",
+    "root_cause": "Untracked release directories emitted trailing slashes without -uall; manifest parity checked JSON only; SQL UPDATE lacked LIMIT 1; manual while loops created infinite-loop mutants",
+    "fix_applied": "Added -uall in semantic_gates.rs, exe bytes FNV-1a64 + strict CONTRACT_SCHEMA_INVALID in quality_audit.rs, ORDER BY debt_id ASC LIMIT 1 in telemetry_soak_gate.rs, and bounded enumerate loops + C3 P2 fail-closed guards in lint_ssot/learning_release.rs",
+    "lesson_candidate": "Run clippy dry-runs before enabling workspace lints and prefer bounded enumerate iterators over manual index while loops"
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "2953bea3f18e186e",
+    "attempt_count": 1,
+    "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `halt_gate_rules` uses `.unwrap_or_default(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
+    "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/pg_store.rs:1754`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/pg_store.rs:1754`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-62B",
+    "failure_signature_hash": "20b38b37b0d2bc6f",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 7 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/harness-core-pure/src/lib.rs:1520: replace `lint_ssot::parse_toml_string_array` -> `||` ; crates/nautilus-rust-harness/src/doct_scanner.rs:754: replace `verify_workspace_directory_and_file_placement` -> `` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `==` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `<` ; crates/nautilus-rust-harness/src/quality_audit.rs:455: replace `verify_candidate_diff_and_halt_gates` -> `` ; crates/nautilus-rust-harness/src/quality_audit.rs:450: replace `verify_candidate_diff_and_halt_gates` -> `>=` ; crates/nautilus-rust-harness/src/quality_audit.rs:571: replace `verify_candidate_diff_and_halt_gates` -> `&&`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (7 safety missed)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (7 safety missed)`) and document in `TRACE` before `--close-prepare`."
   }
 ]
