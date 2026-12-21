@@ -37,4 +37,7 @@
 - Worktree: WT-65
 - Spec: docs/specs/SPEC_WT65_FAST_TIERED_MUTATION_AND_LINKER_SSOT.md
 - Plan: docs/plans/PLAN_WT65_FAST_TIERED_MUTATION_AND_LINKER_SSOT.md
-- Lifecycle: VERIFIED_READY_FOR_C3_AND_CLOSE_PREPARE
+- SKIPPED: None (100% unit/E2E/clippy/doc/deny/mutation/C3 gates executed; `requires_db_test=false`).
+- UNCHECKED: None (`NRH-2.0.2` binary packaging is Owner-only post-seal per Red Line #1; downstream `D:\nautilus-rust-v2` 2PC sync executes automatically during `NRH-2.0.2` packaging).
+- RISKS: Two non-blocking C3 P2 backlog items deferred cleanly (`schema_version != "1.0.0"` generalization for future `>= 1.2.0` baselines; disallowing `"`/`\` inside `windows_linker`); `NRH-2.0.1` `--verify-lint-ssot` rejects `v1.1.0` `[build_linker]` until `NRH-2.0.2` is packaged (verified via `WT-65` source binary `EXIT=0`).
+- Lifecycle: VERIFIED_READY_FOR_CLOSE_PREPARE
