@@ -365,7 +365,8 @@ fn is_loopback_host(host: &str) -> bool {
     )
 }
 
-/// Redacts embedded URI credentials (`://user:pass@`) and `password=...` tokens from soak logs (`SPEC_WT64` R4).
+/// Redacts embedded URI credentials (`://user:pass@`), `password=`/`secret=`/`token=`/`api_key=`,
+/// `Bearer <token>`, and JSON `"password":"..."`/`"secret":"..."`/`"token":"..."` from soak logs (`SPEC_WT64` R4).
 pub fn redact_soak_log_secrets(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
@@ -387,21 +388,38 @@ pub fn redact_soak_log_secrets(raw: &str) -> String {
     }
     out.push_str(rest);
 
-    out.split_whitespace()
-        .map(|tok| {
-            let lower = tok.to_ascii_lowercase();
-            if let Some(eq_idx) = tok.find('=')
-                && (lower.contains("password=")
-                    || lower.contains("secret=")
-                    || lower.contains("token="))
-            {
-                format!("{}=***", &tok[..eq_idx])
-            } else {
-                tok.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let tokens: Vec<&str> = out.split_whitespace().collect();
+    let mut cleaned = Vec::with_capacity(tokens.len());
+    let mut idx = 0usize;
+    while idx < tokens.len() {
+        let tok = tokens[idx];
+        let lower = tok.to_ascii_lowercase();
+        if lower == "bearer" && idx + 1 < tokens.len() {
+            cleaned.push("Bearer".to_string());
+            cleaned.push("***".to_string());
+            idx += 2;
+            continue;
+        }
+        if let Some(eq_idx) = tok.find('=')
+            && (lower.contains("password=")
+                || lower.contains("secret=")
+                || lower.contains("token=")
+                || lower.contains("api_key="))
+        {
+            cleaned.push(format!("{}=***", &tok[..eq_idx]));
+        } else if let Some(colon_idx) = tok.find(':')
+            && (lower.contains("\"password\"")
+                || lower.contains("\"secret\"")
+                || lower.contains("\"token\"")
+                || lower.contains("\"api_key\""))
+        {
+            cleaned.push(format!("{}: \"***\"", &tok[..colon_idx]));
+        } else {
+            cleaned.push(tok.to_string());
+        }
+        idx += 1;
+    }
+    cleaned.join(" ")
 }
 
 /// Formats a bounded (`<= max_chars`), secret-redacted tail of soak child logs (`SPEC_WT64` R4).
@@ -1891,20 +1909,32 @@ mod tests {
             Some("127.0.0.1")
         );
 
-        // Premature exit tail redacts URI credentials & password tokens and respects max_chars
+        // Premature exit tail redacts URI credentials, password/api_key/Bearer/JSON tokens and respects max_chars
         assert_eq!(format_redacted_soak_log_tail("   \n\n", 80), "");
         assert_eq!(format_redacted_soak_log_tail("boot failed", 0), "");
         let raw_log = format!(
-            "line1\nERR connect postgresql://u:{}@127.0.0.1:5442/db {}={}\n",
-            "TopSecretPass99", "password", "LeakMe123"
+            "ERR postgresql://u:{}@127.0.0.1:5442/db {}={} {}={} Bearer {} \"{}\":\"{}\"\n",
+            "TopSecretPass99",
+            "password",
+            "LeakMe123",
+            "api_key",
+            "KeyLeak77",
+            "JwtLeak88",
+            "token",
+            "JsonLeak66"
         );
-        let tail = format_redacted_soak_log_tail(&raw_log, 120);
+        let tail = format_redacted_soak_log_tail(&raw_log, 220);
         assert!(
             tail.contains("***@127.0.0.1:5442/db")
                 && tail.contains("password=***")
+                && tail.contains("api_key=***")
+                && tail.contains("Bearer ***")
                 && !tail.contains("TopSecretPass99")
                 && !tail.contains("LeakMe123")
-                && tail.chars().count() <= 120,
+                && !tail.contains("KeyLeak77")
+                && !tail.contains("JwtLeak88")
+                && !tail.contains("JsonLeak66")
+                && tail.chars().count() <= 220,
             "unexpected redacted tail: {tail}"
         );
 

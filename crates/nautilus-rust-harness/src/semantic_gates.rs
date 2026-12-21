@@ -999,6 +999,174 @@ pub fn audit_no_parallel_wrapper_overload(
     }
 }
 
+fn skip_balanced_angles(bytes: &[u8], mut i: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'<' => depth += 1,
+            b'>' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn find_matching_close_paren(bytes: &[u8], open_idx: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open_idx;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+            }
+            b'"' => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' {
+                        i = (i + 2).min(bytes.len());
+                        continue;
+                    }
+                    if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'(' => {
+                depth += 1;
+                i += 1;
+            }
+            b')' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn line_number_at_offset(bytes: &[u8], offset: usize) -> usize {
+    bytes[..offset.min(bytes.len())]
+        .iter()
+        .filter(|&&b| b == b'\n')
+        .count()
+        + 1
+}
+
+/// Finds exact 1-based `(start_line, end_line)` spans for every bare-literal call site to `callee`
+/// in `content`, supporting turbofish (`callee::<T>(...)`), whitespace before `(`, and multi-line calls (`SPEC_WT64` R3).
+fn find_bare_literal_call_line_ranges(content: &str, callee: &str) -> Vec<(usize, usize)> {
+    let bytes = content.as_bytes();
+    let needle = callee.as_bytes();
+    if needle.is_empty() || bytes.len() < needle.len() {
+        return Vec::new();
+    }
+    let mut ranges = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == b'"' {
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' {
+                    i = (i + 2).min(bytes.len());
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if i + needle.len() <= bytes.len()
+            && &bytes[i..i + needle.len()] == needle
+            && (i == 0 || !is_ident_byte(bytes[i - 1]))
+            && (i + needle.len() == bytes.len() || !is_ident_byte(bytes[i + needle.len()]))
+        {
+            // Skip `fn <callee>(` definitions
+            let before = content[..i].trim_end();
+            let is_fn_def = before.ends_with("fn")
+                && (before.len() == 2 || !is_ident_byte(before.as_bytes()[before.len() - 3]));
+            if !is_fn_def {
+                let mut cursor = i + needle.len();
+                while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                }
+                if cursor + 2 < bytes.len()
+                    && bytes[cursor] == b':'
+                    && bytes[cursor + 1] == b':'
+                    && bytes[cursor + 2] == b'<'
+                    && let Some(after_turbo) = skip_balanced_angles(bytes, cursor + 2)
+                {
+                    cursor = after_turbo;
+                    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                        cursor += 1;
+                    }
+                }
+                if cursor < bytes.len()
+                    && bytes[cursor] == b'('
+                    && let Some(close_idx) = find_matching_close_paren(bytes, cursor)
+                {
+                    let args_src = &content[cursor + 1..close_idx];
+                    let synth = format!("__probe({args_src})");
+                    if let Ok(parsed) = syn::parse_str::<ExprCall>(&synth)
+                        && parsed.args.iter().any(is_bare_context_literal)
+                    {
+                        let start_ln = line_number_at_offset(bytes, i);
+                        let end_ln = line_number_at_offset(bytes, close_idx);
+                        ranges.push((start_ln, end_ln));
+                    }
+                }
+            }
+            i += needle.len();
+            continue;
+        }
+        i += 1;
+    }
+    ranges
+}
+
 /// AST Scanner #2 (`RC-0D`): Blocks `>= 3` production call sites passing bare literals to DB/risk/order choke points.
 pub fn audit_scattered_literal_call_sites(
     repo_root: &Path,
@@ -1020,12 +1188,8 @@ pub fn audit_scattered_literal_call_sites(
 
     struct ScatteredVisitor<'a> {
         rel: &'a str,
-        content: &'a str,
-        added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
-        untracked_rs: &'a BTreeSet<String>,
-        full_repo_scan: bool,
         sites_by_callee: &'a mut BTreeMap<String, Vec<String>>,
-        touched_callees: &'a mut BTreeSet<String>,
+        file_callees: &'a mut BTreeSet<String>,
     }
     fn is_choke_callee(name: &str) -> bool {
         name.starts_with("persist_")
@@ -1054,20 +1218,7 @@ pub fn audit_scattered_literal_call_sites(
             {
                 let callee = seg.ident.to_string();
                 if is_choke_callee(&callee) && i.args.iter().any(is_bare_context_literal) {
-                    if !self.full_repo_scan {
-                        let pat = format!("{callee}(");
-                        if find_touched_line_matching(
-                            self.rel,
-                            self.content,
-                            self.added_lines,
-                            self.untracked_rs,
-                            |_idx, line, _lines| line.contains(&pat),
-                        )
-                        .is_some()
-                        {
-                            self.touched_callees.insert(callee.clone());
-                        }
-                    }
+                    self.file_callees.insert(callee.clone());
                     self.sites_by_callee
                         .entry(callee)
                         .or_default()
@@ -1080,20 +1231,7 @@ pub fn audit_scattered_literal_call_sites(
         fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
             let callee = i.method.to_string();
             if is_choke_callee(&callee) && i.args.iter().any(is_bare_context_literal) {
-                if !self.full_repo_scan {
-                    let pat = format!(".{callee}(");
-                    if find_touched_line_matching(
-                        self.rel,
-                        self.content,
-                        self.added_lines,
-                        self.untracked_rs,
-                        |_idx, line, _lines| line.contains(&pat),
-                    )
-                    .is_some()
-                    {
-                        self.touched_callees.insert(callee.clone());
-                    }
-                }
+                self.file_callees.insert(callee.clone());
                 self.sites_by_callee
                     .entry(callee)
                     .or_default()
@@ -1118,16 +1256,28 @@ pub fn audit_scattered_literal_call_sites(
         let Ok(ast) = syn::parse_file(&content) else {
             continue;
         };
+        let mut file_callees = BTreeSet::new();
         let mut visitor = ScatteredVisitor {
             rel: &rel,
-            content: &content,
-            added_lines,
-            untracked_rs,
-            full_repo_scan,
             sites_by_callee: &mut sites_by_callee,
-            touched_callees: &mut touched_callees,
+            file_callees: &mut file_callees,
         };
         visitor.visit_file(&ast);
+
+        if !full_repo_scan && !file_callees.is_empty() {
+            if untracked_rs.contains(&rel) {
+                touched_callees.extend(file_callees);
+            } else if let Some(added_set) = added_lines.get(&rel) {
+                for callee in file_callees {
+                    let ranges = find_bare_literal_call_line_ranges(&content, &callee);
+                    if ranges.into_iter().any(|(start_ln, end_ln)| {
+                        (start_ln..=end_ln).any(|ln| added_set.contains(&ln))
+                    }) {
+                        touched_callees.insert(callee);
+                    }
+                }
+            }
+        }
     }
 
     for (callee, locs) in sites_by_callee {
@@ -2294,53 +2444,79 @@ mod tests {{
         let src_dir = root.join("crates/demo/src");
         assert!(fs::create_dir_all(&src_dir).is_ok());
         let src = "\
-pub fn evaluate_entry_gates(_s: &str) {}
+pub fn evaluate_entry_gates<T>(_s: T) {}
 pub fn legacy_one() { evaluate_entry_gates(\"live_production\"); }
 pub fn legacy_two() { evaluate_entry_gates(\"live_production\"); }
 pub fn legacy_three() { evaluate_entry_gates(\"live_production\"); }
-pub fn unrelated_change() -> usize { 42 }
+pub fn clean_param_caller(mode: &str) { evaluate_entry_gates(mode); }
+pub fn turbo_caller() { evaluate_entry_gates::<&str>(\"paper\"); }
+pub fn multiline_caller() {
+    evaluate_entry_gates(
+        \"shadow\"
+    );
+}
 ";
         assert!(fs::write(src_dir.join("lib.rs"), src).is_ok());
 
-        // 1. Diff touches only unrelated line 5 -> MUST NOT block on pre-existing lines 2..4
-        let mut unrelated_added = BTreeMap::new();
-        unrelated_added.insert(
+        // 1. Diff adds clean parameterized call (line 5) in file with untouched legacy bare literals -> MUST NOT block
+        let mut clean_added = BTreeMap::new();
+        clean_added.insert(
             "crates/demo/src/lib.rs".to_string(),
             BTreeSet::from([5usize]),
         );
-        let mut findings_unrelated = Vec::new();
+        let mut findings_clean = Vec::new();
         audit_scattered_literal_call_sites(
             &root,
-            &unrelated_added,
+            &clean_added,
             &BTreeSet::new(),
-            &mut findings_unrelated,
+            &mut findings_clean,
         );
         assert!(
-            findings_unrelated.is_empty(),
-            "untouched legacy call sites must not block unrelated diff: {findings_unrelated:?}"
+            findings_clean.is_empty(),
+            "adding non-literal call must not trigger SCATTERED_LITERAL_CALL_SITES: {findings_clean:?}"
         );
 
-        // 2. Diff adds/touches call site on line 4 -> MUST block
-        let mut touched_added = BTreeMap::new();
-        touched_added.insert(
+        // 2. Diff adds turbofish bare-literal call on line 6 -> MUST block
+        let mut turbo_added = BTreeMap::new();
+        turbo_added.insert(
             "crates/demo/src/lib.rs".to_string(),
-            BTreeSet::from([4usize]),
+            BTreeSet::from([6usize]),
         );
-        let mut findings_touched = Vec::new();
+        let mut findings_turbo = Vec::new();
         audit_scattered_literal_call_sites(
             &root,
-            &touched_added,
+            &turbo_added,
             &BTreeSet::new(),
-            &mut findings_touched,
+            &mut findings_turbo,
         );
         assert!(
-            findings_touched
+            findings_turbo
                 .iter()
                 .any(|f| f.rule_id == "SCATTERED_LITERAL_CALL_SITES"),
-            "new scattered literal call site on diff line must block: {findings_touched:?}"
+            "turbofish bare-literal call on diff line must block: {findings_turbo:?}"
         );
 
-        // 3. Whole-repo scan (empty added_lines & untracked_rs) -> MUST still detect
+        // 3. Diff touches ONLY the literal argument line (line 9) of a multi-line call -> MUST block
+        let mut multi_added = BTreeMap::new();
+        multi_added.insert(
+            "crates/demo/src/lib.rs".to_string(),
+            BTreeSet::from([9usize]),
+        );
+        let mut findings_multi = Vec::new();
+        audit_scattered_literal_call_sites(
+            &root,
+            &multi_added,
+            &BTreeSet::new(),
+            &mut findings_multi,
+        );
+        assert!(
+            findings_multi
+                .iter()
+                .any(|f| f.rule_id == "SCATTERED_LITERAL_CALL_SITES"),
+            "multi-line bare-literal argument line on diff must block: {findings_multi:?}"
+        );
+
+        // 4. Whole-repo scan (empty added_lines & untracked_rs) -> MUST still detect
         let mut findings_full = Vec::new();
         audit_scattered_literal_call_sites(
             &root,
