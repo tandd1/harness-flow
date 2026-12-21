@@ -366,58 +366,50 @@ fn is_loopback_host(host: &str) -> bool {
 }
 
 /// Redacts embedded URI credentials (`://user:pass@`), `password=`/`secret=`/`token=`/`api_key=`,
-/// `Bearer <token>`, and JSON `"password":"..."`/`"secret":"..."`/`"token":"..."` from soak logs (`SPEC_WT64` R4).
+/// `Bearer <token>`, and compact or spaced JSON `"password"`/`"secret"`/`"token"`/`"api_key"` values (`SPEC_WT64` R4).
 pub fn redact_soak_log_secrets(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut rest = raw;
-    while let Some(scheme_idx) = rest.find("://") {
-        let after_scheme = scheme_idx + 3;
-        out.push_str(&rest[..after_scheme]);
-        let tail = &rest[after_scheme..];
-        let seg_end = tail
-            .find(|c: char| c.is_whitespace() || c == '/' || c == '"' || c == '\'')
-            .unwrap_or(tail.len());
-        let authority = &tail[..seg_end];
-        if let Some(at_pos) = authority.rfind('@') {
-            out.push_str("***@");
-            out.push_str(&authority[at_pos + 1..]);
-        } else {
-            out.push_str(authority);
-        }
-        rest = &tail[seg_end..];
-    }
-    out.push_str(rest);
-
-    let tokens: Vec<&str> = out.split_whitespace().collect();
-    let mut cleaned = Vec::with_capacity(tokens.len());
-    let mut idx = 0usize;
-    while idx < tokens.len() {
-        let tok = tokens[idx];
-        let lower = tok.to_ascii_lowercase();
-        if lower == "bearer" && idx + 1 < tokens.len() {
-            cleaned.push("Bearer".to_string());
+    let mut cleaned = Vec::new();
+    let mut mask_next = false;
+    for tok in raw.split_whitespace() {
+        if mask_next {
             cleaned.push("***".to_string());
-            idx += 2;
+            mask_next = false;
             continue;
         }
-        if let Some(eq_idx) = tok.find('=')
-            && (lower.contains("password=")
-                || lower.contains("secret=")
-                || lower.contains("token=")
-                || lower.contains("api_key="))
-        {
-            cleaned.push(format!("{}=***", &tok[..eq_idx]));
-        } else if let Some(colon_idx) = tok.find(':')
-            && (lower.contains("\"password\"")
-                || lower.contains("\"secret\"")
-                || lower.contains("\"token\"")
-                || lower.contains("\"api_key\""))
-        {
-            cleaned.push(format!("{}: \"***\"", &tok[..colon_idx]));
-        } else {
-            cleaned.push(tok.to_string());
+        let lower = tok.to_ascii_lowercase();
+        if lower == "bearer" {
+            cleaned.push("Bearer".to_string());
+            mask_next = true;
+            continue;
         }
-        idx += 1;
+        if let Some((scheme, rest)) = tok.split_once("://")
+            && let Some((_, host_and_path)) = rest.rsplit_once('@')
+        {
+            cleaned.push(format!("{scheme}://***@{host_and_path}"));
+            continue;
+        }
+        if let Some((k, _)) = tok.split_once('=')
+            && ["password", "secret", "token", "api_key"]
+                .iter()
+                .any(|kw| k.to_ascii_lowercase().contains(kw))
+        {
+            cleaned.push(format!("{k}=***"));
+            continue;
+        }
+        if let Some((k, v)) = tok.split_once(':')
+            && ["\"password\"", "\"secret\"", "\"token\"", "\"api_key\""]
+                .iter()
+                .any(|kw| k.to_ascii_lowercase().contains(kw))
+        {
+            if v.is_empty() {
+                cleaned.push(format!("{k}:"));
+                mask_next = true;
+            } else {
+                cleaned.push(format!("{k}:\"***\""));
+            }
+            continue;
+        }
+        cleaned.push(tok.to_string());
     }
     cleaned.join(" ")
 }
@@ -1909,11 +1901,11 @@ mod tests {
             Some("127.0.0.1")
         );
 
-        // Premature exit tail redacts URI credentials, password/api_key/Bearer/JSON tokens and respects max_chars
+        // Premature exit tail redacts URI credentials, password/api_key/Bearer/JSON (compact & spaced) and respects max_chars
         assert_eq!(format_redacted_soak_log_tail("   \n\n", 80), "");
         assert_eq!(format_redacted_soak_log_tail("boot failed", 0), "");
         let raw_log = format!(
-            "ERR postgresql://u:{}@127.0.0.1:5442/db {}={} {}={} Bearer {} \"{}\":\"{}\"\n",
+            "ERR postgresql://u:{}@127.0.0.1:5442/db {}={} {}={} Bearer {} \"{}\":\"{}\" \"{}\": \"{}\"\n",
             "TopSecretPass99",
             "password",
             "LeakMe123",
@@ -1921,9 +1913,11 @@ mod tests {
             "KeyLeak77",
             "JwtLeak88",
             "token",
-            "JsonLeak66"
+            "JsonLeak66",
+            "secret",
+            "SpacedLeak55"
         );
-        let tail = format_redacted_soak_log_tail(&raw_log, 220);
+        let tail = format_redacted_soak_log_tail(&raw_log, 240);
         assert!(
             tail.contains("***@127.0.0.1:5442/db")
                 && tail.contains("password=***")
@@ -1934,7 +1928,8 @@ mod tests {
                 && !tail.contains("KeyLeak77")
                 && !tail.contains("JwtLeak88")
                 && !tail.contains("JsonLeak66")
-                && tail.chars().count() <= 220,
+                && !tail.contains("SpacedLeak55")
+                && tail.chars().count() <= 240,
             "unexpected redacted tail: {tail}"
         );
 

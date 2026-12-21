@@ -999,170 +999,61 @@ pub fn audit_no_parallel_wrapper_overload(
     }
 }
 
-fn skip_balanced_angles(bytes: &[u8], mut i: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'<' => depth += 1,
-            b'>' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(i + 1);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
-}
-
-fn find_matching_close_paren(bytes: &[u8], open_idx: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut i = open_idx;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
-                i += 2;
-                while i < bytes.len() && bytes[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
-                i += 2;
-                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                    i += 1;
-                }
-                i = (i + 2).min(bytes.len());
-            }
-            b'"' => {
-                i += 1;
-                while i < bytes.len() {
-                    if bytes[i] == b'\\' {
-                        i = (i + 2).min(bytes.len());
-                        continue;
-                    }
-                    if bytes[i] == b'"' {
-                        i += 1;
-                        break;
-                    }
-                    i += 1;
-                }
-            }
-            b'(' => {
-                depth += 1;
-                i += 1;
-            }
-            b')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    return Some(i);
-                }
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-    None
-}
-
 fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn line_number_at_offset(bytes: &[u8], offset: usize) -> usize {
-    bytes[..offset.min(bytes.len())]
-        .iter()
-        .filter(|&&b| b == b'\n')
-        .count()
-        + 1
+fn find_closing_paren_offset(s: &str) -> Option<usize> {
+    let mut depth = 1usize;
+    for (idx, ch) in s.char_indices() {
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(idx);
+            }
+        }
+    }
+    None
 }
 
 /// Finds exact 1-based `(start_line, end_line)` spans for every bare-literal call site to `callee`
 /// in `content`, supporting turbofish (`callee::<T>(...)`), whitespace before `(`, and multi-line calls (`SPEC_WT64` R3).
 fn find_bare_literal_call_line_ranges(content: &str, callee: &str) -> Vec<(usize, usize)> {
-    let bytes = content.as_bytes();
-    let needle = callee.as_bytes();
-    if needle.is_empty() || bytes.len() < needle.len() {
-        return Vec::new();
-    }
+    let stripped = content
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let bytes = stripped.as_bytes();
     let mut ranges = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
-            i += 2;
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
-            }
+    for (pos, _) in stripped.match_indices(callee) {
+        let prev_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let next_pos = pos + callee.len();
+        let next_ok = next_pos == bytes.len() || !is_ident_byte(bytes[next_pos]);
+        if !prev_ok || !next_ok || stripped[..pos].trim_end().ends_with("fn") {
             continue;
         }
-        if bytes[i] == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
-            i += 2;
-            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
-                i += 1;
-            }
-            i = (i + 2).min(bytes.len());
+        let Some((prefix, rest)) = stripped[next_pos..].split_once('(') else {
+            continue;
+        };
+        let p = prefix.trim();
+        let prefix_ok = p.is_empty() || (p.starts_with("::<") && p.ends_with('>'));
+        if !prefix_ok {
             continue;
         }
-        if bytes[i] == b'"' {
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' {
-                    i = (i + 2).min(bytes.len());
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
+        let Some(close_idx) = find_closing_paren_offset(rest) else {
             continue;
-        }
-        if i + needle.len() <= bytes.len()
-            && &bytes[i..i + needle.len()] == needle
-            && (i == 0 || !is_ident_byte(bytes[i - 1]))
-            && (i + needle.len() == bytes.len() || !is_ident_byte(bytes[i + needle.len()]))
+        };
+        let synth = format!("__p({})", &rest[..close_idx]);
+        if let Ok(parsed) = syn::parse_str::<ExprCall>(&synth)
+            && parsed.args.iter().any(is_bare_context_literal)
         {
-            // Skip `fn <callee>(` definitions
-            let before = content[..i].trim_end();
-            let is_fn_def = before.ends_with("fn")
-                && (before.len() == 2 || !is_ident_byte(before.as_bytes()[before.len() - 3]));
-            if !is_fn_def {
-                let mut cursor = i + needle.len();
-                while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-                    cursor += 1;
-                }
-                if cursor + 2 < bytes.len()
-                    && bytes[cursor] == b':'
-                    && bytes[cursor + 1] == b':'
-                    && bytes[cursor + 2] == b'<'
-                    && let Some(after_turbo) = skip_balanced_angles(bytes, cursor + 2)
-                {
-                    cursor = after_turbo;
-                    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-                        cursor += 1;
-                    }
-                }
-                if cursor < bytes.len()
-                    && bytes[cursor] == b'('
-                    && let Some(close_idx) = find_matching_close_paren(bytes, cursor)
-                {
-                    let args_src = &content[cursor + 1..close_idx];
-                    let synth = format!("__probe({args_src})");
-                    if let Ok(parsed) = syn::parse_str::<ExprCall>(&synth)
-                        && parsed.args.iter().any(is_bare_context_literal)
-                    {
-                        let start_ln = line_number_at_offset(bytes, i);
-                        let end_ln = line_number_at_offset(bytes, close_idx);
-                        ranges.push((start_ln, end_ln));
-                    }
-                }
-            }
-            i += needle.len();
-            continue;
+            let start_ln = stripped[..pos].bytes().filter(|&b| b == b'\n').count() + 1;
+            let end_ln = start_ln + rest[..close_idx].bytes().filter(|&b| b == b'\n').count();
+            ranges.push((start_ln, end_ln));
         }
-        i += 1;
     }
     ranges
 }
@@ -2529,6 +2420,15 @@ pub fn multiline_caller() {
                 .iter()
                 .any(|f| f.rule_id == "SCATTERED_LITERAL_CALL_SITES"),
             "whole-repo scan must still detect scattered literal call sites: {findings_full:?}"
+        );
+
+        // 5. Direct helper edge cases: nested parens, comments, ident boundary, fn def skipped
+        let probe = "fn evaluate_entry_gates(x: &str) {}\n// evaluate_entry_gates(\"comment\")\nlet _ = other_evaluate_entry_gates(\"nope\");\nevaluate_entry_gates(wrap(\"lit\"));\n";
+        assert!(find_bare_literal_call_line_ranges(probe, "evaluate_entry_gates").is_empty());
+        let nested = "evaluate_entry_gates((1 + 2), \"lit\");\n";
+        assert_eq!(
+            find_bare_literal_call_line_ranges(nested, "evaluate_entry_gates"),
+            vec![(1, 1)]
         );
 
         let _removed = fs::remove_dir_all(&root);
