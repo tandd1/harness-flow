@@ -1,0 +1,106 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-65",
+  "reviewed_head_sha": "fc6f03fdebf66e9e6a86a0374d94b298d855ea88",
+  "reviewed_tree_sha": "977202a524e96b3bf859e9527239aa4372dd50e0",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "b83e7168-93e3-4a10-b58d-0bd62f6b25a3",
+  "reviewer_transcript_sha256": "56d7ec192042bc3bfde68ea8f67d0c986ff499f87794dbf2176899bb36a396c9",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "harness/config/lint_ssot_baseline.toml:5",
+        "harness/config/lint_ssot_baseline.toml:76",
+        ".cargo/config.toml:2",
+        "crates/harness-core-pure/src/lib.rs:1769",
+        "crates/nautilus-rust-harness/src/learning_release.rs:762",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:556"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1853",
+        "crates/harness-core-pure/src/mutation_policy.rs:144",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2069"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/mutation_policy.rs:152",
+        "crates/harness-core-pure/src/mutation_policy.rs:212",
+        "crates/harness-core-pure/src/mutation_policy.rs:280",
+        "crates/harness-core-pure/src/lib.rs:2282",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1637"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:12",
+        "crates/nautilus-rust-harness/src/learning_release.rs:770",
+        "crates/nautilus-rust-harness/src/learning_release.rs:899",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:885",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1275",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1739"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:3536",
+        "crates/harness-core-pure/src/mutation_policy.rs:436",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2886",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:3900"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:21",
+        "harness/config/lint_ssot_baseline.toml:76",
+        "crates/harness-core-pure/src/mutation_policy.rs:1",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1024"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".cargo/config.toml",
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/harness-core-pure/src/mutation_policy.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "harness/config/lint_ssot_baseline.toml",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/harness-core-pure/src/lib.rs:1848",
+      "axis": "ssot_cross_layer_parity",
+      "summary": "Version check `let is_v110 = schema_version == \"1.1.0\";` uses exact equality, so future bumps such as `1.2.0` would fall back to legacy optional behavior for `[build_linker]` and `[mutation_policy]` unless updated.",
+      "remediation": "Check `schema_version != \"1.0.0\"` (or parse semver >= 1.1.0) so all post-1.0.0 baselines require `[build_linker]` and `[mutation_policy]` fail-closed."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/harness-core-pure/src/mutation_policy.rs:321",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "`merge_cargo_config_windows_linker` rejects control characters and whitespace-only values but does not reject double quotes (`\"`) or backslashes (`\\`), which could emit malformed TOML if an unvalidated linker string is passed.",
+      "remediation": "Restrict `windows_linker` to safe linker token characters (e.g., ASCII alphanumeric plus `-`, `_`, `.`, `/`) or explicitly reject `\"` and `\\`."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797868022",
+  "harness_hmac_sha256": "96e865503dedd1c9c1d68f293a1117bdb25ca080dd55335c57a0ee293a98d653"
+}
