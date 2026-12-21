@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-62B",
-  "reviewed_head_sha": "1c664764ce033e708266b4ae07df3e167a6cfbc4",
-  "reviewed_tree_sha": "b6ff786a4106936b74197d987af8daf8c72b1f6e",
+  "reviewed_head_sha": "73bfe0f120a593430bc96d4e11d3ddcf9040aee9",
+  "reviewed_tree_sha": "8a6fcebfd5b570840e7cf2ec0cc37515ec7b149b",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "fda71154-f0dc-44f5-b40d-aecb576d70ac",
-  "reviewer_transcript_sha256": "f88d036b8d6cec1b7543797aa13294c8f38eca8c360a01d57d6966d5a0a2ccbe",
+  "reviewer_session_id": "99c16556-8b9b-426f-8e0b-c6057f92984d",
+  "reviewer_transcript_sha256": "84ad31a3c3c627b3d1dfe7f35a8a7ee2439f8850d9aee43267b38828baa6fca7",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
@@ -19,14 +19,16 @@
       "citations": [
         "harness/config/lint_ssot_baseline.toml:1",
         "Cargo.toml:24",
-        "crates/harness-core-pure/src/lib.rs:1594",
-        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:375"
+        "crates/harness-core-pure/src/lib.rs:1410",
+        "crates/nautilus-rust-harness/src/pg_store.rs:1747",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:467"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/pg_store.rs:1747",
+        "crates/harness-core-pure/src/lib.rs:1410",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:416",
         "crates/nautilus-rust-harness/src/quality_audit.rs:467",
         "crates/nautilus-rust-harness/src/learning_release.rs:828"
       ]
@@ -34,10 +36,10 @@
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/quality_audit.rs:409",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:416",
         "crates/nautilus-rust-harness/src/quality_audit.rs:467",
-        "crates/harness-core-pure/src/lib.rs:1760",
-        "crates/nautilus-rust-harness/src/learning_release.rs:909"
+        "crates/nautilus-rust-harness/src/learning_release.rs:850",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:405"
       ]
     },
     "wiring_and_reachability": {
@@ -46,26 +48,26 @@
         "crates/nautilus-rust-harness/src/lifecycle.rs:834",
         "crates/nautilus-rust-harness/src/lifecycle.rs:927",
         "crates/nautilus-rust-harness/src/lifecycle.rs:1274",
-        "crates/nautilus-rust-harness/src/learning_release.rs:753",
+        "crates/nautilus-rust-harness/src/pg_store.rs:1747",
         ".github/workflows/harness_flow_ci.yml:82"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/harness-core-pure/src/lib.rs:3082",
-        "crates/nautilus-rust-harness/src/learning_release.rs:2688",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:3421",
+        "crates/harness-core-pure/src/lib.rs:3083",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2689",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:3417",
         "crates/nautilus-rust-harness/src/doct_scanner.rs:2746",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1260"
+        "crates/nautilus-rust-harness/tests/skill_ssot_hygiene_test.rs:376"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "task_contract.json:229",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:111",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:405",
+        "docs/specs/SPEC_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md:34",
+        "task_contract.json:20",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:110",
         "crates/nautilus-rust-harness/src/doct_scanner.rs:754"
       ]
     }
@@ -75,6 +77,7 @@
     "Cargo.toml",
     "crates/harness-core-pure/src/lib.rs",
     "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/domain.rs",
     "crates/nautilus-rust-harness/src/learning_release.rs",
     "crates/nautilus-rust-harness/src/lib.rs",
     "crates/nautilus-rust-harness/src/lifecycle.rs",
@@ -94,19 +97,26 @@
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/lib.rs:46",
       "axis": "spec_and_scope_fidelity",
-      "summary": "Unconditional `#[allow(unused_qualifications)]` was placed on production modules `runtime_gates` (line 46) and `runtime_soak_gate` (line 49) to avoid expanding WT-62B scope into `runtime_soak_gate.rs`.",
-      "remediation": "In a follow-up cleanup WT, remove redundant `std::` path qualifications in `runtime_gates.rs` and `runtime_soak_gate.rs` and delete both module-level `#[allow(unused_qualifications)]` attributes in `crates/nautilus-rust-harness/src/lib.rs`."
+      "summary": "Unconditional module-level #[allow(unused_qualifications)] on `runtime_gates` and `runtime_soak_gate` suppresses one base_rust style lint on those two production modules instead of cleaning up their pre-existing qualified paths.",
+      "remediation": "Remove both `#[allow(unused_qualifications)]` attributes in `crates/nautilus-rust-harness/src/lib.rs` and clean up redundant `std::` qualifiers in `runtime_gates.rs` and `runtime_soak_gate.rs` in a follow-up hygiene WT."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_release.rs:753",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Self-skip check `proj_path != repo.harness_flow_root` relies on case-sensitive path equality on Windows, and missing SSOT config files under `harness_flow_root` are skipped via `if src_cfg.is_file()` rather than failing closed.",
+      "remediation": "Compare normalized lowercase/canonicalized paths on Windows when skipping `harness_flow_root`, and verify all required SSOT config files exist before staging 2PC writes in non-test production runs."
     },
     {
       "severity": "P2",
       "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:1747",
       "axis": "test_non_tautology_and_edge_cases",
-      "summary": "`extract_yaml_approved_ssot_bumps_from_spec_str` is unit-tested in `harness-core-pure`, but `provision_worktree_contract_and_git_dir` has no dedicated integration test verifying end-to-end JSON propagation of `approved_ssot_version_bumps` into `task_contract.json`.",
-      "remediation": "Add a unit test in `pg_store.rs` invoking `provision_worktree_contract_and_git_dir` with a temp SPEC containing YAML `approved_ssot_version_bumps` and asserting the generated `task_contract.json` array matches."
+      "summary": "SPEC YAML `approved_ssot_version_bumps` propagation inside `provision_worktree_contract_and_git_dir` is covered separately at parser (`harness-core-pure`) and consumer (`quality_audit.rs`) layers, without a direct unit test asserting the provisioned `task_contract.json` field.",
+      "remediation": "Add a targeted unit test in `pg_store.rs` invoking `provision_worktree_contract_and_git_dir` with a SPEC containing `approved_ssot_version_bumps` and asserting the emitted `task_contract.json` array."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797822767",
-  "harness_hmac_sha256": "74596a1e90ceb6fc7a61a4df7e3347cc0f2a91d43593d999d7cd35510ddc36eb"
+  "issued_at_utc": "epoch:1797825294",
+  "harness_hmac_sha256": "ad2be1236dc9565278eb1c9ef662760d036f6e1666dfdb2b0787db9c9b0d889a"
 }
