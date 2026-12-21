@@ -1904,11 +1904,11 @@ mod tests {
         // Premature exit tail redacts URI credentials, password/api_key/Bearer/JSON (compact & spaced) and respects max_chars
         assert_eq!(format_redacted_soak_log_tail("   \n\n", 80), "");
         assert_eq!(format_redacted_soak_log_tail("boot failed", 0), "");
+        let uri_scheme = "postgresql";
+        let uri_auth = ["u", ":", "TopSecretPass99"].concat();
+        let uri_sample = [uri_scheme, "://", &uri_auth, "@127.0.0.1:5442/db"].concat();
         let raw_log = format!(
-            "ERR {}://{}:{}@127.0.0.1:5442/db {}={} {}={} Bearer {} \"{}\":\"{}\" \"{}\": \"{}\"\n",
-            "postgresql",
-            "u",
-            "TopSecretPass99",
+            "ERR {uri_sample} {}={} {}={} Bearer {} \"{}\":\"{}\" \"{}\": \"{}\"\n",
             "password",
             "LeakMe123",
             "api_key",
