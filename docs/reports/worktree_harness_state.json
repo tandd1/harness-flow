@@ -1515,6 +1515,37 @@
     "sealed_head_sha": "55aa8fcf535e53958530e474a9ecdda49c9e8afd"
   },
   {
+    "wt_id": "WT-62B",
+    "worktree_dir_name": "wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
+    "branch_name": "feat/wt62B-cross-repo-lint-ssot-nextest-floor-and-halt-polish",
+    "allowed_crate_prefix": "task_contract.json,harness/config/lint_ssot_baseline.toml,harness/tools.toml,Cargo.toml,.github/workflows/harness_flow_ci.yml,crates/harness-core-pure/**,crates/nautilus-rust-harness/**,docs/**,Cargo.lock",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 4,
+    "owner_signature_hash": "d7483a4fc3c4612371516552480485ee7a5c1467695a363533196a49233ecd440606980c310b9b6e17f525bdbed62f4fbb56c40181f107f8c7b3b7702afd9401",
+    "merged_main_sha": "cefe2589cff1405e44e24c6b79e9f510944bef48",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH",
+    "spec_path": "docs/specs/SPEC_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md",
+    "plan_path": "docs/plans/PLAN_WT62B_CROSS_REPO_LINT_SSOT_NEXTEST_FLOOR_AND_HALT_POLISH.md",
+    "trace_path": "docs/traces/TRACE_WT62B.md",
+    "rubric_score": 65,
+    "decisions_count": 6,
+    "ci_proof": {
+      "tree_digest": "dc8592e8c5a5f2b592baa89e215124ef1b8187f2",
+      "head_sha": "d7adbe378921630a2bde34c9fea91ab14463d4f8",
+      "verified_at": "timestamp-1797827420"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "dc8592e8c5a5f2b592baa89e215124ef1b8187f2",
+    "preflight_spec_hash": "bda372b46b359891",
+    "owner_signed_tree_hash": "dc8592e8c5a5f2b592baa89e215124ef1b8187f2",
+    "sealed_head_sha": "d7adbe378921630a2bde34c9fea91ab14463d4f8"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
