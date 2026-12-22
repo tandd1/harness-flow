@@ -9,7 +9,7 @@
 - **`R2` (`harness-rust.cmd`)**: Exported `HARNESS_BINARY_PATH=%ACTIVE_BIN%` so downstream proxies (`arch_doc_sync.rs`) always invoke the active Vault release binary rather than a stale `target/release/nautilus-rust-harness.exe`.
 - **`R3` (`doct_scanner.rs`)**: Normalized `elapsed_ms = 0` in `write_doct_status_reports` to eliminate wall-clock `DIRTY_MAIN_WORKTREE` drift prior to release packaging.
 - **`R4` (`pg_store.rs`)**: Inherited `resolve_workspace_test_threads(repo_root)` inside `run_command_with_timeout` for `cargo test` commands when `RUST_TEST_THREADS` is unset, matching Layer 3 concurrency parity.
-- **`R5` (`crates/harness-core-pure`)**: Generalized `schema_version` semver parsing (`!= "1.0.0"` requires `v1.1.0+` sections) in `lib.rs` and rejected `"` and `\` in `mutation_policy.rs::merge_cargo_config_windows_linker`.
+- **`R5` (`crates/harness-core-pure`)**: Added `requires_v110_lint_ssot_sections` (`major > 1 || (major == 1 && minor >= 1)`) in `lib.rs` (preserving pre-existing `test_wt62b` comment-escape fixture while enforcing `[build_linker]`/`[mutation_policy]` for all semver `>= 1.1.0`, resolving C3 Round #1 P1) and rejected `"` and `\` in `mutation_policy.rs::merge_cargo_config_windows_linker`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - All 6 governed files edited in a single parallel batch (`0` wasted turns, `0` pre-existing test mutations).
