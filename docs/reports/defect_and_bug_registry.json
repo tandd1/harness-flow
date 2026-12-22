@@ -772,5 +772,50 @@
     "root_cause": "sccache daemon inherited ephemeral scratch_tmp_dir as TEMP which Drop deleted after run 1",
     "fix_applied": "Pre-started sccache --start-server in parent OS environment before overriding child TEMP",
     "lesson_candidate": "Pre-start persistent sccache daemon in real OS TEMP before spawning child builds with ephemeral TEMP"
+  },
+  {
+    "wt_id": "WT-66",
+    "failure_signature_hash": "fec0c6c01dd6cff5",
+    "attempt_count": 1,
+    "symptom": "Host soak child failed with Prohibited live PostgreSQL port 5432",
+    "root_cause": "build_soak_child_env overrode DB hosts to 127.0.0.1 without pinning isolated ports 5442/5443/6389",
+    "fix_applied": "Pinned POSTGRES_PORT=5442, TIMESCALE_PORT=5443, TIMESCALEDB_PORT=5443, REDIS_PORT=6389 in build_soak_child_env",
+    "lesson_candidate": "Host soak sharing vault.enc must pin both loopback hosts and isolated ports"
+  },
+  {
+    "wt_id": "WT-66",
+    "failure_signature_hash": "f8d9f5710e7b3a73",
+    "attempt_count": 1,
+    "symptom": "arch_doc_sync.rs invoked 7-day-old target/release/nautilus-rust-harness.exe flagging .harness",
+    "root_cause": "harness-rust.cmd exported HARNESS_FLOW_ROOT without HARNESS_BINARY_PATH",
+    "fix_applied": "Exported HARNESS_BINARY_PATH=%ACTIVE_BIN% in harness-rust.cmd",
+    "lesson_candidate": "Always export HARNESS_BINARY_PATH alongside HARNESS_FLOW_ROOT in router"
+  },
+  {
+    "wt_id": "WT-66",
+    "failure_signature_hash": "4186e5701bc8a9a5",
+    "attempt_count": 1,
+    "symptom": "PRE_RELEASE_GATE_3_FAILED DIRTY_MAIN_WORKTREE on elapsed_ms drift",
+    "root_cause": "write_doct_status_reports persisted wall-clock elapsed_ms into tracked JSON",
+    "fix_applied": "Normalized persisted elapsed_ms to 0 in write_doct_status_reports while preserving in-memory timing",
+    "lesson_candidate": "Tracked generated JSON reports must exclude wall-clock timing fields"
+  },
+  {
+    "wt_id": "WT-66",
+    "failure_signature_hash": "538d36890f7d2235",
+    "attempt_count": 1,
+    "symptom": "Layer 2 AC-BEHAVIOR cargo test flaked on test_wt20_sla4 CPU contention",
+    "root_cause": "run_command_with_timeout did not apply resolve_workspace_test_threads like Layer 3",
+    "fix_applied": "Added should_apply_workspace_test_threads and inherited resolve_workspace_test_threads in pg_store.rs",
+    "lesson_candidate": "Layer 2 AC test runners must match Layer 3 RUST_TEST_THREADS bounds"
+  },
+  {
+    "wt_id": "WT-66",
+    "failure_signature_hash": "1fb6aef83b6693e1",
+    "attempt_count": 1,
+    "symptom": "WT-65 C3 P2 schema_version exact 1.1.0 check and linker quote/backslash injection",
+    "root_cause": "parse_lint_ssot_baseline checked == 1.1.0 and merge_cargo_config_windows_linker only checked is_control",
+    "fix_applied": "Added requires_v110_lint_ssot_sections semver guard and rejected quote/backslash in linker merger",
+    "lesson_candidate": "Version feature gates must use semver comparison and reject TOML string delimiters"
   }
 ]
