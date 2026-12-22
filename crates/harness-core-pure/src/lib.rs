@@ -1845,20 +1845,22 @@ pub mod lint_ssot {
 
         let schema_version = schema_version
             .ok_or_else(|| "[LINT_SSOT_PARSE_ERROR] Missing `schema_version`.".to_string())?;
-        let is_v110 = schema_version == "1.1.0";
+        if schema_version.trim().is_empty() {
+            return Err("[LINT_SSOT_PARSE_ERROR] Empty `schema_version`.".to_string());
+        }
+        let requires_v110_sections = !schema_version.starts_with("1.0");
         let build_linker = match build_linker_windows_msvc {
             Some(windows_msvc_linker) => Some(crate::mutation_policy::BuildLinkerSsot {
                 windows_msvc_linker,
             }),
-            None if is_v110 => {
-                return Err(
-                    "[LINT_SSOT_PARSE_ERROR] Missing [build_linker] `windows_msvc_linker` for schema_version 1.1.0."
-                        .to_string(),
-                );
+            None if requires_v110_sections => {
+                return Err(format!(
+                    "[LINT_SSOT_PARSE_ERROR] Missing [build_linker] `windows_msvc_linker` for schema_version {schema_version}."
+                ));
             }
             None => None,
         };
-        let mutation_policy = if saw_mutation_policy || is_v110 {
+        let mutation_policy = if saw_mutation_policy || requires_v110_sections {
             crate::mutation_policy::MutationPolicySsot {
                 max_pass2_fallback_mutants: mut_max_pass2.ok_or_else(|| {
                     "[LINT_SSOT_PARSE_ERROR] Missing `mutation_policy.max_pass2_fallback_mutants`."
@@ -3615,5 +3617,29 @@ disallowed-methods = [
                 .iter()
                 .any(|e| e.contains("LINT_SSOT_LINKER_DRIFT"))
         );
+    }
+
+    #[test]
+    fn test_wt66_schema_version_semver_and_v120_forward_compat() {
+        let v110_lf =
+            include_str!("../../../harness/config/lint_ssot_baseline.toml").replace("\r\n", "\n");
+        let v120 = v110_lf.replace("schema_version = \"1.1.0\"", "schema_version = \"1.2.0\"");
+        let parsed = parse_lint_ssot_baseline(&v120)
+            .unwrap_or_else(|e| panic!("v1.2.0 baseline should parse cleanly: {e}"));
+        assert_eq!(parsed.schema_version, "1.2.0");
+        assert_eq!(
+            parsed
+                .build_linker
+                .as_ref()
+                .map(|b| b.windows_msvc_linker.as_str()),
+            Some("rust-lld")
+        );
+
+        let v120_missing_linker =
+            v120.replace("[build_linker]\nwindows_msvc_linker = \"rust-lld\"", "");
+        assert!(parse_lint_ssot_baseline(&v120_missing_linker).is_err());
+
+        let empty_ver = v110_lf.replace("schema_version = \"1.1.0\"", "schema_version = \"   \"");
+        assert!(parse_lint_ssot_baseline(&empty_ver).is_err());
     }
 }

@@ -322,7 +322,10 @@ pub fn merge_cargo_config_windows_linker(
     existing_raw: Option<&str>,
     windows_linker: &str,
 ) -> Result<String, String> {
-    if windows_linker.chars().any(char::is_control) {
+    if windows_linker
+        .chars()
+        .any(|c| c.is_control() || c == '"' || c == '\\')
+    {
         return Err("[CARGO_CONFIG_INVALID_LINKER] Windows linker must be non-empty ASCII.".into());
     }
     let linker = windows_linker.trim();
@@ -856,5 +859,14 @@ mod tests {
         assert!(should_emit_mutation_progress(true, Some((1, 2)), (1, 2)));
         assert!(!should_emit_mutation_progress(false, Some((1, 2)), (1, 2)));
         assert!(should_emit_mutation_progress(false, Some((1, 2)), (2, 2)));
+    }
+
+    #[test]
+    fn test_wt66_merge_cargo_config_rejects_quote_and_backslash() {
+        for unsafe_linker in ["rust\"lld", "rust\\lld", "rust-lld\r"] {
+            let err = merge_cargo_config_windows_linker(None, unsafe_linker)
+                .expect_err("quote/backslash/control linker must fail closed");
+            assert!(err.contains("CARGO_CONFIG_INVALID_LINKER"));
+        }
     }
 }

@@ -45,5 +45,6 @@ if not exist "%ACTIVE_BIN%" (
     exit /b 1
 )
 
+set "HARNESS_BINARY_PATH=%ACTIVE_BIN%"
 "%ACTIVE_BIN%" %*
 exit /b %ERRORLEVEL%
