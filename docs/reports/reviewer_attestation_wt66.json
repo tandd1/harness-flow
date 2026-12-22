@@ -1,0 +1,106 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-66",
+  "reviewed_head_sha": "f9b71a33d6b1ac5832d8a3686037ac431bdca876",
+  "reviewed_tree_sha": "50354b4384825f1350b8400ded4e17a0fcb15a9d",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "83ef76aa-8d61-4a2f-b885-3740801792dd",
+  "reviewer_transcript_sha256": "b5c1294801c0191c680b869145d0e8b934d9e2580ec82d054d031740348a24b4",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "harness-rust.cmd:48",
+        "crates/harness-core-pure/src/lib.rs:1606",
+        "configs/gates/harness_invariants.json:2"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1864",
+        "crates/harness-core-pure/src/mutation_policy.rs:325",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:464",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2210"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1864",
+        "crates/harness-core-pure/src/lib.rs:1872",
+        "crates/harness-core-pure/src/mutation_policy.rs:325",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "harness-rust.cmd:45"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1867",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2210",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:464",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "harness-rust.cmd:48"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:3639",
+        "crates/harness-core-pure/src/mutation_policy.rs:865",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3113",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2617",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1964"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT66_SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY.md:54",
+        "task_contract.json:27",
+        "docs/reports/audit_findings_wt66.json:71"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/harness-core-pure/src/mutation_policy.rs",
+    "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+    "task_contract.json",
+    "harness-rust.cmd",
+    "configs/gates/harness_invariants.json",
+    "harness/config/rust_runtime_registry.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/harness-core-pure/src/lib.rs:1613",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "requires_v110_lint_ssot_sections parses patch strictly as u64, so future semver prerelease tags like '1.2.0-rc1' would evaluate to false.",
+      "remediation": "Strip optional '-' prerelease or '+' build metadata suffix from the patch token before parsing u64 if prerelease schema versions are ever adopted."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:2193",
+      "axis": "wiring_and_reachability",
+      "summary": "should_apply_workspace_test_threads checks exact 'cargo' or 'cargo.exe' in tokens[0] and would not match a fully qualified path to cargo.exe.",
+      "remediation": "Extract Path::new(first).file_name() before lowercasing and comparing against 'cargo' or 'cargo.exe'."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797915919",
+  "harness_hmac_sha256": "86cc11f5708938d622bf35a31c9cda4409ce84dd23a01fb39d644fd49fa04bad"
+}
