@@ -1644,6 +1644,42 @@
     "sealed_head_sha": "400100e14c6dc69f036f56c8adced9c0f7aeeca4"
   },
   {
+    "wt_id": "WT-66",
+    "worktree_dir_name": "wt66-soak-port-isolation-binary-pin-and-audit-parity",
+    "branch_name": "feat/wt66-soak-port-isolation-binary-pin-and-audit-parity",
+    "allowed_crate_prefix": "task_contract.json,harness-rust.cmd,crates/nautilus-rust-harness/**,crates/harness-core-pure/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 5,
+    "owner_signature_hash": "528cb7c0bb056e098e06e8a171e0b60ec12bdd5741e950624c55d4e5e1446f0bd41d5495348e12ae7e7705b437189695a5f2c30087402ea3ac9e4af56d1c9b0e",
+    "merged_main_sha": "75354faa41a1c68163719927c24026b9fcbffa49",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY",
+    "spec_path": "docs/specs/SPEC_WT66_SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY.md",
+    "plan_path": "docs/plans/PLAN_WT66_SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY.md",
+    "trace_path": "docs/traces/TRACE_WT66.md",
+    "rubric_score": 85,
+    "decisions_count": 2,
+    "dbtest_proof": {
+      "tree_digest": "4814edcad23557a2ed4cb233868dd7796fc13adc",
+      "head_sha": "768f020e3dad9dbb48da30bebf2dba3d08f71e90",
+      "verified_at": "timestamp-1797917141"
+    },
+    "ci_proof": {
+      "tree_digest": "4814edcad23557a2ed4cb233868dd7796fc13adc",
+      "head_sha": "768f020e3dad9dbb48da30bebf2dba3d08f71e90",
+      "verified_at": "timestamp-1797918905"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "4814edcad23557a2ed4cb233868dd7796fc13adc",
+    "preflight_spec_hash": "36950f2e303fb845",
+    "owner_signed_tree_hash": "4814edcad23557a2ed4cb233868dd7796fc13adc",
+    "sealed_head_sha": "768f020e3dad9dbb48da30bebf2dba3d08f71e90"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",

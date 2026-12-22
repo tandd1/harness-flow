@@ -2,12 +2,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/lib.rs",
     "taxonomy_scope": "CRATE_ROOT",
-    "total_lines": 3619,
-    "executable_code_lines": 3243,
-    "safety_guard_count": 64,
+    "total_lines": 3685,
+    "executable_code_lines": 3298,
+    "safety_guard_count": 65,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants",
-    "test_assertion_count": 299,
+    "test_assertion_count": 315,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -450,22 +450,29 @@
       },
       {
         "kind": "fn",
-        "name": "parse_lint_ssot_baseline",
+        "name": "requires_v110_lint_ssot_sections",
         "line": 1606,
+        "doc_summary": "Returns `true` when `schema_version` parses as semantic version `>= 1.1.0` (`major > 1 || (major == 1 && minor >= 1)`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "parse_lint_ssot_baseline",
+        "line": 1622,
         "doc_summary": "Strictly parses `harness/config/lint_ssot_baseline.toml` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_repo_lint_ssot_contents",
-        "line": 1974,
+        "line": 1992,
         "doc_summary": "Verifies a repository's `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_deny_toml_preserving_advisories_ignore",
-        "line": 2371,
+        "line": 2389,
         "doc_summary": "Synchronizes SSOT `deny.toml` (`licenses`, `bans`, `sources`, `advisories.yanked`) while strictly",
         "is_associated_item": false
       }
@@ -476,18 +483,19 @@
       "test_wt62a_mutation_planner_targeted_regex_and_merge",
       "test_wt62a_halt_gate_rules_release_and_ssot_bump",
       "test_wt62b_lint_ssot_baseline_verify_and_deny_merge",
-      "test_wt65_single_parser_v110_and_linker_drift"
+      "test_wt65_single_parser_v110_and_linker_drift",
+      "test_wt66_schema_version_semver_and_v120_forward_compat"
     ]
   },
   {
     "rel_path": "crates/harness-core-pure/src/mutation_policy.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 860,
-    "executable_code_lines": 735,
+    "total_lines": 872,
+    "executable_code_lines": 746,
     "safety_guard_count": 15,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_policy.rs::test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
-    "test_assertion_count": 78,
+    "test_assertion_count": 79,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -616,55 +624,56 @@
       {
         "kind": "fn",
         "name": "cargo_config_has_windows_linker",
-        "line": 384,
+        "line": 387,
         "doc_summary": "Checks whether `.cargo/config.toml` sets `linker = \"<expected_linker>\"` under `[target.x86_64-pc-windows-msvc]`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_sccache_wrapper_mode",
-        "line": 429,
+        "line": 432,
         "doc_summary": "Resolves whether `cargo-mutants` should wrap `rustc` with `sccache` (`CARGO_INCREMENTAL=0`) (`SPEC_WT65` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_opt_in_copy_target_env",
-        "line": 455,
+        "line": 458,
         "doc_summary": "Parses opt-in `HARNESS_MUTANTS_COPY_TARGET` (`default = false`, fail-closed `[MUTATION_INVALID_COPY_TARGET]`, `SPEC_WT65` R4).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationProgressSnapshot",
-        "line": 470,
+        "line": 473,
         "doc_summary": "Zero-token live progress snapshot for `cargo-mutants` runs (`SPEC_WT61A` R1.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_mutation_progress_snapshot",
-        "line": 494,
+        "line": 497,
         "doc_summary": "Computes a bounded, div-by-zero-safe [`MutationProgressSnapshot`] (`SPEC_WT61A` R1.1, `L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "format_mutation_progress_tty",
-        "line": 533,
+        "line": 536,
         "doc_summary": "Formats a single in-place `\\r` TTY progress frame with ANSI erase-to-EOL (`SPEC_WT61A` R1.2, `SPEC_WT61B` R1.3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "should_emit_mutation_progress",
-        "line": 545,
+        "line": 548,
         "doc_summary": "Returns whether a mutation progress update should be emitted for the current `(done, total)` pair.",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
-      "test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants"
+      "test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
+      "test_wt66_merge_cargo_config_rejects_quote_and_backslash"
     ]
   },
   {
@@ -1346,12 +1355,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/doct_scanner.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3109,
-    "executable_code_lines": 2795,
-    "safety_guard_count": 31,
+    "total_lines": 3159,
+    "executable_code_lines": 2842,
+    "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/doct_scanner.rs::test_run_doct_sync_and_verify_outcome_metrics",
-    "test_assertion_count": 80,
+    "test_assertion_count": 83,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1459,7 +1468,7 @@
       {
         "kind": "fn",
         "name": "classify_file_taxonomy_scope",
-        "line": 853,
+        "line": 855,
         "doc_summary": "Classifies a Rust file into its canonical pipeline layer and Filter/Gate execution order.",
         "is_associated_item": false
       }
@@ -1477,7 +1486,8 @@
       "test_wt38_bare_worktree_link_and_simultaneous_anchor_heal",
       "test_wt38_sanitize_doct_table_cell_across_inventory_and_parity",
       "test_run_doct_sync_and_verify_outcome_metrics",
-      "test_wt59_allowed_root_dirs_includes_dot_config"
+      "test_wt59_allowed_root_dirs_includes_dot_config",
+      "test_wt66_write_doct_status_reports_normalizes_elapsed_ms_to_zero"
     ]
   },
   {
@@ -2700,12 +2710,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2600,
-    "executable_code_lines": 2389,
+    "total_lines": 2637,
+    "executable_code_lines": 2423,
     "safety_guard_count": 59,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
-    "test_assertion_count": 27,
+    "test_assertion_count": 33,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3015,22 +3025,29 @@
       },
       {
         "kind": "fn",
-        "name": "run_command_with_timeout",
+        "name": "should_apply_workspace_test_threads",
         "line": 2188,
+        "doc_summary": "Returns `true` when tokenized verification command invokes `cargo test` (`SPEC_WT66` R4).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "run_command_with_timeout",
+        "line": 2198,
         "doc_summary": "Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_behavioral_ac_to_evidence",
-        "line": 2263,
+        "line": 2278,
         "doc_summary": "Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_worktree_binding",
-        "line": 2293,
+        "line": 2308,
         "doc_summary": "Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.",
         "is_associated_item": false
       }
@@ -3039,7 +3056,8 @@
       "test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
       "test_pg_store_stale_proof_projects_false_when_head_tree_moves",
       "test_wt48_jsonb_key_removal_valid_ledger_export_and_corrupt_defect_fail_closed",
-      "test_wt60b_pg_executor_docker_probe_output_sanitization_and_fail_closed"
+      "test_wt60b_pg_executor_docker_probe_output_sanitization_and_fail_closed",
+      "test_wt66_should_apply_workspace_test_threads"
     ]
   },
   {
@@ -3458,12 +3476,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1958,
-    "executable_code_lines": 1793,
+    "total_lines": 1996,
+    "executable_code_lines": 1829,
     "safety_guard_count": 71,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants",
-    "test_assertion_count": 107,
+    "test_assertion_count": 112,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3620,49 +3638,49 @@
       {
         "kind": "struct",
         "name": "SoakChildGuard",
-        "line": 499,
+        "line": 503,
         "doc_summary": "RAII child process guard guaranteeing concurrent pipe draining, termination, and OS reaping (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "new",
-        "line": 507,
+        "line": 511,
         "doc_summary": "Wraps a spawned child process, spawning bounded pipe drainer threads so OS pipe buffers never deadlock.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "try_wait",
-        "line": 524,
+        "line": 528,
         "doc_summary": "Non-blocking check whether the child has already exited.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "finish_and_collect",
-        "line": 532,
+        "line": 536,
         "doc_summary": "Explicitly terminates the child, joins both pipe drainer threads, and disarms the `Drop` guard.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "execute_bounded_runtime_soak_gate",
-        "line": 931,
+        "line": 935,
         "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target downstream repos.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "maybe_run_runtime_soak_for_diff",
-        "line": 979,
+        "line": 983,
         "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_soak_gate_for_audit",
-        "line": 1050,
+        "line": 1054,
         "doc_summary": "Thin fail-closed adapter invoked by `lifecycle::run_pre_sign_audit`.",
         "is_associated_item": false
       }
@@ -3670,7 +3688,8 @@
     "unit_tests": [
       "test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants",
       "test_soak_child_guard_drop_kills_and_reaps_process",
-      "test_wt64_r4_soak_loopback_host_override_and_redacted_premature_exit_tail"
+      "test_wt64_r4_soak_loopback_host_override_and_redacted_premature_exit_tail",
+      "test_wt66_soak_child_env_pins_isolated_db_and_redis_ports"
     ]
   },
   {
