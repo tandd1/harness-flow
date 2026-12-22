@@ -2,25 +2,25 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-66",
-  "reviewed_head_sha": "f9b71a33d6b1ac5832d8a3686037ac431bdca876",
-  "reviewed_tree_sha": "50354b4384825f1350b8400ded4e17a0fcb15a9d",
+  "reviewed_head_sha": "edbf574382710415051a7cd7ea60b2b666a7a5a2",
+  "reviewed_tree_sha": "1d72013cbd69bb06f2d1c5c015c4a44567b032e9",
   "maker_model": "gemini",
   "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "gemini-4-neon-medium",
   "reviewer_provider": "agy-pro",
-  "reviewer_session_id": "83ef76aa-8d61-4a2f-b885-3740801792dd",
-  "reviewer_transcript_sha256": "b5c1294801c0191c680b869145d0e8b934d9e2580ec82d054d031740348a24b4",
+  "reviewer_session_id": "27786e7a-17f7-4faa-b5bd-96661cfb950e",
+  "reviewer_transcript_sha256": "91aa28496e5b8056f5ff135a4844731b7e8d93a59ca473f917dd0dbac1dd6c73",
   "cross_model_family": false,
   "same_family_fallback_approved": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
-        "harness-rust.cmd:48",
         "crates/harness-core-pure/src/lib.rs:1606",
-        "configs/gates/harness_invariants.json:2"
+        "crates/harness-core-pure/src/lib.rs:1864",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "harness-rust.cmd:48"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
@@ -28,15 +28,13 @@
       "citations": [
         "crates/harness-core-pure/src/lib.rs:1864",
         "crates/harness-core-pure/src/mutation_policy.rs:325",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:464",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2210"
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:464"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
         "crates/harness-core-pure/src/lib.rs:1864",
-        "crates/harness-core-pure/src/lib.rs:1872",
         "crates/harness-core-pure/src/mutation_policy.rs:325",
         "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
         "harness-rust.cmd:45"
@@ -45,10 +43,8 @@
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/harness-core-pure/src/lib.rs:1867",
         "crates/nautilus-rust-harness/src/pg_store.rs:2210",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:464",
-        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "crates/harness-core-pure/src/lib.rs:1867",
         "harness-rust.cmd:48"
       ]
     },
@@ -65,7 +61,7 @@
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "docs/specs/SPEC_WT66_SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY.md:54",
+        "docs/specs/SPEC_WT66_SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY.md:45",
         "task_contract.json:27",
         "docs/reports/audit_findings_wt66.json:71"
       ]
@@ -77,8 +73,8 @@
     "crates/nautilus-rust-harness/src/doct_scanner.rs",
     "crates/nautilus-rust-harness/src/pg_store.rs",
     "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
-    "task_contract.json",
     "harness-rust.cmd",
+    "task_contract.json",
     "configs/gates/harness_invariants.json",
     "harness/config/rust_runtime_registry.json"
   ],
@@ -86,21 +82,21 @@
   "p2_deferred_backlog": [
     {
       "severity": "P2",
-      "file_line": "crates/harness-core-pure/src/lib.rs:1613",
+      "file_line": "crates/harness-core-pure/src/mutation_policy.rs:329",
       "axis": "fail_closed_and_auth_boundary",
-      "summary": "requires_v110_lint_ssot_sections parses patch strictly as u64, so future semver prerelease tags like '1.2.0-rc1' would evaluate to false.",
-      "remediation": "Strip optional '-' prerelease or '+' build metadata suffix from the patch token before parsing u64 if prerelease schema versions are ever adopted."
+      "summary": "Error message still states only 'Windows linker must be non-empty ASCII.' without mentioning that double quotes and backslashes are disallowed.",
+      "remediation": "Clarify the error message to mention that control characters, quotes, and backslashes are forbidden."
     },
     {
       "severity": "P2",
-      "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:2193",
+      "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:2192",
       "axis": "wiring_and_reachability",
-      "summary": "should_apply_workspace_test_threads checks exact 'cargo' or 'cargo.exe' in tokens[0] and would not match a fully qualified path to cargo.exe.",
-      "remediation": "Extract Path::new(first).file_name() before lowercasing and comparing against 'cargo' or 'cargo.exe'."
+      "summary": "should_apply_workspace_test_threads compares tokens[0] directly against 'cargo'/'cargo.exe' and would not match a full path to cargo.exe.",
+      "remediation": "Optionally inspect Path::new(first).file_name() before comparing to 'cargo' or 'cargo.exe' if full-path cargo invocations are ever needed."
     }
   ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797915919",
-  "harness_hmac_sha256": "86cc11f5708938d622bf35a31c9cda4409ce84dd23a01fb39d644fd49fa04bad"
+  "issued_at_utc": "epoch:1797917103",
+  "harness_hmac_sha256": "ad76050584d8642d47d6b4f6a6b121134da224a86cb00ee6f365172e5d186541"
 }
