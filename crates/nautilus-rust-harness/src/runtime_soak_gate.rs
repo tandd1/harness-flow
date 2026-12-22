@@ -468,6 +468,10 @@ pub fn build_soak_child_env(
         ("NAUTILUS_SESSION_ID", cfg.session_id.clone()),
         ("NAUTILUS_STAGING_SOAK", "1".to_string()),
         ("NAUTILUS_VERIFY_LIVE_TCP", "1".to_string()),
+        ("POSTGRES_PORT", "5442".to_string()),
+        ("TIMESCALE_PORT", "5443".to_string()),
+        ("TIMESCALEDB_PORT", "5443".to_string()),
+        ("REDIS_PORT", "6389".to_string()),
     ];
     for (k, v) in overrides {
         envs.insert(k.to_string(), v);
@@ -1953,6 +1957,40 @@ mod tests {
             report.summary.contains("tail=FATAL missing config key"),
             "premature exit summary must include diagnostic tail: {}",
             report.summary
+        );
+    }
+
+    #[test]
+    fn test_wt66_soak_child_env_pins_isolated_db_and_redis_ports() {
+        let mut legacy_vault = BTreeMap::new();
+        legacy_vault.insert("POSTGRES_HOST".into(), "nautilus-rust-v2-postgres".into());
+        legacy_vault.insert("POSTGRES_PORT".into(), "5432".into());
+        legacy_vault.insert("TIMESCALE_HOST".into(), "nautilus-rust-v2-timescale".into());
+        legacy_vault.insert("TIMESCALE_PORT".into(), "5433".into());
+        legacy_vault.insert("TIMESCALEDB_PORT".into(), "5433".into());
+        legacy_vault.insert("REDIS_HOST".into(), "nautilus-rust-v2-redis".into());
+        legacy_vault.insert("REDIS_PORT".into(), "6379".into());
+
+        let child_env = build_soak_child_env(&base_cfg(), &legacy_vault);
+        assert_eq!(
+            child_env.get("POSTGRES_HOST").map(String::as_str),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            child_env.get("POSTGRES_PORT").map(String::as_str),
+            Some("5442")
+        );
+        assert_eq!(
+            child_env.get("TIMESCALE_PORT").map(String::as_str),
+            Some("5443")
+        );
+        assert_eq!(
+            child_env.get("TIMESCALEDB_PORT").map(String::as_str),
+            Some("5443")
+        );
+        assert_eq!(
+            child_env.get("REDIS_PORT").map(String::as_str),
+            Some("6389")
         );
     }
 }

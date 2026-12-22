@@ -2184,6 +2184,16 @@ fn tokenize_safe_verification_command(
     Ok(tokens)
 }
 
+/// Returns `true` when tokenized verification command invokes `cargo test` (`SPEC_WT66` R4).
+pub fn should_apply_workspace_test_threads(tokens: &[String]) -> bool {
+    let Some(first) = tokens.first() else {
+        return false;
+    };
+    let exe = first.to_ascii_lowercase();
+    let is_cargo = exe == "cargo" || exe == "cargo.exe";
+    is_cargo && tokens.get(1).is_some_and(|sub| sub == "test")
+}
+
 /// Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).
 pub fn run_command_with_timeout(
     repo_root: &Path,
@@ -2192,19 +2202,24 @@ pub fn run_command_with_timeout(
 ) -> Result<CommandTimeoutResult> {
     let tokens = tokenize_safe_verification_command(raw_command)
         .map_err(|e| anyhow::anyhow!("[AC_COMMAND_REJECTED] {e}"))?;
-    let mut child = Command::new(&tokens[0])
-        .current_dir(repo_root)
+    let mut cmd = Command::new(&tokens[0]);
+    cmd.current_dir(repo_root)
         .args(&tokens[1..])
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| {
-            format!(
-                "Failed to spawn verification command `{}` in `{}`",
-                tokens[0],
-                repo_root.display()
-            )
-        })?;
+        .stderr(Stdio::piped());
+    if should_apply_workspace_test_threads(&tokens)
+        && std::env::var_os("RUST_TEST_THREADS").is_none()
+        && let Some(threads) = universal_gates::resolve_workspace_test_threads(repo_root)
+    {
+        cmd.env("RUST_TEST_THREADS", threads.to_string());
+    }
+    let mut child = cmd.spawn().with_context(|| {
+        format!(
+            "Failed to spawn verification command `{}` in `{}`",
+            tokens[0],
+            repo_root.display()
+        )
+    })?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let out_handle = std::thread::spawn(move || -> String {
@@ -2596,5 +2611,27 @@ mod tests {
         let ok = PgExecutor::parse_docker_probe_output(true, b"SET\n  42 \n\nSET\n99\n", b"")
             .expect("ok probe");
         assert_eq!(ok, "42\n99");
+    }
+
+    #[test]
+    fn test_wt66_should_apply_workspace_test_threads() {
+        let mk = |items: &[&str]| items.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert!(should_apply_workspace_test_threads(&mk(&[
+            "cargo",
+            "test",
+            "--workspace"
+        ])));
+        assert!(should_apply_workspace_test_threads(&mk(&[
+            "CARGO.EXE",
+            "test"
+        ])));
+        assert!(!should_apply_workspace_test_threads(&mk(&[
+            "cargo",
+            "clippy",
+            "--workspace"
+        ])));
+        assert!(!should_apply_workspace_test_threads(&mk(&["git", "test"])));
+        assert!(!should_apply_workspace_test_threads(&mk(&["cargo"])));
+        assert!(!should_apply_workspace_test_threads(&mk(&[])));
     }
 }

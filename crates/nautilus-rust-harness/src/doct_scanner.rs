@@ -461,7 +461,9 @@ fn write_doct_status_reports(
     reports_dir: &Path,
     report: &LivingAtlasStatusReport,
 ) -> Result<()> {
-    let serialized = serde_json::to_string_pretty(report)?;
+    let mut persisted = report.clone();
+    persisted.elapsed_ms = 0;
+    let serialized = serde_json::to_string_pretty(&persisted)?;
     if arch_docs_dir.exists() {
         fs::write(arch_docs_dir.join("living_atlas_status.json"), &serialized)?;
     }
@@ -3105,5 +3107,53 @@ mod tests {
             "ALLOWED_ROOT_DIRS must allow `.config` for `.config/nextest.toml` SSOT parity"
         );
         assert_eq!(ALLOWED_ROOT_DIRS.len(), 18);
+    }
+
+    #[test]
+    fn test_wt66_write_doct_status_reports_normalizes_elapsed_ms_to_zero() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt66_doct_elapsed_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(66)
+        ));
+        let arch_dir = tmp.join("docs").join("architecture");
+        let rep_dir = tmp.join("docs").join("reports");
+        fs::create_dir_all(&arch_dir)?;
+        fs::create_dir_all(&rep_dir)?;
+
+        let report = LivingAtlasStatusReport {
+            repository_root: "D:/harness-flow".to_string(),
+            elapsed_ms: 777,
+            rust_files_scanned: 1,
+            public_symbols_indexed: 2,
+            config_files_count: 1,
+            sql_files_count: 0,
+            markdown_links_verified: 3,
+            anchors_auto_healed: 0,
+            tier3_verified_files_count: 1,
+            tier2_ported_files_count: 0,
+            tier1_skeleton_files_count: 0,
+            agent_directives: Vec::new(),
+            overall_status: "PASS".to_string(),
+            files: Vec::new(),
+        };
+        write_doct_status_reports(&arch_dir, &rep_dir, &report)?;
+        assert_eq!(report.elapsed_ms, 777);
+
+        for path in [
+            arch_dir.join("living_atlas_status.json"),
+            rep_dir.join("migration_audit_summary.json"),
+        ] {
+            let parsed: LivingAtlasStatusReport =
+                serde_json::from_str(&fs::read_to_string(&path)?)?;
+            assert_eq!(parsed.elapsed_ms, 0);
+            assert_eq!(parsed.overall_status, "PASS");
+        }
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("[WARN] temp cleanup skipped: {err}");
+        }
+        Ok(())
     }
 }

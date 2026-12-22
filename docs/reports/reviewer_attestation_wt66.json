@@ -1,0 +1,102 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-66",
+  "reviewed_head_sha": "edbf574382710415051a7cd7ea60b2b666a7a5a2",
+  "reviewed_tree_sha": "1d72013cbd69bb06f2d1c5c015c4a44567b032e9",
+  "maker_model": "gemini",
+  "maker_conversation_id": "18139c7a-a8d3-484c-b4ef-4ea09c0184a9",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "gemini-4-neon-medium",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "27786e7a-17f7-4faa-b5bd-96661cfb950e",
+  "reviewer_transcript_sha256": "91aa28496e5b8056f5ff135a4844731b7e8d93a59ca473f917dd0dbac1dd6c73",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1606",
+        "crates/harness-core-pure/src/lib.rs:1864",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "harness-rust.cmd:48"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1864",
+        "crates/harness-core-pure/src/mutation_policy.rs:325",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:464"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1864",
+        "crates/harness-core-pure/src/mutation_policy.rs:325",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:471",
+        "harness-rust.cmd:45"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/pg_store.rs:2210",
+        "crates/harness-core-pure/src/lib.rs:1867",
+        "harness-rust.cmd:48"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:3639",
+        "crates/harness-core-pure/src/mutation_policy.rs:865",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3113",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2617",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:1964"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "docs/specs/SPEC_WT66_SOAK_PORT_ISOLATION_BINARY_PIN_AND_AUDIT_PARITY.md:45",
+        "task_contract.json:27",
+        "docs/reports/audit_findings_wt66.json:71"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/harness-core-pure/src/mutation_policy.rs",
+    "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+    "harness-rust.cmd",
+    "task_contract.json",
+    "configs/gates/harness_invariants.json",
+    "harness/config/rust_runtime_registry.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/harness-core-pure/src/mutation_policy.rs:329",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Error message still states only 'Windows linker must be non-empty ASCII.' without mentioning that double quotes and backslashes are disallowed.",
+      "remediation": "Clarify the error message to mention that control characters, quotes, and backslashes are forbidden."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/pg_store.rs:2192",
+      "axis": "wiring_and_reachability",
+      "summary": "should_apply_workspace_test_threads compares tokens[0] directly against 'cargo'/'cargo.exe' and would not match a full path to cargo.exe.",
+      "remediation": "Optionally inspect Path::new(first).file_name() before comparing to 'cargo' or 'cargo.exe' if full-path cargo invocations are ever needed."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797917103",
+  "harness_hmac_sha256": "ad76050584d8642d47d6b4f6a6b121134da224a86cb00ee6f365172e5d186541"
+}
