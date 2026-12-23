@@ -1353,10 +1353,17 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
         let prev = bp.is_file().then(|| fs::read(&bp)).transpose()?;
         staged.push((bp, bl.as_bytes().to_vec(), prev));
     }
-    let contract_allowed_paths = trace_search_dir
-        .map(read_contract_allowed_paths)
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| read_contract_allowed_paths(&cfg.repo.repo_root));
+    let contract_allowed_paths = match trace_search_dir {
+        Some(dir) => {
+            let from_dir = read_contract_allowed_paths(dir)?;
+            if !from_dir.is_empty() {
+                from_dir
+            } else {
+                read_contract_allowed_paths(&cfg.repo.repo_root)?
+            }
+        }
+        None => read_contract_allowed_paths(&cfg.repo.repo_root)?,
+    };
     let mut escape_rate_pct = 0.0;
     if let Some((card, st)) = pg_card {
         if !parsed_lessons.is_empty() {
@@ -1932,9 +1939,10 @@ pub fn backfill_lesson_anchors(store: &StateStore, dry_run: bool) -> Result<(usi
         })
         .collect();
     if !dry_run && !updates.is_empty() {
-        let _ = store
-            .pg
-            .exec_sql(&build_backfill_lesson_anchors_sql(&updates))?;
+        let _ = store.pg.exec_sql(&build_backfill_lesson_anchors_sql(
+            &store.repo.project_id,
+            &updates,
+        ))?;
     }
     Ok((empty_rows.len(), updates.len()))
 }
@@ -2323,7 +2331,8 @@ pub fn handle_log_defect(
                 config.repo.main_root.clone()
             }
         }
-        None => config.repo.repo_root.clone(),
+        None if config.repo.repo_root.is_dir() => config.repo.repo_root.clone(),
+        None => config.repo.main_root.clone(),
     };
     let mut entries = try_load_defect_registry(&defect_root)?;
     let updated = if let Some(ex) = entries
@@ -4026,6 +4035,12 @@ mod tests {
         let brief_1 = fs::read_to_string(&brief_path)?;
         assert!(brief_1.contains("# NEXT AGENT HANDOVER BRIEF (SSOT)"));
         assert!(brief_1.contains("| **`WT-70`** |"));
+        assert!(brief_1.contains(
+            "| Milestone Đã Đóng | 1. Lỗi / Bug & Ma Sát (`Defects & Nuances`) | 2. Kiểm Soát Độ Lệch SSOT (`SSOT Drift & Bridges`) | 3. Hiệu Suất Token & Context (`C_h`, `S_churn`) | 4. Đề Xuất Cải Tiến Bắt Buộc Chuyển Giao Cho Agent Kế Tiếp (`Actionable Handover Directives`) |"
+        ));
+        assert!(brief_1.contains("| :--- | :--- | :--- | :--- | :--- |"));
+        let sha_1 = crate::vault_crypto::compute_sha256_hex(&fs::read(&brief_path)?);
+        assert_eq!(sha_1.len(), 64);
         let added_2 = sync_lessons_and_handover_from_trace_in_dir(
             &cfg,
             "WT-70",
@@ -4038,6 +4053,9 @@ mod tests {
         let brief_2 = fs::read_to_string(&brief_path)?;
         assert!(brief_2.contains("`1` defects"));
         assert_eq!(brief_2.matches("| **`WT-70`** |").count(), 1);
+        let sha_2 = crate::vault_crypto::compute_sha256_hex(&fs::read(&brief_path)?);
+        assert_eq!(sha_2.len(), 64);
+        assert_ne!(sha_1, sha_2);
 
         // 2. derive_affected_crates + build_upsert_trace_lessons_sql + build_backfill_lesson_anchors_sql
         let crates = derive_affected_crates(
@@ -4077,14 +4095,20 @@ mod tests {
         );
         assert!(up_sql.contains("ARRAY['harness-core-pure', 'nautilus-rust-harness']::text[]"));
         assert!(up_sql.contains("cardinality(EXCLUDED.affected_crates) > 0"));
-        let bf_sql = build_backfill_lesson_anchors_sql(&[(
-            "L-001".into(),
-            vec!["crates/common-types/src/lib.rs".into()],
-        )]);
+        let bf_sql = build_backfill_lesson_anchors_sql(
+            "nautilus-rust-v2",
+            &[(
+                "L-001".into(),
+                vec!["crates/common-types/src/lib.rs".into()],
+            )],
+        );
         assert!(
             bf_sql.contains("SET source_anchors = ARRAY['crates/common-types/src/lib.rs']::text[]")
         );
         assert!(bf_sql.contains("cardinality(COALESCE(source_anchors, ARRAY[]::text[])) = 0"));
+        assert!(bf_sql.contains("domain = 'ENGINEERING'"));
+        assert!(bf_sql.contains("project_id = 'nautilus-rust-v2'"));
+        assert!(bf_sql.contains("validity_state = 'VALID'"));
 
         // 3. Rule graduation links matching ledger HL-031 and excludes unrelated HL-032
         save_defect_registry(
@@ -4172,6 +4196,36 @@ mod tests {
             .context("WT-69 escaped defect missing on main_root")?;
         assert_eq!(logged.detected_stage.as_deref(), Some("POST_SEAL_ESCAPE"));
         assert_eq!(logged.root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
+        // Verify FileOnly backfill fails closed and missing/corrupt contract fails closed
+        let bf_err = backfill_lesson_anchors(&store, true)
+            .err()
+            .context("FileOnly backfill must fail closed")?;
+        assert!(bf_err.to_string().contains("BACKFILL_FILE_ONLY"));
+        // Verify upsert without --stage preserves existing POST_SEAL_ESCAPE
+        handle_log_defect(
+            &cfg,
+            &store,
+            "WT-69",
+            &[
+                "nrh".into(),
+                "--log-defect".into(),
+                "WT-69".into(),
+                "--symptom".into(),
+                "Escaped post-merge drift".into(),
+                "--cause".into(),
+                "Missed sync check".into(),
+                "--fix".into(),
+                "Updated sync check".into(),
+            ],
+        )?;
+        let reg2 = try_load_defect_registry(&main_root)?;
+        let logged2 = reg2
+            .iter()
+            .find(|e| e.wt_id == "WT-69")
+            .context("WT-69 updated defect missing")?;
+        assert_eq!(logged2.attempt_count, 2);
+        assert_eq!(logged2.detected_stage.as_deref(), Some("POST_SEAL_ESCAPE"));
+        assert_eq!(logged2.root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");

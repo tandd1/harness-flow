@@ -59,7 +59,7 @@ An end-to-end audit of `learning_loop_engine.rs`, `lifecycle.rs`, and live Postg
    - Add `parse_canonical_defect_stage(raw: &str) -> Result<&'static str>` and `parse_canonical_defect_bucket(raw: &str) -> Result<&'static str>` in `telemetry_soak_gate.rs` aligned 1:1 with `sql/06_harness_v2_escape_telemetry.sql` CHECK constraints:
      - Canonical stages: `PRE_COMMIT`, `LOCAL_AUDIT`, `MUTATION_GATE`, `C3_ARBITER`, `RUNTIME_SOAK`, `POST_SEAL_ESCAPE`, `LIVE_RUNTIME`, plus ergonomic aliases `PRE_SEAL` -> `LOCAL_AUDIT`, `POST_MERGE` -> `POST_SEAL_ESCAPE`, `RUNTIME` -> `LIVE_RUNTIME`. Any unknown token fails closed with `[DEFECT_INVALID_STAGE]`.
      - Canonical buckets: `SSOT_DRIFT`, `SYNTHETIC_FALLBACK`, `HARDCODED_CONST`, `FAIL_OPEN`, `WEAK_TEST`, `UNWIRED_CODE`, `ASYNC_IO`, `GOVERNANCE`. Any unknown token fails closed with `[DEFECT_INVALID_BUCKET]`.
-   - Wire `--stage` and `--bucket` into `handle_log_defect`, validating BEFORE any file/DB write, persisting both fields on insert and updating on upsert (never downgrading an existing stage when omitted), and resolving `defect_root` via `.filter(|p| p.is_dir()).unwrap_or_else(|| config.repo.main_root.clone())` so closed/removed worktrees never recreate ghost `.worktrees/` folders.
+   - Wire `--stage` and `--bucket` into `handle_log_defect`, validating BEFORE any file/DB write, persisting both fields on insert and updating on upsert (never downgrading an existing stage when omitted), and resolving `defect_root` as: when a card matches `wt_id`, use its worktree directory if `.is_dir()` else `config.repo.main_root` (so closed/removed worktrees never recreate ghost `.worktrees/` folders); when no card matches `wt_id`, use `config.repo.repo_root` if `.is_dir()` else `config.repo.main_root`.
 
 ---
 

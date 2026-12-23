@@ -335,40 +335,63 @@ pub fn derive_affected_crates(anchors: &[String], allowed_paths: &[String]) -> V
     crates.into_iter().collect()
 }
 
-/// Reads `allowed_paths` from `dir/task_contract.json` when present (`REQ-WT70-03`).
-pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Vec<String> {
-    fs::read_to_string(dir.join("task_contract.json"))
-        .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
-        .and_then(|v| v.get("allowed_paths").and_then(|a| a.as_array()).cloned())
+/// Reads `allowed_paths` from `dir/task_contract.json` when present; fails closed on corrupt JSON (`REQ-WT70-03`).
+pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
+    let p = dir.join("task_contract.json");
+    if !p.is_file() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(&p)
+        .with_context(|| format!("[CONTRACT_READ_ERR] Failed reading `{}`", p.display()))?;
+    let val: serde_json::Value = serde_json::from_str(&raw)
+        .with_context(|| format!("[CONTRACT_JSON_CORRUPT] Corrupt JSON in `{}`", p.display()))?;
+    let paths = val
+        .get("allowed_paths")
+        .and_then(|a| a.as_array())
         .map(|arr| {
-            arr.into_iter()
+            arr.iter()
                 .filter_map(|x| x.as_str().map(str::to_string))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    Ok(paths)
 }
 
 /// Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).
 pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usize) -> usize {
     let p = main_root.join("docs/reports/rule_graduation_candidates.json");
-    let Ok(raw) = fs::read_to_string(&p) else {
+    if !p.is_file() {
         return 0;
+    }
+    let raw = match fs::read_to_string(&p) {
+        Ok(s) => s,
+        Err(err) => {
+            eprintln!("⚠️ [RULE_GRADUATION_READ_ERR] `{}`: {err}", p.display());
+            return 0;
+        }
     };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return 0;
+    let val: serde_json::Value = match serde_json::from_str(&raw) {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("⚠️ [RULE_GRADUATION_JSON_CORRUPT] `{}`: {err}", p.display());
+            return 0;
+        }
     };
-    let Some(cands) = val
+    let cands: Vec<crate::learning_loop_engine::RuleGraduationCandidate> = match val
         .get("candidates")
-        .and_then(|v| {
-            serde_json::from_value::<Vec<crate::learning_loop_engine::RuleGraduationCandidate>>(
-                v.clone(),
-            )
-            .ok()
-        })
-        .filter(|v| !v.is_empty())
-    else {
-        return 0;
+        .cloned()
+        .map(serde_json::from_value::<Vec<crate::learning_loop_engine::RuleGraduationCandidate>>)
+        .transpose()
+    {
+        Ok(Some(v)) if !v.is_empty() => v,
+        Ok(_) => return 0,
+        Err(err) => {
+            eprintln!(
+                "⚠️ [RULE_GRADUATION_SCHEMA_INVALID] `{}`: {err}",
+                p.display()
+            );
+            return 0;
+        }
     };
     println!(
         "🎓 [RULE_GRADUATION_CANDIDATES_OPEN]: {} recurring defect class(es) in `{}`:",
@@ -393,9 +416,13 @@ pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usi
     cands.len()
 }
 
-/// Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons (`REQ-WT70-03`).
-pub fn build_backfill_lesson_anchors_sql(updates: &[(String, Vec<String>)]) -> String {
+/// Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons scoped to `project_id` (`REQ-WT70-03`).
+pub fn build_backfill_lesson_anchors_sql(
+    project_id: &str,
+    updates: &[(String, Vec<String>)],
+) -> String {
     let mut sql = String::from("BEGIN;\n");
+    let esc_proj = project_id.replace('\'', "''");
     for (lid, anchors) in updates {
         if anchors.is_empty() {
             continue;
@@ -408,7 +435,8 @@ pub fn build_backfill_lesson_anchors_sql(updates: &[(String, Vec<String>)]) -> S
         let arr_sql = format!("ARRAY[{}]::text[]", elems.join(", "));
         sql.push_str(&format!(
             "UPDATE harness.lessons_learned SET source_anchors = {arr_sql}, updated_at = NOW() \
-             WHERE lesson_id = '{esc_id}' AND cardinality(COALESCE(source_anchors, ARRAY[]::text[])) = 0;\n"
+             WHERE lesson_id = '{esc_id}' AND domain = 'ENGINEERING' AND project_id = '{esc_proj}' \
+             AND validity_state = 'VALID' AND cardinality(COALESCE(source_anchors, ARRAY[]::text[])) = 0;\n"
         ));
     }
     sql.push_str("COMMIT;");

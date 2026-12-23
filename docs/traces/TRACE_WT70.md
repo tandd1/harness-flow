@@ -9,7 +9,10 @@
 - **`REQ-WT70-05` (Fail-Closed `--log-defect --stage/--bucket`)**: Added `parse_canonical_defect_stage` and `parse_canonical_defect_bucket` in `telemetry_soak_gate.rs` aligned 1:1 with `sql/06_harness_v2_escape_telemetry.sql` CHECK constraints (plus `PRE_SEAL`, `POST_MERGE`, `RUNTIME` aliases), wired them fail-closed into `handle_log_defect`, and routed closed/removed worktree targets back to `main_root`.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- None encountered in local verification (or logged via `--log-defect` if any occur during C3 review).
+- **C3 Round #1 (`codex-c3` `REJECTED_P0_P1`, 3 P1s)**:
+  1. `telemetry_soak_gate.rs` `build_backfill_lesson_anchors_sql`: added `project_id` parameter and enforced `domain = 'ENGINEERING' AND project_id = '{esc_proj}' AND validity_state = 'VALID'` at the SQL write boundary; hardened `read_contract_allowed_paths` to fail closed on corrupt JSON and `print_rule_graduation_candidates_summary` to emit explicit warnings on corrupt JSON.
+  2. `learning_loop_engine.rs` `handle_log_defect` & `SPEC_WT70` `REQ-WT70-05`: aligned 2-branch `defect_root` resolution (`Some(card)` -> worktree dir if `.is_dir()` else `main_root`; `None` -> `repo_root` if `.is_dir()` else `main_root`) preserving pre-existing `test_wt60a2` contract while preventing ghost `.worktrees/` creation on closed WTs.
+  3. `learning_loop_engine.rs` `test_wt70_closed_loop_...`: added exact canonical 5-column handover header + separator assertions, real disk SHA-256 (`compute_sha256_hex`) non-empty & mutation assertions, SQL write-boundary predicate assertions, `BACKFILL_FILE_ONLY` fail-closed check, and stage-preservation upsert check.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Delegated initial 5-gap symbol mapping to `flash` research subagent (`WT-70 Codebase Mapper`) and batched all reads/edits in parallel.
