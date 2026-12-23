@@ -29,6 +29,8 @@
   1. `learning_loop_engine.rs` `analyze_rule_graduation_candidates`: replaced substring `row_lo.contains(&wt)` worktree matching with token-boundary matching (`!c.is_ascii_alphanumeric() && c != '-'`) so `WT-1` never falsely links a ledger row referencing `WT-11`, with positive (`WT-1` -> `HL-093`) and negative (`WT-11` -> `HL-094` excluded) unit test assertions.
 - **C3 Round #9 (`codex-c3` `spec_and_scope_fidelity` P1)**:
   1. `learning_loop_engine.rs` `analyze_rule_graduation_candidates`: replaced substring `row_lo.contains(t)` and `row_lo.contains(&ck_lo)` with boundary-exact token matching (`!c.is_ascii_alphanumeric()` for defect-class tokens and `!c.is_ascii_alphanumeric() && c != '_'` for exact normalized `defect_class`), with negative substring-collision tests (`HL-095` `guardrails_extra`, `HL-096` `alpha_beta_class_extra`).
+- **C3 Round #10 (`codex-c3` `spec_and_scope_fidelity` P1)**:
+  1. Aligned `SPEC_WT70` (`REQ-WT70-02/03/05`) & `PLAN_WT70` (`WP-70.3`) 1:1 with the implemented `candidates`-array summary check (`format_rule_graduation_candidates_summary`), exact canonical ledger filenames (`HARNESS_OS_LESSONS_LEDGER.md` / `ENGINEERING_LESSONS_LEDGER.md`), boundary-exact token matching, `CONTRACT_ALLOWED_PATHS_INVALID`, and dangling CLI flag validation (zero `crates/` changes; preserves warm mutation cache).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Delegated initial 5-gap symbol mapping to `flash` research subagent (`WT-70 Codebase Mapper`) and batched all reads/edits in parallel.
