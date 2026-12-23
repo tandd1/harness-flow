@@ -28,7 +28,7 @@ updated_at: 2026-12-23
 4. Add `build_backfill_lesson_anchors_sql` + `backfill_lesson_anchors(store, dry_run)` + `--backfill-lesson-anchors` CLI flag in `try_handle_learning_cli_command`.
 
 ### `WP-70.3` — Rule Graduation Ledger Linking & Actionable Alerts (`learning_loop_engine.rs`, `lifecycle.rs`)
-1. Enrich `analyze_rule_graduation_candidates` to cross-link matching `HL-*`/`L-*`/`LC-*` IDs from the repo's canonical local ledger when WT ID and class/tag match.
+1. Enrich `analyze_rule_graduation_candidates` to cross-link matching `HL-*`/`L-*`/`LC-*` IDs (`len >= 4`) from the repo's canonical local ledger (fail-closed on unreadable existing ledger, `NotFound` treated as absent) when either (a) a candidate WT ID and non-stopword class token (`len >= 6`) match, or (b) the ledger row directly contains the normalized `defect_class` key (`len >= 8`).
 2. Add `print_rule_graduation_candidates_summary(main_root, max_items)` and invoke it in `print_prepare_wt_learning_summary` (`--prepare-wt`) and `run_pre_sign_audit` (`--close-prepare`), preserving exact `format_user_monitor_evidence_lines` output.
 
 ### `WP-70.4` — C3 Adversarial Rejection Auto-Logging & `--log-defect` Stage/Bucket Wiring (`telemetry_soak_gate.rs`, `learning_loop_engine.rs`, `lifecycle.rs`)

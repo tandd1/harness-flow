@@ -2,57 +2,57 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-70",
-  "reviewed_head_sha": "898b02b9af1a2244bcd805962aceb861ff657e2f",
-  "reviewed_tree_sha": "ea82c5ff58a61f3bc206368db148040af52cc84c",
+  "reviewed_head_sha": "8cdfc01c362be2bf53a5f1b8da14aebdb358d1e6",
+  "reviewed_tree_sha": "f19ac2abd0c455f959394baa6991890b2bbfea52",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a251-378f-77e3-936e-833de987b68f",
-  "reviewer_transcript_sha256": "0e4781fa74cc4ea852082c4f548ef89d421fbc3529bdf9d5d52373d364972d94",
+  "reviewer_session_id": "01a2a290-826b-77d0-8c84-17122c068c35",
+  "reviewer_transcript_sha256": "d8811e4e63515b86102029e5517a79b254b17554f566faa4a679fc358121d31b",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1498",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:314"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:495",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2334"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1942",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1473"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1135",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:323"
       ]
     },
     "fail_closed_and_auth_boundary": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1473",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:759"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:465",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:846"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1630",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1289"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1633",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1292"
       ]
     },
     "test_non_tautology_and_edge_cases": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1292",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:386"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4020",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1870"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1942",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1292"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1515",
+        "task_contract.json:1"
       ]
     }
   },
@@ -65,29 +65,15 @@
   "p0_p1_findings": [
     {
       "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1942",
-      "axis": "zero_synthetic_and_fallback_audit",
-      "summary": "The backfill CLI discards the PostgreSQL update result with `let _ =`, swallowing a DB execution error despite the fail-closed contract. The supplied machine report flags this as SILENT_ERROR_OR_COMMAND_SWALLOW.",
-      "remediation": "Propagate `store.pg.exec_sql(...)` with `?` and return an error if the update fails."
-    },
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1473",
-      "axis": "fail_closed_and_auth_boundary",
-      "summary": "Ledger reading converts every read error into an empty ledger via `.ok()` and `unwrap_or_default()`. A present but unreadable canonical ledger silently suppresses lesson linking.",
-      "remediation": "Distinguish a missing ledger from other read errors; propagate errors for present ledgers that cannot be read or parsed."
-    },
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/lifecycle.rs:1292",
-      "axis": "test_non_tautology_and_edge_cases",
-      "summary": "The supplied machine report records two missed safety-branch mutants and a 71.2% mutation kill rate against the required 85%; the safety-branch allowance is zero. The adversarial edge-case coverage is therefore insufficient for this gate.",
-      "remediation": "Add tests that kill the reported safety-branch mutants and raise the mutation kill rate to at least 85%, then rerun the mutation gate."
+      "file_line": "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1515",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "Ledger graduation linking can attach a lesson whose row does not reference any worktree in the candidate. The `(ck_lo.len() >= 8 && row_lo.contains(&ck_lo))` branch bypasses `wt_hit`, contrary to the requirement that matching ledger rows reference a candidate WT as well as share the defect class or tag.",
+      "remediation": "Require `wt_hit` for every ledger link, and separately require a matching defect-class or bracketed-tag token before inserting the lesson ID."
     }
   ],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798019605",
-  "harness_hmac_sha256": "0870c4212ff3545994ece47d930818fffa91f088555abdd8ad8c041d744949b4"
+  "issued_at_utc": "epoch:1798023734",
+  "harness_hmac_sha256": "9f7c5ea85ce51d003132a8eccc7f840d8332371a2e4c1e89e4daa41e27ba6090"
 }

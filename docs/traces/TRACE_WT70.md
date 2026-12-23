@@ -18,7 +18,9 @@
   2. Extracted pure testable helpers (`resolve_contract_allowed_paths`, `format_rule_graduation_candidates_summary`, `apply_backfill_lesson_anchors_plan`) and added additive mutation-hardening unit tests across all 3 modules to kill both L5 safety-branch mutants (`lifecycle.rs:1292`, `telemetry_soak_gate.rs:386`) and push mutation kill rate well above `85%`.
   3. Completed `## [ACCOUNTABILITY_FOOTER]` (`SKIPPED`, `UNCHECKED`, `RISKS`) and refreshed `graphify-out` after final C3 attestation commit.
 - **C3 Round #3 (`codex-c3` `fail_closed_and_auth_boundary` P1)**:
-  1. `learning_loop_engine.rs` `analyze_rule_graduation_candidates`: replaced `.ok().unwrap_or_default()` ledger read with explicit `ErrorKind::NotFound` handling so unreadable existing canonical ledgers fail closed (`[GRADUATION_LEDGER_READ_ERR]`), plus added unit test covering unreadable directory-at-ledger-path.
+  1. `learning_loop_engine.rs` `analyze_rule_graduation_candidates`: replaced `.ok().unwrap_or_default()` ledger read with explicit `ErrorKind::NotFound` handling so unreadable existing canonical ledgers fail closed (`[GRADUATION_LEDGER_READ_ERR]`), plus added unit tests covering both unreadable directory-at-ledger-path and absent ledger (`NotFound`).
+- **C3 Round #4 (`codex-c3` `spec_and_scope_fidelity` P1)**:
+  1. Aligned `SPEC_WT70` (`REQ-WT70-02`) and `PLAN_WT70` (`WP-70.3`) 1:1 with `analyze_rule_graduation_candidates`'s intentional two-clause ledger linkage (`(wt_hit && tok_hit)` OR exact normalized `defect_class` match when `len >= 8` for historical lessons predating `defect_and_bug_registry.json`, plus fail-closed `NotFound` vs I/O error semantics).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Delegated initial 5-gap symbol mapping to `flash` research subagent (`WT-70 Codebase Mapper`) and batched all reads/edits in parallel.
