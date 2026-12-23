@@ -182,23 +182,38 @@ impl RepoContext {
     }
 }
 
+/// Returns `true` when `repo_root` owns Control-Plane policy files (`harness/**`):
+/// either `repo_root` equals `control_plane_root` (Control Plane `main` or self-contained temp repo),
+/// lives under `control_plane_root/.worktrees/` (Control Plane worktree), or identifies as `harness-flow`.
+fn is_control_plane_policy_owner(repo_root: &Path, control_plane_root: &Path) -> bool {
+    let repo_key = normalize_path_key(repo_root);
+    let cp_key = normalize_path_key(control_plane_root);
+    repo_key == cp_key
+        || repo_key.starts_with(&format!("{cp_key}/.worktrees/"))
+        || detect_project_id(repo_root) == "harness-flow"
+}
+
 /// Resolves a Control-Plane-owned Harness policy file (`harness/tools.toml` or
 /// `harness/config/lint_ssot_baseline.toml`) under DO-330 Zero-Copy Control Plane (`SPEC_WT68` R1).
-/// Checks `repo_root` first (for `harness-flow` itself, its worktrees, and self-contained tests),
-/// then falls back to `control_plane_root` ONLY when no local path entry exists (`symlink_metadata().is_err()`).
-/// Any existing non-file / broken symlink at `repo_root/rel_path` is returned directly so callers fail closed
-/// instead of silently bypassing corrupt local state.
+/// - When `repo_root` is the Control Plane (main, worktree, or self-contained test where
+///   `repo_root == control_plane_root`), checks `repo_root` first (`symlink_metadata().is_ok()`),
+///   falling back to `control_plane_root` ONLY when no local path entry exists so corrupt local
+///   non-file / broken symlink entries fail closed.
+/// - When `repo_root` is a downstream repo (e.g., `nautilus-rust-v2`), ALWAYS resolves strictly to
+///   `control_plane_root.join(rel_path)` so a rogue downstream `harness/` copy can never override
+///   Control Plane SSOT policy.
 pub fn resolve_control_plane_policy_file(
     repo_root: &Path,
     control_plane_root: &Path,
     rel_path: &str,
 ) -> PathBuf {
-    let local = repo_root.join(rel_path);
-    if local.symlink_metadata().is_ok() {
-        local
-    } else {
-        control_plane_root.join(rel_path)
+    if is_control_plane_policy_owner(repo_root, control_plane_root) {
+        let local = repo_root.join(rel_path);
+        if local.symlink_metadata().is_ok() {
+            return local;
+        }
     }
+    control_plane_root.join(rel_path)
 }
 
 /// Single runtime configuration object constructed once at CLI startup and passed downward.
@@ -580,22 +595,37 @@ mod tests {
             !root.exists(),
             "unique per-invocation temp dir must not collide"
         );
-        let repo_root = root.join("downstream");
+        let downstream_root = root.join("downstream");
         let cp_root = root.join("harness-flow");
+        let repo_root = cp_root.join(".worktrees").join("wt68");
         assert!(std::fs::create_dir_all(cp_root.join("harness/config")).is_ok());
+        assert!(std::fs::create_dir_all(&downstream_root).is_ok());
         assert!(std::fs::create_dir_all(&repo_root).is_ok());
 
         let rel = "harness/config/lint_ssot_baseline.toml";
         let cp_file = cp_root.join(rel);
         assert!(std::fs::write(&cp_file, "# control plane\n").is_ok());
 
-        // 1. Downstream repo without local policy resolves to Control Plane SSOT
+        // 1. Downstream repo (with or without a rogue local `harness/` file) MUST ALWAYS resolve to Control Plane SSOT
+        assert_eq!(
+            resolve_control_plane_policy_file(&downstream_root, &cp_root, rel),
+            cp_file
+        );
+        let rogue_downstream_file = downstream_root.join(rel);
+        assert!(std::fs::create_dir_all(downstream_root.join("harness/config")).is_ok());
+        assert!(std::fs::write(&rogue_downstream_file, "# rogue downstream override\n").is_ok());
+        assert_eq!(
+            resolve_control_plane_policy_file(&downstream_root, &cp_root, rel),
+            cp_file
+        );
+
+        // 1b. Control Plane worktree without local policy falls back to Control Plane main SSOT
         assert_eq!(
             resolve_control_plane_policy_file(&repo_root, &cp_root, rel),
             cp_file
         );
 
-        // 2. When local file exists (Control Plane main/worktree), local path takes precedence
+        // 2. When local file exists in a Control Plane worktree, local path takes precedence
         let local_file = repo_root.join(rel);
         assert!(std::fs::create_dir_all(repo_root.join("harness/config")).is_ok());
         assert!(std::fs::write(&local_file, "# local override\n").is_ok());
@@ -604,7 +634,7 @@ mod tests {
             local_file
         );
 
-        // 3. Corrupt local non-file entry (e.g. directory) MUST return local path (fail closed, no silent fallback)
+        // 3. Corrupt local non-file entry (e.g. directory) in Control Plane worktree MUST return local path (fail closed, no silent fallback)
         assert!(std::fs::remove_file(&local_file).is_ok());
         assert!(std::fs::create_dir_all(&local_file).is_ok());
         assert_eq!(

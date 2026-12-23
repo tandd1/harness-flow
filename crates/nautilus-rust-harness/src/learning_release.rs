@@ -3228,13 +3228,12 @@ mod tests {
             crate::mutation_freeze_gate::load_mutation_policy_from_baseline(&proj_root, &hf_root)
                 .map_err(|(rule, msg)| anyhow::anyhow!("{rule}: {msg}"))?;
         assert!(mut_policy.max_pass2_fallback_mutants >= 1);
-        let cache_key_before =
-            crate::mutation_freeze_gate::compute_mutation_cache_key_sha256_for_control_plane(
-                &proj_root,
-                &hf_root,
-                &["crates/demo/src/lib.rs".to_string()],
-                "diff-v1",
-            )?;
+        let cache_key_before = crate::mutation_freeze_gate::compute_mutation_cache_key_sha256(
+            &proj_root,
+            &hf_root,
+            &["crates/demo/src/lib.rs".to_string()],
+            "diff-v1",
+        )?;
         let baseline_backup = fs::read(hf_root.join("harness/config/lint_ssot_baseline.toml"))?;
         fs::write(
             hf_root.join("harness/config/lint_ssot_baseline.toml"),
@@ -3243,13 +3242,12 @@ mod tests {
                 String::from_utf8_lossy(&baseline_backup)
             ),
         )?;
-        let cache_key_after =
-            crate::mutation_freeze_gate::compute_mutation_cache_key_sha256_for_control_plane(
-                &proj_root,
-                &hf_root,
-                &["crates/demo/src/lib.rs".to_string()],
-                "diff-v1",
-            )?;
+        let cache_key_after = crate::mutation_freeze_gate::compute_mutation_cache_key_sha256(
+            &proj_root,
+            &hf_root,
+            &["crates/demo/src/lib.rs".to_string()],
+            "diff-v1",
+        )?;
         assert_ne!(
             cache_key_before, cache_key_after,
             "Control Plane baseline edit must invalidate downstream mutation cache key"
@@ -3258,6 +3256,23 @@ mod tests {
             hf_root.join("harness/config/lint_ssot_baseline.toml"),
             baseline_backup,
         )?;
+
+        // 4c. Rogue downstream `harness/tools.toml` MUST NOT override Control Plane SSOT in Lint SSOT or Supply-Chain
+        fs::create_dir_all(proj_root.join("harness"))?;
+        fs::write(
+            proj_root.join("harness/tools.toml"),
+            "[supply_chain]\ncooldown_days = 0\n[tools]\ncargo_nextest = \"0.0.1\"\n",
+        )?;
+        verify_lint_ssot_for_repo(&proj_root, &hf_root)?;
+        let rogue_sc_rep = crate::supply_chain_gate::verify_supply_chain_in_repo(
+            &proj_root,
+            &hf_root,
+            Some("main"),
+            None,
+            true,
+        )?;
+        assert_eq!(rogue_sc_rep.cooldown_days, 14);
+        fs::remove_dir_all(proj_root.join("harness"))?;
 
         // 5a. Independent fail-closed check (missing `harness/tools.toml` ONLY; baseline still present, no local `harness/`):
         // blocks both Lint SSOT & Supply-Chain with `[TOOLS_TOML_MISSING]`.

@@ -969,26 +969,10 @@ fn update_hasher_tagged_field(hasher: &mut Sha256, tag: &[u8], payload: &[u8]) {
 }
 
 /// Computes a deterministic SHA-256 cache digest over mutation thresholds, sorted `touched_rs`,
-/// `diff_patch`, root build/toolchain/nextest manifests, `.cargo/*`, and all files under `crates/`
-/// (skipping `target/` directories) using canonical tagged length-prefixed framing (`SPEC_WT59` R4.1).
+/// `diff_patch`, root build/toolchain/nextest manifests, `.cargo/*`, Control-Plane baseline policy,
+/// and all files under `crates/` (skipping `target/` directories) using canonical tagged
+/// length-prefixed framing (`SPEC_WT59` R4.1, `SPEC_WT68` R4).
 pub fn compute_mutation_cache_key_sha256(
-    repo_root: &Path,
-    touched_rs: &[String],
-    diff_patch: &str,
-) -> Result<String> {
-    let control_plane_root =
-        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
-    compute_mutation_cache_key_sha256_for_control_plane(
-        repo_root,
-        &control_plane_root,
-        touched_rs,
-        diff_patch,
-    )
-}
-
-/// Computes the deterministic mutation cache digest using an explicit `control_plane_root`
-/// so cache-key hashing and policy loading share one canonical resolved baseline (`SPEC_WT68` R4).
-pub(crate) fn compute_mutation_cache_key_sha256_for_control_plane(
     repo_root: &Path,
     control_plane_root: &Path,
     touched_rs: &[String],
@@ -2024,14 +2008,32 @@ pub fn run_diff_mutation_gate_using_programs(
 
     let control_plane_root =
         crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
+    let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
+
+    // Fail-closed policy validation FIRST: before cache-key hashing or cache lookup so missing,
+    // unreadable, or invalid baseline ALWAYS clears stale cache, records Blocked, and returns Err (`SPEC_WT68` R4).
+    let policy = match load_mutation_policy_from_baseline(repo_root, &control_plane_root) {
+        Ok(p) => p,
+        Err((rule_id, msg)) => {
+            clear_mutation_cache(cache_path.as_deref());
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: rule_id.to_string(),
+                location: "harness/config/lint_ssot_baseline.toml".to_string(),
+                message: msg.clone(),
+                waiver_ticket: None,
+            });
+            return Err(anyhow::anyhow!(msg));
+        }
+    };
+
     let required_threshold = required_threshold_for_touched_rs(&touched_rs);
-    let cache_key_sha256 = compute_mutation_cache_key_sha256_for_control_plane(
+    let cache_key_sha256 = compute_mutation_cache_key_sha256(
         repo_root,
         &control_plane_root,
         &touched_rs,
         &diff_patch,
     )?;
-    let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
     let no_cache_override =
         parse_env_truthy(std::env::var("HARNESS_MUTATION_NO_CACHE").ok().as_deref());
 
@@ -2161,31 +2163,16 @@ pub fn run_diff_mutation_gate_using_programs(
         }
     };
 
-    let policy = match load_mutation_policy_from_baseline(repo_root, &control_plane_root) {
-        Ok(p) => p,
-        Err((rule_id, msg)) => {
-            record_blocked(
-                rule_id,
-                "harness/config/lint_ssot_baseline.toml",
-                msg.clone(),
-            );
-            return Err(anyhow::anyhow!(msg));
-        }
-    };
-
     let full_override =
         parse_env_truthy(std::env::var("HARNESS_MUTATION_FULL_SUITE").ok().as_deref());
     let exclusions = match resolve_dal_arid_exclusions(&touched_rs, &policy, full_override) {
         Ok(ex) => ex,
         Err(msg) => {
-            clear_mutation_cache(cache_path.as_deref());
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: "MUTATION_POLICY_DAL_A_EXCLUSION_FORBIDDEN".to_string(),
-                location: "harness/config/lint_ssot_baseline.toml".to_string(),
-                message: msg,
-                waiver_ticket: None,
-            });
+            record_blocked(
+                "MUTATION_POLICY_DAL_A_EXCLUSION_FORBIDDEN",
+                "harness/config/lint_ssot_baseline.toml",
+                msg,
+            );
             return Ok(());
         }
     };
@@ -2769,13 +2756,14 @@ mod tests {
         fs::write(dir.join("crates/demo/target/debug/ignored.bin"), "ignored1")?;
 
         let touched = vec!["crates/demo/src/alpha.rs".to_string()];
-        let k1 = compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?;
-        let k1_repeat = compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?;
+        let k1 = compute_mutation_cache_key_sha256(&dir, &dir, &touched, "diff-a")?;
+        let k1_repeat = compute_mutation_cache_key_sha256(&dir, &dir, &touched, "diff-a")?;
         assert_eq!(k1.len(), 64);
         assert_eq!(k1, k1_repeat);
 
         // Order-independent & deduplicated touched_rs hashing
         let k_order_a = compute_mutation_cache_key_sha256(
+            &dir,
             &dir,
             &[
                 "crates/demo/src/b.rs".to_string(),
@@ -2785,6 +2773,7 @@ mod tests {
             "diff-a",
         )?;
         let k_order_b = compute_mutation_cache_key_sha256(
+            &dir,
             &dir,
             &[
                 "crates/demo/src/a.rs".to_string(),
@@ -2797,13 +2786,13 @@ mod tests {
         // Mutating ignored target/ artifact must NOT change cache digest
         fs::write(dir.join("crates/demo/target/debug/ignored.bin"), "ignored2")?;
         assert_eq!(
-            compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?,
+            compute_mutation_cache_key_sha256(&dir, &dir, &touched, "diff-a")?,
             k1
         );
 
         // Mutating diff_patch, crates source, Cargo.toml, Cargo.lock, rust-toolchain.toml, nextest.toml, or .cargo/config.toml MUST change key
         assert_ne!(
-            compute_mutation_cache_key_sha256(&dir, &touched, "diff-b")?,
+            compute_mutation_cache_key_sha256(&dir, &dir, &touched, "diff-b")?,
             k1
         );
         for (rel, new_content) in [
@@ -2817,7 +2806,7 @@ mod tests {
             let p = dir.join(rel);
             let orig = fs::read_to_string(&p)?;
             fs::write(&p, new_content)?;
-            let mutated = compute_mutation_cache_key_sha256(&dir, &touched, "diff-a")?;
+            let mutated = compute_mutation_cache_key_sha256(&dir, &dir, &touched, "diff-a")?;
             assert_ne!(
                 mutated, k1,
                 "Expected 1-byte mutation in `{rel}` to invalidate cache key"
@@ -4077,12 +4066,14 @@ mod tests {
             dir.join("harness/config/lint_ssot_baseline.toml"),
             "max_pass2_fallback_mutants = 30\n",
         )?;
-        let k1 = compute_mutation_cache_key_sha256(&dir, &["crates/a/src/x.rs".into()], "diff")?;
+        let k1 =
+            compute_mutation_cache_key_sha256(&dir, &dir, &["crates/a/src/x.rs".into()], "diff")?;
         fs::write(
             dir.join("harness/config/lint_ssot_baseline.toml"),
             "max_pass2_fallback_mutants = 10\n",
         )?;
-        let k2 = compute_mutation_cache_key_sha256(&dir, &["crates/a/src/x.rs".into()], "diff")?;
+        let k2 =
+            compute_mutation_cache_key_sha256(&dir, &dir, &["crates/a/src/x.rs".into()], "diff")?;
         assert_ne!(k1, k2);
 
         #[cfg(windows)]
@@ -4153,7 +4144,8 @@ mod tests {
             .expect("downstream must load control-plane baseline");
         assert_eq!(cp_policy.max_pass2_fallback_mutants, 22);
 
-        // 3. Present in BOTH roots -> local repo_root takes precedence over control_plane
+        // 3. Rogue local baseline in downstream MUST NOT override Control Plane SSOT (`22`);
+        //    Control Plane worktree (`control_plane/.worktrees/wt68`) local baseline DOES take precedence (`17`).
         fs::create_dir_all(downstream.join("harness/config"))?;
         let local_baseline = real_baseline.replace(
             "max_pass2_fallback_mutants = 30",
@@ -4163,22 +4155,33 @@ mod tests {
             downstream.join("harness/config/lint_ssot_baseline.toml"),
             &local_baseline,
         )?;
-        let local_policy = load_mutation_policy_from_baseline(&downstream, &control_plane)
-            .expect("local baseline must take precedence");
+        let rogue_ds_policy = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect("downstream must ignore rogue local baseline and load control plane SSOT");
+        assert_eq!(rogue_ds_policy.max_pass2_fallback_mutants, 22);
+        fs::remove_dir_all(downstream.join("harness"))?;
+
+        let cp_wt = control_plane.join(".worktrees").join("wt68");
+        fs::create_dir_all(cp_wt.join("harness/config"))?;
+        fs::write(
+            cp_wt.join("harness/config/lint_ssot_baseline.toml"),
+            &local_baseline,
+        )?;
+        let local_policy = load_mutation_policy_from_baseline(&cp_wt, &control_plane)
+            .expect("Control Plane worktree baseline must take precedence");
         assert_eq!(local_policy.max_pass2_fallback_mutants, 17);
 
-        // 4. Malformed baseline -> fail closed with MUTATION_POLICY_INVALID
+        // 4. Malformed baseline in Control Plane worktree -> fail closed with MUTATION_POLICY_INVALID
         fs::write(
-            downstream.join("harness/config/lint_ssot_baseline.toml"),
+            cp_wt.join("harness/config/lint_ssot_baseline.toml"),
             "[broken_section]\nfoo = 1\n",
         )?;
-        let invalid_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
+        let invalid_err = load_mutation_policy_from_baseline(&cp_wt, &control_plane)
             .expect_err("malformed baseline must fail closed");
         assert_eq!(invalid_err.0, "MUTATION_POLICY_INVALID");
 
         // 4b. Unreadable baseline path (exists but fails fs::read_to_string, e.g. directory/IO error)
         // -> fail closed with distinct LINT_SSOT_BASELINE_READ_FAILED (not mislabeled as MISSING)
-        fs::remove_file(downstream.join("harness/config/lint_ssot_baseline.toml"))?;
+        fs::remove_file(cp_wt.join("harness/config/lint_ssot_baseline.toml"))?;
         fs::remove_file(control_plane.join("harness/config/lint_ssot_baseline.toml"))?;
         fs::create_dir_all(control_plane.join("harness/config/lint_ssot_baseline.toml"))?;
         let read_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
@@ -4186,15 +4189,15 @@ mod tests {
         assert_eq!(read_err.0, "LINT_SSOT_BASELINE_READ_FAILED");
         assert!(read_err.1.contains("LINT_SSOT_BASELINE_READ_FAILED"));
 
-        // 4c. Corrupt local non-file entry (directory) MUST fail closed with LINT_SSOT_BASELINE_READ_FAILED
+        // 4c. Corrupt local non-file entry (directory) in Control Plane worktree MUST fail closed with LINT_SSOT_BASELINE_READ_FAILED
         // even when control_plane has a valid baseline (zero silent fallback over corrupt local state)
         fs::remove_dir_all(control_plane.join("harness/config/lint_ssot_baseline.toml"))?;
         fs::write(
             control_plane.join("harness/config/lint_ssot_baseline.toml"),
             &cp_baseline,
         )?;
-        fs::create_dir_all(downstream.join("harness/config/lint_ssot_baseline.toml"))?;
-        let local_corrupt_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
+        fs::create_dir_all(cp_wt.join("harness/config/lint_ssot_baseline.toml"))?;
+        let local_corrupt_err = load_mutation_policy_from_baseline(&cp_wt, &control_plane)
             .expect_err("corrupt local baseline dir must not silently fall back to control plane");
         assert_eq!(local_corrupt_err.0, "LINT_SSOT_BASELINE_READ_FAILED");
         assert!(
@@ -4272,6 +4275,14 @@ mod tests {
             p
         };
         let stub_str = stub_path.to_string_lossy().to_string();
+        // Seed a stale cache receipt to prove policy load failure clears stale cache BEFORE hashing/lookup
+        let stale_cache = resolve_mutation_cache_path(&isolated_hf, "WT-68").expect("cache path");
+        if let Some(parent) = stale_cache.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&stale_cache, "{\"stale\":true}")?;
+        assert!(stale_cache.is_file());
+
         let mut gate_findings = Vec::new();
         let gate_err = run_diff_mutation_gate_using_programs(
             &isolated_hf,
@@ -4290,6 +4301,40 @@ mod tests {
                 f.severity == FindingSeverity::Blocked && f.rule_id == "LINT_SSOT_BASELINE_MISSING"
             }),
             "expected Blocked LINT_SSOT_BASELINE_MISSING finding, got: {gate_findings:?}"
+        );
+        assert!(
+            !stale_cache.exists(),
+            "stale mutation cache must be cleared on missing baseline"
+        );
+
+        // 5b. Unreadable baseline directory must ALSO clear stale cache, record Blocked, and propagate Err
+        fs::write(&stale_cache, "{\"stale\":true}")?;
+        fs::create_dir_all(isolated_hf.join("harness/config/lint_ssot_baseline.toml"))?;
+        let mut read_findings = Vec::new();
+        let read_gate_err = run_diff_mutation_gate_using_programs(
+            &isolated_hf,
+            "WT-68",
+            &stub_str,
+            &stub_str,
+            &mut read_findings,
+        )
+        .expect_err("unreadable baseline dir must propagate blocking Err");
+        assert!(
+            read_gate_err
+                .to_string()
+                .contains("LINT_SSOT_BASELINE_READ_FAILED"),
+            "expected LINT_SSOT_BASELINE_READ_FAILED error, got: {read_gate_err}"
+        );
+        assert!(
+            read_findings.iter().any(|f| {
+                f.severity == FindingSeverity::Blocked
+                    && f.rule_id == "LINT_SSOT_BASELINE_READ_FAILED"
+            }),
+            "expected Blocked LINT_SSOT_BASELINE_READ_FAILED finding, got: {read_findings:?}"
+        );
+        assert!(
+            !stale_cache.exists(),
+            "stale mutation cache must be cleared on unreadable baseline"
         );
 
         if let Err(err) = fs::remove_dir_all(&root) {

@@ -1646,9 +1646,9 @@ gha_cooldown_days = 14
                 "--offline".into()
             ]
         )?);
-        // Distinct control-plane catalog (`30d`) vs local catalog (`14d`):
-        // - local `dir` MUST use its own `14d` catalog (local precedence),
-        // - `downstream_dir` (no local `harness/`) MUST use control-plane `30d` catalog.
+        // Distinct control-plane catalog (`30d`) vs Control Plane worktree catalog (`14d`) vs downstream:
+        // - Control Plane worktree (`alt_cp/.worktrees/wt68`) MUST use its own `14d` catalog (local precedence),
+        // - `downstream_dir` (even with a rogue local `harness/tools.toml`) MUST ALWAYS use Control Plane `30d` catalog.
         let alt_cp = temp_dir("wt68_alt_cp")?;
         fs::create_dir_all(alt_cp.join("harness"))?;
         fs::write(
@@ -1658,11 +1658,39 @@ gha_cooldown_days = 14
                 "supply_chain_cooldown_days = 30",
             ),
         )?;
-        let local_prec_rep = verify_supply_chain_in_repo(&dir, &alt_cp, Some("main"), None, true)?;
+        let cp_wt = alt_cp.join(".worktrees").join("wt68");
+        fs::create_dir_all(cp_wt.join("harness"))?;
+        fs::create_dir_all(cp_wt.join(".github/workflows"))?;
+        fs::write(cp_wt.join("harness/tools.toml"), sample_tools_toml())?;
+        fs::write(
+            cp_wt.join(".github/workflows/ci.yml"),
+            "steps:\n  - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n",
+        )?;
+        git_ok(&cp_wt, &["init", "-b", "main"])?;
+        git_ok(&cp_wt, &["config", "user.email", "t@example.com"])?;
+        git_ok(&cp_wt, &["config", "user.name", "T"])?;
+        git_ok(&cp_wt, &["add", "."])?;
+        git_ok(&cp_wt, &["commit", "-m", "init-cp-wt"])?;
+
+        let local_prec_rep =
+            verify_supply_chain_in_repo(&cp_wt, &alt_cp, Some("main"), None, true)?;
         assert_eq!(local_prec_rep.cooldown_days, 14);
         let cp_fallback_rep =
             verify_supply_chain_in_repo(&downstream_dir, &alt_cp, Some("main"), None, true)?;
         assert_eq!(cp_fallback_rep.cooldown_days, 30);
+        // Rogue local `downstream_dir/harness/tools.toml` MUST NOT override Control Plane `30d` policy
+        fs::create_dir_all(downstream_dir.join("harness"))?;
+        fs::write(
+            downstream_dir.join("harness/tools.toml"),
+            sample_tools_toml().replace(
+                "supply_chain_cooldown_days = 14",
+                "supply_chain_cooldown_days = 1",
+            ),
+        )?;
+        let rogue_ds_rep =
+            verify_supply_chain_in_repo(&downstream_dir, &alt_cp, Some("main"), None, true)?;
+        assert_eq!(rogue_ds_rep.cooldown_days, 30);
+        fs::remove_dir_all(downstream_dir.join("harness"))?;
 
         let empty_cp = temp_dir("wt68_empty_cp")?;
         let missing_cp_err =
@@ -1670,11 +1698,12 @@ gha_cooldown_days = 14
                 .unwrap_err()
                 .to_string();
         assert!(missing_cp_err.contains("TOOLS_TOML_MISSING"));
-        // Corrupt local non-file entry (directory) at `downstream_dir/harness/tools.toml` MUST fail closed
-        // with `TOOLS_TOML_READ_FAILED` instead of silently falling back to valid Control Plane `dir`.
-        fs::create_dir_all(downstream_dir.join("harness/tools.toml"))?;
+        // Corrupt local non-file entry (directory) in Control Plane worktree (`cp_wt/harness/tools.toml`) MUST fail closed
+        // with `TOOLS_TOML_READ_FAILED` instead of silently falling back to valid Control Plane `alt_cp`.
+        fs::remove_file(cp_wt.join("harness/tools.toml"))?;
+        fs::create_dir_all(cp_wt.join("harness/tools.toml"))?;
         let corrupt_local_err =
-            verify_supply_chain_in_repo(&downstream_dir, &dir, Some("main"), None, true)
+            verify_supply_chain_in_repo(&cp_wt, &alt_cp, Some("main"), None, true)
                 .unwrap_err()
                 .to_string();
         assert!(corrupt_local_err.contains("TOOLS_TOML_READ_FAILED"));
