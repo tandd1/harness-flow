@@ -1680,6 +1680,37 @@
     "sealed_head_sha": "768f020e3dad9dbb48da30bebf2dba3d08f71e90"
   },
   {
+    "wt_id": "WT-67",
+    "worktree_dir_name": "wt67-worktree-dot-harness-filter-and-cli-transcript-binding",
+    "branch_name": "feat/wt67-worktree-dot-harness-filter-and-cli-transcript-binding",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 1,
+    "owner_signature_hash": "201470d19309592b4b83566d26dbd879c3a15227268e6c31c3024791bca36a207cfac71f4d0117206df4a55011a38908066f44b25ced12ca19acb85ef7b3700d",
+    "merged_main_sha": "0aec02ca240a947cb798fe7e9d85c6df83855e31",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "WORKTREE_DOT_HARNESS_FILTER_AND_CLI_TRANSCRIPT_BINDING",
+    "spec_path": "docs/specs/SPEC_WT67_WORKTREE_DOT_HARNESS_FILTER_AND_CLI_TRANSCRIPT_BINDING.md",
+    "plan_path": "docs/plans/PLAN_WT67_WORKTREE_DOT_HARNESS_FILTER_AND_CLI_TRANSCRIPT_BINDING.md",
+    "trace_path": "docs/traces/TRACE_WT67.md",
+    "rubric_score": 80,
+    "decisions_count": 3,
+    "ci_proof": {
+      "tree_digest": "c3149f6067f1846832681d0f06d1e9d9e4625e10",
+      "head_sha": "df827575e015121dcb2e285adc5a540b655ca9e9",
+      "verified_at": "timestamp-1797990640"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "c3149f6067f1846832681d0f06d1e9d9e4625e10",
+    "preflight_spec_hash": "bae3d643a968eabd",
+    "owner_signed_tree_hash": "c3149f6067f1846832681d0f06d1e9d9e4625e10",
+    "sealed_head_sha": "df827575e015121dcb2e285adc5a540b655ca9e9"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
