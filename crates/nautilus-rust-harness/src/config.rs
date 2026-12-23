@@ -182,6 +182,23 @@ impl RepoContext {
     }
 }
 
+/// Resolves a Control-Plane-owned Harness policy file (`harness/tools.toml` or
+/// `harness/config/lint_ssot_baseline.toml`) under DO-330 Zero-Copy Control Plane (`SPEC_WT68` R1).
+/// Checks `repo_root` first (for `harness-flow` itself, its worktrees, and self-contained tests),
+/// then falls back to `control_plane_root` so downstream repositories never carry duplicate copies.
+pub fn resolve_control_plane_policy_file(
+    repo_root: &Path,
+    control_plane_root: &Path,
+    rel_path: &str,
+) -> PathBuf {
+    let local = repo_root.join(rel_path);
+    if local.is_file() {
+        local
+    } else {
+        control_plane_root.join(rel_path)
+    }
+}
+
 /// Single runtime configuration object constructed once at CLI startup and passed downward.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HarnessRuntimeConfig {
@@ -542,5 +559,39 @@ mod tests {
         );
         assert!(!resolve_vault_root_dir().as_os_str().is_empty());
         assert!(resolve_observability_port() > 0);
+    }
+
+    #[test]
+    fn test_wt68_resolve_control_plane_policy_file_local_first_and_fallback() {
+        let root =
+            std::env::temp_dir().join(format!("wt68_policy_resolver_{}", std::process::id()));
+        if root.exists() {
+            assert!(std::fs::remove_dir_all(&root).is_ok());
+        }
+        let repo_root = root.join("downstream");
+        let cp_root = root.join("harness-flow");
+        assert!(std::fs::create_dir_all(cp_root.join("harness/config")).is_ok());
+        assert!(std::fs::create_dir_all(&repo_root).is_ok());
+
+        let rel = "harness/config/lint_ssot_baseline.toml";
+        let cp_file = cp_root.join(rel);
+        assert!(std::fs::write(&cp_file, "# control plane\n").is_ok());
+
+        // 1. Downstream repo without local policy resolves to Control Plane SSOT
+        assert_eq!(
+            resolve_control_plane_policy_file(&repo_root, &cp_root, rel),
+            cp_file
+        );
+
+        // 2. When local file exists (Control Plane main/worktree), local path takes precedence
+        let local_file = repo_root.join(rel);
+        assert!(std::fs::create_dir_all(repo_root.join("harness/config")).is_ok());
+        assert!(std::fs::write(&local_file, "# local override\n").is_ok());
+        assert_eq!(
+            resolve_control_plane_policy_file(&repo_root, &cp_root, rel),
+            local_file
+        );
+
+        assert!(std::fs::remove_dir_all(&root).is_ok());
     }
 }

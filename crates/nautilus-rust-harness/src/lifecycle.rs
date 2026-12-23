@@ -1263,7 +1263,7 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
-    if crate::supply_chain_gate::try_handle_supply_chain_cli(&config.repo.repo_root, args)? {
+    if crate::supply_chain_gate::try_handle_supply_chain_cli(&config.repo, args)? {
         return Ok(true);
     }
 

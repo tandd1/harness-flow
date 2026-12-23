@@ -13,6 +13,13 @@ target_files:
   - crates/nautilus-rust-harness/src/mutation_freeze_gate.rs
   - docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md
   - docs/plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md
+approved_ssot_version_bumps:
+  - from: 'proj_root.join("harness/tools.toml").is_file()'
+    to: '!proj_root.join("harness").exists()'
+  - from: 'assert!('
+    to: 'assert!(!proj_root.join("harness").exists());'
+  - from: 'verify_supply_chain_in_repo(&dir, Some("main")'
+    to: 'verify_supply_chain_in_repo(&dir, &dir, Some("main")'
 created_at: 2026-12-23
 updated_at: 2026-12-23
 commit_binding: be18b04

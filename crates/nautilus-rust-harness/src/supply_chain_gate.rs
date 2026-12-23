@@ -7,7 +7,7 @@
 //! @q3_bounds: Zero new Cargo deps; fail-closed on shallow clones, unresolvable base refs, missing `published_at` without active waiver, unpinned/non-40-hex GHA refs, and live lock contention; <= 900 prod lines
 //! @q4_test: crates/nautilus-rust-harness/src/supply_chain_gate.rs::test_wt61b_supply_chain_cooldown_gha_pins_and_pid_lock_invariants
 
-use crate::config::get_arg_value;
+use crate::config::{RepoContext, get_arg_value, resolve_control_plane_policy_file};
 use crate::learning_loop_engine::write_file_atomic;
 use crate::universal_gates::resolve_git_branch_base;
 use anyhow::{Context, Result};
@@ -358,12 +358,15 @@ pub fn parse_tools_catalog_str(content: &str) -> Result<ToolsCatalog> {
     })
 }
 
-/// Loads and validates `harness/tools.toml` from `repo_root` (`SPEC_WT61B` R1).
-pub fn load_tools_catalog(repo_root: &Path) -> Result<ToolsCatalog> {
-    let path = repo_root.join(TOOLS_CATALOG_REL_PATH);
-    let raw = fs::read_to_string(&path)
+fn load_tools_catalog_from_path(path: &Path) -> Result<ToolsCatalog> {
+    let raw = fs::read_to_string(path)
         .with_context(|| format!("[TOOLS_TOML_MISSING] Failed reading `{}`", path.display()))?;
     parse_tools_catalog_str(&raw)
+}
+
+/// Loads and validates `harness/tools.toml` from `repo_root` (`SPEC_WT61B` R1).
+pub fn load_tools_catalog(repo_root: &Path) -> Result<ToolsCatalog> {
+    load_tools_catalog_from_path(&repo_root.join(TOOLS_CATALOG_REL_PATH))
 }
 
 const CUM_DAYS_BEFORE_MONTH: [u64; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
@@ -778,14 +781,17 @@ fn resolve_supply_chain_base_ref(repo_root: &Path, base_ref_opt: Option<&str>) -
     )
 }
 
-/// Runs the full pure-Rust supply-chain cooldown & GHA SHA pinning verification in `repo_root` (`SPEC_WT61B` R2/R3).
+/// Runs the full pure-Rust supply-chain cooldown & GHA SHA pinning verification in `repo_root` (`SPEC_WT61B` R2/R3, `SPEC_WT68` R3).
 pub fn verify_supply_chain_in_repo(
     repo_root: &Path,
+    control_plane_root: &Path,
     base_ref_opt: Option<&str>,
     cooldown_days_override: Option<u64>,
     offline: bool,
 ) -> Result<SupplyChainReport> {
-    let catalog = load_tools_catalog(repo_root)?;
+    let catalog_path =
+        resolve_control_plane_policy_file(repo_root, control_plane_root, TOOLS_CATALOG_REL_PATH);
+    let catalog = load_tools_catalog_from_path(&catalog_path)?;
     let cooldown_days = match cooldown_days_override {
         Some(0) => anyhow::bail!("[SUPPLY_CHAIN_INVALID_ARG] `--cooldown-days` must be >= 1"),
         Some(d) => d,
@@ -912,13 +918,18 @@ fn parse_supply_chain_cli_args(
     )))
 }
 
-/// Fast-CLI dispatcher for `--verify-supply-chain [--cooldown-days <u64>] [--base-ref <ref>] [--offline]` (`SPEC_WT61B` R2).
-pub fn try_handle_supply_chain_cli(repo_root: &Path, args: &[String]) -> Result<bool> {
+/// Fast-CLI dispatcher for `--verify-supply-chain [--cooldown-days <u64>] [--base-ref <ref>] [--offline]` (`SPEC_WT61B` R2, `SPEC_WT68` R3).
+pub fn try_handle_supply_chain_cli(repo: &RepoContext, args: &[String]) -> Result<bool> {
     let Some((base_ref, cooldown_override, offline)) = parse_supply_chain_cli_args(args)? else {
         return Ok(false);
     };
-    let r =
-        verify_supply_chain_in_repo(repo_root, base_ref.as_deref(), cooldown_override, offline)?;
+    let r = verify_supply_chain_in_repo(
+        &repo.repo_root,
+        &repo.harness_flow_root,
+        base_ref.as_deref(),
+        cooldown_override,
+        offline,
+    )?;
     println!(
         "✅ [SUPPLY_CHAIN_PASS] base={} | new_crates={} (cooldown={}d, waived={}) | gha_refs={} (cooldown={}d)",
         r.base_ref,
@@ -1495,13 +1506,13 @@ gha_cooldown_days = 14
 
         // Single-commit main repo without explicit base_ref must fail-closed (no silent HEAD fallback)
         assert!(
-            verify_supply_chain_in_repo(&dir, None, None, true)
+            verify_supply_chain_in_repo(&dir, &dir, None, None, true)
                 .unwrap_err()
                 .to_string()
                 .contains("SUPPLY_CHAIN_SHALLOW_CLONE")
         );
         // No Cargo.lock in repo with explicit base_ref -> new_crates_checked == 0, gha_refs_checked == 1
-        let no_lock_rep = verify_supply_chain_in_repo(&dir, Some("main"), None, true)?;
+        let no_lock_rep = verify_supply_chain_in_repo(&dir, &dir, Some("main"), None, true)?;
         assert_eq!(
             (no_lock_rep.new_crates_checked, no_lock_rep.gha_refs_checked),
             (0, 1)
@@ -1509,13 +1520,13 @@ gha_cooldown_days = 14
 
         // New Cargo.lock when base_ref has NO Cargo.lock -> must detect crates.io package & fail offline
         fs::write(dir.join("Cargo.lock"), base_lock)?;
-        assert!(verify_supply_chain_in_repo(&dir, Some("main"), None, true).is_err());
+        assert!(verify_supply_chain_in_repo(&dir, &dir, Some("main"), None, true).is_err());
         git_ok(&dir, &["add", "Cargo.lock"])?;
         git_ok(&dir, &["commit", "-m", "add-base-lock"])?;
 
         // 2-commit main repo with omitted base_ref resolves HEAD~1 and catches newly added Cargo.lock crates
         assert!(
-            verify_supply_chain_in_repo(&dir, None, None, true)
+            verify_supply_chain_in_repo(&dir, &dir, None, None, true)
                 .unwrap_err()
                 .to_string()
                 .contains("SUPPLY_CHAIN_METADATA_MISSING")
@@ -1533,19 +1544,21 @@ gha_cooldown_days = 14
         git_ok(&orphan_dir, &["add", "."])?;
         git_ok(&orphan_dir, &["commit", "-m", "c2"])?;
         assert!(
-            verify_supply_chain_in_repo(&orphan_dir, None, None, true)
+            verify_supply_chain_in_repo(&orphan_dir, &orphan_dir, None, None, true)
                 .unwrap_err()
                 .to_string()
                 .contains("SUPPLY_CHAIN_SHALLOW_CLONE")
         );
         fs::remove_dir_all(&orphan_dir)?;
 
+        let mut dir_ctx = RepoContext::from_repo_root(dir.clone());
+        dir_ctx.harness_flow_root = dir.clone();
         assert!(!try_handle_supply_chain_cli(
-            &dir,
+            &dir_ctx,
             &["bin".into(), "--wt-status".into()]
         )?);
         assert!(try_handle_supply_chain_cli(
-            &dir,
+            &dir_ctx,
             &[
                 "bin".into(),
                 "--verify-supply-chain".into(),
@@ -1556,7 +1569,7 @@ gha_cooldown_days = 14
         )?);
         assert!(
             try_handle_supply_chain_cli(
-                &dir,
+                &dir_ctx,
                 &[
                     "bin".into(),
                     "--verify-supply-chain".into(),
@@ -1567,22 +1580,23 @@ gha_cooldown_days = 14
             .is_err()
         );
         assert!(
-            verify_supply_chain_in_repo(&dir, Some("nonexistent_ref_xyz"), None, true).is_err()
+            verify_supply_chain_in_repo(&dir, &dir, Some("nonexistent_ref_xyz"), None, true)
+                .is_err()
         );
 
         // Live Cargo.lock new crate + atomic cache pass/fail + corrupt cache fail-closed
         fs::write(dir.join("Cargo.lock"), &head_lock)?;
-        assert!(verify_supply_chain_in_repo(&dir, Some("main"), None, true).is_err());
+        assert!(verify_supply_chain_in_repo(&dir, &dir, Some("main"), None, true).is_err());
         let state_dir = dir.join(".git/harness_state");
         fs::create_dir_all(&state_dir)?;
         let cache_file = state_dir.join("supply_chain_cache.json");
         fs::write(&cache_file, "{bad-cache")?;
-        assert!(verify_supply_chain_in_repo(&dir, Some("main"), None, true).is_err());
+        assert!(verify_supply_chain_in_repo(&dir, &dir, Some("main"), None, true).is_err());
         fs::write(
             &cache_file,
             r#"{"schema_version":"1.0.0","crates":{"beta@2.3.4":"2026-01-01T00:00:00Z"}}"#,
         )?;
-        let cached_ok = verify_supply_chain_in_repo(&dir, Some("main"), Some(14), true)?;
+        let cached_ok = verify_supply_chain_in_repo(&dir, &dir, Some("main"), Some(14), true)?;
         assert_eq!(cached_ok.new_crates_checked, 1);
         fs::write(dir.join("Cargo.lock"), base_lock)?;
 
@@ -1593,11 +1607,46 @@ gha_cooldown_days = 14
             &shallow_dir,
             &["clone", "--depth", "1", &file_url, "cloned"],
         )?;
+        let cloned_dir = shallow_dir.join("cloned");
         let shallow_err =
-            verify_supply_chain_in_repo(&shallow_dir.join("cloned"), Some("HEAD"), None, true)
+            verify_supply_chain_in_repo(&cloned_dir, &cloned_dir, Some("HEAD"), None, true)
                 .unwrap_err()
                 .to_string();
         assert!(shallow_err.contains("SUPPLY_CHAIN_SHALLOW_CLONE"));
+
+        // Downstream repo without local `harness/tools.toml` resolves from Control Plane (`SPEC_WT68` R3)
+        let downstream_dir = temp_dir("wt68_downstream")?;
+        fs::create_dir_all(downstream_dir.join(".github/workflows"))?;
+        fs::write(
+            downstream_dir.join(".github/workflows/ci.yml"),
+            "steps:\n  - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n",
+        )?;
+        git_ok(&downstream_dir, &["init", "-b", "main"])?;
+        git_ok(&downstream_dir, &["config", "user.email", "t@example.com"])?;
+        git_ok(&downstream_dir, &["config", "user.name", "T"])?;
+        git_ok(&downstream_dir, &["add", "."])?;
+        git_ok(&downstream_dir, &["commit", "-m", "init-downstream"])?;
+        assert!(!downstream_dir.join("harness").exists());
+        let mut ds_ctx = RepoContext::from_repo_root(downstream_dir.clone());
+        ds_ctx.harness_flow_root = dir.clone();
+        assert!(try_handle_supply_chain_cli(
+            &ds_ctx,
+            &[
+                "bin".into(),
+                "--verify-supply-chain".into(),
+                "--base-ref".into(),
+                "main".into(),
+                "--offline".into()
+            ]
+        )?);
+        let empty_cp = temp_dir("wt68_empty_cp")?;
+        let missing_cp_err =
+            verify_supply_chain_in_repo(&downstream_dir, &empty_cp, Some("main"), None, true)
+                .unwrap_err()
+                .to_string();
+        assert!(missing_cp_err.contains("TOOLS_TOML_MISSING"));
+        fs::remove_dir_all(&downstream_dir)?;
+        fs::remove_dir_all(&empty_cp)?;
 
         let lock_file = dir.join(".git/harness_state/supply_chain_cache.lock");
         fs::create_dir_all(dir.join(".git/harness_state"))?;

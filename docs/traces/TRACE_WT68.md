@@ -1,0 +1,29 @@
+# TRACE_WT68 — Worktree Execution Trace & Verification Receipt
+
+## [DECISIONS]
+- Adopted **Architecture A (DO-330 Zero-Copy Control Plane + NautilusTrader Clean-Slate)** per explicit Owner decision to permanently eliminate the cross-gate contradiction between `sync_governance_to_all_projects` (copying `harness/tools.toml` & `harness/config/lint_ssot_baseline.toml` into downstream repos) and `doct_scanner.rs` (`ALLOWED_ROOT_DIRS == 18`, rejecting root `harness/`).
+- Introduced single canonical SSOT policy resolver `resolve_control_plane_policy_file(repo_root, control_plane_root, rel_path)` in `crates/nautilus-rust-harness/src/config.rs`, reused across `learning_release.rs`, `supply_chain_gate.rs`, and `mutation_freeze_gate.rs` with zero duplicated file-read or cache-hashing code.
+- Applied `RC-0A` Canonical Signature directly on `verify_supply_chain_in_repo` and `try_handle_supply_chain_cli` (zero parallel wrappers).
+- Kept `doct_scanner.rs` (`ALLOWED_ROOT_DIRS == 18`) and `crates/harness-core-pure` 100% untouched.
+
+## [DEFECTS_AND_BUGS_FIXED]
+- Fixed `NRH-2.0.4` cross-gate contradiction where `--sync-governance` created `D:\nautilus-rust-v2\harness\` which immediately failed `--sync --verify` with `[FORBIDDEN_ROOT_DIRECTORY]`.
+- Fixed downstream blind spot in `mutation_freeze_gate.rs` (`compute_mutation_cache_key_sha256` & `run_diff_mutation_gate_using_programs`) so downstream repos without a local `harness/config/lint_ssot_baseline.toml` read and hash the Control Plane baseline instead of falling back silently to hardcoded defaults.
+- Eliminated redundant helper/hashing duplication in `learning_release.rs` (`read_opt_path`), `supply_chain_gate.rs` (`load_tools_catalog_from_path`), and `mutation_freeze_gate.rs` (unified `root_entries` loop).
+- Added Cross-Gate E2E regression test `test_wt68_zero_copy_control_plane_cross_gate_e2e` exercising `sync_governance_to_all_projects` -> `doct_scanner` + `verify_lint_ssot_for_repo` + `verify_supply_chain_in_repo` on the same downstream repo.
+
+## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
+- Pre-flight passed (`Spec Hash = 5df7c192c8d257b3`, `0` duplicate symbols, Graphify/CodeGraph synchronized).
+- Scoped edits strictly to `5` Rust source files + `2` SPEC/PLAN docs (`7 <= 10` atomic cap, `0` waivers, `0` new external crates).
+- Verification suite: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --no-fail-fast` (`173/173 PASS`), `--sync --verify`, `--verify-lint-ssot`, `--verify-supply-chain --offline`, `--verify-halt-gates`.
+
+## [FRICTION_TAGS]
+- `RED_LINE_2_APPROVED_SPEC_BUMP`: Owner explicitly authorized registering the 3 superseded `WT-62B`/`WT-65`/`RC-0A` assertion transitions in `SPEC_WT68` frontmatter (`approved_ssot_version_bumps`), propagated into `task_contract.json` via canonical `--prepare-wt WT-68` (never directly mutating protected `task_contract.json`).
+
+## [LESSON_CANDIDATES]
+- **Cross-Gate E2E Invariant**: Whenever a governance sync routine writes files into downstream repositories, a single E2E test MUST execute the sync routine followed immediately by ALL downstream structural/policy gates (`doct_scanner`, `verify_lint_ssot`, `supply_chain_gate`) on the same temp repository to prevent cross-gate contradictions from shipping.
+
+## [ACCOUNTABILITY_FOOTER]
+- Worktree: WT-68
+- Branch: feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e
+- Target Release: NRH-2.0.5 (Owner-authorized post-seal packaging)

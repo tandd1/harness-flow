@@ -1016,15 +1016,27 @@ pub fn compute_mutation_cache_key_sha256(
 
     update_hasher_tagged_field(&mut hasher, b"DIFF_PATCH", diff_patch.as_bytes());
 
-    for root_rel in [
-        "Cargo.toml",
-        "Cargo.lock",
-        "rust-toolchain.toml",
-        ".config/nextest.toml",
-        "harness/config/lint_ssot_baseline.toml",
-    ] {
+    let control_plane_root =
+        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
+    let root_entries = [
+        ("Cargo.toml", repo_root.join("Cargo.toml")),
+        ("Cargo.lock", repo_root.join("Cargo.lock")),
+        ("rust-toolchain.toml", repo_root.join("rust-toolchain.toml")),
+        (
+            ".config/nextest.toml",
+            repo_root.join(".config/nextest.toml"),
+        ),
+        (
+            "harness/config/lint_ssot_baseline.toml",
+            crate::config::resolve_control_plane_policy_file(
+                repo_root,
+                &control_plane_root,
+                "harness/config/lint_ssot_baseline.toml",
+            ),
+        ),
+    ];
+    for (root_rel, abs) in root_entries {
         update_hasher_tagged_field(&mut hasher, b"ROOT_PATH", root_rel.as_bytes());
-        let abs = repo_root.join(root_rel);
         if abs.is_file() {
             let bytes = fs::read(&abs).with_context(|| {
                 format!(
@@ -2105,7 +2117,13 @@ pub fn run_diff_mutation_gate_using_programs(
         }
     };
 
-    let baseline_path = repo_root.join("harness/config/lint_ssot_baseline.toml");
+    let control_plane_root =
+        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
+    let baseline_path = crate::config::resolve_control_plane_policy_file(
+        repo_root,
+        &control_plane_root,
+        "harness/config/lint_ssot_baseline.toml",
+    );
     let policy = if baseline_path.is_file() {
         let raw = fs::read_to_string(&baseline_path)?;
         match harness_core_pure::lint_ssot::parse_lint_ssot_baseline(&raw) {

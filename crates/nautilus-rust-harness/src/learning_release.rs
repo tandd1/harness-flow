@@ -7,7 +7,7 @@
 //! @q3_bounds: Release packaging strictly gated to harness-flow origin; zero hardcoded target/release or repo paths; zero swallowed errors; FileOnly backend skips PostgreSQL :5442 I/O
 //! @q4_test: crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin
 
-use crate::config::{HarnessRuntimeConfig, RepoContext};
+use crate::config::{HarnessRuntimeConfig, RepoContext, resolve_control_plane_policy_file};
 use crate::domain::{CommitSha, LifecycleState, TreeDigest, WorktreeHarnessCardState};
 use crate::git_worktree::{
     changed_files_between, commit_tree_digest, current_branch_name, is_rev_ancestor_of,
@@ -771,16 +771,11 @@ Immediately **HALT** with Friction Log on:
             }
         }
 
-        // Sync canonical Rust lint/toolchain/supply-chain SSOT configs at project root only (`SPEC_WT62B` R3).
-        // Never overwrite `harness_flow_root` itself and never touch `.worktrees/*` or Zero-Touch `nautilus-v2`.
+        // Sync ONLY native Rust lint/toolchain/supply-chain configs to downstream roots (`SPEC_WT68` R2).
+        // Under DO-330 Zero-Copy Control Plane, `harness/tools.toml` and `harness/config/lint_ssot_baseline.toml`
+        // live exclusively inside `harness_flow_root` and are never duplicated into downstream repositories.
         if proj_path != repo.harness_flow_root {
-            for rel_cfg in [
-                "clippy.toml",
-                "rustfmt.toml",
-                "rust-toolchain.toml",
-                "harness/tools.toml",
-                "harness/config/lint_ssot_baseline.toml",
-            ] {
+            for rel_cfg in ["clippy.toml", "rustfmt.toml", "rust-toolchain.toml"] {
                 let src_cfg = repo.harness_flow_root.join(rel_cfg);
                 if src_cfg.is_file() {
                     let src_lf = fs::read_to_string(&src_cfg)?.replace("\r\n", "\n");
@@ -877,18 +872,11 @@ pub fn verify_lint_ssot_for_repo(
     repo_root: &Path,
     harness_flow_root: &Path,
 ) -> Result<harness_core_pure::lint_ssot::LintSsotReport> {
-    let local_baseline = repo_root
-        .join("harness")
-        .join("config")
-        .join("lint_ssot_baseline.toml");
-    let baseline_path = if local_baseline.is_file() {
-        local_baseline
-    } else {
-        harness_flow_root
-            .join("harness")
-            .join("config")
-            .join("lint_ssot_baseline.toml")
-    };
+    let baseline_path = resolve_control_plane_policy_file(
+        repo_root,
+        harness_flow_root,
+        "harness/config/lint_ssot_baseline.toml",
+    );
     let baseline_raw = fs::read_to_string(&baseline_path).with_context(|| {
         format!(
             "[LINT_SSOT_BASELINE_MISSING] Failed reading `{}`",
@@ -898,25 +886,29 @@ pub fn verify_lint_ssot_for_repo(
     let baseline = harness_core_pure::lint_ssot::parse_lint_ssot_baseline(&baseline_raw)
         .map_err(|e| anyhow::anyhow!(e))?;
 
-    let read_opt = |rel: &str| -> Result<Option<String>> {
-        let p = repo_root.join(rel);
+    let read_opt_path = |p: &Path| -> Result<Option<String>> {
         if p.is_file() {
-            Ok(Some(fs::read_to_string(&p).with_context(|| {
+            Ok(Some(fs::read_to_string(p).with_context(|| {
                 format!("[LINT_SSOT_READ_ERROR] Failed reading `{}`", p.display())
             })?))
         } else {
             Ok(None)
         }
     };
+    let tools_path = resolve_control_plane_policy_file(
+        repo_root,
+        harness_flow_root,
+        crate::supply_chain_gate::TOOLS_CATALOG_REL_PATH,
+    );
 
     let inputs = harness_core_pure::lint_ssot::RepoLintSsotInputs {
-        cargo_toml: read_opt("Cargo.toml")?,
-        clippy_toml: read_opt("clippy.toml")?,
-        rustfmt_toml: read_opt("rustfmt.toml")?,
-        rust_toolchain_toml: read_opt("rust-toolchain.toml")?,
-        deny_toml: read_opt("deny.toml")?,
-        tools_toml: read_opt("harness/tools.toml")?,
-        cargo_config_toml: read_opt(".cargo/config.toml")?,
+        cargo_toml: read_opt_path(&repo_root.join("Cargo.toml"))?,
+        clippy_toml: read_opt_path(&repo_root.join("clippy.toml"))?,
+        rustfmt_toml: read_opt_path(&repo_root.join("rustfmt.toml"))?,
+        rust_toolchain_toml: read_opt_path(&repo_root.join("rust-toolchain.toml"))?,
+        deny_toml: read_opt_path(&repo_root.join("deny.toml"))?,
+        tools_toml: read_opt_path(&tools_path)?,
+        cargo_config_toml: read_opt_path(&repo_root.join(".cargo/config.toml"))?,
     };
     let label = repo_root.to_string_lossy().replace('\\', "/");
     harness_core_pure::lint_ssot::verify_repo_lint_ssot_contents(&label, &baseline, &inputs)
@@ -2826,12 +2818,12 @@ mod tests {
         .to_string();
         assert!(all_pre_err.contains("LINT_SSOT_DRIFT"));
 
-        // Run 2PC sync -> downstream repo receives all 5 configs while preserving its own advisories.ignore
+        // Run 2PC sync -> downstream repo receives native Rust configs without duplicating `harness/` (`SPEC_WT68` R2)
         sync_governance_to_all_projects(&hf_ctx)?;
         assert!(proj_root.join("clippy.toml").is_file());
         assert!(proj_root.join("rustfmt.toml").is_file());
         assert!(proj_root.join("rust-toolchain.toml").is_file());
-        assert!(proj_root.join("harness/tools.toml").is_file());
+        assert!(!proj_root.join("harness").exists());
         let synced_deny = fs::read_to_string(proj_root.join("deny.toml"))?;
         assert!(synced_deny.contains("RUSTSEC-2099-0001"));
         assert!(!synced_deny.contains("RUSTSEC-2026-0620"));
@@ -2982,11 +2974,7 @@ mod tests {
         assert!(synced_cfg.contains("linker = \"rust-lld\""));
         assert!(synced_cfg.contains("target-feature=+crt-static"));
         assert!(synced_cfg.contains("target-cpu=x86-64-v3"));
-        assert!(
-            proj_root
-                .join("harness/config/lint_ssot_baseline.toml")
-                .is_file()
-        );
+        assert!(!proj_root.join("harness").exists());
         assert!(!legacy_root.join(".cargo/config.toml").exists());
 
         let rep = verify_lint_ssot_for_repo(&proj_root, &hf_root)?;
@@ -3076,6 +3064,161 @@ mod tests {
                 "must fail closed for invalid cid `{bad}`"
             );
         }
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt68_zero_copy_control_plane_cross_gate_e2e() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "wt68_cross_gate_e2e_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(68)
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let hf_root = root.join("harness-flow");
+        let proj_root = root.join("nautilus-rust-v2");
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(proj_root.join("crates/demo/src"))?;
+        fs::create_dir_all(proj_root.join("docs/architecture"))?;
+        fs::create_dir_all(proj_root.join(".github/workflows"))?;
+
+        let real_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root")
+            .to_path_buf();
+        for rel in [
+            "harness/config/lint_ssot_baseline.toml",
+            "harness/tools.toml",
+            ".cargo/config.toml",
+            "clippy.toml",
+            "rustfmt.toml",
+            "rust-toolchain.toml",
+            "deny.toml",
+            "Cargo.toml",
+        ] {
+            let dst = hf_root.join(rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::copy(real_root.join(rel), &dst)?;
+        }
+        fs::write(
+            hf_root.join(".agents/rules/maker_checker_policy.md"),
+            "# Policy\n",
+        )?;
+        fs::write(
+            proj_root.join("Cargo.toml"),
+            fs::read_to_string(real_root.join("Cargo.toml"))?,
+        )?;
+        fs::write(
+            proj_root.join(".github/workflows/ci.yml"),
+            "steps:\n  - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4\n",
+        )?;
+
+        let git_ok = |dir: &Path, args: &[&str]| -> Result<()> {
+            let status = Command::new("git").arg("-C").arg(dir).args(args).status()?;
+            anyhow::ensure!(status.success(), "git {args:?} failed");
+            Ok(())
+        };
+        git_ok(&proj_root, &["init", "-b", "main"])?;
+        git_ok(&proj_root, &["config", "user.email", "t@example.com"])?;
+        git_ok(&proj_root, &["config", "user.name", "T"])?;
+        git_ok(&proj_root, &["add", "."])?;
+        git_ok(&proj_root, &["commit", "-m", "init-downstream"])?;
+
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.5".to_string(),
+            active_version: "NRH-2.0.5".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.5/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                proj_root.to_string_lossy().replace('\\', "/"),
+                hf_root.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+
+        // 1. Sync governance from Control Plane to downstream repo
+        let hf_ctx = make_test_repo_context(&root, true);
+        sync_governance_to_all_projects(&hf_ctx)?;
+        assert!(
+            !proj_root.join("harness").exists(),
+            "DO-330 Zero-Copy Control Plane must never create root `harness/` in downstream repo"
+        );
+        assert!(proj_root.join("clippy.toml").is_file());
+        assert!(proj_root.join("rustfmt.toml").is_file());
+        assert!(proj_root.join("rust-toolchain.toml").is_file());
+        assert!(proj_root.join("deny.toml").is_file());
+        assert!(proj_root.join(".cargo/config.toml").is_file());
+
+        // 2. Gate A: Living Doct scanner sees ZERO [FORBIDDEN_ROOT_DIRECTORY] violations on synced downstream repo
+        let proj_ctx = make_test_repo_context(&root, false);
+        let doct_outcome = crate::doct_scanner::run_doct_sync_and_verify(
+            &proj_ctx,
+            &["--sync".to_string(), "--verify".to_string()],
+            false,
+            false,
+        )?;
+        assert!(
+            !doct_outcome
+                .violations
+                .iter()
+                .any(|d| d.contains("FORBIDDEN_ROOT_DIRECTORY")),
+            "unexpected FORBIDDEN_ROOT_DIRECTORY directives: {:?}",
+            doct_outcome.violations
+        );
+
+        // 3. Gate B: Cross-Repo Lint SSOT passes reading Control Plane policy without local `harness/` copy
+        let lint_rep = verify_lint_ssot_for_repo(&proj_root, &hf_root)?;
+        assert_eq!(lint_rep.rust_lints_verified, 5);
+        assert_eq!(lint_rep.clippy_lints_verified, 23);
+        assert_eq!(lint_rep.cooldown_days_verified, 14);
+
+        // 4. Gate C: Supply-Chain Gate passes reading Control Plane `harness/tools.toml` without local copy
+        let sc_rep = crate::supply_chain_gate::verify_supply_chain_in_repo(
+            &proj_root,
+            &hf_root,
+            Some("main"),
+            None,
+            true,
+        )?;
+        assert_eq!(sc_rep.new_crates_checked, 0);
+        assert_eq!(sc_rep.gha_refs_checked, 1);
+        assert_eq!(sc_rep.cooldown_days, 14);
+
+        // 5. Fail-closed check: removing Control Plane `harness/tools.toml` blocks both Lint SSOT & Supply-Chain
+        fs::remove_file(hf_root.join("harness/tools.toml"))?;
+        let missing_lint_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
+            .unwrap_err()
+            .to_string();
+        assert!(missing_lint_err.contains("LINT_SSOT_DRIFT"));
+        let missing_sc_err = crate::supply_chain_gate::verify_supply_chain_in_repo(
+            &proj_root,
+            &hf_root,
+            Some("main"),
+            None,
+            true,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(missing_sc_err.contains("TOOLS_TOML_MISSING"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
