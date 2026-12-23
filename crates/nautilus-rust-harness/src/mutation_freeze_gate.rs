@@ -1969,71 +1969,94 @@ pub fn run_diff_mutation_gate_using_programs(
     mutants_program: &str,
     findings: &mut Vec<AuditFinding>,
 ) -> Result<()> {
-    let manifest_path = repo_root.join("Cargo.toml");
-    if !manifest_path.exists() {
+    let cp = crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
+    run_diff_mutation_gate_with_control_plane(
+        repo_root,
+        &cp,
+        wt_id,
+        nextest_program,
+        mutants_program,
+        findings,
+    )
+}
+
+fn run_diff_mutation_gate_with_control_plane(
+    repo_root: &Path,
+    control_plane_root: &Path,
+    wt_id: &str,
+    nextest_program: &str,
+    mutants_program: &str,
+    findings: &mut Vec<AuditFinding>,
+) -> Result<()> {
+    let push_finding = |findings: &mut Vec<AuditFinding>,
+                        severity: FindingSeverity,
+                        rule_id: &str,
+                        location: &str,
+                        message: String| {
         findings.push(AuditFinding {
-            severity: FindingSeverity::Verified,
-            rule_id: "NOT_APPLICABLE_NO_CARGO_WORKSPACE".to_string(),
-            location: wt_id.to_string(),
-            message: "Skipped diff mutation gate: no Cargo.toml workspace manifest present."
-                .to_string(),
+            severity,
+            rule_id: rule_id.to_string(),
+            location: location.to_string(),
+            message,
             waiver_ticket: None,
         });
+    };
+    let manifest_path = repo_root.join("Cargo.toml");
+    if !manifest_path.exists() {
+        push_finding(
+            findings,
+            FindingSeverity::Verified,
+            "NOT_APPLICABLE_NO_CARGO_WORKSPACE",
+            wt_id,
+            "Skipped diff mutation gate: no Cargo.toml workspace manifest present.".to_string(),
+        );
         return Ok(());
     }
     if !repo_root.join(".git").exists() {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Unverified,
-            rule_id: "MUTATION_GATE_NON_GIT_UNVERIFIED".to_string(),
-            location: wt_id.to_string(),
-            message: "Cannot compute git diff for mutation gate: missing .git metadata."
-                .to_string(),
-            waiver_ticket: None,
-        });
+        push_finding(
+            findings,
+            FindingSeverity::Unverified,
+            "MUTATION_GATE_NON_GIT_UNVERIFIED",
+            wt_id,
+            "Cannot compute git diff for mutation gate: missing .git metadata.".to_string(),
+        );
         return Ok(());
     }
 
     let (diff_patch, touched_rs) = collect_crates_prod_rust_diff(repo_root)?;
     if diff_patch.trim().is_empty() || touched_rs.is_empty() {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Verified,
-            rule_id: "NOT_APPLICABLE_NO_RUST_DIFF".to_string(),
-            location: wt_id.to_string(),
-            message: "Skipped diff mutation gate: no production `.rs` diff under `crates/`."
-                .to_string(),
-            waiver_ticket: None,
-        });
+        push_finding(
+            findings,
+            FindingSeverity::Verified,
+            "NOT_APPLICABLE_NO_RUST_DIFF",
+            wt_id,
+            "Skipped diff mutation gate: no production `.rs` diff under `crates/`.".to_string(),
+        );
         return Ok(());
     }
 
-    let control_plane_root =
-        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
     let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
 
     // Fail-closed policy validation FIRST: before cache-key hashing or cache lookup so missing,
     // unreadable, or invalid baseline ALWAYS clears stale cache, records Blocked, and returns Err (`SPEC_WT68` R4).
-    let policy = match load_mutation_policy_from_baseline(repo_root, &control_plane_root) {
+    let policy = match load_mutation_policy_from_baseline(repo_root, control_plane_root) {
         Ok(p) => p,
         Err((rule_id, msg)) => {
             clear_mutation_cache(cache_path.as_deref());
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: rule_id.to_string(),
-                location: "harness/config/lint_ssot_baseline.toml".to_string(),
-                message: msg.clone(),
-                waiver_ticket: None,
-            });
+            push_finding(
+                findings,
+                FindingSeverity::Blocked,
+                rule_id,
+                "harness/config/lint_ssot_baseline.toml",
+                msg.clone(),
+            );
             return Err(anyhow::anyhow!(msg));
         }
     };
 
     let required_threshold = required_threshold_for_touched_rs(&touched_rs);
-    let cache_key_sha256 = compute_mutation_cache_key_sha256(
-        repo_root,
-        &control_plane_root,
-        &touched_rs,
-        &diff_patch,
-    )?;
+    let cache_key_sha256 =
+        compute_mutation_cache_key_sha256(repo_root, control_plane_root, &touched_rs, &diff_patch)?;
     let no_cache_override =
         parse_env_truthy(std::env::var("HARNESS_MUTATION_NO_CACHE").ok().as_deref());
 
@@ -2048,11 +2071,12 @@ pub fn run_diff_mutation_gate_using_programs(
         )
     {
         let short_digest: String = cached.cache_key_sha256.chars().take(12).collect();
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Verified,
-            rule_id: "DIFF_MUTATION_GATE_CACHED_PASS".to_string(),
-            location: format!("crates/ ({} touched .rs)", touched_rs.len()),
-            message: format!(
+        push_finding(
+            findings,
+            FindingSeverity::Verified,
+            "DIFF_MUTATION_GATE_CACHED_PASS",
+            &format!("crates/ ({} touched .rs)", touched_rs.len()),
+            format!(
                 "Diff mutation gate CACHED PASS [sha256:{short_digest}]: kill_rate={:.1}% >= {:.0}% (caught={}, timeout={}, missed={}, unviable={}).",
                 cached.kill_rate * 100.0,
                 cached.required_threshold * 100.0,
@@ -2061,8 +2085,7 @@ pub fn run_diff_mutation_gate_using_programs(
                 cached.missed,
                 cached.unviable
             ),
-            waiver_ticket: None,
-        });
+        );
         return Ok(());
     }
     // Fail-closed hygiene: always invalidate any stale/corrupt/mismatched cache file on cache miss
@@ -2070,85 +2093,71 @@ pub fn run_diff_mutation_gate_using_programs(
     clear_mutation_cache(cache_path.as_deref());
 
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
-        let is_version_drift = missing_tools
+        let rule_id = if missing_tools
             .iter()
-            .any(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT"));
-        let rule_id = if is_version_drift {
+            .any(|m| m.contains("MUTATION_TOOL_VERSION_DRIFT"))
+        {
             "MUTATION_TOOL_VERSION_DRIFT"
         } else {
             "MUTATION_TOOL_MISSING"
         };
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: rule_id.to_string(),
-            location: "Cargo.toml".to_string(),
-            message: format!(
+        push_finding(
+            findings,
+            FindingSeverity::Blocked,
+            rule_id,
+            "Cargo.toml",
+            format!(
                 "[{rule_id}] Required mutation tooling check failed: {}. Install SSOT nautilus_engineering baseline via: `cargo binstall -y cargo-nextest@{NAUTILUS_PINNED_NEXTEST_VERSION} cargo-mutants` (or `cargo install --locked cargo-nextest --version {NAUTILUS_PINNED_NEXTEST_VERSION}` and `cargo install --locked cargo-mutants`).",
                 missing_tools.join(", ")
             ),
-            waiver_ticket: None,
-        });
+        );
         return Ok(());
     }
 
     let mut record_blocked = |rule_id: &str, location: &str, message: String| {
         clear_mutation_cache(cache_path.as_deref());
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: rule_id.to_string(),
-            location: location.to_string(),
+        push_finding(
+            findings,
+            FindingSeverity::Blocked,
+            rule_id,
+            location,
             message,
-            waiver_ticket: None,
-        });
+        );
     };
 
+    macro_rules! or_block {
+        ($res:expr, $rule:expr, $loc:expr) => {
+            match $res {
+                Ok(v) => v,
+                Err(e) => {
+                    record_blocked($rule, $loc, e.to_string());
+                    return Ok(());
+                }
+            }
+        };
+    }
+
+    let env_opt = |k: &str| std::env::var(k).ok();
     let cpu_count = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);
-    let jobs = match resolve_mutants_jobs(
-        std::env::var("HARNESS_MUTANTS_JOBS").ok().as_deref(),
-        cpu_count,
-    ) {
-        Ok(n) => n,
-        Err(err) => {
-            record_blocked(
-                "MUTATION_INVALID_JOBS",
-                "HARNESS_MUTANTS_JOBS",
-                err.to_string(),
-            );
-            return Ok(());
-        }
-    };
-    let nextest_threads = match resolve_nextest_test_threads(
-        std::env::var("NEXTEST_TEST_THREADS").ok().as_deref(),
-        cpu_count,
-        jobs,
-    ) {
-        Ok(n) => n,
-        Err(err) => {
-            record_blocked(
-                "MUTATION_INVALID_TEST_THREADS",
-                "NEXTEST_TEST_THREADS",
-                err.to_string(),
-            );
-            return Ok(());
-        }
-    };
-    let copy_target = match parse_opt_in_copy_target_env(
-        std::env::var("HARNESS_MUTANTS_COPY_TARGET").ok().as_deref(),
-    ) {
-        Ok(b) => b,
-        Err(err) => {
-            record_blocked(
-                "MUTATION_INVALID_COPY_TARGET",
-                "HARNESS_MUTANTS_COPY_TARGET",
-                err,
-            );
-            return Ok(());
-        }
-    };
+    let jobs = or_block!(
+        resolve_mutants_jobs(env_opt("HARNESS_MUTANTS_JOBS").as_deref(), cpu_count),
+        "MUTATION_INVALID_JOBS",
+        "HARNESS_MUTANTS_JOBS"
+    );
+    let nextest_threads = or_block!(
+        resolve_nextest_test_threads(env_opt("NEXTEST_TEST_THREADS").as_deref(), cpu_count, jobs),
+        "MUTATION_INVALID_TEST_THREADS",
+        "NEXTEST_TEST_THREADS"
+    );
+    let copy_target = or_block!(
+        parse_opt_in_copy_target_env(env_opt("HARNESS_MUTANTS_COPY_TARGET").as_deref()),
+        "MUTATION_INVALID_COPY_TARGET",
+        "HARNESS_MUTANTS_COPY_TARGET"
+    );
     let use_sccache = match resolve_sccache_wrapper_mode(
-        std::env::var("HARNESS_MUTANTS_SCCACHE").ok().as_deref(),
+        env_opt("HARNESS_MUTANTS_SCCACHE").as_deref(),
         is_program_on_path("sccache"),
     ) {
         Ok(b) => b,
@@ -2163,19 +2172,12 @@ pub fn run_diff_mutation_gate_using_programs(
         }
     };
 
-    let full_override =
-        parse_env_truthy(std::env::var("HARNESS_MUTATION_FULL_SUITE").ok().as_deref());
-    let exclusions = match resolve_dal_arid_exclusions(&touched_rs, &policy, full_override) {
-        Ok(ex) => ex,
-        Err(msg) => {
-            record_blocked(
-                "MUTATION_POLICY_DAL_A_EXCLUSION_FORBIDDEN",
-                "harness/config/lint_ssot_baseline.toml",
-                msg,
-            );
-            return Ok(());
-        }
-    };
+    let full_override = parse_env_truthy(env_opt("HARNESS_MUTATION_FULL_SUITE").as_deref());
+    let exclusions = or_block!(
+        resolve_dal_arid_exclusions(&touched_rs, &policy, full_override),
+        "MUTATION_POLICY_DAL_A_EXCLUSION_FORBIDDEN",
+        "harness/config/lint_ssot_baseline.toml"
+    );
 
     let harness_dir = repo_root.join(".harness");
     fs::create_dir_all(&harness_dir)?;
@@ -2252,7 +2254,6 @@ pub fn run_diff_mutation_gate_using_programs(
                     Ok(Ok(pass1_eval))
                 }
                 Pass2Decision::FailFastBudgetExceeded { missed, cap } => {
-                    clear_mutation_cache(cache_path.as_deref());
                     let top_preview = pass1_eval
                         .missed_details
                         .iter()
@@ -2260,15 +2261,13 @@ pub fn run_diff_mutation_gate_using_programs(
                         .cloned()
                         .collect::<Vec<_>>()
                         .join(" ; ");
-                    findings.push(AuditFinding {
-                        severity: FindingSeverity::Blocked,
-                        rule_id: "MUTATION_PASS2_BUDGET_EXCEEDED".to_string(),
-                        location: ".harness/mutants_out/missed.txt".to_string(),
-                        message: format!(
+                    record_blocked(
+                        "MUTATION_PASS2_BUDGET_EXCEEDED",
+                        ".harness/mutants_out/missed.txt",
+                        format!(
                             "[MUTATION_PASS2_BUDGET_EXCEEDED] Fail-Fast: Pass #1 missed {missed} mutant(s) (> cap {cap}); skipped expensive Pass #2. Add local module unit tests (full list: `.harness/mutants_out/missed.txt`). Top missed: {top_preview}"
                         ),
-                        waiver_ticket: None,
-                    });
+                    );
                     return Ok(());
                 }
                 Pass2Decision::RunTargetedCrateScoped {
@@ -2306,24 +2305,24 @@ pub fn run_diff_mutation_gate_using_programs(
     };
 
     if !eval.baseline_ok {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: "MUTATION_BASELINE_MISSING".to_string(),
-            location: format!("crates/ ({} touched .rs)", touched_rs.len()),
-            message: "[MUTATION_BASELINE_MISSING] cargo-mutants outcomes.json did not record a passing `Baseline` scenario (`L5_FAIL_CLOSED`)."
-                .to_string(),
-            waiver_ticket: None,
-        });
+        push_finding(
+            findings,
+            FindingSeverity::Blocked,
+            "MUTATION_BASELINE_MISSING",
+            &format!("crates/ ({} touched .rs)", touched_rs.len()),
+            "[MUTATION_BASELINE_MISSING] cargo-mutants outcomes.json did not record a passing `Baseline` scenario (`L5_FAIL_CLOSED`).".to_string(),
+        );
     }
     if eval.timeout_saturated {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: "MUTATION_TIMEOUT_SATURATION".to_string(),
-            location: format!(
+        push_finding(
+            findings,
+            FindingSeverity::Blocked,
+            "MUTATION_TIMEOUT_SATURATION",
+            &format!(
                 "crates/ (timeout={}/{}, caught={})",
                 eval.timeout, eval.total_viable, eval.caught
             ),
-            message: format!(
+            format!(
                 "[MUTATION_TIMEOUT_SATURATION] Fail-closed: {} of {} viable mutant(s) timed out (caught={}, ratio={:.1}% > {:.0}% cap or caught=0). Lower HARNESS_MUTANTS_JOBS / NEXTEST_TEST_THREADS and re-run.",
                 eval.timeout,
                 eval.total_viable,
@@ -2331,28 +2330,31 @@ pub fn run_diff_mutation_gate_using_programs(
                 (eval.timeout as f64 / eval.total_viable.max(1) as f64) * 100.0,
                 MAX_MUTATION_TIMEOUT_RATIO * 100.0
             ),
-            waiver_ticket: None,
-        });
+        );
     }
     if !eval.safety_branch_missed.is_empty() {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: "MUTATION_SAFETY_BRANCH_MISSED".to_string(),
-            location: format!("crates/ ({} safety missed)", eval.safety_branch_missed.len()),
-            message: format!(
+        push_finding(
+            findings,
+            FindingSeverity::Blocked,
+            "MUTATION_SAFETY_BRANCH_MISSED",
+            &format!(
+                "crates/ ({} safety missed)",
+                eval.safety_branch_missed.len()
+            ),
+            format!(
                 "[MUTATION_SAFETY_BRANCH_MISSED] {} missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): {}",
                 eval.safety_branch_missed.len(),
                 eval.safety_branch_missed.join(" ; ")
             ),
-            waiver_ticket: None,
-        });
+        );
     }
     if eval.kill_rate < eval.required_threshold {
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Blocked,
-            rule_id: "MUTATION_KILL_RATE_BELOW_THRESHOLD".to_string(),
-            location: format!("crates/ (kill_rate={:.1}%)", eval.kill_rate * 100.0),
-            message: format!(
+        push_finding(
+            findings,
+            FindingSeverity::Blocked,
+            "MUTATION_KILL_RATE_BELOW_THRESHOLD",
+            &format!("crates/ (kill_rate={:.1}%)", eval.kill_rate * 100.0),
+            format!(
                 "[MUTATION_KILL_RATE_BELOW_THRESHOLD] Kill rate {:.1}% < {:.0}% required (caught={}, timeout={}, missed={}, unviable={}). Missed: {}",
                 eval.kill_rate * 100.0,
                 eval.required_threshold * 100.0,
@@ -2362,8 +2364,7 @@ pub fn run_diff_mutation_gate_using_programs(
                 eval.unviable,
                 eval.missed_details.join(" ; ")
             ),
-            waiver_ticket: None,
-        });
+        );
     }
     if !is_mutation_eval_passing(&eval) {
         clear_mutation_cache(cache_path.as_deref());
@@ -2388,11 +2389,12 @@ pub fn run_diff_mutation_gate_using_programs(
             };
             save_verified_mutation_cache(cp, &receipt)?;
         }
-        findings.push(AuditFinding {
-            severity: FindingSeverity::Verified,
-            rule_id: "DIFF_MUTATION_GATE_PASSED".to_string(),
-            location: format!("crates/ ({} touched .rs)", touched_rs.len()),
-            message: format!(
+        push_finding(
+            findings,
+            FindingSeverity::Verified,
+            "DIFF_MUTATION_GATE_PASSED",
+            &format!("crates/ ({} touched .rs)", touched_rs.len()),
+            format!(
                 "Diff mutation gate PASSED: kill_rate={:.1}% >= {:.0}% (caught={}, timeout={}, missed={}, unviable={}).",
                 eval.kill_rate * 100.0,
                 eval.required_threshold * 100.0,
@@ -2401,8 +2403,7 @@ pub fn run_diff_mutation_gate_using_programs(
                 eval.missed,
                 eval.unviable
             ),
-            waiver_ticket: None,
-        });
+        );
     }
     Ok(())
 }
@@ -4284,7 +4285,8 @@ mod tests {
         assert!(stale_cache.is_file());
 
         let mut gate_findings = Vec::new();
-        let gate_err = run_diff_mutation_gate_using_programs(
+        let gate_err = run_diff_mutation_gate_with_control_plane(
+            &isolated_hf,
             &isolated_hf,
             "WT-68",
             &stub_str,
