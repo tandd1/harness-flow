@@ -31,3 +31,6 @@
 - Worktree: WT-68
 - Branch: feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e
 - Target Release: NRH-2.0.5 (Owner-authorized post-seal packaging)
+- SKIPPED: NONE (all 174 workspace tests, live cargo-mutants --in-diff, Living Doct, Lint SSOT, Supply-Chain, and C3 cross-model review executed).
+- UNCHECKED: Post-release NRH-2.0.5 binary packaging and live sync onto D:\nautilus-rust-v2 remain Owner-gated until after WT-68 seal and merge to main.
+- RISKS: Downstream repos with leftover pre-NRH-2.0.5 `harness/` directories will have that directory ignored by Lint SSOT / Supply-Chain / Mutation gates and flagged as `[FORBIDDEN_ROOT_DIRECTORY]` by `--sync --verify` until removed once during NRH-2.0.5 migration.

@@ -817,5 +817,41 @@
     "root_cause": "parse_lint_ssot_baseline checked == 1.1.0 and merge_cargo_config_windows_linker only checked is_control",
     "fix_applied": "Added requires_v110_lint_ssot_sections semver guard and rejected quote/backslash in linker merger",
     "lesson_candidate": "Version feature gates must use semver comparison and reject TOML string delimiters"
+  },
+  {
+    "wt_id": "WT-68",
+    "failure_signature_hash": "9215a5a7a97df8e4",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT68.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-68",
+    "failure_signature_hash": "1353382eb16b3605",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] `TRACE_WT68.md` documents 5 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Lifecycle gate `DISHONEST_TRACE_RECONCILIATION` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-68",
+    "failure_signature_hash": "1da59b97c55ef103",
+    "attempt_count": 1,
+    "symptom": "`D:\\harness-flow\\.worktrees\\wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e\\docs\\reports\\reviewer_attestation_wt68.json`: [AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] [REVIEWER_ATTESTATION_STALE_HEAD] Commit above reviewed_head_sha `397856e5884e16d355d783170bf275c35a96aa07` modified non-attestation files: [\"docs/architecture/living_atlas_status.json\", \"docs/architecture/migration_ssot_registry.json\", \"docs/reports/living_architecture_6pillars.html\", \"docs/reports/living_architecture_dataflow.html\", \"docs/reports/living_architecture_interactive.html\", \"docs/reports/living_architecture_snapshot_prev.json\", \"docs/reports/migration_audit_summary.json\", \"docs/reports/reviewer_attestation_wt68.json\", \"task_contract.json\"] (only `docs/reports/reviewer_attestation_wt68.json` and pre-commit Living Doct metadata permitted).",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-68",
+    "failure_signature_hash": "c0e20c965c6bb3f4",
+    "attempt_count": 1,
+    "symptom": "NRH-2.0.4 sync_governance_to_all_projects copied harness/tools.toml and lint_ssot_baseline.toml into downstream repo triggering doct_scanner FORBIDDEN_ROOT_DIRECTORY while downstream gates required local harness/ copies",
+    "root_cause": "Missing DO-330 Zero-Copy Control Plane policy resolver and missing cross-gate E2E test executing sync + doct + lint_ssot + supply_chain + mutation_freeze on one downstream repo",
+    "fix_applied": "Introduced strict DO-330 resolve_control_plane_policy_file in config.rs, stopped copying harness/ to downstream repos, enforced policy-first fail-closed mutation gate with RC-0A signature, and added test_wt68_zero_copy_control_plane_cross_gate_e2e",
+    "lesson_candidate": "Every governance sync change MUST be verified by a single cross-gate E2E test running sync followed by all downstream structural and policy gates on the same temp repo"
   }
 ]
