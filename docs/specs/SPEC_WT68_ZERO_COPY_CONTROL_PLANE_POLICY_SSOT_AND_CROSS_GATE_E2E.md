@@ -11,6 +11,7 @@ target_files:
   - crates/nautilus-rust-harness/src/supply_chain_gate.rs
   - crates/nautilus-rust-harness/src/lifecycle.rs
   - crates/nautilus-rust-harness/src/mutation_freeze_gate.rs
+  - crates/nautilus-rust-harness/src/c3_evaluator.rs
   - crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs
   - docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md
   - docs/plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md
@@ -31,7 +32,7 @@ commit_binding: be18b04
 - **1:1 Implementation Plan**: [`PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md`](../plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md)
 - **Baseline**: `D:\harness-flow` `main` (`be18b04`, `NRH-2.0.4`), targeting patch release **`NRH-2.0.5`**.
 - **Owner Architectural Decision**: Architecture A — **Zero-Copy Control Plane (DO-330 + NautilusTrader Clean-Slate)**.
-- **Atomic Scope**: `6` Rust files (`5` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`8 <= 10` governed files, `0` waivers, `0` new external crates, `ALLOWED_ROOT_DIRS == 18` untouched).
+- **Atomic Scope**: `7` Rust files (`6` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`9 <= 10` governed files, `0` waivers, `0` new external crates, `ALLOWED_ROOT_DIRS == 18` untouched).
 
 ---
 
@@ -72,6 +73,9 @@ commit_binding: be18b04
      2. `doct_scanner::run_doct_sync_and_verify` reports `0` `[FORBIDDEN_ROOT_DIRECTORY]` directives,
      3. `verify_lint_ssot_for_repo(&proj_root, &hf_root)` PASSES reading Control Plane policy,
      4. `supply_chain_gate::verify_supply_chain_in_repo(&proj_root, &hf_root, Some("main"), None, true)` PASSES reading `harness/tools.toml` from Control Plane without any copy in `proj_root`.
+6. **`REQ-WT68-06` — Hermetic Linux CI Control-Plane Binding & Codex C3 High-Reasoning Restore (`lifecycle.rs`, `c3_evaluator.rs`, Owner-approved zero-debt bundle for `NRH-2.0.5`)**:
+   - Bind `cfg.repo.harness_flow_root = root.clone()` inside `lifecycle::tests::test_wt61b_fast_cli_routes_supply_chain_and_verify_staged` so hermetic Linux CI runs never depend on Windows default `D:\harness-flow`.
+   - Pass `"-c", "model_reasoning_effort=high"` in `C3Provider::Codex.command_spec()` so `--ignore-user-config` no longer degrades `codex-c3` to `reasoning_output_tokens = 0`; update `test_wt58_codex_jsonl_priority_waterfill_and_cross_model_enforcement` to assert the exact hardened CLI flag list.
 
 ---
 
@@ -81,6 +85,7 @@ commit_binding: be18b04
 - **`AC-WT68-02`**: Unit test in `supply_chain_gate.rs` proves a downstream repo with zero `harness/tools.toml` resolves `tools.toml` from `control_plane_root` and still fails closed (`[TOOLS_TOML_MISSING]`) when neither `repo_root` nor `control_plane_root` contains `harness/tools.toml`.
 - **`AC-WT68-03`**: `doct_scanner.rs` (`ALLOWED_ROOT_DIRS.len() == 18`) and `crates/harness-core-pure` remain 100% untouched.
 - **`AC-WT68-04`**: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --no-fail-fast`, `--sync --verify`, `--verify-lint-ssot`, `--verify-supply-chain --offline`, `--audit-quality WT-68`, and C3 review all PASS.
+- **`AC-WT68-05`**: `lifecycle::tests::test_wt61b_fast_cli_routes_supply_chain_and_verify_staged` passes hermetically on Ubuntu Linux GitHub Actions CI without `D:\harness-flow`, and `C3Provider::Codex.command_spec()` emits `-c model_reasoning_effort=high` (verified live to produce `reasoning_output_tokens > 0`).
 
 ---
 
@@ -89,7 +94,7 @@ commit_binding: be18b04
 | Axis | Fixed Declaration | Status |
 | :--- | :--- | :---: |
 | **1. Origin** | Explicit Owner architectural decision (`Architecture A: DO-330 Zero-Copy Control Plane`) following `NRH-2.0.4` `--sync --verify` `[FORBIDDEN_ROOT_DIRECTORY]` HALT on `D:\nautilus-rust-v2`. | `RESOLVED` |
-| **2. Units & Bounds** | Strictly `6` Rust files (`5` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`8 <= 10`); `0` new external crates; `ALLOWED_ROOT_DIRS == 18` untouched; `crates/harness-core-pure` untouched. | `RESOLVED` |
+| **2. Units & Bounds** | Strictly `7` Rust files (`6` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`9 <= 10`); `0` new external crates; `ALLOWED_ROOT_DIRS == 18` untouched; `crates/harness-core-pure` untouched. | `RESOLVED` |
 | **3. Failure Behavior (`IF`)** | If neither `repo_root` nor `control_plane_root` has `harness/tools.toml` or `harness/config/lint_ssot_baseline.toml`, or if reading/parsing the baseline fails, gates fail closed with hard `Err` (`[TOOLS_TOML_MISSING]` / `[LINT_SSOT_BASELINE_MISSING]` / `[LINT_SSOT_BASELINE_READ_FAILED]` / `[MUTATION_POLICY_INVALID]`, plus `Blocked` finding in `mutation_freeze_gate`). Any rogue `harness/` directory left in downstream repo fails closed via `doct_scanner` (`[FORBIDDEN_ROOT_DIRECTORY]`). | `RESOLVED` |
 | **4. Auth / Risk Boundary** | `high_risk` Harness lane (`crates/nautilus-rust-harness/**`); requires independent C3 review + Owner `\vault\sign WT-68`; `NRH-2.0.5` binary packaging (`--build-release-binary`) remains strictly Owner-executed (`Red Line #1`). | `RESOLVED` |
 | **5. Cross-Domain Impact** | Unblocks clean `NRH-2.0.5` governance sync and `WT-70A/B/C` rollout on `D:\nautilus-rust-v2` with zero duplicate policy files across repositories. | `RESOLVED` |

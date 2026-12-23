@@ -2591,12 +2591,13 @@ mod tests {
         git_ok(&["add", "."])?;
         git_ok(&["commit", "-m", "init"])?;
 
-        let cfg = HarnessRuntimeConfig::from_args(&[
+        let mut cfg = HarnessRuntimeConfig::from_args(&[
             "bin".to_string(),
             "--repo-root".to_string(),
             root.to_string_lossy().to_string(),
             "--file-only".to_string(),
         ]);
+        cfg.repo.harness_flow_root = root.clone();
         let store = StateStore::new(&cfg);
         assert!(try_handle_fast_cli_command(
             &cfg,

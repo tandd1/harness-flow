@@ -23,9 +23,10 @@ updated_at: 2026-12-23
   - Stop syncing `harness/tools.toml` and `harness/config/lint_ssot_baseline.toml` into downstream repos in `sync_governance_to_all_projects`.
   - Resolve `lint_ssot_baseline.toml` and `tools.toml` via `resolve_control_plane_policy_file` in `verify_lint_ssot_for_repo`.
   - Update the two superseded downstream-copy assertions in `WT-62B`/`WT-65` tests to assert `!proj_root.join("harness").exists()` and add `test_wt68_zero_copy_control_plane_cross_gate_e2e`.
-- [ ] **Step 4 — `R3` & `R4` Supply-Chain Gate & Mutation Policy Parity (`supply_chain_gate.rs`, `lifecycle.rs`, `mutation_freeze_gate.rs`)**:
-  - Update `verify_supply_chain_in_repo` and `try_handle_supply_chain_cli` (`RC-0A` canonical signature) to resolve `harness/tools.toml` from `control_plane_root`, wire `&config.repo` in `lifecycle.rs`, and add downstream fallback + fail-closed missing unit test.
+- [ ] **Step 4 — `R3`, `R4` & `R6` Supply-Chain Gate, Mutation Policy Parity, Linux CI Hermeticity & Codex High-Reasoning (`supply_chain_gate.rs`, `lifecycle.rs`, `mutation_freeze_gate.rs`, `c3_evaluator.rs`)**:
+  - Update `verify_supply_chain_in_repo` and `try_handle_supply_chain_cli` (`RC-0A` canonical signature) to resolve `harness/tools.toml` from `control_plane_root`, wire `&config.repo` in `lifecycle.rs`, bind `cfg.repo.harness_flow_root = root.clone()` in `test_wt61b_fast_cli_routes_supply_chain_and_verify_staged` for Linux CI hermeticity, and add downstream fallback + fail-closed missing unit test.
   - Resolve `harness/config/lint_ssot_baseline.toml` via `resolve_control_plane_policy_file` in `mutation_freeze_gate.rs`.
+  - Pass `"-c", "model_reasoning_effort=high"` in `C3Provider::Codex.command_spec()` (`c3_evaluator.rs`) and update `test_wt58_codex_jsonl_priority_waterfill_and_cross_model_enforcement` so `--ignore-user-config` preserves high reasoning (`reasoning_output_tokens > 0`).
 - [ ] **Step 5 — Verification, C3 Review, Quality Audit & Close-Prepare (`WT-68`)**:
   - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --no-fail-fast`, `--sync --verify`, `--verify-lint-ssot`, `--verify-supply-chain --offline`, `--verify-halt-gates`.
   - Write 6-block `docs/traces/TRACE_WT68.md`.

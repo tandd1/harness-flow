@@ -12,10 +12,12 @@
 - Eliminated redundant helper/hashing duplication in `learning_release.rs` (`read_opt_path`), `supply_chain_gate.rs` (`load_tools_catalog_from_path`), and `mutation_freeze_gate.rs` (unified `root_entries` loop).
 - Added Cross-Gate E2E regression test `test_wt68_zero_copy_control_plane_cross_gate_e2e` exercising `sync_governance_to_all_projects` -> `doct_scanner` + `verify_lint_ssot_for_repo` + `verify_supply_chain_in_repo` on the same downstream repo.
 - Resolved all 5 C3 Round #1 P1 findings and all 3 C3 Round #2 P1 findings: removed `MutationPolicySsot::default()` fail-open fallback in `mutation_freeze_gate.rs` and propagated hard `Err` + `Blocked` finding from `run_diff_mutation_gate_using_programs` on missing/invalid baseline, added end-to-end missing-both-roots assertion in `test_wt68_mutation_policy_fails_closed_when_baseline_missing_in_both_roots`, seeded real SSOT `harness/config/lint_ssot_baseline.toml` into `fx.main_dir` (Control Plane root, keeping `wt_dir` zero-copy) in `lifecycle_e2e_test.rs::test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked` without altering any assertions, split independent missing-catalog (`5a`) and missing-baseline (`5b`) fail-closed assertions in `test_wt68_zero_copy_control_plane_cross_gate_e2e`, and added local-vs-control-plane precedence test in `supply_chain_gate.rs`.
+- Fixed Linux GitHub Actions CI failure in `lifecycle::tests::test_wt61b_fast_cli_routes_supply_chain_and_verify_staged` by binding `cfg.repo.harness_flow_root = root.clone()` so the test no longer leaks host `D:\harness-flow/harness/tools.toml`.
+- Fixed `codex-c3` zero-reasoning regression in `c3_evaluator.rs::C3Provider::Codex::command_spec` by passing `"-c", "model_reasoning_effort=high"` alongside `--ignore-user-config` (live-verified `reasoning_output_tokens > 0`) per Owner zero-debt approval for `NRH-2.0.5`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed (`Spec Hash = 5df7c192c8d257b3`, `0` duplicate symbols, Graphify/CodeGraph synchronized).
-- Scoped edits strictly to `6` Rust files (`5` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`8 <= 10` atomic cap, `0` waivers, `0` new external crates).
+- Scoped edits strictly to `7` Rust files (`6` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`9 <= 10` atomic cap, `0` waivers, `0` new external crates).
 - Verification suite: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --no-fail-fast`, `--sync --verify`, `--verify-lint-ssot`, `--verify-supply-chain --offline`, `--verify-halt-gates`.
 
 ## [FRICTION_TAGS]

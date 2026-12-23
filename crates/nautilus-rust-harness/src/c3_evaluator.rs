@@ -277,6 +277,8 @@ impl C3Provider {
                     "--json",
                     "-s",
                     "read-only",
+                    "-c",
+                    "model_reasoning_effort=high",
                     "-",
                 ],
                 "codex-c3",
@@ -2972,6 +2974,8 @@ mod tests {
                 "--json",
                 "-s",
                 "read-only",
+                "-c",
+                "model_reasoning_effort=high",
                 "-"
             ]
         );
