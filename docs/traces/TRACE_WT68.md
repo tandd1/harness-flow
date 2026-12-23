@@ -11,11 +11,12 @@
 - Fixed downstream blind spot in `mutation_freeze_gate.rs` (`compute_mutation_cache_key_sha256` & `run_diff_mutation_gate_using_programs`) so downstream repos without a local `harness/config/lint_ssot_baseline.toml` read and hash the Control Plane baseline instead of falling back silently to hardcoded defaults.
 - Eliminated redundant helper/hashing duplication in `learning_release.rs` (`read_opt_path`), `supply_chain_gate.rs` (`load_tools_catalog_from_path`), and `mutation_freeze_gate.rs` (unified `root_entries` loop).
 - Added Cross-Gate E2E regression test `test_wt68_zero_copy_control_plane_cross_gate_e2e` exercising `sync_governance_to_all_projects` -> `doct_scanner` + `verify_lint_ssot_for_repo` + `verify_supply_chain_in_repo` on the same downstream repo.
+- Resolved all 5 C3 Round #1 P1 findings: removed `MutationPolicySsot::default()` fail-open fallback in `mutation_freeze_gate.rs` (now fails closed with `LINT_SSOT_BASELINE_MISSING` via `load_mutation_policy_from_baseline`), added unit test covering missing-in-both-roots / control-plane-fallback / local-precedence / invalid TOML, seeded real SSOT `harness/config/lint_ssot_baseline.toml` into `fx.main_dir` (Control Plane root, keeping `wt_dir` zero-copy) in `lifecycle_e2e_test.rs::test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked` without altering any assertions, added `[LINT_SSOT_BASELINE_MISSING]` check to `test_wt68_zero_copy_control_plane_cross_gate_e2e`, and added local-vs-control-plane precedence test in `supply_chain_gate.rs`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed (`Spec Hash = 5df7c192c8d257b3`, `0` duplicate symbols, Graphify/CodeGraph synchronized).
-- Scoped edits strictly to `5` Rust source files + `2` SPEC/PLAN docs (`7 <= 10` atomic cap, `0` waivers, `0` new external crates).
-- Verification suite: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --no-fail-fast` (`173/173 PASS`), `--sync --verify`, `--verify-lint-ssot`, `--verify-supply-chain --offline`, `--verify-halt-gates`.
+- Scoped edits strictly to `6` Rust files (`5` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`8 <= 10` atomic cap, `0` waivers, `0` new external crates).
+- Verification suite: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace --no-fail-fast`, `--sync --verify`, `--verify-lint-ssot`, `--verify-supply-chain --offline`, `--verify-halt-gates`.
 
 ## [FRICTION_TAGS]
 - `RED_LINE_2_APPROVED_SPEC_BUMP`: Owner explicitly authorized registering the 3 superseded `WT-62B`/`WT-65`/`RC-0A` assertion transitions in `SPEC_WT68` frontmatter (`approved_ssot_version_bumps`), propagated into `task_contract.json` via canonical `--prepare-wt WT-68` (never directly mutating protected `task_contract.json`).

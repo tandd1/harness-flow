@@ -1934,6 +1934,38 @@ impl Drop for IsolatedTargetCleanupGuard {
     }
 }
 
+fn load_mutation_policy_from_baseline(
+    repo_root: &Path,
+    control_plane_root: &Path,
+) -> std::result::Result<MutationPolicySsot, (&'static str, String)> {
+    let baseline_path = crate::config::resolve_control_plane_policy_file(
+        repo_root,
+        control_plane_root,
+        "harness/config/lint_ssot_baseline.toml",
+    );
+    if !baseline_path.is_file() {
+        return Err((
+            "LINT_SSOT_BASELINE_MISSING",
+            format!(
+                "[LINT_SSOT_BASELINE_MISSING] Missing `{}` in both repo root and control plane root.",
+                baseline_path.display()
+            ),
+        ));
+    }
+    let raw = fs::read_to_string(&baseline_path).map_err(|err| {
+        (
+            "LINT_SSOT_BASELINE_MISSING",
+            format!(
+                "[LINT_SSOT_BASELINE_MISSING] Failed reading `{}`: {err}",
+                baseline_path.display()
+            ),
+        )
+    })?;
+    harness_core_pure::lint_ssot::parse_lint_ssot_baseline(&raw)
+        .map(|b| b.mutation_policy)
+        .map_err(|msg| ("MUTATION_POLICY_INVALID", msg))
+}
+
 /// Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.
 pub fn run_diff_mutation_gate_using_programs(
     repo_root: &Path,
@@ -2119,29 +2151,19 @@ pub fn run_diff_mutation_gate_using_programs(
 
     let control_plane_root =
         crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
-    let baseline_path = crate::config::resolve_control_plane_policy_file(
-        repo_root,
-        &control_plane_root,
-        "harness/config/lint_ssot_baseline.toml",
-    );
-    let policy = if baseline_path.is_file() {
-        let raw = fs::read_to_string(&baseline_path)?;
-        match harness_core_pure::lint_ssot::parse_lint_ssot_baseline(&raw) {
-            Ok(b) => b.mutation_policy,
-            Err(msg) => {
-                clear_mutation_cache(cache_path.as_deref());
-                findings.push(AuditFinding {
-                    severity: FindingSeverity::Blocked,
-                    rule_id: "MUTATION_POLICY_INVALID".to_string(),
-                    location: "harness/config/lint_ssot_baseline.toml".to_string(),
-                    message: msg,
-                    waiver_ticket: None,
-                });
-                return Ok(());
-            }
+    let policy = match load_mutation_policy_from_baseline(repo_root, &control_plane_root) {
+        Ok(p) => p,
+        Err((rule_id, msg)) => {
+            clear_mutation_cache(cache_path.as_deref());
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: rule_id.to_string(),
+                location: "harness/config/lint_ssot_baseline.toml".to_string(),
+                message: msg,
+                waiver_ticket: None,
+            });
+            return Ok(());
         }
-    } else {
-        MutationPolicySsot::default()
     };
 
     let full_override =
@@ -4084,6 +4106,70 @@ mod tests {
         }
 
         if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt68_mutation_policy_fails_closed_when_baseline_missing_in_both_roots() -> Result<()> {
+        let root = make_temp_dir("wt68_mut_policy_fail_closed");
+        let downstream = root.join("downstream");
+        let control_plane = root.join("control_plane");
+        fs::create_dir_all(&downstream)?;
+        fs::create_dir_all(&control_plane)?;
+
+        // 1. Missing in BOTH roots -> fail closed with LINT_SSOT_BASELINE_MISSING (no silent default)
+        let missing_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect_err("missing baseline in both roots must fail closed");
+        assert_eq!(missing_err.0, "LINT_SSOT_BASELINE_MISSING");
+        assert!(missing_err.1.contains("LINT_SSOT_BASELINE_MISSING"));
+
+        // 2. Present ONLY in control_plane -> downstream resolves Control Plane SSOT policy
+        let real_baseline = fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .and_then(Path::parent)
+                .expect("workspace root")
+                .join("harness/config/lint_ssot_baseline.toml"),
+        )?;
+        fs::create_dir_all(control_plane.join("harness/config"))?;
+        let cp_baseline = real_baseline.replace(
+            "max_pass2_fallback_mutants = 30",
+            "max_pass2_fallback_mutants = 22",
+        );
+        fs::write(
+            control_plane.join("harness/config/lint_ssot_baseline.toml"),
+            &cp_baseline,
+        )?;
+        let cp_policy = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect("downstream must load control-plane baseline");
+        assert_eq!(cp_policy.max_pass2_fallback_mutants, 22);
+
+        // 3. Present in BOTH roots -> local repo_root takes precedence over control_plane
+        fs::create_dir_all(downstream.join("harness/config"))?;
+        let local_baseline = real_baseline.replace(
+            "max_pass2_fallback_mutants = 30",
+            "max_pass2_fallback_mutants = 17",
+        );
+        fs::write(
+            downstream.join("harness/config/lint_ssot_baseline.toml"),
+            &local_baseline,
+        )?;
+        let local_policy = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect("local baseline must take precedence");
+        assert_eq!(local_policy.max_pass2_fallback_mutants, 17);
+
+        // 4. Malformed baseline -> fail closed with MUTATION_POLICY_INVALID
+        fs::write(
+            downstream.join("harness/config/lint_ssot_baseline.toml"),
+            "[broken_section]\nfoo = 1\n",
+        )?;
+        let invalid_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect_err("malformed baseline must fail closed");
+        assert_eq!(invalid_err.0, "MUTATION_POLICY_INVALID");
+
+        if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())

@@ -1556,6 +1556,21 @@ fn test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked() -> Result<()
         nautilus_rust_harness::mutation_freeze_gate::NAUTILUS_PINNED_NEXTEST_VERSION;
     let fx = TempGitWorktreeFixture::create("wt56_mutants", "wt56-mutants", "feat/wt56-mutants")?;
     let wt_dir = &fx.wt_dir;
+    let real_baseline = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root")
+            .join("harness/config/lint_ssot_baseline.toml"),
+    )?;
+    fs::create_dir_all(fx.main_dir.join("harness").join("config"))?;
+    fs::write(
+        fx.main_dir
+            .join("harness")
+            .join("config")
+            .join("lint_ssot_baseline.toml"),
+        real_baseline,
+    )?;
 
     fx.commit_in_wt(
         "Cargo.toml",

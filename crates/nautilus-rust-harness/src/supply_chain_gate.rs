@@ -1639,6 +1639,24 @@ gha_cooldown_days = 14
                 "--offline".into()
             ]
         )?);
+        // Distinct control-plane catalog (`30d`) vs local catalog (`14d`):
+        // - local `dir` MUST use its own `14d` catalog (local precedence),
+        // - `downstream_dir` (no local `harness/`) MUST use control-plane `30d` catalog.
+        let alt_cp = temp_dir("wt68_alt_cp")?;
+        fs::create_dir_all(alt_cp.join("harness"))?;
+        fs::write(
+            alt_cp.join("harness/tools.toml"),
+            sample_tools_toml().replace(
+                "supply_chain_cooldown_days = 14",
+                "supply_chain_cooldown_days = 30",
+            ),
+        )?;
+        let local_prec_rep = verify_supply_chain_in_repo(&dir, &alt_cp, Some("main"), None, true)?;
+        assert_eq!(local_prec_rep.cooldown_days, 14);
+        let cp_fallback_rep =
+            verify_supply_chain_in_repo(&downstream_dir, &alt_cp, Some("main"), None, true)?;
+        assert_eq!(cp_fallback_rep.cooldown_days, 30);
+
         let empty_cp = temp_dir("wt68_empty_cp")?;
         let missing_cp_err =
             verify_supply_chain_in_repo(&downstream_dir, &empty_cp, Some("main"), None, true)
@@ -1646,6 +1664,7 @@ gha_cooldown_days = 14
                 .to_string();
         assert!(missing_cp_err.contains("TOOLS_TOML_MISSING"));
         fs::remove_dir_all(&downstream_dir)?;
+        fs::remove_dir_all(&alt_cp)?;
         fs::remove_dir_all(&empty_cp)?;
 
         let lock_file = dir.join(".git/harness_state/supply_chain_cache.lock");

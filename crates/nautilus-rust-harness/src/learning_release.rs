@@ -3203,7 +3203,8 @@ mod tests {
         assert_eq!(sc_rep.gha_refs_checked, 1);
         assert_eq!(sc_rep.cooldown_days, 14);
 
-        // 5. Fail-closed check: removing Control Plane `harness/tools.toml` blocks both Lint SSOT & Supply-Chain
+        // 5. Fail-closed check: removing Control Plane `harness/tools.toml` blocks both Lint SSOT & Supply-Chain,
+        // and removing `harness/config/lint_ssot_baseline.toml` fails closed with `[LINT_SSOT_BASELINE_MISSING]`.
         fs::remove_file(hf_root.join("harness/tools.toml"))?;
         let missing_lint_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
             .unwrap_err()
@@ -3219,6 +3220,11 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(missing_sc_err.contains("TOOLS_TOML_MISSING"));
+        fs::remove_file(hf_root.join("harness/config/lint_ssot_baseline.toml"))?;
+        let missing_baseline_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
+            .unwrap_err()
+            .to_string();
+        assert!(missing_baseline_err.contains("LINT_SSOT_BASELINE_MISSING"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
