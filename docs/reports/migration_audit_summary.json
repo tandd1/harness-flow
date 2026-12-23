@@ -2284,12 +2284,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2994,
-      "executable_code_lines": 2759,
+      "total_lines": 3063,
+      "executable_code_lines": 2826,
       "safety_guard_count": 47,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-      "test_assertion_count": 64,
+      "test_assertion_count": 68,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {

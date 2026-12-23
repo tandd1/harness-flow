@@ -1742,6 +1742,37 @@
     "sealed_head_sha": "fe5007ebee9d71f0988121b7bfaa2b808300b144"
   },
   {
+    "wt_id": "WT-69",
+    "worktree_dir_name": "wt69-concise-evidence-user-monitor-table",
+    "branch_name": "feat/wt69-concise-evidence-user-monitor-table",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 1,
+    "owner_signature_hash": "475d7a8ff67a1ee14d64a97e0b01716e699168becff10825aadca52756bc4c67cf5268be441b33e18e528d67ca252055c94472e9a0be1a51a47515f25337d30c",
+    "merged_main_sha": "eb362903684cbbb702a9095d2a3a3b70d575dc3b",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "CONCISE_EVIDENCE_USER_MONITOR_TABLE",
+    "spec_path": "docs/specs/SPEC_WT69_CONCISE_EVIDENCE_USER_MONITOR_TABLE.md",
+    "plan_path": "docs/plans/PLAN_WT69_CONCISE_EVIDENCE_USER_MONITOR_TABLE.md",
+    "trace_path": "docs/traces/TRACE_WT69.md",
+    "rubric_score": 70,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "5143e47ba160802d706c9a6c477488fc2dc8c55f",
+      "head_sha": "eb362903684cbbb702a9095d2a3a3b70d575dc3b",
+      "verified_at": "timestamp-1798010335"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "5143e47ba160802d706c9a6c477488fc2dc8c55f",
+    "preflight_spec_hash": "524e2c539e7d39ff",
+    "owner_signed_tree_hash": "5143e47ba160802d706c9a6c477488fc2dc8c55f",
+    "sealed_head_sha": "eb362903684cbbb702a9095d2a3a3b70d575dc3b"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
