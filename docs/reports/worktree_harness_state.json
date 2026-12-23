@@ -1773,6 +1773,42 @@
     "sealed_head_sha": "eb362903684cbbb702a9095d2a3a3b70d575dc3b"
   },
   {
+    "wt_id": "WT-70",
+    "worktree_dir_name": "wt70-closed-loop-factory-learning-engine",
+    "branch_name": "feat/wt70-closed-loop-factory-learning-engine",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 6,
+    "owner_signature_hash": "a3ef14012e515ef68311b4e88488c5d905a1f145a123abfcc9906b959cea8c420deb5fdd8881ae0ec5722f07264cf82592400005e5bb4b97dd769ff2a2d95204",
+    "merged_main_sha": "4fac7e6144880626f3aa36ffd4bbf0736c1954d9",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "CLOSED_LOOP_FACTORY_LEARNING_ENGINE",
+    "spec_path": "docs/specs/SPEC_WT70_CLOSED_LOOP_FACTORY_LEARNING_ENGINE.md",
+    "plan_path": "docs/plans/PLAN_WT70_CLOSED_LOOP_FACTORY_LEARNING_ENGINE.md",
+    "trace_path": "docs/traces/TRACE_WT70.md",
+    "rubric_score": 0,
+    "decisions_count": 6,
+    "dbtest_proof": {
+      "tree_digest": "5347205ea8c99cd4cca6c30623b9f551c60418f3",
+      "head_sha": "4fac7e6144880626f3aa36ffd4bbf0736c1954d9",
+      "verified_at": "timestamp-1798034894"
+    },
+    "ci_proof": {
+      "tree_digest": "5347205ea8c99cd4cca6c30623b9f551c60418f3",
+      "head_sha": "4fac7e6144880626f3aa36ffd4bbf0736c1954d9",
+      "verified_at": "timestamp-1798035915"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "5347205ea8c99cd4cca6c30623b9f551c60418f3",
+    "preflight_spec_hash": "a380d83995165457",
+    "owner_signed_tree_hash": "5347205ea8c99cd4cca6c30623b9f551c60418f3",
+    "sealed_head_sha": "4fac7e6144880626f3aa36ffd4bbf0736c1954d9"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
