@@ -2,64 +2,74 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-68",
-  "reviewed_head_sha": "397856e5884e16d355d783170bf275c35a96aa07",
-  "reviewed_tree_sha": "75102466ea8da517ec6d380ab6ac4ae7debd1780",
+  "reviewed_head_sha": "1bbc80d4586d7379fabeec835490af24c79c3de4",
+  "reviewed_tree_sha": "bbefbd00f5c26cbd1da98350050fe7a88512c411",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
-  "reviewer_model": "codex-c3",
-  "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a11b-fdc0-7380-a2b7-ef836aea3c06",
-  "reviewer_transcript_sha256": "d6d5cd98024b989c0895f358dbe918c961b53296258979db8a6df90c8c7a4db3",
-  "cross_model_family": true,
+  "reviewer_model": "agy-plan-default",
+  "reviewer_provider": "agy-pro",
+  "reviewer_session_id": "7858b9f3-7e8f-482a-955b-ab078d8c95e4",
+  "reviewer_transcript_sha256": "a2b383b60be12367ff51084bd2fa3efa388f2e91278d5aec8f8bf43f720118ff",
+  "cross_model_family": false,
+  "same_family_fallback_approved": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/config.rs:186",
+        "crates/nautilus-rust-harness/src/config.rs:205",
         "crates/nautilus-rust-harness/src/learning_release.rs:875",
-        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:791",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1018"
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:792",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:975",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1932"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_release.rs:883",
+        "crates/nautilus-rust-harness/src/config.rs:212",
         "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1932",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2012"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2042",
+        "crates/nautilus-rust-harness/src/learning_release.rs:896",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:361"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/config.rs:212",
-        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:361",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1998"
+        "crates/nautilus-rust-harness/src/config.rs:188",
+        "crates/nautilus-rust-harness/src/learning_release.rs:880",
+        "crates/nautilus-rust-harness/src/learning_release.rs:909",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:362",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2042"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lifecycle.rs:1266",
-        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:928",
-        "crates/nautilus-rust-harness/src/learning_release.rs:3150"
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:929",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1965",
+        "crates/nautilus-rust-harness/src/learning_release.rs:777"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/config.rs:584",
-        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:1630",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4120"
+        "crates/nautilus-rust-harness/src/config.rs:581",
+        "crates/nautilus-rust-harness/src/learning_release.rs:3094",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4114",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:1624",
+        "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs:1559"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_release.rs:3095",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1969",
-        "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs:1559"
+        "docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md:49",
+        "task_contract.json:19",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2846",
+        "crates/nautilus-rust-harness/src/learning_release.rs:2997"
       ]
     }
   },
@@ -70,12 +80,29 @@
     "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "crates/nautilus-rust-harness/src/supply_chain_gate.rs",
     "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
-    "task_contract.json"
+    "task_contract.json",
+    "configs/gates/harness_invariants.json",
+    "harness/config/rust_runtime_registry.json"
   ],
   "p0_p1_findings": [],
-  "p2_deferred_backlog": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/config.rs:581",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "Unit test `test_wt68_resolve_control_plane_policy_file_local_first_and_fallback` directly covers downstream and `.worktrees/` branches of `is_control_plane_policy_owner` but relies on `mutation_freeze_gate.rs` to indirectly exercise the standalone `detect_project_id(repo_root) == \"harness-flow\"` branch.",
+      "remediation": "Add a dedicated assertion in `config.rs::tests::test_wt68_resolve_control_plane_policy_file_local_first_and_fallback` with an external `harness-flow` repo path outside `cp_root/.worktrees/`."
+    },
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/learning_release.rs:3263",
+      "axis": "test_non_tautology_and_edge_cases",
+      "summary": "In `test_wt68_zero_copy_control_plane_cross_gate_e2e` step 4c, a rogue downstream `harness/tools.toml` is verified not to override Lint SSOT or Supply-Chain, without also asserting `doct_scanner::run_doct_sync_and_verify` emits `[FORBIDDEN_ROOT_DIRECTORY]` while that rogue directory exists.",
+      "remediation": "Optionally invoke `doct_scanner::run_doct_sync_and_verify` during step 4c before deleting the temporary rogue `harness/` directory to assert the negative `[FORBIDDEN_ROOT_DIRECTORY]` guard alongside the positive Gate A check."
+    }
+  ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1797999316",
-  "harness_hmac_sha256": "3f3fa7a6857f0a599c1d762339f6adea4b136fb0ae7a70f6b1d3b696165d0305"
+  "issued_at_utc": "epoch:1798002836",
+  "harness_hmac_sha256": "bedfb61525fcfe5fb70c1a3275e14c4c126197ad21f5b7cb9423f7beb1dfe465"
 }
