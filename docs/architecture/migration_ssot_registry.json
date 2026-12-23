@@ -1696,12 +1696,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4515,
-    "executable_code_lines": 4201,
+    "total_lines": 4531,
+    "executable_code_lines": 4215,
     "safety_guard_count": 92,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-    "test_assertion_count": 331,
+    "test_assertion_count": 332,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

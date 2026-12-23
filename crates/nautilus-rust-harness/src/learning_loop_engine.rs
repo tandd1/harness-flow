@@ -4507,6 +4507,22 @@ mod tests {
             "unexpected error: {bad_err}"
         );
 
+        // 6. analyze_rule_graduation_candidates succeeds cleanly when canonical ledger file is absent (ErrorKind::NotFound)
+        let absent_ledger_root = tmp.join("absent_ledger");
+        fs::create_dir_all(&absent_ledger_root)?;
+        let absent_repo = crate::config::RepoContext {
+            repo_root: absent_ledger_root.clone(),
+            main_root: absent_ledger_root.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: absent_ledger_root,
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        };
+        assert!(analyze_rule_graduation_candidates(&absent_repo)?.is_empty());
+
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
         }
