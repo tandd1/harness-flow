@@ -1943,7 +1943,7 @@ fn load_mutation_policy_from_baseline(
         control_plane_root,
         "harness/config/lint_ssot_baseline.toml",
     );
-    if !baseline_path.is_file() {
+    if !baseline_path.exists() {
         return Err((
             "LINT_SSOT_BASELINE_MISSING",
             format!(
@@ -1954,9 +1954,9 @@ fn load_mutation_policy_from_baseline(
     }
     let raw = fs::read_to_string(&baseline_path).map_err(|err| {
         (
-            "LINT_SSOT_BASELINE_MISSING",
+            "LINT_SSOT_BASELINE_READ_FAILED",
             format!(
-                "[LINT_SSOT_BASELINE_MISSING] Failed reading `{}`: {err}",
+                "[LINT_SSOT_BASELINE_READ_FAILED] Failed reading `{}`: {err}",
                 baseline_path.display()
             ),
         )
@@ -4168,6 +4168,16 @@ mod tests {
         let invalid_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
             .expect_err("malformed baseline must fail closed");
         assert_eq!(invalid_err.0, "MUTATION_POLICY_INVALID");
+
+        // 4b. Unreadable baseline path (exists but fails fs::read_to_string, e.g. directory/IO error)
+        // -> fail closed with distinct LINT_SSOT_BASELINE_READ_FAILED (not mislabeled as MISSING)
+        fs::remove_file(downstream.join("harness/config/lint_ssot_baseline.toml"))?;
+        fs::remove_file(control_plane.join("harness/config/lint_ssot_baseline.toml"))?;
+        fs::create_dir_all(control_plane.join("harness/config/lint_ssot_baseline.toml"))?;
+        let read_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect_err("unreadable baseline path must fail closed with read error");
+        assert_eq!(read_err.0, "LINT_SSOT_BASELINE_READ_FAILED");
+        assert!(read_err.1.contains("LINT_SSOT_BASELINE_READ_FAILED"));
 
         // 5. End-to-end gate check: `run_diff_mutation_gate_using_programs` MUST fail closed (Err + Blocked finding)
         // when `harness/config/lint_ssot_baseline.toml` is missing from both repo root and control plane root.

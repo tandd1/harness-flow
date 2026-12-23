@@ -20,6 +20,7 @@
 
 ## [FRICTION_TAGS]
 - `RED_LINE_2_APPROVED_SPEC_BUMP`: Owner explicitly authorized registering the 3 superseded `WT-62B`/`WT-65`/`RC-0A` assertion transitions in `SPEC_WT68` frontmatter (`approved_ssot_version_bumps`), propagated into `task_contract.json` via canonical `--prepare-wt WT-68` (never directly mutating protected `task_contract.json`).
+- `C3_ROUND3_OPTION_B_OWNER_APPROVED`: Owner explicitly approved Option B after C3 Round #2/#3 contract oscillation: keep hard `Err` + `Blocked` finding in `mutation_freeze_gate.rs`, classify I/O read failures distinctly as `LINT_SSOT_BASELINE_READ_FAILED`, document explicitly in `SPEC_WT68` `REQ-WT68-04`, and refresh `--preflight-wt WT-68`.
 
 ## [LESSON_CANDIDATES]
 - **Cross-Gate E2E Invariant**: Whenever a governance sync routine writes files into downstream repositories, a single E2E test MUST execute the sync routine followed immediately by ALL downstream structural/policy gates (`doct_scanner`, `verify_lint_ssot`, `supply_chain_gate`) on the same temp repository to prevent cross-gate contradictions from shipping.

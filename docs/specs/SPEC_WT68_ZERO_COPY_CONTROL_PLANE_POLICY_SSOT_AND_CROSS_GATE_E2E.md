@@ -11,6 +11,7 @@ target_files:
   - crates/nautilus-rust-harness/src/supply_chain_gate.rs
   - crates/nautilus-rust-harness/src/lifecycle.rs
   - crates/nautilus-rust-harness/src/mutation_freeze_gate.rs
+  - crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs
   - docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md
   - docs/plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md
 approved_ssot_version_bumps:
@@ -30,7 +31,7 @@ commit_binding: be18b04
 - **1:1 Implementation Plan**: [`PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md`](../plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md)
 - **Baseline**: `D:\harness-flow` `main` (`be18b04`, `NRH-2.0.4`), targeting patch release **`NRH-2.0.5`**.
 - **Owner Architectural Decision**: Architecture A — **Zero-Copy Control Plane (DO-330 + NautilusTrader Clean-Slate)**.
-- **Atomic Scope**: `5` Rust source files + `2` SPEC/PLAN docs (`7 <= 10` governed files, `0` waivers, `0` new external crates, `ALLOWED_ROOT_DIRS == 18` untouched).
+- **Atomic Scope**: `6` Rust files (`5` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`8 <= 10` governed files, `0` waivers, `0` new external crates, `ALLOWED_ROOT_DIRS == 18` untouched).
 
 ---
 
@@ -61,8 +62,10 @@ commit_binding: be18b04
      - `try_handle_supply_chain_cli(repo: &RepoContext, args: &[String]) -> Result<bool>` to pass `&repo.repo_root` and `&repo.harness_flow_root`.
      - `lifecycle.rs` CLI dispatcher to pass `&config.repo`.
      - Update existing unit test call-sites in `supply_chain_gate.rs` to pass `&dir` as `control_plane_root` (zero weakened assertions).
-4. **`REQ-WT68-04` — Zero-Copy Mutation Policy & Cache Key Parity (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs`)**:
+4. **`REQ-WT68-04` — Zero-Copy Mutation Policy & Cache Key Parity (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs`, `tests/lifecycle_e2e_test.rs`)**:
    - In `compute_mutation_cache_key_sha256` and `run_diff_mutation_gate_using_programs`, resolve `harness/config/lint_ssot_baseline.toml` via `resolve_control_plane_policy_file(repo_root, &RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root, "harness/config/lint_ssot_baseline.toml")` so downstream repos inherit the Control Plane's `[mutation_policy]` and invalidate mutation caches automatically when Control Plane policy changes.
+   - **Fail-Closed Contract (Owner-approved Option B)**: Remove the silent `MutationPolicySsot::default()` fallback. When `harness/config/lint_ssot_baseline.toml` is missing from both `repo_root` and `control_plane_root` (`LINT_SSOT_BASELINE_MISSING`), fails I/O read (`LINT_SSOT_BASELINE_READ_FAILED`), or fails policy parsing (`MUTATION_POLICY_INVALID`), `run_diff_mutation_gate_using_programs` MUST invalidate stale cache, record a `FindingSeverity::Blocked` finding, **and** return `Err(...)` directly (propagated via `?` by its sole production caller `quality_audit.rs:2073`).
+   - Seed the real SSOT `harness/config/lint_ssot_baseline.toml` into `fx.main_dir` (Control Plane root, keeping `wt_dir` zero-copy) in `lifecycle_e2e_test.rs::test_e2e_wt56_diff_mutation_gate_live_and_missing_tool_blocked` without modifying any assertions.
 5. **`REQ-WT68-05` — Cross-Gate E2E Invariant Test (`crates/nautilus-rust-harness/src/learning_release.rs`)**:
    - Add `test_wt68_zero_copy_control_plane_cross_gate_e2e` exercising ALL four gates on the same synced mock downstream repo (`nautilus-rust-v2`):
      1. `sync_governance_to_all_projects(&hf_ctx)` creates zero `proj_root/harness/` directory,
@@ -86,7 +89,7 @@ commit_binding: be18b04
 | Axis | Fixed Declaration | Status |
 | :--- | :--- | :---: |
 | **1. Origin** | Explicit Owner architectural decision (`Architecture A: DO-330 Zero-Copy Control Plane`) following `NRH-2.0.4` `--sync --verify` `[FORBIDDEN_ROOT_DIRECTORY]` HALT on `D:\nautilus-rust-v2`. | `RESOLVED` |
-| **2. Units & Bounds** | Strictly `5` Rust source files + `2` SPEC/PLAN docs (`7 <= 10`); `0` new external crates; `ALLOWED_ROOT_DIRS == 18` untouched; `crates/harness-core-pure` untouched. | `RESOLVED` |
-| **3. Failure Behavior (`IF`)** | If neither `repo_root` nor `control_plane_root` has `harness/tools.toml` or `harness/config/lint_ssot_baseline.toml`, gates fail closed (`[TOOLS_TOML_MISSING]` / `[LINT_SSOT_BASELINE_MISSING]`). Any rogue `harness/` directory left in downstream repo fails closed via `doct_scanner` (`[FORBIDDEN_ROOT_DIRECTORY]`). | `RESOLVED` |
+| **2. Units & Bounds** | Strictly `6` Rust files (`5` source + `1` E2E fixture setup) + `2` SPEC/PLAN docs (`8 <= 10`); `0` new external crates; `ALLOWED_ROOT_DIRS == 18` untouched; `crates/harness-core-pure` untouched. | `RESOLVED` |
+| **3. Failure Behavior (`IF`)** | If neither `repo_root` nor `control_plane_root` has `harness/tools.toml` or `harness/config/lint_ssot_baseline.toml`, or if reading/parsing the baseline fails, gates fail closed with hard `Err` (`[TOOLS_TOML_MISSING]` / `[LINT_SSOT_BASELINE_MISSING]` / `[LINT_SSOT_BASELINE_READ_FAILED]` / `[MUTATION_POLICY_INVALID]`, plus `Blocked` finding in `mutation_freeze_gate`). Any rogue `harness/` directory left in downstream repo fails closed via `doct_scanner` (`[FORBIDDEN_ROOT_DIRECTORY]`). | `RESOLVED` |
 | **4. Auth / Risk Boundary** | `high_risk` Harness lane (`crates/nautilus-rust-harness/**`); requires independent C3 review + Owner `\vault\sign WT-68`; `NRH-2.0.5` binary packaging (`--build-release-binary`) remains strictly Owner-executed (`Red Line #1`). | `RESOLVED` |
 | **5. Cross-Domain Impact** | Unblocks clean `NRH-2.0.5` governance sync and `WT-70A/B/C` rollout on `D:\nautilus-rust-v2` with zero duplicate policy files across repositories. | `RESOLVED` |
