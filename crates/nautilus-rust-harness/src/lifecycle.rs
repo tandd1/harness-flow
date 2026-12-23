@@ -3086,4 +3086,38 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn test_wt70_reconcile_main_file_only_skips_pg_stale_prune() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp =
+            std::env::temp_dir().join(format!("wt70_reconcile_fo_{}_{ns}", std::process::id()));
+        fs::create_dir_all(&tmp)?;
+        let cfg = HarnessRuntimeConfig {
+            repo: crate::config::RepoContext {
+                repo_root: tmp.clone(),
+                main_root: tmp.clone(),
+                project_id: "harness-flow".into(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp.join("legacy"),
+                harness_flow_root: tmp.clone(),
+                nautilus_rust_root: tmp.join("nr"),
+                vault_root: tmp.join("vault"),
+            },
+            state_backend: crate::config::StateBackend::FileOnly,
+            pg: crate::config::PgConnectionConfig::from_env(),
+            config_errors: Vec::new(),
+        };
+        let store = StateStore::new(&cfg);
+        let handled =
+            try_handle_fast_cli_command(&cfg, &store, &["nrh".into(), "--reconcile-main".into()])?;
+        assert!(handled);
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
 }

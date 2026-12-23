@@ -357,24 +357,41 @@ pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
     Ok(paths)
 }
 
-/// Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).
-pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usize) -> usize {
+/// Resolves `allowed_paths` from `trace_search_dir` first, falling back to `repo_root` when absent/empty (`REQ-WT70-03`).
+pub(crate) fn resolve_contract_allowed_paths(
+    trace_search_dir: Option<&Path>,
+    repo_root: &Path,
+) -> Result<Vec<String>> {
+    if let Some(dir) = trace_search_dir {
+        let from_dir = read_contract_allowed_paths(dir)?;
+        if !from_dir.is_empty() {
+            return Ok(from_dir);
+        }
+    }
+    read_contract_allowed_paths(repo_root)
+}
+
+/// Formats actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).
+pub fn format_rule_graduation_candidates_summary(
+    main_root: &Path,
+    max_items: usize,
+) -> Option<(usize, String)> {
     let p = main_root.join("docs/reports/rule_graduation_candidates.json");
     if !p.is_file() {
-        return 0;
+        return None;
     }
     let raw = match fs::read_to_string(&p) {
         Ok(s) => s,
         Err(err) => {
             eprintln!("⚠️ [RULE_GRADUATION_READ_ERR] `{}`: {err}", p.display());
-            return 0;
+            return None;
         }
     };
     let val: serde_json::Value = match serde_json::from_str(&raw) {
         Ok(v) => v,
         Err(err) => {
             eprintln!("⚠️ [RULE_GRADUATION_JSON_CORRUPT] `{}`: {err}", p.display());
-            return 0;
+            return None;
         }
     };
     let cands: Vec<crate::learning_loop_engine::RuleGraduationCandidate> = match val
@@ -384,17 +401,17 @@ pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usi
         .transpose()
     {
         Ok(Some(v)) if !v.is_empty() => v,
-        Ok(_) => return 0,
+        Ok(_) => return None,
         Err(err) => {
             eprintln!(
                 "⚠️ [RULE_GRADUATION_SCHEMA_INVALID] `{}`: {err}",
                 p.display()
             );
-            return 0;
+            return None;
         }
     };
-    println!(
-        "🎓 [RULE_GRADUATION_CANDIDATES_OPEN]: {} recurring defect class(es) in `{}`:",
+    let mut out = format!(
+        "🎓 [RULE_GRADUATION_CANDIDATES_OPEN]: {} recurring defect class(es) in `{}`:\n",
         cands.len(),
         p.display()
     );
@@ -404,16 +421,27 @@ pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usi
         } else {
             c.linked_lesson_ids.join(",")
         };
-        println!(
-            "   • {} ({} WTs, {}x) -> {} | linked=[{}]",
+        out.push_str(&format!(
+            "   • {} ({} WTs, {}x) -> {} | linked=[{}]\n",
             c.proposed_rule_id,
             c.distinct_wt_ids.len(),
             c.occurrence_count,
             c.recommended_gate_type,
             linked
-        );
+        ));
     }
-    cands.len()
+    Some((cands.len(), out))
+}
+
+/// Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).
+pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usize) -> usize {
+    match format_rule_graduation_candidates_summary(main_root, max_items) {
+        Some((count, rendered)) => {
+            print!("{rendered}");
+            count
+        }
+        None => 0,
+    }
 }
 
 /// Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons scoped to `project_id` (`REQ-WT70-03`).
@@ -816,7 +844,7 @@ pub fn record_c3_rejection_defects(
     save_defect_registry(wt_dir, &entries)?;
     if config.state_backend == StateBackend::Postgres {
         for entry in &synced_entries {
-            let _ = store
+            let _pg_out = store
                 .pg
                 .exec_sql(&build_sync_defect_registry_sql(
                     &config.repo.project_id,
@@ -1926,6 +1954,149 @@ fn test_wt70_stage_bucket_parsers_and_c3_rejection_defect_recording() -> Result<
         .find(|e| e.symptom.contains("[C3_ARBITER:RECEIPT_REJECTED]"))
         .context("missing C3 validation entry")?;
     assert_eq!(v_entry.detected_stage.as_deref(), Some("C3_ARBITER"));
+
+    if let Err(err) = fs::remove_dir_all(&tmp) {
+        eprintln!("cleanup warn: {err}");
+    }
+    Ok(())
+}
+
+#[test]
+fn test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard() -> Result<()> {
+    let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let tmp = std::env::temp_dir().join(format!("wt70_mut_tsg_{}_{ns}", std::process::id()));
+    let wt_dir = tmp.join("wt");
+    let empty_dir = tmp.join("empty");
+    let bad_dir = tmp.join("bad");
+    fs::create_dir_all(&wt_dir)?;
+    fs::create_dir_all(&empty_dir)?;
+    fs::create_dir_all(&bad_dir)?;
+
+    // 1. derive_affected_crates supports underscore crate names and excludes wildcards
+    let crates = derive_affected_crates(
+        &[
+            "crates/my_custom_crate/src/lib.rs".into(),
+            "crates/**/ignored.rs".into(),
+        ],
+        &["crates/*/also_ignored.rs".into()],
+    );
+    assert_eq!(crates, vec!["my_custom_crate".to_string()]);
+
+    // 2. read_contract_allowed_paths & resolve_contract_allowed_paths cover missing, valid, fallback, and corrupt JSON
+    assert_eq!(
+        read_contract_allowed_paths(&empty_dir)?,
+        Vec::<String>::new()
+    );
+    fs::write(
+        tmp.join("task_contract.json"),
+        r#"{"allowed_paths":["crates/repo_crate/**"]}"#,
+    )?;
+    fs::write(
+        wt_dir.join("task_contract.json"),
+        r#"{"allowed_paths":["crates/wt_crate/**"]}"#,
+    )?;
+    fs::write(bad_dir.join("task_contract.json"), "{corrupt json")?;
+    assert_eq!(
+        read_contract_allowed_paths(&wt_dir)?,
+        vec!["crates/wt_crate/**".to_string()]
+    );
+    assert!(read_contract_allowed_paths(&bad_dir).is_err());
+    assert_eq!(
+        resolve_contract_allowed_paths(Some(&wt_dir), &tmp)?,
+        vec!["crates/wt_crate/**".to_string()]
+    );
+    assert_eq!(
+        resolve_contract_allowed_paths(Some(&empty_dir), &tmp)?,
+        vec!["crates/repo_crate/**".to_string()]
+    );
+    assert_eq!(
+        resolve_contract_allowed_paths(None, &tmp)?,
+        vec!["crates/repo_crate/**".to_string()]
+    );
+
+    // 3. format/print_rule_graduation_candidates_summary covers missing, corrupt, empty [], and 2 candidates (with & without links)
+    assert!(format_rule_graduation_candidates_summary(&empty_dir, 5).is_none());
+    assert_eq!(print_rule_graduation_candidates_summary(&empty_dir, 5), 0);
+    let rep_dir = tmp.join("docs/reports");
+    fs::create_dir_all(&rep_dir)?;
+    let grad_path = rep_dir.join("rule_graduation_candidates.json");
+    fs::write(&grad_path, "{bad json")?;
+    assert!(format_rule_graduation_candidates_summary(&tmp, 5).is_none());
+    assert_eq!(print_rule_graduation_candidates_summary(&tmp, 5), 0);
+    fs::write(&grad_path, r#"{"schema_version":"1.0.0","candidates":[]}"#)?;
+    assert!(format_rule_graduation_candidates_summary(&tmp, 5).is_none());
+    assert_eq!(print_rule_graduation_candidates_summary(&tmp, 5), 0);
+    fs::write(
+        &grad_path,
+        serde_json::json!({
+            "schema_version": "1.0.0",
+            "candidates": [
+                {
+                    "proposed_rule_id": "GRAD-ONE",
+                    "defect_class": "CLASS_ONE",
+                    "distinct_wt_ids": ["WT-1", "WT-2"],
+                    "occurrence_count": 2,
+                    "sample_symptom": "s1",
+                    "sample_remedy": "r1",
+                    "recommended_gate_type": "semantic",
+                    "linked_lesson_ids": []
+                },
+                {
+                    "proposed_rule_id": "GRAD-TWO",
+                    "defect_class": "CLASS_TWO",
+                    "distinct_wt_ids": ["WT-3", "WT-4"],
+                    "occurrence_count": 3,
+                    "sample_symptom": "s2",
+                    "sample_remedy": "r2",
+                    "recommended_gate_type": "forbidden",
+                    "linked_lesson_ids": ["HL-031"]
+                }
+            ]
+        })
+        .to_string(),
+    )?;
+    let (cnt, rendered) = format_rule_graduation_candidates_summary(&tmp, 5)
+        .context("expected formatted summary for 2 candidates")?;
+    assert_eq!(cnt, 2);
+    assert!(rendered.contains("GRAD-ONE (2 WTs, 2x) -> semantic | linked=[none]"));
+    assert!(rendered.contains("GRAD-TWO (2 WTs, 3x) -> forbidden | linked=[HL-031]"));
+    assert_eq!(print_rule_graduation_candidates_summary(&tmp, 5), 2);
+
+    // 4. record_c3_rejection_defects sets root_cause_bucket on first insert AND skips PG in FileOnly even when PG port is unreachable
+    let mut unreachable_pg = crate::config::PgConnectionConfig::from_env();
+    unreachable_pg.host = "127.0.0.1".into();
+    unreachable_pg.port = 1;
+    let cfg = HarnessRuntimeConfig {
+        repo: crate::config::RepoContext {
+            repo_root: tmp.clone(),
+            main_root: tmp.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: tmp.clone(),
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        },
+        state_backend: StateBackend::FileOnly,
+        pg: unreachable_pg,
+        config_errors: Vec::new(),
+    };
+    let store = StateStore::new(&cfg);
+    let logged = record_c3_rejection_defects(
+        &cfg,
+        &store,
+        "WT-70",
+        &wt_dir,
+        1,
+        &[],
+        Some("Fail-closed receipt verification error"),
+    )?;
+    assert_eq!(logged, 1);
+    let reg = try_load_defect_registry(&wt_dir)?;
+    assert_eq!(reg.len(), 1);
+    assert_eq!(reg[0].detected_stage.as_deref(), Some("C3_ARBITER"));
+    assert_eq!(reg[0].root_cause_bucket.as_deref(), Some("GOVERNANCE"));
 
     if let Err(err) = fs::remove_dir_all(&tmp) {
         eprintln!("cleanup warn: {err}");
