@@ -2,59 +2,63 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-70",
-  "reviewed_head_sha": "9bcf158bdbf9f47f92696247976df8411cc19949",
-  "reviewed_tree_sha": "98169c870d398a0808518fda77bb92db9b426b63",
+  "reviewed_head_sha": "a95b2110d3f184a5603c8ffa33c7deef998cccb6",
+  "reviewed_tree_sha": "8a162bc4882b1665e53d12481f06a689a5adcb5d",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a2cd-c311-7500-8523-36b8a69bf2ef",
-  "reviewer_transcript_sha256": "e77e769636b7a84883722b6f535f213bd716969b17a16b10761fa7756e94ddd2",
+  "reviewer_session_id": "01a2a33a-293a-7e52-8e54-b4fa2843fe86",
+  "reviewer_transcript_sha256": "ed33c7e7cf275695571a10f8d3031dce57620ece68dd5b3ebaf8b212991fa6a8",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:501",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1103"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:493",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1103",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1379"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1478",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:768"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:324",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:796",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1478"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:490",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1482"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:344",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:493",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2335"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lifecycle.rs:1292",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1634",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2465"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1633",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2480"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4004",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1877",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:3090"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4015",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4180",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1884"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "task_contract.json:1",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1127"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1127",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1289",
+        "task_contract.json:1"
       ]
     }
   },
@@ -68,6 +72,6 @@
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1798027775",
-  "harness_hmac_sha256": "9a36670faad6bc49959988ae8319aa6e56d8579d5b946bb1d2b7397e045d2467"
+  "issued_at_utc": "epoch:1798034865",
+  "harness_hmac_sha256": "ff68ccfafae3c295f1e37cb2a70df9fe22362dfd5acdea39b4af6505bdd18a9e"
 }
