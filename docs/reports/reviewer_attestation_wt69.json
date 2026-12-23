@@ -2,15 +2,15 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-69",
-  "reviewed_head_sha": "db654b5790eab839c3afecdca1432b36ffeedf63",
-  "reviewed_tree_sha": "4a8eb02cdd614d38f862e2735cdda487b8e7cb9a",
+  "reviewed_head_sha": "a7f4484f186a2198e0b98661a1b690dfe02ad45f",
+  "reviewed_tree_sha": "86dbbf25cab1592122ead2ac0332992a9afce782",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a1ae-d7f7-7950-a078-a46cfdf4b895",
-  "reviewer_transcript_sha256": "4c4ddef5f491d827b6afa223d0323a6b9b58bc41e79134906bd2ed4beb0c8559",
+  "reviewer_session_id": "01a2a1b4-6dba-7891-a234-3f433e201e0f",
+  "reviewer_transcript_sha256": "df2b27fb12042a6bc07bf72755c2385ceba0d74c1fff52c0e2295997a6a14649",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
@@ -18,42 +18,46 @@
       "citations": [
         "crates/nautilus-rust-harness/src/quality_audit.rs:299",
         "crates/nautilus-rust-harness/src/quality_audit.rs:2326",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1104"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2010"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1994"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1980",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2042"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2002",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1104"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1999",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2006",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2070"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:804",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1131"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:787",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1119",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1101"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2787",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2854"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2820",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2865",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2910"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "FAIL",
       "citations": [
-        "task_contract.json:1",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1994",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2787"
+        "docs/specs/SPEC_WT69_CONCISE_EVIDENCE_USER_MONITOR_TABLE.md:40",
+        "task_contract.json:30",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2820"
       ]
     }
   },
@@ -66,29 +70,15 @@
   "p0_p1_findings": [
     {
       "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/lifecycle.rs:1994",
-      "axis": "zero_synthetic_and_fallback_audit",
-      "summary": "The valid DBTest branch substitutes the synthetic head value \"unknown\" when the proof head is absent. This hides missing evidence instead of failing closed and conflicts with the no-fallback audit requirement.",
-      "remediation": "Make the valid branch require a present proof head and return a failure status if it is absent; remove the \"unknown\" fallback."
-    },
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/lifecycle.rs:2787",
+      "file_line": "crates/nautilus-rust-harness/src/lifecycle.rs:2865",
       "axis": "test_non_tautology_and_edge_cases",
-      "summary": "The acceptance test supplies a hard-coded SHA prefix to the formatter, so it does not verify that the displayed digest is computed from the actual handover file on disk as AC-WT69-01 requires.",
-      "remediation": "Add a test that writes a known handover file, computes its SHA-256 using the production path, and asserts the displayed prefix matches; retain a separate missing-file case."
-    },
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/lifecycle.rs:2854",
-      "axis": "test_non_tautology_and_edge_cases",
-      "summary": "The FAIL DBTest case covers only an absent proof, not a stale or mismatched-tree proof, leaving the specified stale-proof failure behavior unverified.",
-      "remediation": "Add a case with a proof bound to a different tree digest and assert the formatter returns the specified FAIL status."
+      "summary": "AC-WT69-01 requires the test to verify every item 2–7 line across SKIPPED, PASS, and FAIL DBTest states. The PASS case checks item 2 and only checks that item 6 contains MISSING; the stale-proof case checks item 2 alone; the missing-proof case checks item 2, item 5, and item 6. These cases do not verify the remaining formatted lines or their values.",
+      "remediation": "Add exact assertions for items 2–7 in each DBTest state, including the item 3–5 counts and values, item 6 digest or MISSING value, and item 7 reviewer status."
     }
   ],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798008963",
-  "harness_hmac_sha256": "cf4bbb9d5e29ec13b8816310534bc7c17f7ddc94c5664c05e7cbe624b488072d"
+  "issued_at_utc": "epoch:1798009319",
+  "harness_hmac_sha256": "242d8d7129e4e7518aabcd8535d1bedf2b5cfccc5319c135aebf4394fd62bc39"
 }

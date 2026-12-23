@@ -2917,6 +2917,16 @@ mod tests {
             lines_pass[4]
         );
         assert_eq!(
+            lines_pass[1..],
+            [
+                "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : PASS | checks=10 ok, 0 blocked, 0 unverified | doct=239 links | docs/reports/audit_findings_wt69.json".to_string(),
+                "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: 21/21 files (stubs=0, assertions=190) | docs/reports/migration_audit_summary.json".to_string(),
+                "5. [CHỈ SỐ ẢO GIÁC C_h]           : 0.1234 (GREEN: CLEAN_FOCUS) | steps=42, loop=0.05, err=0.00, churn=0.10 | transcript=BOUND".to_string(),
+                "6. [LEARNING & HANDOVER TABLE]    : +0 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (MISSING)".to_string(),
+                format!("7. [REVIEWER ATTESTATION GATE]    : {c3_verified}"),
+            ]
+        );
+        assert_eq!(
             format_dbtest_seal_status(&card_skip, &tree),
             "VERIFIED (tree=a1b2c3d)"
         );
@@ -2948,6 +2958,18 @@ mod tests {
         assert_eq!(
             lines_stale[0],
             "2. [KIỂM THỬ DATABASE (DBTEST)]   : FAIL (missing/stale proof for tree=a1b2c3d)"
+        );
+        assert_eq!(
+            lines_stale[1..],
+            [
+                "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : PASS | checks=10 ok, 0 blocked, 0 unverified | doct=239 links | docs/reports/audit_findings_wt69.json".to_string(),
+                "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: 21/21 files (stubs=0, assertions=190) | docs/reports/migration_audit_summary.json".to_string(),
+                "5. [CHỈ SỐ ẢO GIÁC C_h]           : 0.1234 (GREEN: CLEAN_FOCUS) | steps=42, loop=0.05, err=0.00, churn=0.10 | transcript=BOUND".to_string(),
+                format!(
+                    "6. [LEARNING & HANDOVER TABLE]    : +0 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (sha256={expected_sha8})"
+                ),
+                format!("7. [REVIEWER ATTESTATION GATE]    : {c3_verified}"),
+            ]
         );
         assert_eq!(format_dbtest_seal_status(&card_skip, &tree), "UNVERIFIED");
 
@@ -2984,7 +3006,54 @@ mod tests {
             "Empty sha256 must report MISSING, got: {}",
             lines_fail[4]
         );
+        assert_eq!(
+            lines_fail[1..],
+            [
+                "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : PASS | checks=10 ok, 0 blocked, 0 unverified | doct=239 links | docs/reports/audit_findings_wt69.json".to_string(),
+                "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: 20/21 files (stubs=1, assertions=185) | docs/reports/migration_audit_summary.json".to_string(),
+                "5. [CHỈ SỐ ẢO GIÁC C_h]           : 0.1234 (GREEN: CLEAN_FOCUS) | steps=42, loop=0.05, err=0.00, churn=0.10 | transcript=NONE_DETECTED".to_string(),
+                "6. [LEARNING & HANDOVER TABLE]    : +0 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (MISSING)".to_string(),
+                "7. [REVIEWER ATTESTATION GATE]    : UNVERIFIED".to_string(),
+            ]
+        );
         assert_eq!(format_dbtest_seal_status(&card_skip, &tree), "UNVERIFIED");
+
+        // Case 5: failing local CI parity counts (blocked & unverified) with exact items 2–7 assertions
+        let quality_fail = QualityAuditOutcome {
+            passed: false,
+            terminal_verdict: "BLOCKED".to_string(),
+            head_tree_oid: tree_hex,
+            verified_count: 7,
+            degraded_count: 0,
+            unverified_count: 2,
+            blocked_count: 1,
+        };
+        let lines_ci_fail = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
+            wt_id: "WT-69",
+            card: &card_skip,
+            tree_digest: &tree,
+            quality_outcome: &quality_fail,
+            doct_outcome: &doct_ok,
+            tier3_cnt: 20,
+            total_files: 21,
+            total_stubs: 1,
+            total_assertions: 185,
+            watchdog_rep: &watchdog_unbound,
+            new_lessons: 0,
+            handover_brief_sha256_short: None,
+            reviewer_gate_status: "UNVERIFIED",
+        });
+        assert_eq!(
+            lines_ci_fail,
+            [
+                "2. [KIỂM THỬ DATABASE (DBTEST)]   : FAIL (missing/stale proof for tree=a1b2c3d)".to_string(),
+                "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : FAIL | checks=7 ok, 1 blocked, 2 unverified | doct=239 links | docs/reports/audit_findings_wt69.json".to_string(),
+                "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: 20/21 files (stubs=1, assertions=185) | docs/reports/migration_audit_summary.json".to_string(),
+                "5. [CHỈ SỐ ẢO GIÁC C_h]           : 0.1234 (GREEN: CLEAN_FOCUS) | steps=42, loop=0.05, err=0.00, churn=0.10 | transcript=NONE_DETECTED".to_string(),
+                "6. [LEARNING & HANDOVER TABLE]    : +0 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (MISSING)".to_string(),
+                "7. [REVIEWER ATTESTATION GATE]    : UNVERIFIED".to_string(),
+            ]
+        );
 
         if let Err(err) = fs::remove_dir_all(&tmp_root) {
             eprintln!("cleanup warn: {err}");
