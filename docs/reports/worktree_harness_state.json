@@ -1711,6 +1711,37 @@
     "sealed_head_sha": "df827575e015121dcb2e285adc5a540b655ca9e9"
   },
   {
+    "wt_id": "WT-68",
+    "worktree_dir_name": "wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
+    "branch_name": "feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 5,
+    "owner_signature_hash": "f33cf69784b13ae6e96608e6e23b7db9821f2aa3f0a329b9926eceab0320497635866b69675fffaf306070670e00db57634a66129ec85e9c79ca4306bde63009",
+    "merged_main_sha": "fe5007ebee9d71f0988121b7bfaa2b808300b144",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E",
+    "spec_path": "docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md",
+    "plan_path": "docs/plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md",
+    "trace_path": "docs/traces/TRACE_WT68.md",
+    "rubric_score": 0,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "d7b07756da29464d6b837913215824c0ac19f858",
+      "head_sha": "fe5007ebee9d71f0988121b7bfaa2b808300b144",
+      "verified_at": "timestamp-1798007374"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "d7b07756da29464d6b837913215824c0ac19f858",
+    "preflight_spec_hash": "89916d64ab1ae11f",
+    "owner_signed_tree_hash": "d7b07756da29464d6b837913215824c0ac19f858",
+    "sealed_head_sha": "fe5007ebee9d71f0988121b7bfaa2b808300b144"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
