@@ -2317,12 +2317,19 @@ pub fn handle_log_defect(
     wt_id: &str,
     args: &[String],
 ) -> Result<()> {
-    let stage = get_arg_value(args, "--stage")
-        .map(|s| parse_canonical_defect_stage(&s).map(str::to_string))
-        .transpose()?;
-    let bucket = get_arg_value(args, "--bucket")
-        .map(|b| parse_canonical_defect_bucket(&b).map(str::to_string))
-        .transpose()?;
+    let parse_opt =
+        |flag: &str, parse: fn(&str) -> Result<&'static str>| -> Result<Option<String>> {
+            let mut parsed = None;
+            for (idx, arg) in args.iter().enumerate() {
+                if arg == flag {
+                    let raw = args.get(idx + 1).map(String::as_str).unwrap_or("");
+                    parsed = Some(parse(raw)?.to_string());
+                }
+            }
+            Ok(parsed)
+        };
+    let stage = parse_opt("--stage", parse_canonical_defect_stage)?;
+    let bucket = parse_opt("--bucket", parse_canonical_defect_bucket)?;
     let arg_or = |flag, def: &str| get_arg_value(args, flag).unwrap_or_else(|| def.to_string());
     let (symptom, root_cause, fix_applied, lesson_candidate) = (
         arg_or("--symptom", "Unspecified symptom"),
@@ -4481,7 +4488,59 @@ mod tests {
                 .any(|e| e.wt_id == "WT-999")
         );
 
-        // 5. analyze_rule_graduation_candidates fails closed when canonical ledger path exists as an unreadable directory
+        // 5. handle_log_defect fails closed on dangling --stage / --bucket flags (present without following value)
+        for (bad_args, expected_tag) in [
+            (
+                vec![
+                    "nrh".into(),
+                    "--log-defect".into(),
+                    "WT-97".into(),
+                    "--stage".into(),
+                ],
+                "DEFECT_INVALID_STAGE",
+            ),
+            (
+                vec![
+                    "nrh".into(),
+                    "--log-defect".into(),
+                    "WT-97".into(),
+                    "--bucket".into(),
+                ],
+                "DEFECT_INVALID_BUCKET",
+            ),
+            (
+                vec![
+                    "nrh".into(),
+                    "--log-defect".into(),
+                    "WT-97".into(),
+                    "--stage".into(),
+                    "--bucket".into(),
+                    "FAIL_OPEN".into(),
+                ],
+                "DEFECT_INVALID_STAGE",
+            ),
+            (
+                vec![
+                    "nrh".into(),
+                    "--log-defect".into(),
+                    "WT-97".into(),
+                    "--stage".into(),
+                    "PRE_COMMIT".into(),
+                    "--stage".into(),
+                ],
+                "DEFECT_INVALID_STAGE",
+            ),
+        ] {
+            let err = handle_log_defect(&cfg, &store, "WT-97", &bad_args)
+                .err()
+                .context("dangling --stage/--bucket must fail closed")?;
+            assert!(
+                err.to_string().contains(expected_tag),
+                "unexpected error for {bad_args:?}: {err}"
+            );
+        }
+
+        // 6. analyze_rule_graduation_candidates fails closed when canonical ledger path exists as an unreadable directory
         let bad_ledger_root = tmp.join("bad_ledger");
         fs::create_dir_all(
             bad_ledger_root

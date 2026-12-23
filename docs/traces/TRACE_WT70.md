@@ -23,6 +23,8 @@
   1. Aligned `SPEC_WT70` (`REQ-WT70-02`) and `PLAN_WT70` (`WP-70.3`) 1:1 with `analyze_rule_graduation_candidates`'s intentional two-clause ledger linkage (`(wt_hit && tok_hit)` OR exact normalized `defect_class` match when `len >= 8` for historical lessons predating `defect_and_bug_registry.json`, plus fail-closed `NotFound` vs I/O error semantics).
 - **C3 Round #5 (`codex-c3` `fail_closed_and_auth_boundary` P1)**:
   1. `telemetry_soak_gate.rs` `read_contract_allowed_paths`: replaced silent `.unwrap_or_default()` fallback with fail-closed validation (`[CONTRACT_ALLOWED_PATHS_INVALID]`) whenever a present `task_contract.json` has a missing, non-array, or non-string `allowed_paths` entry, with unit tests covering all 3 malformed shapes.
+- **C3 Round #6 (`codex-c3` `fail_closed_and_auth_boundary` P1)**:
+  1. `learning_loop_engine.rs` `handle_log_defect`: detected presence of `--stage` and `--bucket` separately from value availability so dangling flags (at end of argv, followed by another flag, or repeated dangling) fail closed with `[DEFECT_INVALID_STAGE]` / `[DEFECT_INVALID_BUCKET]` instead of being silently treated as omitted, with unit tests covering all 4 dangling cases.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Delegated initial 5-gap symbol mapping to `flash` research subagent (`WT-70 Codebase Mapper`) and batched all reads/edits in parallel.
