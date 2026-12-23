@@ -1,0 +1,72 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-70",
+  "reviewed_head_sha": "ff509f008b80342dbd2544c6ec7dd3fa7bb5cc33",
+  "reviewed_tree_sha": "e5e4c5fc6e5ac807967f6da7cadfd1918f828838",
+  "maker_model": "gemini",
+  "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2a1ee-d98b-7073-9f94-e4029a28c9b9",
+  "reviewer_transcript_sha256": "1a5b4b9df92eb889f4b9bbec0471d0b86b1bf347ca9af701ae11157b585d8c06",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:459",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1108"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:740",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1922"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:459",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2308"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1292",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1633",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2446"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:3985",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1839"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:20",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1129"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798013152",
+  "harness_hmac_sha256": "ff028c32422655e4b07aee5305d610148bce8284328eea5b8d8c4f765a29906e"
+}
