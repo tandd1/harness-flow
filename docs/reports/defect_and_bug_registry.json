@@ -853,5 +853,14 @@
     "root_cause": "Missing DO-330 Zero-Copy Control Plane policy resolver and missing cross-gate E2E test executing sync + doct + lint_ssot + supply_chain + mutation_freeze on one downstream repo",
     "fix_applied": "Introduced strict DO-330 resolve_control_plane_policy_file in config.rs, stopped copying harness/ to downstream repos, enforced policy-first fail-closed mutation gate with RC-0A signature, and added test_wt68_zero_copy_control_plane_cross_gate_e2e",
     "lesson_candidate": "Every governance sync change MUST be verified by a single cross-gate E2E test running sync followed by all downstream structural and policy gates on the same temp repo"
+  },
+  {
+    "wt_id": "WT-69",
+    "failure_signature_hash": "8704a25c2f55e214",
+    "attempt_count": 1,
+    "symptom": "[C3_P1_SYNTHETIC_FALLBACK_AND_TEST_COVERAGE] format_user_monitor_evidence_lines used synthetic unknown fallback for DBTest head_sha and unit test lacked real disk handover SHA-256 and stale-tree DBTest coverage",
+    "root_cause": "Branch checked is_dbtest_valid_for then unwrapped dbtest_proof with unknown fallback instead of pattern-matching valid proof with non-empty head_sha; unit test passed hardcoded sha256 string and only tested None proof",
+    "fix_applied": "Replaced fallback with fail-closed Option::filter requiring matching tree and non-empty head_sha in format_user_monitor_evidence_lines, extracted compute_handover_brief_sha256_short and tested real temp file + MISSING + stale-tree proof in lifecycle.rs",
+    "lesson_candidate": "HL-066: Never use synthetic unknown fallback in operator monitor tables; always fail-closed on missing proof metadata and test real disk I/O + stale-tree branches"
   }
 ]

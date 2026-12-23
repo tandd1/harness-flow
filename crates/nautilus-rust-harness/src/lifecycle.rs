@@ -775,18 +775,7 @@ pub fn run_pre_sign_audit(
         quality_pass,
     )?;
 
-    let handover_brief_path = config
-        .repo
-        .main_root
-        .join("docs")
-        .join("traces")
-        .join("NEXT_AGENT_HANDOVER_BRIEF.md");
-    let handover_brief_sha256_short = fs::read(&handover_brief_path).ok().map(|bytes| {
-        crate::vault_crypto::compute_sha256_hex(&bytes)
-            .chars()
-            .take(8)
-            .collect::<String>()
-    });
+    let handover_brief_sha256_short = compute_handover_brief_sha256_short(&config.repo.main_root);
     let total_stubs: usize = wt_records_raw.iter().map(|r| r.stub_violation_count).sum();
     let total_assertions: usize = wt_records_raw.iter().map(|r| r.test_assertion_count).sum();
     let monitor_lines = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
@@ -1983,6 +1972,20 @@ struct UserMonitorEvidenceInput<'a> {
     reviewer_gate_status: &'a str,
 }
 
+/// Computes the 8-hex SHA-256 prefix of `docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md` from disk (`REQ-WT69-03`).
+fn compute_handover_brief_sha256_short(main_root: &Path) -> Option<String> {
+    let handover_brief_path = main_root
+        .join("docs")
+        .join("traces")
+        .join("NEXT_AGENT_HANDOVER_BRIEF.md");
+    fs::read(&handover_brief_path).ok().map(|bytes| {
+        crate::vault_crypto::compute_sha256_hex(&bytes)
+            .chars()
+            .take(8)
+            .collect::<String>()
+    })
+}
+
 /// Formats items 2–7 of `BẢNG GIÁM SÁT TOÀN DIỆN CHO USER` with inline machine proofs (`REQ-WT69-03`).
 fn format_user_monitor_evidence_lines(input: &UserMonitorEvidenceInput<'_>) -> [String; 6] {
     let wt_slug = input.wt_id.to_ascii_lowercase().replace('-', "");
@@ -1990,13 +1993,13 @@ fn format_user_monitor_evidence_lines(input: &UserMonitorEvidenceInput<'_>) -> [
 
     let item2_dbtest = if !input.card.requires_db_test {
         "SKIPPED (requires_db_test=false)".to_string()
-    } else if input.card.is_dbtest_valid_for(input.tree_digest) {
-        let head_short = input
-            .card
-            .dbtest_proof
-            .as_ref()
-            .map(|p| p.head_sha.as_str().chars().take(7).collect::<String>())
-            .unwrap_or_else(|| "unknown".to_string());
+    } else if let Some(proof) = input
+        .card
+        .dbtest_proof
+        .as_ref()
+        .filter(|p| p.matches_tree(input.tree_digest) && !p.head_sha.as_str().trim().is_empty())
+    {
+        let head_short: String = proof.head_sha.as_str().chars().take(7).collect();
         format!(
             "PASS (tree={tree_short}, head={head_short}, docs/reports/dbtest_canary_{wt_slug}.json)"
         )
@@ -2803,7 +2806,28 @@ mod tests {
             ceiling_utilization_pct: 1.0,
         };
 
-        // Case 1: requires_db_test=false -> SKIPPED (never misleading dbtest_verified=true) + BOUND transcript + real sha256
+        // Case 1: requires_db_test=false -> SKIPPED (never misleading dbtest_verified=true) + BOUND transcript + real disk sha256
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp_root =
+            std::env::temp_dir().join(format!("nrh_wt69_monitor_{}_{nanos}", std::process::id()));
+        fs::create_dir_all(tmp_root.join("docs").join("traces"))?;
+        let handover_bytes = b"# NEXT_AGENT_HANDOVER_BRIEF\n| **`WT-69`** | concise evidence |\n";
+        fs::write(
+            tmp_root
+                .join("docs")
+                .join("traces")
+                .join("NEXT_AGENT_HANDOVER_BRIEF.md"),
+            handover_bytes,
+        )?;
+        let expected_sha8: String = crate::vault_crypto::compute_sha256_hex(handover_bytes)
+            .chars()
+            .take(8)
+            .collect();
+        let disk_sha = compute_handover_brief_sha256_short(&tmp_root);
+        assert_eq!(disk_sha.as_deref(), Some(expected_sha8.as_str()));
+
         let mut card_skip = WorktreeHarnessCardState {
             wt_id: "WT-69".to_string(),
             requires_db_test: false,
@@ -2822,7 +2846,7 @@ mod tests {
             total_assertions: 190,
             watchdog_rep: &watchdog_bound,
             new_lessons: 2,
-            handover_brief_sha256_short: Some("9f86d081"),
+            handover_brief_sha256_short: disk_sha.as_deref(),
             reviewer_gate_status: c3_verified,
         });
         assert_eq!(
@@ -2843,7 +2867,9 @@ mod tests {
         );
         assert_eq!(
             lines_skip[4],
-            "6. [LEARNING & HANDOVER TABLE]    : +2 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (sha256=9f86d081)"
+            format!(
+                "6. [LEARNING & HANDOVER TABLE]    : +2 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (sha256={expected_sha8})"
+            )
         );
         assert_eq!(
             lines_skip[5],
@@ -2854,11 +2880,16 @@ mod tests {
             "SKIPPED (not_required)"
         );
 
-        // Case 2: requires_db_test=true with matching tree proof -> PASS + VERIFIED (tree=a1b2c3d)
+        // Case 2: requires_db_test=true with matching tree proof + missing handover brief on disk -> PASS + MISSING
+        let missing_root = tmp_root.join("no_handover");
+        fs::create_dir_all(&missing_root)?;
+        let missing_sha = compute_handover_brief_sha256_short(&missing_root);
+        assert!(missing_sha.is_none());
+
         card_skip.requires_db_test = true;
         card_skip.dbtest_proof = Some(crate::domain::AttestationProof {
             tree_digest: tree.clone(),
-            head_sha: head,
+            head_sha: head.clone(),
             verified_at: "2026-12-23T00:00:00Z".to_string(),
         });
         let lines_pass = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
@@ -2873,7 +2904,7 @@ mod tests {
             total_assertions: 190,
             watchdog_rep: &watchdog_bound,
             new_lessons: 0,
-            handover_brief_sha256_short: None,
+            handover_brief_sha256_short: missing_sha.as_deref(),
             reviewer_gate_status: c3_verified,
         });
         assert_eq!(
@@ -2890,7 +2921,37 @@ mod tests {
             "VERIFIED (tree=a1b2c3d)"
         );
 
-        // Case 3: requires_db_test=true with missing proof + NONE_DETECTED transcript -> FAIL + UNVERIFIED
+        // Case 3: requires_db_test=true with stale/mismatched-tree proof -> FAIL + UNVERIFIED
+        let stale_tree_hex = "f9e8d7c".to_string() + &"9".repeat(33);
+        let stale_tree =
+            crate::domain::TreeDigest::parse(&stale_tree_hex).map_err(|e| anyhow::anyhow!(e))?;
+        card_skip.dbtest_proof = Some(crate::domain::AttestationProof {
+            tree_digest: stale_tree,
+            head_sha: head,
+            verified_at: "2026-12-23T00:00:00Z".to_string(),
+        });
+        let lines_stale = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
+            wt_id: "WT-69",
+            card: &card_skip,
+            tree_digest: &tree,
+            quality_outcome: &quality_ok,
+            doct_outcome: &doct_ok,
+            tier3_cnt: 21,
+            total_files: 21,
+            total_stubs: 0,
+            total_assertions: 190,
+            watchdog_rep: &watchdog_bound,
+            new_lessons: 0,
+            handover_brief_sha256_short: disk_sha.as_deref(),
+            reviewer_gate_status: c3_verified,
+        });
+        assert_eq!(
+            lines_stale[0],
+            "2. [KIỂM THỬ DATABASE (DBTEST)]   : FAIL (missing/stale proof for tree=a1b2c3d)"
+        );
+        assert_eq!(format_dbtest_seal_status(&card_skip, &tree), "UNVERIFIED");
+
+        // Case 4: requires_db_test=true with missing proof + NONE_DETECTED transcript -> FAIL + UNVERIFIED
         card_skip.dbtest_proof = None;
         let mut watchdog_unbound = watchdog_bound;
         watchdog_unbound.transcript_path = "NONE_DETECTED".to_string();
@@ -2925,6 +2986,9 @@ mod tests {
         );
         assert_eq!(format_dbtest_seal_status(&card_skip, &tree), "UNVERIFIED");
 
+        if let Err(err) = fs::remove_dir_all(&tmp_root) {
+            eprintln!("cleanup warn: {err}");
+        }
         Ok(())
     }
 }

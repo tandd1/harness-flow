@@ -2284,12 +2284,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2930,
-      "executable_code_lines": 2701,
-      "safety_guard_count": 46,
+      "total_lines": 2994,
+      "executable_code_lines": 2759,
+      "safety_guard_count": 47,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-      "test_assertion_count": 60,
+      "test_assertion_count": 64,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2348,42 +2348,42 @@
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 853,
+          "line": 842,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 913,
+          "line": 902,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 960,
+          "line": 949,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1167,
+          "line": 1156,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1213,
+          "line": 1202,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1252,
+          "line": 1241,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
           "is_associated_item": false
         }

@@ -10,6 +10,7 @@
 - Fixed misleading `requires_db_test=false | dbtest_verified=true` output in `--close-prepare` (and inconsistent `DBTest Verified: false` in `--complete-seal`) by explicitly reporting `SKIPPED (requires_db_test=false)` / `SKIPPED (not_required)`.
 - Eliminated hardcoded `"NEXT_AGENT_HANDOVER_BRIEF.md synced"` text by computing real SHA-256 via `vault_crypto::compute_sha256_hex` from disk (`MISSING` if absent).
 - Surfaced inline machine proof (finding counts, link count, stub/assertion totals, transcript binding, C3 head/P0/P1/P2/HMAC/receipt) across items 2–7 and covered every branch in `test_wt69_concise_user_monitor_table_evidence_and_dbtest_skipped_vs_pass`.
+- Resolved all 3 `codex-c3` Round #1 P1 findings: removed synthetic `"unknown"` fallback in `format_user_monitor_evidence_lines` (`lifecycle.rs`), extracted `compute_handover_brief_sha256_short` and verified real disk-file SHA-256 + `MISSING` behavior in unit tests, and added explicit stale/mismatched-tree `dbtest_proof` failure coverage.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed (`Spec Hash = 524e2c539e7d39ff`, `0` duplicate symbols, Graphify/CodeGraph synced).
@@ -20,7 +21,7 @@
 - `OWNER_MONITOR_TABLE_EVIDENCE_HARDENING`: Triggered directly by Owner audit feedback after `WT-68` close-prepare to replace opaque summary booleans with concise inline proof for `NRH-2.0.6`.
 
 ## [LESSON_CANDIDATES]
-- **Inline Evidence Over Bare Booleans**: Operator-facing audit summaries MUST distinguish `SKIPPED (not_required)` from `VERIFIED` and embed concise inline machine evidence (counts, short SHA-256/tree digests, artifact paths) rather than bare booleans or static `"synced"` labels.
+- **`HL-066`** (`HARNESS_OS`, `HIGH`): **Inline Machine Proof Without Synthetic Fallbacks in Monitor Summaries** — Nguyên nhân: Bảng giám sát `--close-prepare` cũ in boolean `dbtest_verified=true` khi `requires_db_test=false` và chuỗi tĩnh `"NEXT_AGENT_HANDOVER_BRIEF.md synced"`, đồng thời nhánh DBTest vòng đầu dùng fallback `"unknown"` khi thiếu `head_sha` trong `format_user_monitor_evidence_lines` (`crates/nautilus-rust-harness/src/lifecycle.rs`). | Luôn phân biệt tường minh `SKIPPED` vs `PASS`/`FAIL`, yêu cầu `dbtest_proof` khớp tree và có `head_sha` thực mới in `PASS`, đồng thời tính SHA-256 thực từ đĩa qua `compute_handover_brief_sha256_short` (`crates/nautilus-rust-harness/src/lifecycle.rs`).
 
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-69
