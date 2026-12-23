@@ -2,7 +2,7 @@
   "repository_root": "D:/harness-flow",
   "elapsed_ms": 0,
   "rust_files_scanned": 24,
-  "public_symbols_indexed": 568,
+  "public_symbols_indexed": 575,
   "config_files_count": 1,
   "sql_files_count": 7,
   "markdown_links_verified": 239,
@@ -1710,12 +1710,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3845,
-      "executable_code_lines": 3563,
-      "safety_guard_count": 82,
+      "total_lines": 4181,
+      "executable_code_lines": 3885,
+      "safety_guard_count": 85,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-      "test_assertion_count": 282,
+      "test_assertion_count": 302,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -1732,287 +1732,294 @@
         {
           "kind": "const",
           "name": "MAX_JIT_LESSONS_BYTES",
-          "line": 63,
+          "line": 70,
           "doc_summary": "Maximum serialized byte budget for `task_contract.json.jit_lessons` (`SPEC_WT60` R4.2).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "MAX_TASK_CONTRACT_BYTES",
-          "line": 66,
+          "line": 73,
           "doc_summary": "Maximum serialized byte budget for total `task_contract.json` (`< 6 KB` C3 inline limit).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "MAX_JIT_CANDIDATES",
-          "line": 69,
+          "line": 76,
           "doc_summary": "Maximum candidate lessons fetched per JIT query (`SPEC_WT60` R4.2).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "JitLessonEntry",
-          "line": 74,
+          "line": 81,
           "doc_summary": "Compact JIT lesson entry injected into `task_contract.json.jit_lessons` (`L4_JSON_WIRE`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ExportedLessonRow",
-          "line": 89,
+          "line": 96,
           "doc_summary": "Strict row deserialized from `json_agg(row_to_json(t))` when exporting active lessons (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "canonical_ledger_filename",
-          "line": 115,
+          "line": 122,
           "doc_summary": "Returns the single canonical Markdown ledger filename for the repository plane (`R3.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "split_markdown_table_cells",
-          "line": 148,
+          "line": 155,
           "doc_summary": "Splits a Markdown table row into cells while preserving escaped `\\|` sequences (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_export_ledger_query_sql",
-          "line": 174,
+          "line": 181,
           "doc_summary": "Builds the canonical `json_agg` SQL query for exporting active (`VALID`) lessons (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "render_exported_ledger_markdown",
-          "line": 186,
+          "line": 193,
           "doc_summary": "Renders structured [`ExportedLessonRow`] items to Markdown, escaping `|` only in cell output (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "export_ledger_to_markdown",
-          "line": 255,
+          "line": 262,
           "doc_summary": "Exports all active (`VALID`) lessons from PostgreSQL `:5442` via `json_agg` to the canonical Markdown ledger (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "fetch_jit_lessons",
-          "line": 386,
+          "line": 393,
           "doc_summary": "Fetches Top-K active (`VALID`) lessons for JIT injection (`R4.1`, clamped to `MAX_JIT_CANDIDATES`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "inject_jit_lessons_into_contract",
-          "line": 427,
+          "line": 434,
           "doc_summary": "Injects top-K active JIT lessons into `task_contract.json.jit_lessons`, strictly capping",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "increment_jit_lesson_hit_counts",
-          "line": 483,
+          "line": 490,
           "doc_summary": "Atomically increments `hit_count = hit_count + 1` in `harness.lessons_learned` and returns the",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "mark_lesson_graduated",
-          "line": 500,
+          "line": 507,
           "doc_summary": "Marks an engineering lesson as graduated to a deterministic gate (`validity_state = 'SUPERSEDED'`) (`R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "finalize_prepare_wt_jit_injection",
-          "line": 572,
+          "line": 579,
           "doc_summary": "Executes Stage 1 `--prepare-wt` JIT fetch, fail-closed contract injection (`<= 1,400 B`), and `hit_count += 1` (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "LessonScoreItem",
-          "line": 587,
+          "line": 594,
           "doc_summary": "Lesson rubric score (`4 x 25 = 100`) (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "LearningLoopScorecard",
-          "line": 611,
+          "line": 618,
           "doc_summary": "Per-plane Learning Loop Scorecard (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RuleGraduationCandidate",
-          "line": 634,
+          "line": 641,
           "doc_summary": "Recurring defect class eligible for gate graduation (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_anchors_from_text",
-          "line": 657,
+          "line": 664,
           "doc_summary": "Extracts sorted unique file/symbol anchors from backtick-delimited prose (`R2.3`, `R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_scoped_lesson_penalty",
-          "line": 699,
+          "line": 706,
           "doc_summary": "Computes a per-lesson scoped recurrence penalty (`0..=25`) from defect registry & escape rate (`R2.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "score_single_lesson_row",
-          "line": 749,
+          "line": 756,
           "doc_summary": "Evaluates a single Markdown ledger row on the `4 x 25 = 100` anti-truncation rubric (`R2.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_and_save_learning_scorecards",
-          "line": 896,
+          "line": 903,
           "doc_summary": "Evaluates and persists Learning Loop Scorecards with `main_root`-scoped writes & scoped defect penalties (`R2.2`, `G6`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "should_auto_escalate_harness_lesson",
-          "line": 951,
+          "line": 958,
           "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_upsert_trace_lessons_sql",
-          "line": 1062,
+          "line": 1069,
           "doc_summary": "Builds transactional idempotent SQL upserting parsed Trace lessons into `harness.lessons_learned`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_lessons_and_handover_from_trace",
-          "line": 1221,
+          "line": 1241,
           "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, syncs ledger/handover/PG fail-closed (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "analyze_rule_graduation_candidates",
-          "line": 1409,
+          "line": 1442,
           "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_defect_class_key",
-          "line": 1500,
+          "line": 1565,
           "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "StaleLessonDecision",
-          "line": 1552,
+          "line": 1617,
           "doc_summary": "Deterministic pruning decision for a single engineering lesson (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_prune_candidates_query_sql",
-          "line": 1562,
+          "line": 1627,
           "doc_summary": "Builds the repo- & domain-isolated SQL query for `--prune-stale-lessons` (`R3.1`, `G5`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_deprecate_stale_lesson_sql",
-          "line": 1576,
+          "line": 1641,
           "doc_summary": "Builds soft-deprecation SQL (`DEPRECATED`, zero `DELETE`) for a stale lesson (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "collect_repo_live_symbols",
-          "line": 1681,
+          "line": 1746,
           "doc_summary": "Collects live repo paths, `syn` AST symbol names (`crates/**/*.rs`), and `graphify-out/graph.json` nodes (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_anchor_live",
-          "line": 1731,
+          "line": 1796,
           "doc_summary": "Returns `true` when an anchor resolves on disk, in `syn` AST symbols, or in Graphify nodes (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "backfill_lesson_anchors",
+          "line": 1907,
+          "doc_summary": "Backfills empty `harness.lessons_learned.source_anchors` from prose/backticks (`REQ-WT70-03`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "prune_stale_lessons",
-          "line": 1842,
+          "line": 1943,
           "doc_summary": "Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_glicko2_lesson_update",
-          "line": 1875,
+          "line": 1976,
           "doc_summary": "Computes a bounded, fail-closed Glicko-2 update `(mu, sigma, volatility, effectiveness_score)` (`R3.2`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_audit_learning_loop",
-          "line": 1977,
+          "line": 2078,
           "doc_summary": "Runs post-audit closed-loop learning: Trace->PG sync, Glicko-2 feedback for injected JIT lessons,",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "TradeRecommendationWire",
-          "line": 2023,
+          "line": 2124,
           "doc_summary": "Cross-repo wire schema matching live `public.hsm8_recommendations` & `Hsm8Recommendation` 1:1 (`R4.1`, `G2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trade_recommendation_wire",
-          "line": 2080,
+          "line": 2181,
           "doc_summary": "Validates a [`TradeRecommendationWire`] against live `public.hsm8_recommendations` bounds (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trade_rec_json_str",
-          "line": 2117,
+          "line": 2218,
           "doc_summary": "Parses and validates a JSON string representing a [`TradeRecommendationWire`] (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_prepare_wt_learning_summary",
-          "line": 2140,
+          "line": 2241,
           "doc_summary": "Prints the `--prepare-wt` local ledger highlights, handover brief, escalations, and scorecard (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "handle_log_defect",
-          "line": 2192,
-          "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PostgreSQL (when online) (`R1.1`).",
+          "line": 2294,
+          "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PostgreSQL (when online) (`R1.1`, `REQ-WT70-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_learning_cli_command",
-          "line": 2258,
+          "line": 2380,
           "doc_summary": "Single canonical fast-CLI dispatcher for all learning-loop commands (`R1.1`, `R2`, `R3`, `R4`).",
           "is_associated_item": false
         }
@@ -2021,7 +2028,8 @@
         "test_wt60_json_agg_export_fail_closed_jit_and_graduation",
         "test_wt60a_single_owner_learning_consolidation",
         "test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-        "test_wt61a_r2_r4_anchor_hardening_trace_dir_and_fail_closed_defect"
+        "test_wt61a_r2_r4_anchor_hardening_trace_dir_and_fail_closed_defect",
+        "test_wt70_closed_loop_handover_bootstrap_crates_graduation_and_stage"
       ]
     },
     {
@@ -2284,8 +2292,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3063,
-      "executable_code_lines": 2826,
+      "total_lines": 3089,
+      "executable_code_lines": 2852,
       "safety_guard_count": 47,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -2348,42 +2356,42 @@
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 842,
+          "line": 843,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 902,
+          "line": 903,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 949,
+          "line": 950,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1156,
+          "line": 1157,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1202,
+          "line": 1203,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1241,
+          "line": 1242,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
           "is_associated_item": false
         }
@@ -4015,12 +4023,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1572,
-      "executable_code_lines": 1453,
-      "safety_guard_count": 36,
+      "total_lines": 1906,
+      "executable_code_lines": 1762,
+      "safety_guard_count": 41,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 134,
+      "test_assertion_count": 152,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4037,168 +4045,210 @@
         {
           "kind": "const",
           "name": "ALWAYS_ON_HARD_TOKEN_CEILING",
-          "line": 24,
+          "line": 29,
           "doc_summary": "Hard Always-On ceiling.",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "ALWAYS_ON_TARGET_TOKEN_BUDGET",
-          "line": 26,
+          "line": 31,
           "doc_summary": "Target Always-On budget.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "AlwaysOnBudgetSummary",
-          "line": 30,
+          "line": 35,
           "doc_summary": "Always-On budget summary.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_always_on_budget_tokens",
-          "line": 40,
+          "line": 45,
           "doc_summary": "Computes Always-On budget.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RealRubricMetrics",
-          "line": 83,
+          "line": 88,
           "doc_summary": "Inputs for real `rubric_score`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_real_rubric_score",
-          "line": 99,
+          "line": 104,
           "doc_summary": "Deterministic real `rubric_score` (`0..=100`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_gate_history_event",
-          "line": 141,
+          "line": 146,
           "doc_summary": "Appends gate outcome to git-dir history.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_mutation_gate_outcome",
-          "line": 162,
+          "line": 167,
           "doc_summary": "Records mutation-gate outcome.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_layer2_4_blocked_if_any",
-          "line": 172,
+          "line": 177,
           "doc_summary": "Records `layer2_4_blocked` if present.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_worktree_real_rubric",
-          "line": 269,
+          "line": 274,
           "doc_summary": "Evaluates real `rubric_score` (`0` on missing/corrupt).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trace_lesson_candidate",
-          "line": 282,
+          "line": 287,
           "doc_summary": "Validates `TRACE` lesson bullet fail-closed.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_lesson_title_and_summary",
-          "line": 295,
+          "line": 300,
           "doc_summary": "Rejects severity-literal or blank lessons.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "derive_affected_crates",
+          "line": 318,
+          "doc_summary": "Extracts normalized crate names (`crates/<crate>/...`) from anchors and contract `allowed_paths` (`REQ-WT70-03`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "print_rule_graduation_candidates_summary",
+          "line": 353,
+          "doc_summary": "Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "build_backfill_lesson_anchors_sql",
+          "line": 397,
+          "doc_summary": "Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons (`REQ-WT70-03`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "parse_canonical_defect_stage",
+          "line": 419,
+          "doc_summary": "Parses a CLI `--stage` value into a canonical `sql/06` `detected_stage` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "parse_canonical_defect_bucket",
+          "line": 435,
+          "doc_summary": "Parses a CLI `--bucket` value into a canonical `sql/06` `root_cause_bucket` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "classify_defect_stage_and_bucket",
-          "line": 313,
+          "line": 452,
           "doc_summary": "Classifies defect `(stage, bucket)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "normalize_known_debt_file_path",
-          "line": 351,
+          "line": 490,
           "doc_summary": "Normalizes a `known_tech_debt` file path by using forward slashes and stripping trailing `:line` / `:line:col` / `:line-line` suffixes (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_known_tech_debt_sql",
-          "line": 370,
+          "line": 509,
           "doc_summary": "Builds `known_tech_debt` SQL upsert deduplicating `OPEN` rows per `(project_id, normalized_file_path, category)` (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_debt_inventory_command",
-          "line": 430,
+          "line": 569,
           "doc_summary": "Executes `--debt-inventory` fail-closed.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_active_conversation_id",
-          "line": 494,
+          "line": 633,
           "doc_summary": "Resolves session `conversationId` with strict precedence (`SPEC_WT67` R2):",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_auto_generated_governance_receipt_json",
-          "line": 509,
+          "line": 648,
           "doc_summary": "Returns `true` for the 6 auto-generated governance/receipt JSON artifacts (`SPEC_WT58` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state",
-          "line": 529,
+          "line": 668,
           "doc_summary": "Clears `.harness/session_verify_state.json` after verified audit PASS or clean main reconcile (`SPEC_WT58` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state_best_effort",
-          "line": 539,
+          "line": 678,
           "doc_summary": "Best-effort wrapper around [`clear_session_verify_state`] logging stderr warnings on I/O errors.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_c3_known_debt_candidates",
-          "line": 546,
+          "line": 685,
           "doc_summary": "Persists `known_debt_candidates` to PG.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "record_c3_rejection_defects",
+          "line": 708,
+          "doc_summary": "Records C3 adversarial rejection findings (`P0/P1` or receipt rejection) into `defect_and_bug_registry.json`",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "compute_working_tree_digest",
-          "line": 594,
+          "line": 832,
           "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_last_verify_receipt",
-          "line": 672,
+          "line": 910,
           "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stop_gate_json",
-          "line": 699,
+          "line": 937,
           "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
           "is_associated_item": false
         }
@@ -4206,7 +4256,8 @@
       "unit_tests": [
         "test_wt61a_r2_known_debt_normalization_cte_and_atomic_receipt",
         "test_wt64_r5_known_tech_debt_ddl_has_updated_at_parity",
-        "test_wt67_r2_conversation_id_precedence_and_blocklist"
+        "test_wt67_r2_conversation_id_precedence_and_blocklist",
+        "test_wt70_stage_bucket_parsers_and_c3_rejection_defect_recording"
       ]
     },
     {
