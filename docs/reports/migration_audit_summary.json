@@ -1710,8 +1710,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4624,
-      "executable_code_lines": 4306,
+      "total_lines": 4634,
+      "executable_code_lines": 4316,
       "safety_guard_count": 93,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
@@ -1914,112 +1914,112 @@
         {
           "kind": "fn",
           "name": "extract_defect_class_key",
-          "line": 1578,
+          "line": 1586,
           "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "StaleLessonDecision",
-          "line": 1630,
+          "line": 1638,
           "doc_summary": "Deterministic pruning decision for a single engineering lesson (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_prune_candidates_query_sql",
-          "line": 1640,
+          "line": 1648,
           "doc_summary": "Builds the repo- & domain-isolated SQL query for `--prune-stale-lessons` (`R3.1`, `G5`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_deprecate_stale_lesson_sql",
-          "line": 1654,
+          "line": 1662,
           "doc_summary": "Builds soft-deprecation SQL (`DEPRECATED`, zero `DELETE`) for a stale lesson (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "collect_repo_live_symbols",
-          "line": 1759,
+          "line": 1767,
           "doc_summary": "Collects live repo paths, `syn` AST symbol names (`crates/**/*.rs`), and `graphify-out/graph.json` nodes (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_anchor_live",
-          "line": 1809,
+          "line": 1817,
           "doc_summary": "Returns `true` when an anchor resolves on disk, in `syn` AST symbols, or in Graphify nodes (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "backfill_lesson_anchors",
-          "line": 1952,
+          "line": 1960,
           "doc_summary": "Backfills empty `harness.lessons_learned.source_anchors` from prose/backticks (`REQ-WT70-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "prune_stale_lessons",
-          "line": 1968,
+          "line": 1976,
           "doc_summary": "Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_glicko2_lesson_update",
-          "line": 2001,
+          "line": 2009,
           "doc_summary": "Computes a bounded, fail-closed Glicko-2 update `(mu, sigma, volatility, effectiveness_score)` (`R3.2`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_audit_learning_loop",
-          "line": 2103,
+          "line": 2111,
           "doc_summary": "Runs post-audit closed-loop learning: Trace->PG sync, Glicko-2 feedback for injected JIT lessons,",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "TradeRecommendationWire",
-          "line": 2149,
+          "line": 2157,
           "doc_summary": "Cross-repo wire schema matching live `public.hsm8_recommendations` & `Hsm8Recommendation` 1:1 (`R4.1`, `G2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trade_recommendation_wire",
-          "line": 2206,
+          "line": 2214,
           "doc_summary": "Validates a [`TradeRecommendationWire`] against live `public.hsm8_recommendations` bounds (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trade_rec_json_str",
-          "line": 2243,
+          "line": 2251,
           "doc_summary": "Parses and validates a JSON string representing a [`TradeRecommendationWire`] (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_prepare_wt_learning_summary",
-          "line": 2266,
+          "line": 2274,
           "doc_summary": "Prints the `--prepare-wt` local ledger highlights, handover brief, escalations, and scorecard (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "handle_log_defect",
-          "line": 2319,
+          "line": 2327,
           "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PostgreSQL (when online) (`R1.1`, `REQ-WT70-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_learning_cli_command",
-          "line": 2413,
+          "line": 2421,
           "doc_summary": "Single canonical fast-CLI dispatcher for all learning-loop commands (`R1.1`, `R2`, `R3`, `R4`).",
           "is_associated_item": false
         }

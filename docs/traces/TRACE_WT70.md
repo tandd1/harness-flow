@@ -27,6 +27,8 @@
   1. `learning_loop_engine.rs` `handle_log_defect`: detected presence of `--stage` and `--bucket` separately from value availability so dangling flags (at end of argv, followed by another flag, or repeated dangling) fail closed with `[DEFECT_INVALID_STAGE]` / `[DEFECT_INVALID_BUCKET]` instead of being silently treated as omitted, with unit tests covering all 4 dangling cases.
 - **C3 Round #8 (`codex-c3` `spec_and_scope_fidelity` P1)**:
   1. `learning_loop_engine.rs` `analyze_rule_graduation_candidates`: replaced substring `row_lo.contains(&wt)` worktree matching with token-boundary matching (`!c.is_ascii_alphanumeric() && c != '-'`) so `WT-1` never falsely links a ledger row referencing `WT-11`, with positive (`WT-1` -> `HL-093`) and negative (`WT-11` -> `HL-094` excluded) unit test assertions.
+- **C3 Round #9 (`codex-c3` `spec_and_scope_fidelity` P1)**:
+  1. `learning_loop_engine.rs` `analyze_rule_graduation_candidates`: replaced substring `row_lo.contains(t)` and `row_lo.contains(&ck_lo)` with boundary-exact token matching (`!c.is_ascii_alphanumeric()` for defect-class tokens and `!c.is_ascii_alphanumeric() && c != '_'` for exact normalized `defect_class`), with negative substring-collision tests (`HL-095` `guardrails_extra`, `HL-096` `alpha_beta_class_extra`).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Delegated initial 5-gap symbol mapping to `flash` research subagent (`WT-70 Codebase Mapper`) and batched all reads/edits in parallel.

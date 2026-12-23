@@ -1520,8 +1520,16 @@ pub fn analyze_rule_graduation_candidates(
                     .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
                     .any(|tok| tok == w_lo)
             });
-            let tok_hit = ck_toks.iter().any(|t| row_lo.contains(t));
-            if (wt_hit && tok_hit) || (ck_lo.len() >= 8 && row_lo.contains(&ck_lo)) {
+            let tok_hit = ck_toks.iter().any(|t| {
+                row_lo
+                    .split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|tok| tok == *t)
+            });
+            let class_hit = ck_lo.len() >= 8
+                && row_lo
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                    .any(|tok| tok == ck_lo);
+            if (wt_hit && tok_hit) || class_hit {
                 lk.insert(lid.clone());
             }
         }
@@ -4309,6 +4317,8 @@ mod tests {
                 "| **`HL-092`** | HARNESS_OS | HIGH | WT-99 | Contains short tag | tiny_xy |\n",
                 "| **`HL-093`** | HARNESS_OS | HIGH | WT-1 | Boundary exact match | guardrail check |\n",
                 "| **`HL-094`** | HARNESS_OS | HIGH | WT-11 | Prefix collision on other worktree | guardrail check |\n",
+                "| **`HL-095`** | HARNESS_OS | HIGH | WT-1 | Substring token collision | guardrails_extra |\n",
+                "| **`HL-096`** | HARNESS_OS | HIGH | WT-99 | Substring class collision | alpha_beta_class_extra |\n",
             ),
         )?;
         save_defect_registry(
