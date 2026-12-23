@@ -359,8 +359,15 @@ pub fn parse_tools_catalog_str(content: &str) -> Result<ToolsCatalog> {
 }
 
 fn load_tools_catalog_from_path(path: &Path) -> Result<ToolsCatalog> {
-    let raw = fs::read_to_string(path)
-        .with_context(|| format!("[TOOLS_TOML_MISSING] Failed reading `{}`", path.display()))?;
+    if path.symlink_metadata().is_err() {
+        anyhow::bail!("[TOOLS_TOML_MISSING] Missing `{}`", path.display());
+    }
+    let raw = fs::read_to_string(path).with_context(|| {
+        format!(
+            "[TOOLS_TOML_READ_FAILED] Failed reading `{}`",
+            path.display()
+        )
+    })?;
     parse_tools_catalog_str(&raw)
 }
 
@@ -1663,6 +1670,14 @@ gha_cooldown_days = 14
                 .unwrap_err()
                 .to_string();
         assert!(missing_cp_err.contains("TOOLS_TOML_MISSING"));
+        // Corrupt local non-file entry (directory) at `downstream_dir/harness/tools.toml` MUST fail closed
+        // with `TOOLS_TOML_READ_FAILED` instead of silently falling back to valid Control Plane `dir`.
+        fs::create_dir_all(downstream_dir.join("harness/tools.toml"))?;
+        let corrupt_local_err =
+            verify_supply_chain_in_repo(&downstream_dir, &dir, Some("main"), None, true)
+                .unwrap_err()
+                .to_string();
+        assert!(corrupt_local_err.contains("TOOLS_TOML_READ_FAILED"));
         fs::remove_dir_all(&downstream_dir)?;
         fs::remove_dir_all(&alt_cp)?;
         fs::remove_dir_all(&empty_cp)?;

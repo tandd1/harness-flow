@@ -185,14 +185,16 @@ impl RepoContext {
 /// Resolves a Control-Plane-owned Harness policy file (`harness/tools.toml` or
 /// `harness/config/lint_ssot_baseline.toml`) under DO-330 Zero-Copy Control Plane (`SPEC_WT68` R1).
 /// Checks `repo_root` first (for `harness-flow` itself, its worktrees, and self-contained tests),
-/// then falls back to `control_plane_root` so downstream repositories never carry duplicate copies.
+/// then falls back to `control_plane_root` ONLY when no local path entry exists (`symlink_metadata().is_err()`).
+/// Any existing non-file / broken symlink at `repo_root/rel_path` is returned directly so callers fail closed
+/// instead of silently bypassing corrupt local state.
 pub fn resolve_control_plane_policy_file(
     repo_root: &Path,
     control_plane_root: &Path,
     rel_path: &str,
 ) -> PathBuf {
     let local = repo_root.join(rel_path);
-    if local.is_file() {
+    if local.symlink_metadata().is_ok() {
         local
     } else {
         control_plane_root.join(rel_path)
@@ -587,6 +589,14 @@ mod tests {
         let local_file = repo_root.join(rel);
         assert!(std::fs::create_dir_all(repo_root.join("harness/config")).is_ok());
         assert!(std::fs::write(&local_file, "# local override\n").is_ok());
+        assert_eq!(
+            resolve_control_plane_policy_file(&repo_root, &cp_root, rel),
+            local_file
+        );
+
+        // 3. Corrupt local non-file entry (e.g. directory) MUST return local path (fail closed, no silent fallback)
+        assert!(std::fs::remove_file(&local_file).is_ok());
+        assert!(std::fs::create_dir_all(&local_file).is_ok());
         assert_eq!(
             resolve_control_plane_policy_file(&repo_root, &cp_root, rel),
             local_file

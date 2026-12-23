@@ -877,9 +877,15 @@ pub fn verify_lint_ssot_for_repo(
         harness_flow_root,
         "harness/config/lint_ssot_baseline.toml",
     );
+    if baseline_path.symlink_metadata().is_err() {
+        anyhow::bail!(
+            "[LINT_SSOT_BASELINE_MISSING] Missing `{}` in both repo root and control plane root.",
+            baseline_path.display()
+        );
+    }
     let baseline_raw = fs::read_to_string(&baseline_path).with_context(|| {
         format!(
-            "[LINT_SSOT_BASELINE_MISSING] Failed reading `{}`",
+            "[LINT_SSOT_BASELINE_READ_FAILED] Failed reading `{}`",
             baseline_path.display()
         )
     })?;
@@ -887,7 +893,7 @@ pub fn verify_lint_ssot_for_repo(
         .map_err(|e| anyhow::anyhow!(e))?;
 
     let read_opt_path = |p: &Path| -> Result<Option<String>> {
-        if p.is_file() {
+        if p.symlink_metadata().is_ok() {
             Ok(Some(fs::read_to_string(p).with_context(|| {
                 format!("[LINT_SSOT_READ_ERROR] Failed reading `{}`", p.display())
             })?))
@@ -901,6 +907,8 @@ pub fn verify_lint_ssot_for_repo(
         crate::supply_chain_gate::TOOLS_CATALOG_REL_PATH,
     );
 
+    // Downstream native Rust configs are intentionally read from `repo_root` as the audit subject,
+    // verified against Control-Plane-owned `lint_ssot_baseline.toml` and `tools.toml`.
     let inputs = harness_core_pure::lint_ssot::RepoLintSsotInputs {
         cargo_toml: read_opt_path(&repo_root.join("Cargo.toml"))?,
         clippy_toml: read_opt_path(&repo_root.join("clippy.toml"))?,

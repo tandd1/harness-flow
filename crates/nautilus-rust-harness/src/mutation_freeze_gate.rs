@@ -1037,7 +1037,7 @@ pub fn compute_mutation_cache_key_sha256(
     ];
     for (root_rel, abs) in root_entries {
         update_hasher_tagged_field(&mut hasher, b"ROOT_PATH", root_rel.as_bytes());
-        if abs.is_file() {
+        if abs.symlink_metadata().is_ok() {
             let bytes = fs::read(&abs).with_context(|| {
                 format!(
                     "Failed reading `{}` for mutation cache digest",
@@ -1943,7 +1943,7 @@ fn load_mutation_policy_from_baseline(
         control_plane_root,
         "harness/config/lint_ssot_baseline.toml",
     );
-    if !baseline_path.exists() {
+    if baseline_path.symlink_metadata().is_err() {
         return Err((
             "LINT_SSOT_BASELINE_MISSING",
             format!(
@@ -4178,6 +4178,23 @@ mod tests {
             .expect_err("unreadable baseline path must fail closed with read error");
         assert_eq!(read_err.0, "LINT_SSOT_BASELINE_READ_FAILED");
         assert!(read_err.1.contains("LINT_SSOT_BASELINE_READ_FAILED"));
+
+        // 4c. Corrupt local non-file entry (directory) MUST fail closed with LINT_SSOT_BASELINE_READ_FAILED
+        // even when control_plane has a valid baseline (zero silent fallback over corrupt local state)
+        fs::remove_dir_all(control_plane.join("harness/config/lint_ssot_baseline.toml"))?;
+        fs::write(
+            control_plane.join("harness/config/lint_ssot_baseline.toml"),
+            &cp_baseline,
+        )?;
+        fs::create_dir_all(downstream.join("harness/config/lint_ssot_baseline.toml"))?;
+        let local_corrupt_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
+            .expect_err("corrupt local baseline dir must not silently fall back to control plane");
+        assert_eq!(local_corrupt_err.0, "LINT_SSOT_BASELINE_READ_FAILED");
+        assert!(
+            local_corrupt_err
+                .1
+                .contains("LINT_SSOT_BASELINE_READ_FAILED")
+        );
 
         // 5. End-to-end gate check: `run_diff_mutation_gate_using_programs` MUST fail closed (Err + Blocked finding)
         // when `harness/config/lint_ssot_baseline.toml` is missing from both repo root and control plane root.
