@@ -23,8 +23,8 @@ use crate::git_worktree::{
     assert_worktree_ready_for_gate, resolve_merge_commit_on_main, resolve_worktree_git_dir,
 };
 use crate::learning_loop_engine::{
-    print_prepare_wt_learning_summary, run_post_audit_learning_loop,
-    try_handle_learning_cli_command,
+    print_prepare_wt_learning_summary, print_rule_graduation_candidates_summary,
+    prune_stale_lessons, run_post_audit_learning_loop, try_handle_learning_cli_command,
 };
 use crate::learning_release::{
     append_harness_escalation_ticket, audit_always_on_rules_entropy,
@@ -806,6 +806,7 @@ pub fn run_pre_sign_audit(
         println!("{line}");
     }
     println!("================================================================================");
+    let _ = print_rule_graduation_candidates_summary(&config.repo.main_root, 5);
 
     if !audit_errors.is_empty() {
         eprintln!("🚨 [PRE-SIGN AUDIT FAILED FOR {wt_id}]:");
@@ -1288,6 +1289,15 @@ pub fn try_handle_fast_cli_command(
         let count = reconcile_merged_cards_on_main(config, store)?;
         crate::telemetry_soak_gate::clear_session_verify_state_best_effort(&config.repo.main_root);
         println!("✅ [RECONCILE_MAIN] Reconciled {count} sealed worktree card(s) on main.");
+        if config.state_backend == crate::config::StateBackend::Postgres {
+            let decs = prune_stale_lessons(store, true)?;
+            let stale_cnt = decs.iter().filter(|d| d.stale).count();
+            println!(
+                "🧹 [RECONCILE_STALE_LESSONS] Checked {} lesson(s) -> {} stale candidate(s) (run --prune-stale-lessons to soft-deprecate).",
+                decs.len(),
+                stale_cnt
+            );
+        }
         return Ok(true);
     }
 
@@ -1620,6 +1630,22 @@ pub fn try_handle_fast_cli_command(
                 config,
                 &res.receipt.known_debt_candidates,
             )?;
+        } else if opts.output_override.is_none() {
+            let val_err = validation.as_ref().err().map(|(_, e)| e.as_str());
+            let logged = crate::telemetry_soak_gate::record_c3_rejection_defects(
+                config,
+                store,
+                &wt_id,
+                &wt_dir,
+                res.round,
+                &res.receipt.p0_p1_findings,
+                val_err,
+            )?;
+            if logged > 0 {
+                println!(
+                    "📝 [C3_DEFECTS_LOGGED] Recorded {logged} C3 rejection finding(s) into defect_registry (stage=C3_ARBITER)."
+                );
+            }
         }
         println!(
             "================================================================================"

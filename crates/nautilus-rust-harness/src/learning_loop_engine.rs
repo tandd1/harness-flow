@@ -15,6 +15,13 @@ use crate::pg_store::{
     StateStore, build_sync_defect_registry_sql, build_sync_session_handover_sql,
     normalize_wt_id_parts, save_defect_registry, try_load_defect_registry,
 };
+pub use crate::telemetry_soak_gate::{
+    build_backfill_lesson_anchors_sql, derive_affected_crates,
+    print_rule_graduation_candidates_summary,
+};
+use crate::telemetry_soak_gate::{
+    parse_canonical_defect_bucket, parse_canonical_defect_stage, read_contract_allowed_paths,
+};
 use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -1058,13 +1065,14 @@ fn format_canonical_6col_ledger_row(l: &ParsedTraceLesson) -> String {
 }
 
 /// Builds transactional idempotent SQL upserting parsed Trace lessons into `harness.lessons_learned`
-/// and `harness.lesson_engineering_details` (`R2.3`).
+/// and `harness.lesson_engineering_details` with real `affected_crates` (`R2.3`, `REQ-WT70-03`).
 pub fn build_upsert_trace_lessons_sql(
     project_id: &str,
     wt_id: &str,
     trace_slug: &str,
     lessons: &[ExportedLessonRow],
     anchors_by_id: &BTreeMap<String, Vec<String>>,
+    default_affected_crates: &[String],
 ) -> String {
     let mut sql = String::from("BEGIN;\n");
     let esc_proj = sql_escape(project_id);
@@ -1082,6 +1090,8 @@ pub fn build_upsert_trace_lessons_sql(
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let arr_sql = sql_text_array(anchors);
+        let crates = derive_affected_crates(anchors, default_affected_crates);
+        let crates_sql = sql_text_array(&crates);
         sql.push_str(&format!(
             "INSERT INTO harness.lessons_learned \
              (lesson_id, domain, project_id, category, severity, title, summary, rule_text, validity_state, lesson_tier, source_anchors) \
@@ -1095,14 +1105,20 @@ pub fn build_upsert_trace_lessons_sql(
         sql.push_str(&format!(
             "INSERT INTO harness.lesson_engineering_details \
              (lesson_id, affected_crates, task_id, trace_id, root_cause_class, remedy_recipe) \
-             VALUES ('{esc_id}', ARRAY[]::text[], '{esc_wt}', '{esc_trace}', '{esc_cat}', '{esc_rule}') \
+             VALUES ('{esc_id}', {crates_sql}, '{esc_wt}', '{esc_trace}', '{esc_cat}', '{esc_rule}') \
              ON CONFLICT (lesson_id) DO UPDATE SET \
+             affected_crates = CASE WHEN cardinality(EXCLUDED.affected_crates) > 0 THEN EXCLUDED.affected_crates ELSE harness.lesson_engineering_details.affected_crates END, \
              task_id = EXCLUDED.task_id, trace_id = EXCLUDED.trace_id, remedy_recipe = EXCLUDED.remedy_recipe;\n"
         ));
     }
     sql.push_str("COMMIT;");
     sql
 }
+
+const CANONICAL_HANDOVER_BRIEF_HEADER: &str = "\
+# NEXT AGENT HANDOVER BRIEF (SSOT)\n\n\
+| Milestone Đã Đóng | 1. Lỗi / Bug & Ma Sát (`Defects & Nuances`) | 2. Kiểm Soát Độ Lệch SSOT (`SSOT Drift & Bridges`) | 3. Hiệu Suất Token & Context (`C_h`, `S_churn`) | 4. Đề Xuất Cải Tiến Bắt Buộc Chuyển Giao Cho Agent Kế Tiếp (`Actionable Handover Directives`) |\n\
+| :--- | :--- | :--- | :--- | :--- |\n";
 
 type StagedWrite = (PathBuf, Vec<u8>, Option<Vec<u8>>);
 
@@ -1113,6 +1129,7 @@ fn plan_merge_rows(
     wrap: fn(&str) -> String,
     init: Vec<(String, String)>,
     upsert_init: bool,
+    bootstrap_header: Option<&str>,
 ) -> Result<(usize, Vec<StagedWrite>)> {
     let init_keys: BTreeSet<String> = init.iter().map(|(k, _)| k.clone()).collect();
     let mut seen = init_keys.clone();
@@ -1120,6 +1137,9 @@ fn plan_merge_rows(
     for root in tgts {
         let p = root.join(rel);
         if !p.exists() {
+            if let Some(hdr) = bootstrap_header {
+                files.push((p, hdr.to_string(), false));
+            }
             continue;
         }
         let txt = fs::read_to_string(&p)?;
@@ -1134,12 +1154,12 @@ fn plan_merge_rows(
                 }
             }
         }
-        files.push((p, txt));
+        files.push((p, txt, true));
     }
     let (mut added, mut staged) = (0, Vec::new());
-    for (p, orig) in files {
+    for (p, orig, existed) in files {
         let mut txt = orig.clone();
-        let mut dirty = false;
+        let mut dirty = !existed;
         for (k, row) in &union {
             let nd = wrap(k);
             if !txt.contains(&nd) {
@@ -1170,7 +1190,7 @@ fn plan_merge_rows(
             }
         }
         if dirty {
-            staged.push((p, txt.into_bytes(), Some(orig.into_bytes())));
+            staged.push((p, txt.into_bytes(), existed.then(|| orig.into_bytes())));
         }
     }
     Ok((added, staged))
@@ -1303,8 +1323,15 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
         dirs.join("<br>")
     };
     let tgts = vec![mr.clone()];
-    let (app, mut staged) =
-        plan_merge_rows(&tgts, &lrel, "| **`", |k| format!("`{k}`"), lrows, false)?;
+    let (app, mut staged) = plan_merge_rows(
+        &tgts,
+        &lrel,
+        "| **`",
+        |k| format!("`{k}`"),
+        lrows,
+        false,
+        None,
+    )?;
     let hrow = format!(
         "| **`{wt}`** | `{defects}` defects (`TRACE_{slug}.md`). | `0` lạ (`{tier3}` Tier-3). | `C_h={c_h:.4}`. | {dirs_s} |"
     );
@@ -1315,6 +1342,7 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
         |k| format!("| **`{k}`**"),
         vec![(wt.clone(), hrow)],
         true,
+        Some(CANONICAL_HANDOVER_BRIEF_HEADER),
     )?;
     staged.extend(handover_staged);
     if wt == "WT-6" && !cfg.repo.is_harness_flow {
@@ -1325,6 +1353,10 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
         let prev = bp.is_file().then(|| fs::read(&bp)).transpose()?;
         staged.push((bp, bl.as_bytes().to_vec(), prev));
     }
+    let contract_allowed_paths = trace_search_dir
+        .map(read_contract_allowed_paths)
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| read_contract_allowed_paths(&cfg.repo.repo_root));
     let mut escape_rate_pct = 0.0;
     if let Some((card, st)) = pg_card {
         if !parsed_lessons.is_empty() {
@@ -1349,6 +1381,7 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
                 &slug,
                 &exported,
                 &anchors_map,
+                &contract_allowed_paths,
             );
             let _u = st.pg.exec_sql(&upsert_sql)?;
         }
@@ -1442,10 +1475,42 @@ pub fn analyze_rule_graduation_candidates(
             }
         }
     }
+    let ledger_rows: Vec<(String, String)> = fs::read_to_string(
+        scope_root
+            .join("docs/traces")
+            .join(canonical_ledger_filename(repo.is_harness_flow)),
+    )
+    .ok()
+    .map(|raw| {
+        raw.lines()
+            .filter_map(|l| {
+                let t = l.trim();
+                let r = t.strip_prefix("| **`")?;
+                let end = r.find("`**")?;
+                let id = r[..end].trim();
+                (id.len() >= 4 && LESSON_PREFIXES.iter().any(|p| id.starts_with(p)))
+                    .then(|| (id.to_string(), t.to_ascii_lowercase()))
+            })
+            .collect()
+    })
+    .unwrap_or_default();
     let mut cands = Vec::new();
-    for (ck, (wts, cnt, sym, rem, lk)) in grp {
+    for (ck, (wts, cnt, sym, rem, mut lk)) in grp {
         if wts.len() < 2 {
             continue;
+        }
+        const STOP: [&str; 6] = ["audit", "error", "failed", "check", "harness", "worktree"];
+        let ck_lo = ck.to_ascii_lowercase();
+        let ck_toks: Vec<&str> = ck_lo
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|t| t.len() >= 6 && !STOP.contains(t))
+            .collect();
+        for (lid, row_lo) in &ledger_rows {
+            let wt_hit = wts.iter().any(|w| row_lo.contains(&w.to_ascii_lowercase()));
+            let tok_hit = ck_toks.iter().any(|t| row_lo.contains(t));
+            if (wt_hit && tok_hit) || (ck_lo.len() >= 8 && row_lo.contains(&ck_lo)) {
+                lk.insert(lid.clone());
+            }
         }
         let s: String = ck
             .chars()
@@ -1838,6 +1903,42 @@ where
     Ok(stale_items.len())
 }
 
+/// Backfills empty `harness.lessons_learned.source_anchors` from prose/backticks (`REQ-WT70-03`).
+pub fn backfill_lesson_anchors(store: &StateStore, dry_run: bool) -> Result<(usize, usize)> {
+    if store.backend == StateBackend::FileOnly {
+        anyhow::bail!(
+            "[BACKFILL_FILE_ONLY] `--backfill-lesson-anchors` requires PostgreSQL :5442 backend."
+        );
+    }
+    let raw = store
+        .pg
+        .exec_sql(&build_prune_candidates_query_sql(&store.repo.project_id))?;
+    let rows: Vec<PruneCandidateRow> = serde_json::from_str(raw.trim()).with_context(|| {
+        format!(
+            "[BACKFILL_PARSE_FAILED] Empty or corrupt json_agg payload for `{}`",
+            store.repo.project_id
+        )
+    })?;
+    let empty_rows: Vec<&PruneCandidateRow> = rows
+        .iter()
+        .filter(|r| r.source_anchors.is_empty())
+        .collect();
+    let updates: Vec<(String, Vec<String>)> = empty_rows
+        .iter()
+        .filter_map(|r| {
+            let anchors =
+                extract_anchors_from_text(&format!("{} {} {}", r.title, r.summary, r.rule_text));
+            (!anchors.is_empty()).then(|| (r.lesson_id.clone(), anchors))
+        })
+        .collect();
+    if !dry_run && !updates.is_empty() {
+        let _ = store
+            .pg
+            .exec_sql(&build_backfill_lesson_anchors_sql(&updates))?;
+    }
+    Ok((empty_rows.len(), updates.len()))
+}
+
 /// Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).
 pub fn prune_stale_lessons(store: &StateStore, dry_run: bool) -> Result<Vec<StaleLessonDecision>> {
     if store.backend == StateBackend::FileOnly {
@@ -2178,6 +2279,7 @@ pub fn print_prepare_wt_learning_summary(config: &HarnessRuntimeConfig, wt_id: &
         );
         open_rows.iter().for_each(|r| println!("   {r}"));
     }
+    let _ = print_rule_graduation_candidates_summary(&config.repo.main_root, 5);
     match evaluate_and_save_learning_scorecards(&config.repo) {
         Ok(scores) => print_scorecard_summary(scores),
         Err(err) if err.to_string().contains("[LEDGER_MISSING]") => {
@@ -2188,13 +2290,19 @@ pub fn print_prepare_wt_learning_summary(config: &HarnessRuntimeConfig, wt_id: &
     Ok(())
 }
 
-/// Logs a structured defect entry into `defect_and_bug_registry.json` and PostgreSQL (when online) (`R1.1`).
+/// Logs a structured defect entry into `defect_and_bug_registry.json` and PostgreSQL (when online) (`R1.1`, `REQ-WT70-05`).
 pub fn handle_log_defect(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
     wt_id: &str,
     args: &[String],
 ) -> Result<()> {
+    let stage = get_arg_value(args, "--stage")
+        .map(|s| parse_canonical_defect_stage(&s).map(str::to_string))
+        .transpose()?;
+    let bucket = get_arg_value(args, "--bucket")
+        .map(|b| parse_canonical_defect_bucket(&b).map(str::to_string))
+        .transpose()?;
     let arg_or = |flag, def: &str| get_arg_value(args, flag).unwrap_or_else(|| def.to_string());
     let (symptom, root_cause, fix_applied, lesson_candidate) = (
         arg_or("--symptom", "Unspecified symptom"),
@@ -2206,11 +2314,17 @@ pub fn handle_log_defect(
     let cards = store
         .load_cards()
         .context("[DEFECT_CARD_LOAD_FAILED] Fail-closed: unable to load worktree cards")?;
-    let defect_root = cards
-        .into_iter()
-        .find(|c| c.wt_id == wt_id)
-        .map(|c| resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name))
-        .unwrap_or_else(|| config.repo.repo_root.clone());
+    let defect_root = match cards.into_iter().find(|c| c.wt_id == wt_id) {
+        Some(c) => {
+            let candidate = resolve_worktree_git_dir(&config.repo.repo_root, &c.worktree_dir_name);
+            if candidate.is_dir() {
+                candidate
+            } else {
+                config.repo.main_root.clone()
+            }
+        }
+        None => config.repo.repo_root.clone(),
+    };
     let mut entries = try_load_defect_registry(&defect_root)?;
     let updated = if let Some(ex) = entries
         .iter_mut()
@@ -2219,6 +2333,12 @@ pub fn handle_log_defect(
         ex.attempt_count += 1;
         ex.fix_applied = fix_applied;
         ex.lesson_candidate = lesson_candidate;
+        if let Some(st) = stage {
+            ex.detected_stage = Some(st);
+        }
+        if let Some(bk) = bucket {
+            ex.root_cause_bucket = Some(bk);
+        }
         ex.clone()
     } else {
         let entry = DefectRegistryEntry {
@@ -2229,8 +2349,8 @@ pub fn handle_log_defect(
             root_cause,
             fix_applied,
             lesson_candidate,
-            detected_stage: None,
-            root_cause_bucket: None,
+            detected_stage: stage,
+            root_cause_bucket: bucket,
         };
         entries.push(entry.clone());
         entry
@@ -2247,8 +2367,10 @@ pub fn handle_log_defect(
                 || "[DEFECT_PG_SYNC_FAILED] Fail-closed: unable to sync defect to PostgreSQL",
             )?;
     }
+    let (eff_stage, eff_bucket) =
+        crate::telemetry_soak_gate::classify_defect_stage_and_bucket(&updated);
     println!(
-        "📝 [DEFECT_LOGGED] `{wt_id}` sig=`{sig_hash}` attempts={}",
+        "📝 [DEFECT_LOGGED] `{wt_id}` sig=`{sig_hash}` attempts={} stage={eff_stage} bucket={eff_bucket}",
         updated.attempt_count
     );
     Ok(())
@@ -2309,6 +2431,14 @@ pub fn try_handle_learning_cli_command(
             "🧹 [PRUNE_STALE_LESSONS] Checked {} lesson(s) -> {} stale (dry_run={dry_run}).",
             decs.len(),
             stale_cnt
+        );
+        return Ok(true);
+    }
+    if has_flag("--backfill-lesson-anchors") {
+        let dry_run = has_flag("--dry-run");
+        let (empty_cnt, updated_cnt) = backfill_lesson_anchors(store, dry_run)?;
+        println!(
+            "⚓ [BACKFILL_LESSON_ANCHORS] Scanned {empty_cnt} anchorless lesson(s) -> {updated_cnt} backfilled (dry_run={dry_run})."
         );
         return Ok(true);
     }
@@ -3245,7 +3375,8 @@ mod tests {
         }];
         let mut amap = BTreeMap::new();
         amap.insert("HL-062".into(), vec!["mutation_freeze_gate.rs".into()]);
-        let up_sql = build_upsert_trace_lessons_sql("harness-flow", "WT-60B", "WT60B", &exp, &amap);
+        let up_sql =
+            build_upsert_trace_lessons_sql("harness-flow", "WT-60B", "WT60B", &exp, &amap, &[]);
         assert!(up_sql.starts_with("BEGIN;"));
         assert!(up_sql.contains("INSERT INTO harness.lessons_learned"));
         assert!(up_sql.contains("INSERT INTO harness.lesson_engineering_details"));
@@ -3836,6 +3967,211 @@ mod tests {
         .err()
         .context("corrupt cards must fail closed")?;
         assert!(err.to_string().contains("DEFECT_CARD_LOAD_FAILED"));
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt70_closed_loop_handover_bootstrap_crates_graduation_and_stage() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt70_loop_{}_{ns}", std::process::id()));
+        let main_root = tmp.join("main");
+        let wt_root = tmp.join("wt70");
+        fs::create_dir_all(main_root.join("docs/traces"))?;
+        fs::create_dir_all(main_root.join("docs/reports"))?;
+        fs::create_dir_all(wt_root.join("docs/traces"))?;
+        fs::write(
+            main_root.join("docs/traces/HARNESS_OS_LESSONS_LEDGER.md"),
+            "# Ledger\n| Lesson ID | Scope | Severity | Title | Summary | Actionable Rule |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **`HL-031`** | `HARNESS_OS` | `HIGH` | Footer check | WT-31 accountability footer incomplete | Always fill footer |\n| **`HL-032`** | `HARNESS_OS` | `MEDIUM` | Docker port | WT-31 docker port remap | Isolate ports |\n",
+        )?;
+        fs::write(
+            wt_root.join("task_contract.json"),
+            r#"{"allowed_paths":["task_contract.json","crates/nautilus-rust-harness/**","docs/**"]}"#,
+        )?;
+        fs::write(
+            wt_root.join("docs/traces/TRACE_WT70.md"),
+            "# TRACE_WT70\n\n## [LESSON_CANDIDATES]\n- **`HL-070`** (`HARNESS_OS` / `HIGH`): Bootstrap handover brief -> Nguyên nhân: thiếu tệp handover. Quy tắc: Tự khởi tạo tại `crates/nautilus-rust-harness/src/learning_loop_engine.rs`.\n",
+        )?;
+
+        let repo = RepoContext {
+            repo_root: main_root.clone(),
+            main_root: main_root.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: main_root.clone(),
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        };
+        let cfg = HarnessRuntimeConfig {
+            repo: repo.clone(),
+            state_backend: StateBackend::FileOnly,
+            pg: PgConnectionConfig::from_env(),
+            config_errors: Vec::new(),
+        };
+
+        // 1. Handover auto-bootstrap when NEXT_AGENT_HANDOVER_BRIEF.md is missing + upsert preservation
+        let brief_path = main_root.join("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md");
+        assert!(!brief_path.exists());
+        let added =
+            sync_lessons_and_handover_from_trace_in_dir(&cfg, "WT-70", Some(&wt_root), 21, 0, 0.0)?;
+        assert_eq!(added, 1);
+        assert!(brief_path.is_file());
+        let brief_1 = fs::read_to_string(&brief_path)?;
+        assert!(brief_1.contains("# NEXT AGENT HANDOVER BRIEF (SSOT)"));
+        assert!(brief_1.contains("| **`WT-70`** |"));
+        let added_2 = sync_lessons_and_handover_from_trace_in_dir(
+            &cfg,
+            "WT-70",
+            Some(&wt_root),
+            21,
+            1,
+            0.05,
+        )?;
+        assert_eq!(added_2, 0);
+        let brief_2 = fs::read_to_string(&brief_path)?;
+        assert!(brief_2.contains("`1` defects"));
+        assert_eq!(brief_2.matches("| **`WT-70`** |").count(), 1);
+
+        // 2. derive_affected_crates + build_upsert_trace_lessons_sql + build_backfill_lesson_anchors_sql
+        let crates = derive_affected_crates(
+            &[
+                "crates/module-b-strategy-core/src/v7.rs".into(),
+                "docs/specs/SPEC.md".into(),
+            ],
+            &["crates/nautilus-rust-harness/**".into(), "crates/**".into()],
+        );
+        assert_eq!(
+            crates,
+            vec![
+                "module-b-strategy-core".to_string(),
+                "nautilus-rust-harness".to_string()
+            ]
+        );
+        let exp = vec![ExportedLessonRow {
+            lesson_id: "HL-070".into(),
+            category: "HARNESS_OS".into(),
+            severity: "HIGH".into(),
+            title: "Bootstrap handover".into(),
+            summary: "Auto-create brief".into(),
+            rule_text: "Bootstrap when absent".into(),
+        }];
+        let mut amap = BTreeMap::new();
+        amap.insert(
+            "HL-070".into(),
+            vec!["crates/nautilus-rust-harness/src/learning_loop_engine.rs".into()],
+        );
+        let up_sql = build_upsert_trace_lessons_sql(
+            "harness-flow",
+            "WT-70",
+            "WT70",
+            &exp,
+            &amap,
+            &["crates/harness-core-pure/**".into()],
+        );
+        assert!(up_sql.contains("ARRAY['harness-core-pure', 'nautilus-rust-harness']::text[]"));
+        assert!(up_sql.contains("cardinality(EXCLUDED.affected_crates) > 0"));
+        let bf_sql = build_backfill_lesson_anchors_sql(&[(
+            "L-001".into(),
+            vec!["crates/common-types/src/lib.rs".into()],
+        )]);
+        assert!(
+            bf_sql.contains("SET source_anchors = ARRAY['crates/common-types/src/lib.rs']::text[]")
+        );
+        assert!(bf_sql.contains("cardinality(COALESCE(source_anchors, ARRAY[]::text[])) = 0"));
+
+        // 3. Rule graduation links matching ledger HL-031 and excludes unrelated HL-032
+        save_defect_registry(
+            &main_root,
+            &[
+                DefectRegistryEntry {
+                    wt_id: "WT-31".into(),
+                    failure_signature_hash: "sig31".into(),
+                    attempt_count: 1,
+                    symptom: "[AUDIT_FAIL__ACCOUNTABILITY_FOOTER_INCOMPLETE] missing footer".into(),
+                    root_cause: "footer incomplete".into(),
+                    fix_applied: "added footer".into(),
+                    lesson_candidate: "complete footer".into(),
+                    detected_stage: None,
+                    root_cause_bucket: None,
+                },
+                DefectRegistryEntry {
+                    wt_id: "WT-33".into(),
+                    failure_signature_hash: "sig33".into(),
+                    attempt_count: 2,
+                    symptom: "[AUDIT_FAIL__ACCOUNTABILITY_FOOTER_INCOMPLETE] missing footer".into(),
+                    root_cause: "footer incomplete".into(),
+                    fix_applied: "added footer".into(),
+                    lesson_candidate: "complete footer".into(),
+                    detected_stage: None,
+                    root_cause_bucket: None,
+                },
+            ],
+        )?;
+        let cands = analyze_rule_graduation_candidates(&repo)?;
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].linked_lesson_ids, vec!["HL-031".to_string()]);
+        assert_eq!(print_rule_graduation_candidates_summary(&main_root, 5), 1);
+
+        // 4. handle_log_defect --stage POST_MERGE --bucket SSOT_DRIFT routes closed/deleted WT to main_root and fails closed on bad stage
+        let store = StateStore::new(&cfg);
+        store.save_cards(&[crate::domain::WorktreeHarnessCardState {
+            wt_id: "WT-69".into(),
+            branch_name: "feat/wt69".into(),
+            worktree_dir_name: "wt69-deleted".into(),
+            allowed_crate_prefix: "crates/**".into(),
+            lifecycle_state: "CLOSED_WITH_EVIDENCE".into(),
+            merged_main_sha: "2f32842".into(),
+            project_id: "harness-flow".into(),
+            ..Default::default()
+        }])?;
+        let bad_err = handle_log_defect(
+            &cfg,
+            &store,
+            "WT-69",
+            &[
+                "nrh".into(),
+                "--log-defect".into(),
+                "WT-69".into(),
+                "--stage".into(),
+                "BOGUS_STAGE".into(),
+            ],
+        )
+        .err()
+        .context("bogus stage must fail closed")?;
+        assert!(bad_err.to_string().contains("DEFECT_INVALID_STAGE"));
+        handle_log_defect(
+            &cfg,
+            &store,
+            "WT-69",
+            &[
+                "nrh".into(),
+                "--log-defect".into(),
+                "WT-69".into(),
+                "--stage".into(),
+                "POST_MERGE".into(),
+                "--bucket".into(),
+                "SSOT_DRIFT".into(),
+                "--symptom".into(),
+                "Escaped post-merge drift".into(),
+                "--cause".into(),
+                "Missed sync check".into(),
+            ],
+        )?;
+        assert!(!main_root.join(".worktrees/wt69-deleted").exists());
+        let reg = try_load_defect_registry(&main_root)?;
+        let logged = reg
+            .iter()
+            .find(|e| e.wt_id == "WT-69")
+            .context("WT-69 escaped defect missing on main_root")?;
+        assert_eq!(logged.detected_stage.as_deref(), Some("POST_SEAL_ESCAPE"));
+        assert_eq!(logged.root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");

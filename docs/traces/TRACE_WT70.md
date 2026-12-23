@@ -1,0 +1,28 @@
+# TRACE_WT70 — Worktree Execution Trace & Verification Receipt
+
+## [DECISIONS]
+- **Closed-Loop Factory Learning Engine (`SPEC_WT70`)**: Closed all 5 Factory Learning Loop breaks across `crates/nautilus-rust-harness/src/{learning_loop_engine.rs,lifecycle.rs,telemetry_soak_gate.rs}` while keeping every module strictly `<= 2,500` production lines and mutating zero pre-existing test assertions.
+- **`REQ-WT70-01` (Handover Auto-Bootstrap)**: Extended `plan_merge_rows` (`learning_loop_engine.rs`) with `bootstrap_header: Option<&str>` and `CANONICAL_HANDOVER_BRIEF_HEADER` so `docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md` is atomically created (with `orig = None` rollback support) when absent, and preserved verbatim when present.
+- **`REQ-WT70-02` (Rule Graduation Action Loop)**: Enriched `analyze_rule_graduation_candidates` to deterministically cross-link matching `HL-*`/`L-*`/`LC-*` IDs from the canonical local ledger (zero synthetic IDs) and wired `print_rule_graduation_candidates_summary` into both `--prepare-wt` (`print_prepare_wt_learning_summary`) and `--close-prepare` (`run_pre_sign_audit`) without altering `format_user_monitor_evidence_lines`.
+- **`REQ-WT70-03` (`affected_crates`, Anchor Backfill & Reconcile Stale Telemetry)**: Added `derive_affected_crates`, updated canonical `build_upsert_trace_lessons_sql` to populate `harness.lesson_engineering_details.affected_crates` from lesson anchors + `task_contract.json.allowed_paths`, added idempotent `--backfill-lesson-anchors` (`--dry-run` supported), and wired non-destructive `prune_stale_lessons(store, true)` telemetry into `--reconcile-main`.
+- **`REQ-WT70-04` (C3 Rejection Defect Auto-Logging)**: Added `record_c3_rejection_defects` alongside `persist_c3_known_debt_candidates` in `telemetry_soak_gate.rs` and wired it into `--run-c3-review` (`lifecycle.rs`) on `!c3_approved` (`stage=C3_ARBITER`, deterministic signature hashing, JSON + PG sync).
+- **`REQ-WT70-05` (Fail-Closed `--log-defect --stage/--bucket`)**: Added `parse_canonical_defect_stage` and `parse_canonical_defect_bucket` in `telemetry_soak_gate.rs` aligned 1:1 with `sql/06_harness_v2_escape_telemetry.sql` CHECK constraints (plus `PRE_SEAL`, `POST_MERGE`, `RUNTIME` aliases), wired them fail-closed into `handle_log_defect`, and routed closed/removed worktree targets back to `main_root`.
+
+## [DEFECTS_AND_BUGS_FIXED]
+- None encountered in local verification (or logged via `--log-defect` if any occur during C3 review).
+
+## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
+- Delegated initial 5-gap symbol mapping to `flash` research subagent (`WT-70 Codebase Mapper`) and batched all reads/edits in parallel.
+- Avoided breaching the `2,500`-line production ceiling on `learning_loop_engine.rs` by colocating C3 rejection persistence and stage/bucket parsers with existing `persist_c3_known_debt_candidates` / `classify_defect_stage_and_bucket` in `telemetry_soak_gate.rs`.
+
+## [FRICTION_TAGS]
+- `PREFLIGHT_GRAPH_STALE` on `NRH-2.0.6` base commit `c67f71f` resolved immediately via `graphify update .` + `codegraph sync .`.
+
+## [LESSON_CANDIDATES]
+- **`HL-067`** (`HARNESS_OS` / `HIGH`): Always Validate CLI Defect Stage & Bucket Tokens Against `sql/06` CHECK Constraints Before Writing -> Nguyên nhân: `handle_log_defect` bỏ qua `--stage`/`--bucket` khiến `escaped_defects_10wt` luôn là `0.00%` và có thể ghi giá trị sai CHECK constraint hoặc tạo lại thư mục `.worktrees/` đã xóa. Quy tắc: Luôn dùng `parse_canonical_defect_stage` và `parse_canonical_defect_bucket` (`crates/nautilus-rust-harness/src/telemetry_soak_gate.rs`) và kiểm tra `.is_dir()` trước khi ghi `defect_and_bug_registry.json` và `harness.defect_registry`.
+
+## [ACCOUNTABILITY_FOOTER]
+- Worktree: WT-70
+- Spec: docs/specs/SPEC_WT70_CLOSED_LOOP_FACTORY_LEARNING_ENGINE.md
+- Plan: docs/plans/PLAN_WT70_CLOSED_LOOP_FACTORY_LEARNING_ENGINE.md
+- Lifecycle: IMPLEMENTING_VERIFIED

@@ -10,10 +10,15 @@
 use crate::c3_evaluator::AdversarialFinding;
 use crate::config::{HarnessRuntimeConfig, StateBackend};
 use crate::domain::DefectRegistryEntry;
-use crate::pg_store::{PgExecutor, load_defect_registry};
+use crate::pg_store::{
+    PgExecutor, StateStore, build_sync_defect_registry_sql, load_defect_registry,
+    save_defect_registry, try_load_defect_registry,
+};
 use crate::universal_gates::{AuditFinding, FindingSeverity as F};
+use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -309,6 +314,140 @@ pub fn validate_lesson_title_and_summary(t: &str, s: &str) -> std::result::Resul
     Ok(())
 }
 
+/// Extracts normalized crate names (`crates/<crate>/...`) from anchors and contract `allowed_paths` (`REQ-WT70-03`).
+pub fn derive_affected_crates(anchors: &[String], allowed_paths: &[String]) -> Vec<String> {
+    let mut crates = BTreeSet::new();
+    for raw in anchors.iter().chain(allowed_paths.iter()) {
+        let norm = raw.trim().replace('\\', "/");
+        let trimmed = norm.trim_start_matches("./");
+        if let Some(rest) = trimmed.strip_prefix("crates/")
+            && let Some(name) = rest.split('/').next()
+            && !name.is_empty()
+            && name != "*"
+            && name != "**"
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            crates.insert(name.to_string());
+        }
+    }
+    crates.into_iter().collect()
+}
+
+/// Reads `allowed_paths` from `dir/task_contract.json` when present (`REQ-WT70-03`).
+pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Vec<String> {
+    fs::read_to_string(dir.join("task_contract.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v.get("allowed_paths").and_then(|a| a.as_array()).cloned())
+        .map(|arr| {
+            arr.into_iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).
+pub fn print_rule_graduation_candidates_summary(main_root: &Path, max_items: usize) -> usize {
+    let p = main_root.join("docs/reports/rule_graduation_candidates.json");
+    let Ok(raw) = fs::read_to_string(&p) else {
+        return 0;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return 0;
+    };
+    let Some(cands) = val
+        .get("candidates")
+        .and_then(|v| {
+            serde_json::from_value::<Vec<crate::learning_loop_engine::RuleGraduationCandidate>>(
+                v.clone(),
+            )
+            .ok()
+        })
+        .filter(|v| !v.is_empty())
+    else {
+        return 0;
+    };
+    println!(
+        "🎓 [RULE_GRADUATION_CANDIDATES_OPEN]: {} recurring defect class(es) in `{}`:",
+        cands.len(),
+        p.display()
+    );
+    for c in cands.iter().take(max_items) {
+        let linked = if c.linked_lesson_ids.is_empty() {
+            "none".to_string()
+        } else {
+            c.linked_lesson_ids.join(",")
+        };
+        println!(
+            "   • {} ({} WTs, {}x) -> {} | linked=[{}]",
+            c.proposed_rule_id,
+            c.distinct_wt_ids.len(),
+            c.occurrence_count,
+            c.recommended_gate_type,
+            linked
+        );
+    }
+    cands.len()
+}
+
+/// Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons (`REQ-WT70-03`).
+pub fn build_backfill_lesson_anchors_sql(updates: &[(String, Vec<String>)]) -> String {
+    let mut sql = String::from("BEGIN;\n");
+    for (lid, anchors) in updates {
+        if anchors.is_empty() {
+            continue;
+        }
+        let esc_id = lid.replace('\'', "''");
+        let elems: Vec<String> = anchors
+            .iter()
+            .map(|a| format!("'{}'", a.replace('\'', "''")))
+            .collect();
+        let arr_sql = format!("ARRAY[{}]::text[]", elems.join(", "));
+        sql.push_str(&format!(
+            "UPDATE harness.lessons_learned SET source_anchors = {arr_sql}, updated_at = NOW() \
+             WHERE lesson_id = '{esc_id}' AND cardinality(COALESCE(source_anchors, ARRAY[]::text[])) = 0;\n"
+        ));
+    }
+    sql.push_str("COMMIT;");
+    sql
+}
+
+/// Parses a CLI `--stage` value into a canonical `sql/06` `detected_stage` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).
+pub fn parse_canonical_defect_stage(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "PRE_COMMIT" => Ok("PRE_COMMIT"),
+        "LOCAL_AUDIT" | "PRE_SEAL" => Ok("LOCAL_AUDIT"),
+        "MUTATION_GATE" => Ok("MUTATION_GATE"),
+        "C3_ARBITER" => Ok("C3_ARBITER"),
+        "RUNTIME_SOAK" => Ok("RUNTIME_SOAK"),
+        "POST_SEAL_ESCAPE" | "POST_MERGE" => Ok("POST_SEAL_ESCAPE"),
+        "LIVE_RUNTIME" | "RUNTIME" => Ok("LIVE_RUNTIME"),
+        other => anyhow::bail!(
+            "[DEFECT_INVALID_STAGE] Unsupported --stage `{other}`. Allowed: PRE_COMMIT, LOCAL_AUDIT (alias PRE_SEAL), MUTATION_GATE, C3_ARBITER, RUNTIME_SOAK, POST_SEAL_ESCAPE (alias POST_MERGE), LIVE_RUNTIME (alias RUNTIME)."
+        ),
+    }
+}
+
+/// Parses a CLI `--bucket` value into a canonical `sql/06` `root_cause_bucket` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).
+pub fn parse_canonical_defect_bucket(raw: &str) -> Result<&'static str> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "SSOT_DRIFT" => Ok("SSOT_DRIFT"),
+        "SYNTHETIC_FALLBACK" => Ok("SYNTHETIC_FALLBACK"),
+        "HARDCODED_CONST" => Ok("HARDCODED_CONST"),
+        "FAIL_OPEN" => Ok("FAIL_OPEN"),
+        "WEAK_TEST" => Ok("WEAK_TEST"),
+        "UNWIRED_CODE" => Ok("UNWIRED_CODE"),
+        "ASYNC_IO" => Ok("ASYNC_IO"),
+        "GOVERNANCE" => Ok("GOVERNANCE"),
+        other => anyhow::bail!(
+            "[DEFECT_INVALID_BUCKET] Unsupported --bucket `{other}`. Allowed: SSOT_DRIFT, SYNTHETIC_FALLBACK, HARDCODED_CONST, FAIL_OPEN, WEAK_TEST, UNWIRED_CODE, ASYNC_IO, GOVERNANCE."
+        ),
+    }
+}
+
 /// Classifies defect `(stage, bucket)`.
 pub fn classify_defect_stage_and_bucket(d: &DefectRegistryEntry) -> (&'static str, &'static str) {
     const ST: &[(&[&str], &str)] = &[
@@ -562,6 +701,105 @@ pub fn persist_c3_known_debt_candidates(
         .exec_sql_batch(&sql)
         .context("debt")?;
     Ok(items.len())
+}
+
+/// Records C3 adversarial rejection findings (`P0/P1` or receipt rejection) into `defect_and_bug_registry.json`
+/// and PostgreSQL `harness.defect_registry` (`REQ-WT70-04`, `stage=C3_ARBITER`).
+pub fn record_c3_rejection_defects(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    wt_id: &str,
+    wt_dir: &Path,
+    round: u32,
+    findings: &[AdversarialFinding],
+    validation_err: Option<&str>,
+) -> Result<usize> {
+    let mut pending: Vec<(String, String, String, String)> = Vec::new();
+    for f in findings {
+        let axis = f.axis.trim();
+        let loc = f.file_line.trim();
+        let sig = compute_fnv1a64_hex(format!("{wt_id}|C3_ARBITER|{axis}|{loc}").as_bytes());
+        let symptom = format!("[C3_ARBITER:{axis}] {} ({loc})", f.summary.trim());
+        let root_cause = format!(
+            "C3 Round #{round} {} on `{loc}`: {}",
+            f.severity.trim(),
+            f.summary.trim()
+        );
+        let remedy = if f.remediation.trim().is_empty() {
+            format!("Resolve C3 {} finding at `{loc}`.", f.severity.trim())
+        } else {
+            f.remediation.trim().to_string()
+        };
+        pending.push((sig, symptom, root_cause, remedy));
+    }
+    if pending.is_empty()
+        && let Some(err) = validation_err.map(str::trim).filter(|s| !s.is_empty())
+    {
+        let sig =
+            compute_fnv1a64_hex(format!("{wt_id}|C3_ARBITER|RECEIPT_REJECTED|{err}").as_bytes());
+        pending.push((
+            sig,
+            format!("[C3_ARBITER:RECEIPT_REJECTED] {err}"),
+            format!("C3 Round #{round} receipt rejected: {err}"),
+            "Fix blocking C3 rubric/receipt failure and re-run --run-c3-review.".to_string(),
+        ));
+    }
+    if pending.is_empty() {
+        return Ok(0);
+    }
+
+    let mut entries = try_load_defect_registry(wt_dir)?;
+    let mut synced_entries = Vec::with_capacity(pending.len());
+    for (sig, symptom, root_cause, remedy) in pending {
+        let probe = DefectRegistryEntry {
+            wt_id: wt_id.to_string(),
+            failure_signature_hash: sig.clone(),
+            attempt_count: 1,
+            symptom: symptom.clone(),
+            root_cause: root_cause.clone(),
+            fix_applied: "PENDING_C3_REMEDIATION".to_string(),
+            lesson_candidate: remedy.clone(),
+            detected_stage: Some("C3_ARBITER".to_string()),
+            root_cause_bucket: None,
+        };
+        let (_, bucket) = classify_defect_stage_and_bucket(&probe);
+        let updated = if let Some(ex) = entries
+            .iter_mut()
+            .find(|e| e.wt_id == wt_id && e.failure_signature_hash == sig)
+        {
+            ex.attempt_count += 1;
+            ex.symptom = symptom;
+            ex.root_cause = root_cause;
+            ex.lesson_candidate = remedy;
+            ex.detected_stage = Some("C3_ARBITER".to_string());
+            ex.root_cause_bucket = Some(bucket.to_string());
+            ex.clone()
+        } else {
+            let entry = DefectRegistryEntry {
+                root_cause_bucket: Some(bucket.to_string()),
+                ..probe
+            };
+            entries.push(entry.clone());
+            entry
+        };
+        synced_entries.push(updated);
+    }
+
+    save_defect_registry(wt_dir, &entries)?;
+    if config.state_backend == StateBackend::Postgres {
+        for entry in &synced_entries {
+            let _ = store
+                .pg
+                .exec_sql(&build_sync_defect_registry_sql(
+                    &config.repo.project_id,
+                    entry,
+                ))
+                .with_context(|| {
+                    "[C3_DEFECT_PG_SYNC_FAILED] Fail-closed: unable to sync C3 rejection defect to PostgreSQL"
+                })?;
+        }
+    }
+    Ok(synced_entries.len())
 }
 
 /// Checks if a repository-relative path represents code, config, or SQL tracked by the Stop Gate (`WT-54` R1).
@@ -1564,6 +1802,102 @@ fn test_wt67_r2_conversation_id_precedence_and_blocklist() -> Result<()> {
         .as_deref(),
         Some("harness-cid-3")
     );
+
+    if let Err(err) = fs::remove_dir_all(&tmp) {
+        eprintln!("cleanup warn: {err}");
+    }
+    Ok(())
+}
+
+#[test]
+fn test_wt70_stage_bucket_parsers_and_c3_rejection_defect_recording() -> Result<()> {
+    // 1. Canonical + alias stage parsing and fail-closed invalid rejection
+    assert_eq!(parse_canonical_defect_stage("PRE_COMMIT")?, "PRE_COMMIT");
+    assert_eq!(parse_canonical_defect_stage("pre_seal")?, "LOCAL_AUDIT");
+    assert_eq!(
+        parse_canonical_defect_stage("POST_MERGE")?,
+        "POST_SEAL_ESCAPE"
+    );
+    assert_eq!(parse_canonical_defect_stage("runtime")?, "LIVE_RUNTIME");
+    assert_eq!(parse_canonical_defect_stage("C3_ARBITER")?, "C3_ARBITER");
+    let bad_stage = parse_canonical_defect_stage("UNKNOWN_STAGE")
+        .err()
+        .context("invalid stage must fail closed")?;
+    assert!(bad_stage.to_string().contains("DEFECT_INVALID_STAGE"));
+
+    // 2. Canonical bucket parsing and fail-closed invalid rejection
+    assert_eq!(parse_canonical_defect_bucket("ssot_drift")?, "SSOT_DRIFT");
+    assert_eq!(parse_canonical_defect_bucket("FAIL_OPEN")?, "FAIL_OPEN");
+    let bad_bucket = parse_canonical_defect_bucket("NO_SUCH_BUCKET")
+        .err()
+        .context("invalid bucket must fail closed")?;
+    assert!(bad_bucket.to_string().contains("DEFECT_INVALID_BUCKET"));
+
+    // 3. C3 rejection auto-logging increments attempt_count on repeated finding and handles validation-only rejection
+    let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let tmp = std::env::temp_dir().join(format!("wt70_c3_def_{}_{ns}", std::process::id()));
+    fs::create_dir_all(&tmp)?;
+    let cfg = HarnessRuntimeConfig {
+        repo: crate::config::RepoContext {
+            repo_root: tmp.clone(),
+            main_root: tmp.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: tmp.clone(),
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        },
+        state_backend: StateBackend::FileOnly,
+        pg: crate::config::PgConnectionConfig::from_env(),
+        config_errors: Vec::new(),
+    };
+    let store = StateStore::new(&cfg);
+    let finding = AdversarialFinding {
+        severity: "P1".into(),
+        file_line: "crates/nautilus-rust-harness/src/lifecycle.rs:1994".into(),
+        axis: "zero_synthetic_and_fallback_audit".into(),
+        summary: "Synthetic fallback string returned on missing proof".into(),
+        remediation: "Return explicit FAIL instead of synthetic fallback".into(),
+    };
+    let r1 = record_c3_rejection_defects(&cfg, &store, "WT-70", &tmp, 1, &[finding.clone()], None)?;
+    assert_eq!(r1, 1);
+    let r2 = record_c3_rejection_defects(&cfg, &store, "WT-70", &tmp, 2, &[finding], None)?;
+    assert_eq!(r2, 1);
+    let r3 = record_c3_rejection_defects(
+        &cfg,
+        &store,
+        "WT-70",
+        &tmp,
+        3,
+        &[],
+        Some("Axis fail_closed_and_auth_boundary marked FAIL"),
+    )?;
+    assert_eq!(r3, 1);
+    let r4 = record_c3_rejection_defects(&cfg, &store, "WT-70", &tmp, 4, &[], None)?;
+    assert_eq!(r4, 0);
+
+    let reg = try_load_defect_registry(&tmp)?;
+    assert_eq!(reg.len(), 2);
+    let f_entry = reg
+        .iter()
+        .find(|e| {
+            e.symptom
+                .contains("[C3_ARBITER:zero_synthetic_and_fallback_audit]")
+        })
+        .context("missing C3 finding entry")?;
+    assert_eq!(f_entry.attempt_count, 2);
+    assert_eq!(f_entry.detected_stage.as_deref(), Some("C3_ARBITER"));
+    assert_eq!(
+        f_entry.root_cause_bucket.as_deref(),
+        Some("SYNTHETIC_FALLBACK")
+    );
+    let v_entry = reg
+        .iter()
+        .find(|e| e.symptom.contains("[C3_ARBITER:RECEIPT_REJECTED]"))
+        .context("missing C3 validation entry")?;
+    assert_eq!(v_entry.detected_stage.as_deref(), Some("C3_ARBITER"));
 
     if let Err(err) = fs::remove_dir_all(&tmp) {
         eprintln!("cleanup warn: {err}");
