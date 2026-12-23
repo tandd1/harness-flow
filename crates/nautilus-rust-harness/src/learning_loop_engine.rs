@@ -1473,25 +1473,35 @@ pub fn analyze_rule_graduation_candidates(
             }
         }
     }
-    let ledger_rows: Vec<(String, String)> = fs::read_to_string(
-        scope_root
-            .join("docs/traces")
-            .join(canonical_ledger_filename(repo.is_harness_flow)),
-    )
-    .ok()
-    .map(|raw| {
-        raw.lines()
-            .filter_map(|l| {
-                let t = l.trim();
-                let r = t.strip_prefix("| **`")?;
-                let end = r.find("`**")?;
-                let id = r[..end].trim();
-                (id.len() >= 4 && LESSON_PREFIXES.iter().any(|p| id.starts_with(p)))
-                    .then(|| (id.to_string(), t.to_ascii_lowercase()))
-            })
-            .collect()
-    })
-    .unwrap_or_default();
+    let ledger_path = scope_root
+        .join("docs/traces")
+        .join(canonical_ledger_filename(repo.is_harness_flow));
+    let ledger_raw = match fs::read_to_string(&ledger_path) {
+        Ok(raw) => Some(raw),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => {
+            return Err(err).with_context(|| {
+                format!(
+                    "[GRADUATION_LEDGER_READ_ERR] Failed reading canonical ledger `{}`",
+                    ledger_path.display()
+                )
+            });
+        }
+    };
+    let ledger_rows: Vec<(String, String)> = ledger_raw
+        .map(|raw| {
+            raw.lines()
+                .filter_map(|l| {
+                    let t = l.trim();
+                    let r = t.strip_prefix("| **`")?;
+                    let end = r.find("`**")?;
+                    let id = r[..end].trim();
+                    (id.len() >= 4 && LESSON_PREFIXES.iter().any(|p| id.starts_with(p)))
+                        .then(|| (id.to_string(), t.to_ascii_lowercase()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut cands = Vec::new();
     for (ck, (wts, cnt, sym, rem, mut lk)) in grp {
         if wts.len() < 2 {
@@ -4469,6 +4479,32 @@ mod tests {
             try_load_defect_registry(&main_root)?
                 .iter()
                 .any(|e| e.wt_id == "WT-999")
+        );
+
+        // 5. analyze_rule_graduation_candidates fails closed when canonical ledger path exists as an unreadable directory
+        let bad_ledger_root = tmp.join("bad_ledger");
+        fs::create_dir_all(
+            bad_ledger_root
+                .join("docs/traces")
+                .join(canonical_ledger_filename(true)),
+        )?;
+        let bad_repo = crate::config::RepoContext {
+            repo_root: bad_ledger_root.clone(),
+            main_root: bad_ledger_root.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: bad_ledger_root,
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        };
+        let bad_err = analyze_rule_graduation_candidates(&bad_repo)
+            .err()
+            .context("unreadable canonical ledger must fail closed")?;
+        assert!(
+            bad_err.to_string().contains("GRADUATION_LEDGER_READ_ERR"),
+            "unexpected error: {bad_err}"
         );
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
