@@ -1696,12 +1696,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4531,
-    "executable_code_lines": 4215,
-    "safety_guard_count": 92,
+    "total_lines": 4590,
+    "executable_code_lines": 4272,
+    "safety_guard_count": 93,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-    "test_assertion_count": 332,
+    "test_assertion_count": 333,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2005,7 +2005,7 @@
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 2401,
+        "line": 2408,
         "doc_summary": "Single canonical fast-CLI dispatcher for all learning-loop commands (`R1.1`, `R2`, `R3`, `R4`).",
         "is_associated_item": false
       }

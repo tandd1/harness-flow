@@ -2,56 +2,59 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-70",
-  "reviewed_head_sha": "dc2e2193a3ac282c4563afae01180a2ca648ab6d",
-  "reviewed_tree_sha": "307e019f83c3cad871113c005e0f7a85ebcb8329",
+  "reviewed_head_sha": "9bcf158bdbf9f47f92696247976df8411cc19949",
+  "reviewed_tree_sha": "98169c870d398a0808518fda77bb92db9b426b63",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a294-ab27-7302-95d7-459a78010f29",
-  "reviewer_transcript_sha256": "03cbc28f9de540a6e79a7e63243af820967e67e954ad212a51f298ca02370799",
+  "reviewer_session_id": "01a2a2cd-c311-7500-8523-36b8a69bf2ef",
+  "reviewer_transcript_sha256": "e77e769636b7a84883722b6f535f213bd716969b17a16b10761fa7756e94ddd2",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:463",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1105"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:501",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1103"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:346"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1478",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:768"
       ]
     },
     "fail_closed_and_auth_boundary": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:346"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:490",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1482"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1633",
         "crates/nautilus-rust-harness/src/lifecycle.rs:1292",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2460"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1634",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2465"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4000",
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1870"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4004",
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1877",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:3090"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:346",
-        "task_contract.json:1"
+        "task_contract.json:1",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1127"
       ]
     }
   },
@@ -61,18 +64,10 @@
     "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "task_contract.json"
   ],
-  "p0_p1_findings": [
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:346",
-      "axis": "fail_closed_and_auth_boundary",
-      "summary": "A present task_contract.json with a missing, non-array, or malformed allowed_paths field silently becomes an empty list through unwrap_or_default. The learning sync then proceeds without the contract's affected-crate scope, masking corrupt or incomplete contract input instead of failing closed.",
-      "remediation": "When task_contract.json exists, require allowed_paths to be an array of strings and return a contextual error for a missing or invalid field; reserve an empty list for an absent contract file."
-    }
-  ],
+  "p0_p1_findings": [],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
-  "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798024016",
-  "harness_hmac_sha256": "3e4dfe9b81ab1eb90ca5156dc762890734e21a082c9a77e6cfc646a82f65e4ce"
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798027775",
+  "harness_hmac_sha256": "9a36670faad6bc49959988ae8319aa6e56d8579d5b946bb1d2b7397e045d2467"
 }
