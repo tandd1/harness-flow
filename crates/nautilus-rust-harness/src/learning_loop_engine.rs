@@ -1514,7 +1514,12 @@ pub fn analyze_rule_graduation_candidates(
             .filter(|t| t.len() >= 6 && !STOP.contains(t))
             .collect();
         for (lid, row_lo) in &ledger_rows {
-            let wt_hit = wts.iter().any(|w| row_lo.contains(&w.to_ascii_lowercase()));
+            let wt_hit = wts.iter().any(|w| {
+                let w_lo = w.to_ascii_lowercase();
+                row_lo
+                    .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                    .any(|tok| tok == w_lo)
+            });
             let tok_hit = ck_toks.iter().any(|t| row_lo.contains(t));
             if (wt_hit && tok_hit) || (ck_lo.len() >= 8 && row_lo.contains(&ck_lo)) {
                 lk.insert(lid.clone());
@@ -4302,11 +4307,35 @@ mod tests {
                 "| **`WT-11`** | HARNESS_OS | HIGH | WT-11 | Non-lesson prefix | alpha_beta_class |\n",
                 "| **`HL-091`** | HARNESS_OS | HIGH | WT-99 | Exact long class match | alpha_beta_class |\n",
                 "| **`HL-092`** | HARNESS_OS | HIGH | WT-99 | Contains short tag | tiny_xy |\n",
+                "| **`HL-093`** | HARNESS_OS | HIGH | WT-1 | Boundary exact match | guardrail check |\n",
+                "| **`HL-094`** | HARNESS_OS | HIGH | WT-11 | Prefix collision on other worktree | guardrail check |\n",
             ),
         )?;
         save_defect_registry(
             &main_root,
             &[
+                DefectRegistryEntry {
+                    wt_id: "WT-1".into(),
+                    failure_signature_hash: "s01".into(),
+                    attempt_count: 1,
+                    symptom: "[GUARDRAIL_TOKEN] prefix boundary check".into(),
+                    root_cause: "guardrail".into(),
+                    fix_applied: "fix".into(),
+                    lesson_candidate: "none".into(),
+                    detected_stage: None,
+                    root_cause_bucket: None,
+                },
+                DefectRegistryEntry {
+                    wt_id: "WT-2".into(),
+                    failure_signature_hash: "s02".into(),
+                    attempt_count: 1,
+                    symptom: "[GUARDRAIL_TOKEN] prefix boundary check".into(),
+                    root_cause: "guardrail".into(),
+                    fix_applied: "fix".into(),
+                    lesson_candidate: "none".into(),
+                    detected_stage: None,
+                    root_cause_bucket: None,
+                },
                 DefectRegistryEntry {
                     wt_id: "WT-11".into(),
                     failure_signature_hash: "s11".into(),
@@ -4375,6 +4404,11 @@ mod tests {
             .find(|c| c.defect_class == "TINY_XY")
             .context("missing TINY_XY")?;
         assert!(short_c.linked_lesson_ids.is_empty());
+        let bound_c = cands
+            .iter()
+            .find(|c| c.defect_class == "GUARDRAIL_TOKEN")
+            .context("missing GUARDRAIL_TOKEN")?;
+        assert_eq!(bound_c.linked_lesson_ids, vec!["HL-093".to_string()]);
 
         // 3. apply_backfill_lesson_anchors_plan covers empty filter, dry_run=true, dry_run=false w/ 0 updates, dry_run=false w/ updates
         let mixed_json = serde_json::json!([
