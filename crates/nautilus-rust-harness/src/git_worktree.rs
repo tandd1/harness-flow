@@ -117,18 +117,29 @@ pub fn changed_files_between(
         .collect())
 }
 
-/// Lists uncommitted or untracked paths in `git_dir` excluding ephemeral Harness receipt files.
+/// Lists uncommitted or untracked paths in `git_dir` excluding ephemeral Harness receipt files
+/// and untracked `.harness/` scratch artifacts (`SPEC_WT67` R1).
 pub fn list_dirty_non_receipt_files(git_dir: &Path) -> Result<Vec<String>> {
     let status_out = run_git_stdout(git_dir, &["status", "--porcelain", "--untracked-files=all"])?;
     Ok(status_out
         .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .filter(|l| {
-            let path_part = l.get(2..).map(str::trim).unwrap_or(l).trim_matches('"');
-            !is_ephemeral_harness_receipt_path(path_part)
+        .filter(|l| !l.trim().is_empty())
+        .filter_map(|l| {
+            let is_untracked = l.starts_with("??");
+            let trimmed = l.trim();
+            let path_part = trimmed
+                .get(2..)
+                .map(str::trim)
+                .unwrap_or(trimmed)
+                .trim_matches('"');
+            if is_ephemeral_harness_receipt_path(path_part)
+                || is_untracked_ephemeral_harness_artifact(path_part, is_untracked)
+            {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
         })
-        .map(str::to_string)
         .collect())
 }
 
@@ -781,6 +792,68 @@ mod tests {
         let err_code = verify_reviewer_head_binding(&root, reviewed3.as_str(), expected)
             .expect_err("commit modifying non-doct file must fail closed");
         assert!(err_code.contains("REVIEWER_ATTESTATION_STALE_HEAD"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt67_list_dirty_filters_untracked_dot_harness_only() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt67_r1_dirty_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(67)
+        ));
+        fs::create_dir_all(root.join(".harness"))?;
+        git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "user.email", "wt67@test"])?;
+        git(&root, &["config", "user.name", "WT67"])?;
+        fs::write(root.join("README.md"), "base\n")?;
+        git(&root, &["add", "README.md"])?;
+        git(&root, &["commit", "-m", "init"])?;
+
+        // 1. Untracked .harness/ artifacts must be ignored
+        fs::write(
+            root.join(".harness/session_verify_state.json"),
+            "{\"conversation_id\":\"cid-67\"}\n",
+        )?;
+        fs::write(
+            root.join(".harness/mutation_cache_wt67.json"),
+            "{\"files\":[]}\n",
+        )?;
+        assert!(
+            list_dirty_non_receipt_files(&root)?.is_empty(),
+            "untracked .harness/ artifacts must not trigger DIRTY_WORKTREE"
+        );
+
+        // 2. Untracked non-harness file must still fail closed
+        fs::write(root.join("scratch.txt"), "dirty\n")?;
+        let dirty_non_harness = list_dirty_non_receipt_files(&root)?;
+        assert_eq!(dirty_non_harness.len(), 1);
+        assert!(dirty_non_harness[0].contains("scratch.txt"));
+        fs::remove_file(root.join("scratch.txt"))?;
+
+        // 3. Staged (tracked) .harness/ file must fail closed
+        git(&root, &["add", ".harness/session_verify_state.json"])?;
+        let dirty_staged = list_dirty_non_receipt_files(&root)?;
+        assert_eq!(dirty_staged.len(), 1);
+        assert!(dirty_staged[0].contains(".harness/session_verify_state.json"));
+
+        // 4. Committed and subsequently modified .harness/ file must fail closed
+        git(&root, &["commit", "-m", "chore: track harness file"])?;
+        assert!(list_dirty_non_receipt_files(&root)?.is_empty());
+        fs::write(
+            root.join(".harness/session_verify_state.json"),
+            "{\"conversation_id\":\"mutated\"}\n",
+        )?;
+        let dirty_modified = list_dirty_non_receipt_files(&root)?;
+        assert_eq!(dirty_modified.len(), 1);
+        assert!(dirty_modified[0].contains(".harness/session_verify_state.json"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

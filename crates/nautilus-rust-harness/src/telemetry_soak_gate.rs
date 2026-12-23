@@ -476,14 +476,26 @@ fn read_json_cid(p: &Path) -> Option<String> {
         .find_map(|k| clean_cid(v.get(k)?.as_str()))
 }
 
-/// Resolves session `conversationId`.
+fn resolve_active_conversation_id_with_env(
+    r: &Path,
+    m: &Path,
+    harness_cid: Option<&str>,
+    agy_cid: Option<&str>,
+    agy_root_cid: Option<&str>,
+) -> Option<String> {
+    clean_cid(harness_cid)
+        .or_else(|| resolve_cid_from_files(r, m))
+        .or_else(|| clean_cid(agy_cid))
+        .or_else(|| clean_cid(agy_root_cid))
+}
+
+/// Resolves session `conversationId` with strict precedence (`SPEC_WT67` R2):
+/// `HARNESS_CONVERSATION_ID > session files > ANTIGRAVITY_CONVERSATION_ID > ANTIGRAVITY_ROOT_CONVERSATION_ID`.
 pub fn resolve_active_conversation_id(r: &Path, m: &Path) -> Option<String> {
-    if let Ok(e) = std::env::var("HARNESS_CONVERSATION_ID")
-        && let Some(v) = clean_cid(Some(&e))
-    {
-        return Some(v);
-    }
-    resolve_cid_from_files(r, m)
+    let h = std::env::var("HARNESS_CONVERSATION_ID").ok();
+    let agy = std::env::var("ANTIGRAVITY_CONVERSATION_ID").ok();
+    let agy_root = std::env::var("ANTIGRAVITY_ROOT_CONVERSATION_ID").ok();
+    resolve_active_conversation_id_with_env(r, m, h.as_deref(), agy.as_deref(), agy_root.as_deref())
 }
 
 fn resolve_cid_from_files(r: &Path, m: &Path) -> Option<String> {
@@ -1477,5 +1489,84 @@ fn test_wt64_r5_known_tech_debt_ddl_has_updated_at_parity() -> Result<()> {
         upsert_sql.contains("updated_at=NOW()"),
         "sync_known_tech_debt_sql must remain aligned with updated_at column"
     );
+    Ok(())
+}
+
+#[test]
+fn test_wt67_r2_conversation_id_precedence_and_blocklist() -> Result<()> {
+    let tmp = std::env::temp_dir().join(format!(
+        "harness_wt67_r2_cid_{}_{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    ));
+    fs::create_dir_all(tmp.join(".harness"))?;
+
+    // 1. No session files: falls back to ANTIGRAVITY_CONVERSATION_ID then ANTIGRAVITY_ROOT_CONVERSATION_ID
+    assert_eq!(
+        resolve_active_conversation_id_with_env(
+            &tmp,
+            &tmp,
+            None,
+            Some("agy-cid-1"),
+            Some("root-1")
+        )
+        .as_deref(),
+        Some("agy-cid-1")
+    );
+    assert_eq!(
+        resolve_active_conversation_id_with_env(
+            &tmp,
+            &tmp,
+            Some("cli-direct"),
+            Some("unknown"),
+            Some("root-1")
+        )
+        .as_deref(),
+        Some("root-1")
+    );
+    assert!(
+        resolve_active_conversation_id_with_env(
+            &tmp,
+            &tmp,
+            Some("maker-unspecified"),
+            Some(""),
+            Some("cli-direct")
+        )
+        .is_none()
+    );
+
+    // 2. Session file takes precedence over ANTIGRAVITY_* (preserving WT-57 test contract)
+    fs::write(
+        tmp.join(".harness/session_verify_state.json"),
+        r#"{"conversationId":"file-cid-2"}"#,
+    )?;
+    assert_eq!(
+        resolve_active_conversation_id_with_env(
+            &tmp,
+            &tmp,
+            None,
+            Some("agy-cid-1"),
+            Some("root-1")
+        )
+        .as_deref(),
+        Some("file-cid-2")
+    );
+
+    // 3. Explicit HARNESS_CONVERSATION_ID overrides session files and ANTIGRAVITY_*
+    assert_eq!(
+        resolve_active_conversation_id_with_env(
+            &tmp,
+            &tmp,
+            Some("harness-cid-3"),
+            Some("agy-cid-1"),
+            Some("root-1")
+        )
+        .as_deref(),
+        Some("harness-cid-3")
+    );
+
+    if let Err(err) = fs::remove_dir_all(&tmp) {
+        eprintln!("cleanup warn: {err}");
+    }
     Ok(())
 }

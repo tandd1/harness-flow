@@ -192,8 +192,12 @@ pub fn resolve_all_open_harness_escalations(repo: &RepoContext, release_id: &str
     Ok(resolved_count)
 }
 
-/// Resolves `transcript.jsonl` bound strictly to `conversation_id`.
-pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
+pub(crate) fn find_session_transcript_with_env(
+    conversation_id: &str,
+    antigravity_app_data_dir: Option<&str>,
+    userprofile: Option<&str>,
+    appdata: Option<&str>,
+) -> Option<PathBuf> {
     let cid = conversation_id.trim();
     if cid.is_empty() || cid.contains(':') || cid.eq_ignore_ascii_case("cli-direct") {
         return None;
@@ -204,16 +208,19 @@ pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
         _ => return None,
     }
     let mut bases = Vec::new();
-    if let Ok(userprofile) = std::env::var("USERPROFILE") {
-        bases.push(
-            PathBuf::from(userprofile)
-                .join(".gemini")
-                .join("antigravity-cli")
-                .join("brain"),
-        );
+    if let Some(app_data_dir) = antigravity_app_data_dir
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        bases.push(PathBuf::from(app_data_dir).join("brain"));
     }
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        bases.push(PathBuf::from(appdata).join("antigravity-cli").join("brain"));
+    if let Some(up) = userprofile.map(str::trim).filter(|s| !s.is_empty()) {
+        let gemini = PathBuf::from(up).join(".gemini");
+        bases.push(gemini.join("antigravity-cli").join("brain"));
+        bases.push(gemini.join("antigravity").join("brain"));
+    }
+    if let Some(ad) = appdata.map(str::trim).filter(|s| !s.is_empty()) {
+        bases.push(PathBuf::from(ad).join("antigravity-cli").join("brain"));
     }
     for base in bases {
         let p = base
@@ -226,6 +233,19 @@ pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Resolves `transcript.jsonl` bound strictly to `conversation_id` (`SPEC_WT67` R2).
+pub fn find_session_transcript(conversation_id: &str) -> Option<PathBuf> {
+    let agy_dir = std::env::var("ANTIGRAVITY_APP_DATA_DIR").ok();
+    let userprofile = std::env::var("USERPROFILE").ok();
+    let appdata = std::env::var("APPDATA").ok();
+    find_session_transcript_with_env(
+        conversation_id,
+        agy_dir.as_deref(),
+        userprofile.as_deref(),
+        appdata.as_deref(),
+    )
 }
 
 /// Collects the main project root and all its `.worktrees/*` directories for intra-project synchronization.
@@ -2971,6 +2991,91 @@ mod tests {
 
         let rep = verify_lint_ssot_for_repo(&proj_root, &hf_root)?;
         assert_eq!(rep.cooldown_days_verified, 14);
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt67_r2_find_session_transcript_env_resolution_and_fail_closed() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt67_r2_transcript_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(67)
+        ));
+        let cid = "5171acc0-495a-408f-b128-420761611c5d";
+        let agy_data = root.join("custom-agy-cli");
+        let user_home = root.join("user-home");
+        let app_data = root.join("app-data");
+
+        let p_appdata = app_data
+            .join("antigravity-cli/brain")
+            .join(cid)
+            .join(".system_generated/logs/transcript.jsonl");
+        let p_desktop = user_home
+            .join(".gemini/antigravity/brain")
+            .join(cid)
+            .join(".system_generated/logs/transcript.jsonl");
+        let p_cli = user_home
+            .join(".gemini/antigravity-cli/brain")
+            .join(cid)
+            .join(".system_generated/logs/transcript.jsonl");
+        let p_agy_dir = agy_data
+            .join("brain")
+            .join(cid)
+            .join(".system_generated/logs/transcript.jsonl");
+
+        for p in [&p_appdata, &p_desktop, &p_cli, &p_agy_dir] {
+            if let Some(parent) = p.parent() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+
+        let agy_s = agy_data.to_string_lossy().to_string();
+        let up_s = user_home.to_string_lossy().to_string();
+        let ad_s = app_data.to_string_lossy().to_string();
+
+        // 1. Falls back to APPDATA when only APPDATA transcript exists
+        fs::write(&p_appdata, "{}\n")?;
+        assert_eq!(
+            find_session_transcript_with_env(cid, Some(&agy_s), Some(&up_s), Some(&ad_s)),
+            Some(p_appdata.clone())
+        );
+
+        // 2. Desktop USERPROFILE/.gemini/antigravity beats APPDATA
+        fs::write(&p_desktop, "{}\n")?;
+        assert_eq!(
+            find_session_transcript_with_env(cid, Some(&agy_s), Some(&up_s), Some(&ad_s)),
+            Some(p_desktop.clone())
+        );
+
+        // 3. CLI USERPROFILE/.gemini/antigravity-cli beats desktop
+        fs::write(&p_cli, "{}\n")?;
+        assert_eq!(
+            find_session_transcript_with_env(cid, Some(&agy_s), Some(&up_s), Some(&ad_s)),
+            Some(p_cli.clone())
+        );
+
+        // 4. ANTIGRAVITY_APP_DATA_DIR has highest priority
+        fs::write(&p_agy_dir, "{}\n")?;
+        assert_eq!(
+            find_session_transcript_with_env(cid, Some(&agy_s), Some(&up_s), Some(&ad_s)),
+            Some(p_agy_dir.clone())
+        );
+
+        // 5. Fail-closed on traversal / drive-letter / blocklisted inputs
+        for bad in ["", "cli-direct", "../escape", "a/b", "C:evil", "."] {
+            assert!(
+                find_session_transcript_with_env(bad, Some(&agy_s), Some(&up_s), Some(&ad_s))
+                    .is_none(),
+                "must fail closed for invalid cid `{bad}`"
+            );
+        }
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
