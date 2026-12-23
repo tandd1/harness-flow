@@ -1149,12 +1149,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/config.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 546,
-    "executable_code_lines": 441,
+    "total_lines": 597,
+    "executable_code_lines": 480,
     "safety_guard_count": 9,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/config.rs::test_runtime_config_backend_and_repo_context",
-    "test_assertion_count": 25,
+    "test_assertion_count": 34,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1253,93 +1253,100 @@
         "is_associated_item": true
       },
       {
+        "kind": "fn",
+        "name": "resolve_control_plane_policy_file",
+        "line": 189,
+        "doc_summary": "Resolves a Control-Plane-owned Harness policy file (`harness/tools.toml` or",
+        "is_associated_item": false
+      },
+      {
         "kind": "struct",
         "name": "HarnessRuntimeConfig",
-        "line": 187,
+        "line": 204,
         "doc_summary": "Single runtime configuration object constructed once at CLI startup and passed downward.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "from_args",
-        "line": 200,
+        "line": 217,
         "doc_summary": "Constructs runtime configuration from CLI arguments and environment variables.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "for_repo_root",
-        "line": 208,
+        "line": 225,
         "doc_summary": "Constructs runtime configuration for an explicit repository root path.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "validate",
-        "line": 225,
+        "line": 242,
         "doc_summary": "Validates fail-closed runtime configuration bounds (env overrides, project ID, host, and ports > 0).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "get_arg_value",
-        "line": 251,
+        "line": 268,
         "doc_summary": "Extracts the value immediately following a CLI `--flag` token.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_default_repo_root",
-        "line": 259,
+        "line": 276,
         "doc_summary": "Resolves the repository root from the current working directory (or fallback workspace root).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "detect_project_id",
-        "line": 269,
+        "line": 286,
         "doc_summary": "Auto-detects the canonical project identifier (`harness-flow` or `nautilus-rust-v2`) from a repository root.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "detect_project_slug",
-        "line": 288,
+        "line": 305,
         "doc_summary": "Resolves the canonical project slug for any repository root (`HARNESS_PROJECT_ID` ->",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_vault_root_dir",
-        "line": 339,
+        "line": 356,
         "doc_summary": "Resolves the single authoritative AK Vault root directory (`HARNESS_VAULT_ROOT` or default `D:\\vault`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_observability_port",
-        "line": 346,
+        "line": 363,
         "doc_summary": "Resolves the local observability HTTP probe port (`HARNESS_OBSERVABILITY_PORT`, default `8089`, `1..=65535`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_state_backend_str",
-        "line": 353,
+        "line": 370,
         "doc_summary": "Strictly parses a `HARNESS_STATE_BACKEND` raw string (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_port_str",
-        "line": 365,
+        "line": 382,
         "doc_summary": "Strictly parses a TCP port string in `1..=65535` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_state_backend",
-        "line": 376,
+        "line": 393,
         "doc_summary": "Resolves the authoritative `StateBackend` from `HARNESS_STATE_BACKEND` or temp-dir isolation rules.",
         "is_associated_item": false
       }
@@ -1349,7 +1356,8 @@
       "test_detect_project_id_distinguishes_harness_and_nautilus",
       "test_config_validate_fails_closed_on_invalid_backend_and_zero_port",
       "test_wt48_normalize_path_key_strips_windows_verbatim_prefix",
-      "test_wt49_config_project_slug_vault_root_and_observability_port"
+      "test_wt49_config_project_slug_vault_root_and_observability_port",
+      "test_wt68_resolve_control_plane_policy_file_local_first_and_fallback"
     ]
   },
   {
@@ -2005,12 +2013,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3085,
-    "executable_code_lines": 2742,
-    "safety_guard_count": 64,
+    "total_lines": 3228,
+    "executable_code_lines": 2869,
+    "safety_guard_count": 67,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-    "test_assertion_count": 129,
+    "test_assertion_count": 144,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2118,98 +2126,98 @@
       {
         "kind": "fn",
         "name": "verify_lint_ssot_for_repo",
-        "line": 876,
+        "line": 871,
         "doc_summary": "Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_lint_ssot_cli",
-        "line": 933,
+        "line": 925,
         "doc_summary": "Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_staged_git_blobs",
-        "line": 989,
+        "line": 981,
         "doc_summary": "Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_staged_cli",
-        "line": 1088,
+        "line": 1080,
         "doc_summary": "Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 1183,
+        "line": 1175,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 1199,
+        "line": 1191,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1374,
+        "line": 1366,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1417,
+        "line": 1409,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_artifact_executable",
-        "line": 1452,
+        "line": 1444,
         "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_harness_source_fnv1a64",
-        "line": 1523,
+        "line": 1515,
         "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1558,
+        "line": 1550,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1816,
+        "line": 1808,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1832,
+        "line": 1824,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1887,
+        "line": 1879,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -2231,7 +2239,8 @@
       "test_wt62a_staged_deleted_worktree_drift_and_vault_manifest_io_error",
       "test_wt62b_verify_lint_ssot_and_2pc_lint_sync",
       "test_wt65_2pc_sync_preserves_crt_static_and_detects_linker_drift",
-      "test_wt67_r2_find_session_transcript_env_resolution_and_fail_closed"
+      "test_wt67_r2_find_session_transcript_env_resolution_and_fail_closed",
+      "test_wt68_zero_copy_control_plane_cross_gate_e2e"
     ]
   },
   {
@@ -2418,8 +2427,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4073,
-    "executable_code_lines": 3702,
+    "total_lines": 4091,
+    "executable_code_lines": 3720,
     "safety_guard_count": 58,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
@@ -2608,91 +2617,91 @@
       {
         "kind": "fn",
         "name": "try_load_verified_mutation_cache",
-        "line": 1179,
+        "line": 1191,
         "doc_summary": "Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutants_jobs",
-        "line": 1205,
+        "line": 1217,
         "doc_summary": "Resolves bounded `cargo mutants --jobs <N>` worker concurrency (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_nextest_test_threads",
-        "line": 1229,
+        "line": 1241,
         "doc_summary": "Resolves bounded per-worker `cargo nextest --test-threads <N>` (`1..=16`, fail-closed `[MUTATION_INVALID_TEST_THREADS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_mutant_files_from_list_json",
-        "line": 1251,
+        "line": 1263,
         "doc_summary": "Parses deduplicated repository-relative `.rs` file paths emitted by `cargo mutants --list --json` (`SPEC_WT60B` R5.3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "derive_scoped_nextest_filter",
-        "line": 1332,
+        "line": 1344,
         "doc_summary": "Derives a mathematically monotonic leaf-module nextest filterset (`test(<stem>::) | ...`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reset_mutation_progress_snapshot",
-        "line": 1377,
+        "line": 1389,
         "doc_summary": "Immediately zeroes `<git-dir>/harness_state/mutation_progress_<wt>.json` before spawning a fresh `cargo-mutants` run (`SPEC_WT65` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutation_progress_path",
-        "line": 1447,
+        "line": 1459,
         "doc_summary": "Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "read_mutants_out_progress",
-        "line": 1458,
+        "line": 1470,
         "doc_summary": "Reads incremental `cargo-mutants` `mutants.out/` progress files (`mutants.json`, `caught.txt`, `missed.txt`, `timeout.txt`, `unviable.txt`) (`SPEC_WT61A` R1.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "emit_mutation_progress_update",
-        "line": 1490,
+        "line": 1502,
         "doc_summary": "Emits mutation progress in TTY (`\\r` in-place) or Piped/Agent mode (0 stderr bytes + atomic JSON file) (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_scoped_and_targeted_fallback_eval",
-        "line": 1633,
+        "line": 1645,
         "doc_summary": "Fail-closed conservation-preserving merge of Pass-1 scoped evaluation with Pass-2 targeted missed-only evaluation (`SPEC_WT62A` R2, `SPEC_WT65` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutants_scratch_tmp_dir",
-        "line": 1683,
+        "line": 1695,
         "doc_summary": "Resolves a per-run scratch temp directory STRICTLY outside `repo_root` (preventing recursive tree-copy panics",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate_using_programs",
-        "line": 1926,
+        "line": 1938,
         "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_atomic_scope_cap",
-        "line": 2379,
+        "line": 2397,
         "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
         "is_associated_item": false
       }
@@ -3850,12 +3859,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/supply_chain_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1658,
-    "executable_code_lines": 1504,
-    "safety_guard_count": 37,
+    "total_lines": 1707,
+    "executable_code_lines": 1550,
+    "safety_guard_count": 38,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/supply_chain_gate.rs::test_wt61b_supply_chain_cooldown_gha_pins_and_pid_lock_invariants",
-    "test_assertion_count": 101,
+    "test_assertion_count": 104,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3921,64 +3930,64 @@
       {
         "kind": "fn",
         "name": "load_tools_catalog",
-        "line": 362,
+        "line": 368,
         "doc_summary": "Loads and validates `harness/tools.toml` from `repo_root` (`SPEC_WT61B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_rfc3339_utc_epoch",
-        "line": 376,
+        "line": 379,
         "doc_summary": "Parses an RFC-3339 UTC timestamp (`YYYY-MM-DDTHH:MM:SS[.frac]Z`) into Unix epoch seconds (pure `std`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_lock_packages",
-        "line": 464,
+        "line": 467,
         "doc_summary": "Parses all `[[package]]` entries from a `Cargo.lock` document in pure `std` Rust (`SPEC_WT61B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "diff_added_or_upgraded_crates_io_packages",
-        "line": 493,
+        "line": 496,
         "doc_summary": "Computes newly added or upgraded `crates.io` packages by full `[[package]]` set difference (`SPEC_WT61B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_valid_gha_pinned_ref",
-        "line": 510,
+        "line": 513,
         "doc_summary": "Returns `true` iff `uses_ref` matches `owner/repo[/subpath]@<40-hex>` (`SPEC_WT61B` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_gha_workflows_pinned_and_aged",
-        "line": 546,
+        "line": 549,
         "doc_summary": "Validates all `.github/workflows/*.yml` & `*.yaml` files against 40-hex SHA pinning and `gha_cooldown_days` (`SPEC_WT61B` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_git_common_dir_checked",
-        "line": 744,
+        "line": 747,
         "doc_summary": "Resolves `--git-common-dir` fail-closed (`SPEC_WT62A` R4.1, `L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_supply_chain_in_repo",
-        "line": 782,
-        "doc_summary": "Runs the full pure-Rust supply-chain cooldown & GHA SHA pinning verification in `repo_root` (`SPEC_WT61B` R2/R3).",
+        "line": 785,
+        "doc_summary": "Runs the full pure-Rust supply-chain cooldown & GHA SHA pinning verification in `repo_root` (`SPEC_WT61B` R2/R3, `SPEC_WT68` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_supply_chain_cli",
-        "line": 916,
-        "doc_summary": "Fast-CLI dispatcher for `--verify-supply-chain [--cooldown-days <u64>] [--base-ref <ref>] [--offline]` (`SPEC_WT61B` R2).",
+        "line": 922,
+        "doc_summary": "Fast-CLI dispatcher for `--verify-supply-chain [--cooldown-days <u64>] [--base-ref <ref>] [--offline]` (`SPEC_WT61B` R2, `SPEC_WT68` R3).",
         "is_associated_item": false
       }
     ],

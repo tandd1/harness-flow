@@ -1,0 +1,81 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-68",
+  "reviewed_head_sha": "397856e5884e16d355d783170bf275c35a96aa07",
+  "reviewed_tree_sha": "75102466ea8da517ec6d380ab6ac4ae7debd1780",
+  "maker_model": "gemini",
+  "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2a11b-fdc0-7380-a2b7-ef836aea3c06",
+  "reviewer_transcript_sha256": "d6d5cd98024b989c0895f358dbe918c961b53296258979db8a6df90c8c7a4db3",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/config.rs:186",
+        "crates/nautilus-rust-harness/src/learning_release.rs:875",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:791",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1018"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:883",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1932",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2012"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/config.rs:212",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:361",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1998"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1266",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:928",
+        "crates/nautilus-rust-harness/src/learning_release.rs:3150"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/config.rs:584",
+        "crates/nautilus-rust-harness/src/supply_chain_gate.rs:1630",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4120"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:3095",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1969",
+        "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs:1559"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/config.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/supply_chain_gate.rs",
+    "crates/nautilus-rust-harness/tests/lifecycle_e2e_test.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1797999316",
+  "harness_hmac_sha256": "3f3fa7a6857f0a599c1d762339f6adea4b136fb0ae7a70f6b1d3b696165d0305"
+}

@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT67",
-      "description": "Maintain DO-178C 6-section execution trace for WT-67",
-      "evidence_path": "docs/traces/TRACE_WT67.md",
+      "ac_id": "AC-TRACE-WT68",
+      "description": "Maintain DO-178C 6-section execution trace for WT-68",
+      "evidence_path": "docs/traces/TRACE_WT68.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT67.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-67"
+      "target_file": "docs/traces/TRACE_WT68.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-68"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT67",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-67",
+      "ac_id": "AC-DOCT-SSOT-WT68",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-68",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -25,25 +25,38 @@
   "allowed_source_files": [
     "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [],
+  "approved_ssot_version_bumps": [
+    {
+      "from": "proj_root.join(\"harness/tools.toml\").is_file()",
+      "to": "!proj_root.join(\"harness\").exists()"
+    },
+    {
+      "from": "assert!(",
+      "to": "assert!(!proj_root.join(\"harness\").exists());"
+    },
+    {
+      "from": "verify_supply_chain_in_repo(&dir, Some(\"main\")",
+      "to": "verify_supply_chain_in_repo(&dir, &dir, Some(\"main\")"
+    }
+  ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT67",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-67",
-      "evidence_path": "docs/reports/ac_behavior_wt67.log",
+      "ac_id": "AC-BEHAVIOR-WT68",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-68",
+      "evidence_path": "docs/reports/ac_behavior_wt68.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt67-worktree-dot-harness-filter-and-cli-transcript-binding",
-  "created_epoch_secs": 1797988388,
+  "branch_name": "feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
+  "created_epoch_secs": 1797993312,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-67 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-68 SPEC"
   },
   "jit_lessons": [
     {
@@ -73,7 +86,7 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT67_WORKTREE_DOT_HARNESS_FILTER_AND_CLI_TRANSCRIPT_BINDING.md",
+  "plan_path": ".worktrees/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e/docs/plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -81,19 +94,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1797988388,
+    "epoch_secs": 1797993312,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT67_WORKTREE_DOT_HARNESS_FILTER_AND_CLI_TRANSCRIPT_BINDING.md",
+  "spec_path": ".worktrees/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e/docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-67",
-  "work_package_id": "WT-67",
-  "worktree": "wt67-worktree-dot-harness-filter-and-cli-transcript-binding",
+  "task_id": "WT-68",
+  "work_package_id": "WT-68",
+  "worktree": "wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
   "worktree_binding": {
-    "base_commit_sha": "6327f7b5f7d26b0b45e097ce0d8a39b341854f29",
-    "branch_name": "feat/wt67-worktree-dot-harness-filter-and-cli-transcript-binding",
-    "worktree_root": "D:/harness-flow/.worktrees/wt67-worktree-dot-harness-filter-and-cli-transcript-binding"
+    "base_commit_sha": "962ba573338c1b5810783097d2579548250cfb8b",
+    "branch_name": "feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
+    "worktree_root": "D:/harness-flow/.worktrees/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e"
   },
   "wt_kind": "feature"
 }
