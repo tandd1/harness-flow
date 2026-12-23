@@ -976,28 +976,43 @@ pub fn compute_mutation_cache_key_sha256(
     touched_rs: &[String],
     diff_patch: &str,
 ) -> Result<String> {
+    let control_plane_root =
+        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
+    compute_mutation_cache_key_sha256_for_control_plane(
+        repo_root,
+        &control_plane_root,
+        touched_rs,
+        diff_patch,
+    )
+}
+
+/// Computes the deterministic mutation cache digest using an explicit `control_plane_root`
+/// so cache-key hashing and policy loading share one canonical resolved baseline (`SPEC_WT68` R4).
+pub(crate) fn compute_mutation_cache_key_sha256_for_control_plane(
+    repo_root: &Path,
+    control_plane_root: &Path,
+    touched_rs: &[String],
+    diff_patch: &str,
+) -> Result<String> {
     let mut hasher = Sha256::new();
-    update_hasher_tagged_field(&mut hasher, b"MAGIC", b"MUTATION_CACHE_KEY_V1");
-    update_hasher_tagged_field(
-        &mut hasher,
-        b"SCHEMA",
-        MUTATION_CACHE_SCHEMA_VERSION.as_bytes(),
-    );
-    update_hasher_tagged_field(
-        &mut hasher,
-        b"CORE_THRESH",
-        &CORE_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
-    );
-    update_hasher_tagged_field(
-        &mut hasher,
-        b"STD_THRESH",
-        &STANDARD_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
-    );
-    update_hasher_tagged_field(
-        &mut hasher,
-        b"MAX_TIMEOUT_RATIO",
-        &MAX_MUTATION_TIMEOUT_RATIO.to_bits().to_le_bytes(),
-    );
+    for (tag, val) in [
+        (b"MAGIC".as_slice(), b"MUTATION_CACHE_KEY_V1".as_slice()),
+        (b"SCHEMA", MUTATION_CACHE_SCHEMA_VERSION.as_bytes()),
+        (
+            b"CORE_THRESH",
+            &CORE_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
+        ),
+        (
+            b"STD_THRESH",
+            &STANDARD_CRATE_MUTATION_THRESHOLD.to_bits().to_le_bytes(),
+        ),
+        (
+            b"MAX_TIMEOUT_RATIO",
+            &MAX_MUTATION_TIMEOUT_RATIO.to_bits().to_le_bytes(),
+        ),
+    ] {
+        update_hasher_tagged_field(&mut hasher, tag, val);
+    }
 
     let mut sorted_touched: Vec<String> = touched_rs
         .iter()
@@ -1013,11 +1028,14 @@ pub fn compute_mutation_cache_key_sha256(
     for rel in &sorted_touched {
         update_hasher_tagged_field(&mut hasher, b"TOUCHED_PATH", rel.as_bytes());
     }
-
     update_hasher_tagged_field(&mut hasher, b"DIFF_PATCH", diff_patch.as_bytes());
 
-    let control_plane_root =
-        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
+    let baseline_rel = "harness/config/lint_ssot_baseline.toml";
+    let baseline_abs = crate::config::resolve_control_plane_policy_file(
+        repo_root,
+        control_plane_root,
+        baseline_rel,
+    );
     let root_entries = [
         ("Cargo.toml", repo_root.join("Cargo.toml")),
         ("Cargo.lock", repo_root.join("Cargo.lock")),
@@ -1026,14 +1044,7 @@ pub fn compute_mutation_cache_key_sha256(
             ".config/nextest.toml",
             repo_root.join(".config/nextest.toml"),
         ),
-        (
-            "harness/config/lint_ssot_baseline.toml",
-            crate::config::resolve_control_plane_policy_file(
-                repo_root,
-                &control_plane_root,
-                "harness/config/lint_ssot_baseline.toml",
-            ),
-        ),
+        (baseline_rel, baseline_abs),
     ];
     for (root_rel, abs) in root_entries {
         update_hasher_tagged_field(&mut hasher, b"ROOT_PATH", root_rel.as_bytes());
@@ -1934,30 +1945,30 @@ impl Drop for IsolatedTargetCleanupGuard {
     }
 }
 
-fn load_mutation_policy_from_baseline(
+pub(crate) fn load_mutation_policy_from_baseline(
     repo_root: &Path,
     control_plane_root: &Path,
 ) -> std::result::Result<MutationPolicySsot, (&'static str, String)> {
-    let baseline_path = crate::config::resolve_control_plane_policy_file(
+    let p = crate::config::resolve_control_plane_policy_file(
         repo_root,
         control_plane_root,
         "harness/config/lint_ssot_baseline.toml",
     );
-    if baseline_path.symlink_metadata().is_err() {
+    if p.symlink_metadata().is_err() {
         return Err((
             "LINT_SSOT_BASELINE_MISSING",
             format!(
                 "[LINT_SSOT_BASELINE_MISSING] Missing `{}` in both repo root and control plane root.",
-                baseline_path.display()
+                p.display()
             ),
         ));
     }
-    let raw = fs::read_to_string(&baseline_path).map_err(|err| {
+    let raw = fs::read_to_string(&p).map_err(|err| {
         (
             "LINT_SSOT_BASELINE_READ_FAILED",
             format!(
                 "[LINT_SSOT_BASELINE_READ_FAILED] Failed reading `{}`: {err}",
-                baseline_path.display()
+                p.display()
             ),
         )
     })?;
@@ -2011,8 +2022,15 @@ pub fn run_diff_mutation_gate_using_programs(
         return Ok(());
     }
 
+    let control_plane_root =
+        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
     let required_threshold = required_threshold_for_touched_rs(&touched_rs);
-    let cache_key_sha256 = compute_mutation_cache_key_sha256(repo_root, &touched_rs, &diff_patch)?;
+    let cache_key_sha256 = compute_mutation_cache_key_sha256_for_control_plane(
+        repo_root,
+        &control_plane_root,
+        &touched_rs,
+        &diff_patch,
+    )?;
     let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
     let no_cache_override =
         parse_env_truthy(std::env::var("HARNESS_MUTATION_NO_CACHE").ok().as_deref());
@@ -2071,6 +2089,17 @@ pub fn run_diff_mutation_gate_using_programs(
         return Ok(());
     }
 
+    let mut record_blocked = |rule_id: &str, location: &str, message: String| {
+        clear_mutation_cache(cache_path.as_deref());
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: rule_id.to_string(),
+            location: location.to_string(),
+            message,
+            waiver_ticket: None,
+        });
+    };
+
     let cpu_count = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);
@@ -2080,14 +2109,11 @@ pub fn run_diff_mutation_gate_using_programs(
     ) {
         Ok(n) => n,
         Err(err) => {
-            clear_mutation_cache(cache_path.as_deref());
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: "MUTATION_INVALID_JOBS".to_string(),
-                location: "HARNESS_MUTANTS_JOBS".to_string(),
-                message: err.to_string(),
-                waiver_ticket: None,
-            });
+            record_blocked(
+                "MUTATION_INVALID_JOBS",
+                "HARNESS_MUTANTS_JOBS",
+                err.to_string(),
+            );
             return Ok(());
         }
     };
@@ -2098,31 +2124,24 @@ pub fn run_diff_mutation_gate_using_programs(
     ) {
         Ok(n) => n,
         Err(err) => {
-            clear_mutation_cache(cache_path.as_deref());
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: "MUTATION_INVALID_TEST_THREADS".to_string(),
-                location: "NEXTEST_TEST_THREADS".to_string(),
-                message: err.to_string(),
-                waiver_ticket: None,
-            });
+            record_blocked(
+                "MUTATION_INVALID_TEST_THREADS",
+                "NEXTEST_TEST_THREADS",
+                err.to_string(),
+            );
             return Ok(());
         }
     };
-
     let copy_target = match parse_opt_in_copy_target_env(
         std::env::var("HARNESS_MUTANTS_COPY_TARGET").ok().as_deref(),
     ) {
         Ok(b) => b,
         Err(err) => {
-            clear_mutation_cache(cache_path.as_deref());
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: "MUTATION_INVALID_COPY_TARGET".to_string(),
-                location: "HARNESS_MUTANTS_COPY_TARGET".to_string(),
-                message: err,
-                waiver_ticket: None,
-            });
+            record_blocked(
+                "MUTATION_INVALID_COPY_TARGET",
+                "HARNESS_MUTANTS_COPY_TARGET",
+                err,
+            );
             return Ok(());
         }
     };
@@ -2132,36 +2151,24 @@ pub fn run_diff_mutation_gate_using_programs(
     ) {
         Ok(b) => b,
         Err(msg) => {
-            clear_mutation_cache(cache_path.as_deref());
             let rule_id = if msg.contains("MUTATION_SCCACHE_MISSING") {
                 "MUTATION_SCCACHE_MISSING"
             } else {
                 "MUTATION_INVALID_SCCACHE"
             };
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: rule_id.to_string(),
-                location: "HARNESS_MUTANTS_SCCACHE".to_string(),
-                message: msg,
-                waiver_ticket: None,
-            });
+            record_blocked(rule_id, "HARNESS_MUTANTS_SCCACHE", msg);
             return Ok(());
         }
     };
 
-    let control_plane_root =
-        crate::config::RepoContext::from_repo_root(repo_root.to_path_buf()).harness_flow_root;
     let policy = match load_mutation_policy_from_baseline(repo_root, &control_plane_root) {
         Ok(p) => p,
         Err((rule_id, msg)) => {
-            clear_mutation_cache(cache_path.as_deref());
-            findings.push(AuditFinding {
-                severity: FindingSeverity::Blocked,
-                rule_id: rule_id.to_string(),
-                location: "harness/config/lint_ssot_baseline.toml".to_string(),
-                message: msg.clone(),
-                waiver_ticket: None,
-            });
+            record_blocked(
+                rule_id,
+                "harness/config/lint_ssot_baseline.toml",
+                msg.clone(),
+            );
             return Err(anyhow::anyhow!(msg));
         }
     };

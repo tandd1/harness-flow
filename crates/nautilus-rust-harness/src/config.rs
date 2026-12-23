@@ -565,11 +565,21 @@ mod tests {
 
     #[test]
     fn test_wt68_resolve_control_plane_policy_file_local_first_and_fallback() {
-        let root =
-            std::env::temp_dir().join(format!("wt68_policy_resolver_{}", std::process::id()));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "wt68_policy_resolver_{}_{nanos}",
+            std::process::id()
+        ));
         if root.exists() {
             assert!(std::fs::remove_dir_all(&root).is_ok());
         }
+        assert!(
+            !root.exists(),
+            "unique per-invocation temp dir must not collide"
+        );
         let repo_root = root.join("downstream");
         let cp_root = root.join("harness-flow");
         assert!(std::fs::create_dir_all(cp_root.join("harness/config")).is_ok());

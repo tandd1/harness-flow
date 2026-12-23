@@ -906,6 +906,18 @@ pub fn verify_lint_ssot_for_repo(
         harness_flow_root,
         crate::supply_chain_gate::TOOLS_CATALOG_REL_PATH,
     );
+    if tools_path.symlink_metadata().is_err() {
+        anyhow::bail!(
+            "[LINT_SSOT_DRIFT] [TOOLS_TOML_MISSING] Missing `{}` in both repo root and control plane root.",
+            tools_path.display()
+        );
+    }
+    let tools_raw = fs::read_to_string(&tools_path).with_context(|| {
+        format!(
+            "[TOOLS_TOML_READ_FAILED] Failed reading `{}`",
+            tools_path.display()
+        )
+    })?;
 
     // Downstream native Rust configs are intentionally read from `repo_root` as the audit subject,
     // verified against Control-Plane-owned `lint_ssot_baseline.toml` and `tools.toml`.
@@ -915,7 +927,7 @@ pub fn verify_lint_ssot_for_repo(
         rustfmt_toml: read_opt_path(&repo_root.join("rustfmt.toml"))?,
         rust_toolchain_toml: read_opt_path(&repo_root.join("rust-toolchain.toml"))?,
         deny_toml: read_opt_path(&repo_root.join("deny.toml"))?,
-        tools_toml: read_opt_path(&tools_path)?,
+        tools_toml: Some(tools_raw),
         cargo_config_toml: read_opt_path(&repo_root.join(".cargo/config.toml"))?,
     };
     let label = repo_root.to_string_lossy().replace('\\', "/");
@@ -3211,8 +3223,44 @@ mod tests {
         assert_eq!(sc_rep.gha_refs_checked, 1);
         assert_eq!(sc_rep.cooldown_days, 14);
 
+        // 4b. Gate D: Mutation-Freeze Gate resolves Control Plane `lint_ssot_baseline.toml` and tracks cache invalidation
+        let mut_policy =
+            crate::mutation_freeze_gate::load_mutation_policy_from_baseline(&proj_root, &hf_root)
+                .map_err(|(rule, msg)| anyhow::anyhow!("{rule}: {msg}"))?;
+        assert!(mut_policy.max_pass2_fallback_mutants >= 1);
+        let cache_key_before =
+            crate::mutation_freeze_gate::compute_mutation_cache_key_sha256_for_control_plane(
+                &proj_root,
+                &hf_root,
+                &["crates/demo/src/lib.rs".to_string()],
+                "diff-v1",
+            )?;
+        let baseline_backup = fs::read(hf_root.join("harness/config/lint_ssot_baseline.toml"))?;
+        fs::write(
+            hf_root.join("harness/config/lint_ssot_baseline.toml"),
+            format!(
+                "{}\n# cache invalidation probe\n",
+                String::from_utf8_lossy(&baseline_backup)
+            ),
+        )?;
+        let cache_key_after =
+            crate::mutation_freeze_gate::compute_mutation_cache_key_sha256_for_control_plane(
+                &proj_root,
+                &hf_root,
+                &["crates/demo/src/lib.rs".to_string()],
+                "diff-v1",
+            )?;
+        assert_ne!(
+            cache_key_before, cache_key_after,
+            "Control Plane baseline edit must invalidate downstream mutation cache key"
+        );
+        fs::write(
+            hf_root.join("harness/config/lint_ssot_baseline.toml"),
+            baseline_backup,
+        )?;
+
         // 5a. Independent fail-closed check (missing `harness/tools.toml` ONLY; baseline still present, no local `harness/`):
-        // blocks both Lint SSOT (`LINT_SSOT_DRIFT`) & Supply-Chain (`TOOLS_TOML_MISSING`).
+        // blocks both Lint SSOT & Supply-Chain with `[TOOLS_TOML_MISSING]`.
         let tools_backup = fs::read(hf_root.join("harness/tools.toml"))?;
         fs::remove_file(hf_root.join("harness/tools.toml"))?;
         assert!(!proj_root.join("harness").exists());
@@ -3220,6 +3268,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(missing_lint_err.contains("LINT_SSOT_DRIFT"));
+        assert!(missing_lint_err.contains("TOOLS_TOML_MISSING"));
         let missing_sc_err = crate::supply_chain_gate::verify_supply_chain_in_repo(
             &proj_root,
             &hf_root,
@@ -3232,13 +3281,17 @@ mod tests {
         assert!(missing_sc_err.contains("TOOLS_TOML_MISSING"));
 
         // 5b. Independent fail-closed check (restore `harness/tools.toml`, remove `lint_ssot_baseline.toml` ONLY, no local `harness/`):
-        // blocks Lint SSOT with `[LINT_SSOT_BASELINE_MISSING]` while Supply-Chain still passes via restored `tools.toml`.
+        // blocks both Lint SSOT & Mutation-Freeze with `[LINT_SSOT_BASELINE_MISSING]` while Supply-Chain still passes.
         fs::write(hf_root.join("harness/tools.toml"), tools_backup)?;
         fs::remove_file(hf_root.join("harness/config/lint_ssot_baseline.toml"))?;
         let missing_baseline_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
             .unwrap_err()
             .to_string();
         assert!(missing_baseline_err.contains("LINT_SSOT_BASELINE_MISSING"));
+        let missing_mut_err =
+            crate::mutation_freeze_gate::load_mutation_policy_from_baseline(&proj_root, &hf_root)
+                .expect_err("mutation policy must fail closed when baseline missing in both roots");
+        assert_eq!(missing_mut_err.0, "LINT_SSOT_BASELINE_MISSING");
         let sc_still_ok = crate::supply_chain_gate::verify_supply_chain_in_repo(
             &proj_root,
             &hf_root,
