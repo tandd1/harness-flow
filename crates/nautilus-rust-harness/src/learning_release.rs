@@ -3203,9 +3203,11 @@ mod tests {
         assert_eq!(sc_rep.gha_refs_checked, 1);
         assert_eq!(sc_rep.cooldown_days, 14);
 
-        // 5. Fail-closed check: removing Control Plane `harness/tools.toml` blocks both Lint SSOT & Supply-Chain,
-        // and removing `harness/config/lint_ssot_baseline.toml` fails closed with `[LINT_SSOT_BASELINE_MISSING]`.
+        // 5a. Independent fail-closed check (missing `harness/tools.toml` ONLY; baseline still present, no local `harness/`):
+        // blocks both Lint SSOT (`LINT_SSOT_DRIFT`) & Supply-Chain (`TOOLS_TOML_MISSING`).
+        let tools_backup = fs::read(hf_root.join("harness/tools.toml"))?;
         fs::remove_file(hf_root.join("harness/tools.toml"))?;
+        assert!(!proj_root.join("harness").exists());
         let missing_lint_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
             .unwrap_err()
             .to_string();
@@ -3220,11 +3222,23 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(missing_sc_err.contains("TOOLS_TOML_MISSING"));
+
+        // 5b. Independent fail-closed check (restore `harness/tools.toml`, remove `lint_ssot_baseline.toml` ONLY, no local `harness/`):
+        // blocks Lint SSOT with `[LINT_SSOT_BASELINE_MISSING]` while Supply-Chain still passes via restored `tools.toml`.
+        fs::write(hf_root.join("harness/tools.toml"), tools_backup)?;
         fs::remove_file(hf_root.join("harness/config/lint_ssot_baseline.toml"))?;
         let missing_baseline_err = verify_lint_ssot_for_repo(&proj_root, &hf_root)
             .unwrap_err()
             .to_string();
         assert!(missing_baseline_err.contains("LINT_SSOT_BASELINE_MISSING"));
+        let sc_still_ok = crate::supply_chain_gate::verify_supply_chain_in_repo(
+            &proj_root,
+            &hf_root,
+            Some("main"),
+            None,
+            true,
+        )?;
+        assert_eq!(sc_still_ok.cooldown_days, 14);
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

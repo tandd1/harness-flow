@@ -2159,10 +2159,10 @@ pub fn run_diff_mutation_gate_using_programs(
                 severity: FindingSeverity::Blocked,
                 rule_id: rule_id.to_string(),
                 location: "harness/config/lint_ssot_baseline.toml".to_string(),
-                message: msg,
+                message: msg.clone(),
                 waiver_ticket: None,
             });
-            return Ok(());
+            return Err(anyhow::anyhow!(msg));
         }
     };
 
@@ -4168,6 +4168,95 @@ mod tests {
         let invalid_err = load_mutation_policy_from_baseline(&downstream, &control_plane)
             .expect_err("malformed baseline must fail closed");
         assert_eq!(invalid_err.0, "MUTATION_POLICY_INVALID");
+
+        // 5. End-to-end gate check: `run_diff_mutation_gate_using_programs` MUST fail closed (Err + Blocked finding)
+        // when `harness/config/lint_ssot_baseline.toml` is missing from both repo root and control plane root.
+        let isolated_hf = root.join("harness-flow");
+        fs::create_dir_all(isolated_hf.join("crates/demo/src"))?;
+        fs::write(
+            isolated_hf.join("Cargo.toml"),
+            "[workspace]\nmembers=[\"crates/demo\"]\n",
+        )?;
+        fs::write(
+            isolated_hf.join("crates/demo/src/lib.rs"),
+            "pub fn f(x: i32) -> i32 { x + 1 }\n",
+        )?;
+        let git_ok = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&isolated_hf)
+                .args(args)
+                .output()?;
+            anyhow::ensure!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Ok(())
+        };
+        git_ok(&["init", "-b", "main"])?;
+        git_ok(&["config", "user.email", "wt68@local.test"])?;
+        git_ok(&["config", "user.name", "WT68"])?;
+        git_ok(&["add", "."])?;
+        git_ok(&["commit", "-m", "base"])?;
+        git_ok(&["checkout", "-b", "feat/wt68-missing-baseline"])?;
+        fs::write(
+            isolated_hf.join("crates/demo/src/lib.rs"),
+            "pub fn f(x: i32) -> i32 { x + 2 }\n",
+        )?;
+        git_ok(&["add", "."])?;
+        git_ok(&["commit", "-m", "feat: touch prod rs"])?;
+
+        #[cfg(windows)]
+        let stub_path = {
+            let p = root.join("fake_cargo_wt68.cmd");
+            fs::write(
+                &p,
+                format!(
+                    "@echo off\r\n\
+                     if \"%1\"==\"nextest\" (echo cargo-nextest {NAUTILUS_PINNED_NEXTEST_VERSION}& exit /b 0)\r\n\
+                     if \"%1\"==\"mutants\" (echo cargo-mutants 27.1.0& exit /b 0)\r\n\
+                     exit /b 1\r\n"
+                ),
+            )?;
+            p
+        };
+        #[cfg(not(windows))]
+        let stub_path = {
+            use std::os::unix::fs::PermissionsExt;
+            let p = root.join("fake_cargo_wt68.sh");
+            fs::write(
+                &p,
+                format!(
+                    "#!/bin/sh\n\
+                     if [ \"$1\" = \"nextest\" ]; then echo \"cargo-nextest {NAUTILUS_PINNED_NEXTEST_VERSION}\"; exit 0; fi\n\
+                     if [ \"$1\" = \"mutants\" ]; then echo \"cargo-mutants 27.1.0\"; exit 0; fi\n\
+                     exit 1\n"
+                ),
+            )?;
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755))?;
+            p
+        };
+        let stub_str = stub_path.to_string_lossy().to_string();
+        let mut gate_findings = Vec::new();
+        let gate_err = run_diff_mutation_gate_using_programs(
+            &isolated_hf,
+            "WT-68",
+            &stub_str,
+            &stub_str,
+            &mut gate_findings,
+        )
+        .expect_err("missing baseline in both roots must propagate blocking Err");
+        assert!(
+            gate_err.to_string().contains("LINT_SSOT_BASELINE_MISSING"),
+            "expected LINT_SSOT_BASELINE_MISSING error, got: {gate_err}"
+        );
+        assert!(
+            gate_findings.iter().any(|f| {
+                f.severity == FindingSeverity::Blocked && f.rule_id == "LINT_SSOT_BASELINE_MISSING"
+            }),
+            "expected Blocked LINT_SSOT_BASELINE_MISSING finding, got: {gate_findings:?}"
+        );
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
