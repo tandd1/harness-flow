@@ -335,14 +335,17 @@ pub fn derive_affected_crates(anchors: &[String], allowed_paths: &[String]) -> V
     crates.into_iter().collect()
 }
 
-/// Reads `allowed_paths` from `dir/task_contract.json` when present; fails closed on corrupt JSON or invalid `allowed_paths` (`REQ-WT70-03`).
-pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
+/// Reads `allowed_paths` from `dir/task_contract.json` when present (`Some`), `None` when absent (`NotFound`); fails closed on I/O, corrupt JSON, or invalid `allowed_paths` (`REQ-WT70-03`).
+fn read_contract_allowed_paths_opt(dir: &Path) -> Result<Option<Vec<String>>> {
     let p = dir.join("task_contract.json");
-    if !p.is_file() {
-        return Ok(Vec::new());
-    }
-    let raw = fs::read_to_string(&p)
-        .with_context(|| format!("[CONTRACT_READ_ERR] Failed reading `{}`", p.display()))?;
+    let raw = match fs::read_to_string(&p) {
+        Ok(s) => s,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(err)
+                .with_context(|| format!("[CONTRACT_READ_ERR] Failed reading `{}`", p.display()));
+        }
+    };
     let val: serde_json::Value = serde_json::from_str(&raw)
         .with_context(|| format!("[CONTRACT_JSON_CORRUPT] Corrupt JSON in `{}`", p.display()))?;
     let arr = val
@@ -364,19 +367,23 @@ pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
         })?;
         paths.push(s.to_string());
     }
-    Ok(paths)
+    Ok(Some(paths))
 }
 
-/// Resolves `allowed_paths` from `trace_search_dir` first, falling back to `repo_root` when absent/empty (`REQ-WT70-03`).
+/// Reads `allowed_paths` from `dir/task_contract.json` when present (empty when absent); fails closed on I/O, corrupt JSON, or invalid `allowed_paths` (`REQ-WT70-03`).
+pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
+    Ok(read_contract_allowed_paths_opt(dir)?.unwrap_or_default())
+}
+
+/// Resolves `allowed_paths` from `trace_search_dir` when present (authoritative even if empty), falling back to `repo_root` only when absent (`REQ-WT70-03`).
 pub(crate) fn resolve_contract_allowed_paths(
     trace_search_dir: Option<&Path>,
     repo_root: &Path,
 ) -> Result<Vec<String>> {
-    if let Some(dir) = trace_search_dir {
-        let from_dir = read_contract_allowed_paths(dir)?;
-        if !from_dir.is_empty() {
-            return Ok(from_dir);
-        }
+    if let Some(dir) = trace_search_dir
+        && let Some(from_dir) = read_contract_allowed_paths_opt(dir)?
+    {
+        return Ok(from_dir);
     }
     read_contract_allowed_paths(repo_root)
 }
@@ -2037,6 +2044,33 @@ fn test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard() -> Result<
         resolve_contract_allowed_paths(None, &tmp)?,
         vec!["crates/repo_crate/**".to_string()]
     );
+
+    // 2b. Authoritative empty worktree allowed_paths (no fallback to repo_root) & unreadable directory fail-closed
+    let empty_arr_dir = tmp.join("wt_empty_arr");
+    let unreadable_dir = tmp.join("wt_unreadable");
+    fs::create_dir_all(&empty_arr_dir)?;
+    fs::create_dir_all(unreadable_dir.join("task_contract.json"))?;
+    fs::write(
+        empty_arr_dir.join("task_contract.json"),
+        r#"{"allowed_paths":[]}"#,
+    )?;
+    assert_eq!(read_contract_allowed_paths_opt(&empty_dir)?, None);
+    assert_eq!(
+        read_contract_allowed_paths_opt(&empty_arr_dir)?,
+        Some(Vec::<String>::new())
+    );
+    assert_eq!(
+        resolve_contract_allowed_paths(Some(&empty_arr_dir), &tmp)?,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        resolve_contract_allowed_paths(None, &empty_dir)?,
+        Vec::<String>::new()
+    );
+    let read_err = read_contract_allowed_paths(&unreadable_dir)
+        .err()
+        .context("unreadable contract path must fail closed")?;
+    assert!(read_err.to_string().contains("CONTRACT_READ_ERR"));
 
     // 3. format/print_rule_graduation_candidates_summary covers missing, corrupt, empty [], and 2 candidates (with & without links)
     assert!(format_rule_graduation_candidates_summary(&empty_dir, 5).is_none());

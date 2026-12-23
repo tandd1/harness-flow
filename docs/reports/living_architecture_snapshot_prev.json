@@ -175,9 +175,9 @@
       "file": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1971,
-      "safety_guard_count": 48,
-      "test_assertion_count": 174
+      "executable_code_lines": 2001,
+      "safety_guard_count": 52,
+      "test_assertion_count": 179
     },
     "crates/nautilus-rust-harness/src/universal_gates.rs": {
       "file": "crates/nautilus-rust-harness/src/universal_gates.rs",

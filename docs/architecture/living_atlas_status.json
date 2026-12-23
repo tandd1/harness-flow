@@ -4025,12 +4025,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2129,
-      "executable_code_lines": 1971,
-      "safety_guard_count": 48,
+      "total_lines": 2163,
+      "executable_code_lines": 2001,
+      "safety_guard_count": 52,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 174,
+      "test_assertion_count": 179,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4138,126 +4138,126 @@
         {
           "kind": "fn",
           "name": "format_rule_graduation_candidates_summary",
-          "line": 385,
+          "line": 392,
           "doc_summary": "Formats actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_rule_graduation_candidates_summary",
-          "line": 447,
+          "line": 454,
           "doc_summary": "Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_backfill_lesson_anchors_sql",
-          "line": 458,
+          "line": 465,
           "doc_summary": "Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons scoped to `project_id` (`REQ-WT70-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_canonical_defect_stage",
-          "line": 485,
+          "line": 492,
           "doc_summary": "Parses a CLI `--stage` value into a canonical `sql/06` `detected_stage` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_canonical_defect_bucket",
-          "line": 501,
+          "line": 508,
           "doc_summary": "Parses a CLI `--bucket` value into a canonical `sql/06` `root_cause_bucket` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_defect_stage_and_bucket",
-          "line": 518,
+          "line": 525,
           "doc_summary": "Classifies defect `(stage, bucket)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "normalize_known_debt_file_path",
-          "line": 556,
+          "line": 563,
           "doc_summary": "Normalizes a `known_tech_debt` file path by using forward slashes and stripping trailing `:line` / `:line:col` / `:line-line` suffixes (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_known_tech_debt_sql",
-          "line": 575,
+          "line": 582,
           "doc_summary": "Builds `known_tech_debt` SQL upsert deduplicating `OPEN` rows per `(project_id, normalized_file_path, category)` (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_debt_inventory_command",
-          "line": 635,
+          "line": 642,
           "doc_summary": "Executes `--debt-inventory` fail-closed.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_active_conversation_id",
-          "line": 699,
+          "line": 706,
           "doc_summary": "Resolves session `conversationId` with strict precedence (`SPEC_WT67` R2):",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_auto_generated_governance_receipt_json",
-          "line": 714,
+          "line": 721,
           "doc_summary": "Returns `true` for the 6 auto-generated governance/receipt JSON artifacts (`SPEC_WT58` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state",
-          "line": 734,
+          "line": 741,
           "doc_summary": "Clears `.harness/session_verify_state.json` after verified audit PASS or clean main reconcile (`SPEC_WT58` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state_best_effort",
-          "line": 744,
+          "line": 751,
           "doc_summary": "Best-effort wrapper around [`clear_session_verify_state`] logging stderr warnings on I/O errors.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_c3_known_debt_candidates",
-          "line": 751,
+          "line": 758,
           "doc_summary": "Persists `known_debt_candidates` to PG.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_c3_rejection_defects",
-          "line": 774,
+          "line": 781,
           "doc_summary": "Records C3 adversarial rejection findings (`P0/P1` or receipt rejection) into `defect_and_bug_registry.json`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_working_tree_digest",
-          "line": 898,
+          "line": 905,
           "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_last_verify_receipt",
-          "line": 976,
+          "line": 983,
           "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stop_gate_json",
-          "line": 1003,
+          "line": 1010,
           "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
           "is_associated_item": false
         }
