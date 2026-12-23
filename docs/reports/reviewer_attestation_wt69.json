@@ -2,62 +2,64 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-69",
-  "reviewed_head_sha": "a7f4484f186a2198e0b98661a1b690dfe02ad45f",
-  "reviewed_tree_sha": "86dbbf25cab1592122ead2ac0332992a9afce782",
+  "reviewed_head_sha": "d9b97376af8d78e16f4732ebb3083e0960c21ced",
+  "reviewed_tree_sha": "0afd61785428835d8ac79437b26e34a48ca047c2",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a1b4-6dba-7891-a234-3f433e201e0f",
-  "reviewer_transcript_sha256": "df2b27fb12042a6bc07bf72755c2385ceba0d74c1fff52c0e2295997a6a14649",
+  "reviewer_session_id": "01a2a1b7-cf70-7853-aa14-9ce131303ea7",
+  "reviewer_transcript_sha256": "d556b8a902c8cd1f09bb29fe4df1a9bb6522671a7529d7b730eb1ff26ee6fb1b",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/quality_audit.rs:299",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2326",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2010"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2018",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1101"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lifecycle.rs:1980",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2042"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2025",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2326"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1999",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2006",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2070"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2000",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2032",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1101"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:787",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:786",
         "crates/nautilus-rust-harness/src/lifecycle.rs:1119",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1101"
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2326"
       ]
     },
     "test_non_tautology_and_edge_cases": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2820",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2865",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2910"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2800",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:2890",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:3000"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "docs/specs/SPEC_WT69_CONCISE_EVIDENCE_USER_MONITOR_TABLE.md:40",
-        "task_contract.json:30",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:2820"
+        "task_contract.json:1",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1958",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:299",
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1101"
       ]
     }
   },
@@ -67,18 +69,10 @@
     "crates/nautilus-rust-harness/src/quality_audit.rs",
     "task_contract.json"
   ],
-  "p0_p1_findings": [
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/lifecycle.rs:2865",
-      "axis": "test_non_tautology_and_edge_cases",
-      "summary": "AC-WT69-01 requires the test to verify every item 2–7 line across SKIPPED, PASS, and FAIL DBTest states. The PASS case checks item 2 and only checks that item 6 contains MISSING; the stale-proof case checks item 2 alone; the missing-proof case checks item 2, item 5, and item 6. These cases do not verify the remaining formatted lines or their values.",
-      "remediation": "Add exact assertions for items 2–7 in each DBTest state, including the item 3–5 counts and values, item 6 digest or MISSING value, and item 7 reviewer status."
-    }
-  ],
+  "p0_p1_findings": [],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
-  "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798009319",
-  "harness_hmac_sha256": "242d8d7129e4e7518aabcd8535d1bedf2b5cfccc5319c135aebf4394fd62bc39"
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798009532",
+  "harness_hmac_sha256": "eadb34949b8b05794006adb07c5f2465c74868c54b3e437faac02c6f3d2246e9"
 }
