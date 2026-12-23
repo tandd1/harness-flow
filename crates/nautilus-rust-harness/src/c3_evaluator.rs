@@ -1098,8 +1098,11 @@ pub fn audit_reviewer_attestation_gate_with_vault_root(
         return Ok(status);
     }
 
+    let head_short: String = receipt.reviewed_head_sha.chars().take(7).collect();
+    let p0_p1_cnt = receipt.p0_p1_findings.len();
+    let p2_cnt = receipt.p2_deferred_backlog.len();
     Ok(format!(
-        "VERIFIED ({} / {} / {})",
+        "VERIFIED ({} / {} / {} | head={head_short} | P0/P1={p0_p1_cnt}, P2={p2_cnt} | hmac=VALID | {expected_rel_path})",
         receipt.reviewer_role,
         receipt.reviewer_model,
         receipt.verdict.as_str()

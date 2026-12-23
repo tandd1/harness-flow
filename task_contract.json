@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT68",
-      "description": "Maintain DO-178C 6-section execution trace for WT-68",
-      "evidence_path": "docs/traces/TRACE_WT68.md",
+      "ac_id": "AC-TRACE-WT69",
+      "description": "Maintain DO-178C 6-section execution trace for WT-69",
+      "evidence_path": "docs/traces/TRACE_WT69.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT68.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-68"
+      "target_file": "docs/traces/TRACE_WT69.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-69"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT68",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-68",
+      "ac_id": "AC-DOCT-SSOT-WT69",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-69",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -25,68 +25,57 @@
   "allowed_source_files": [
     "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [
-    {
-      "from": "proj_root.join(\"harness/tools.toml\").is_file()",
-      "to": "!proj_root.join(\"harness\").exists()"
-    },
-    {
-      "from": "assert!(",
-      "to": "assert!(!proj_root.join(\"harness\").exists());"
-    },
-    {
-      "from": "verify_supply_chain_in_repo(&dir, Some(\"main\")",
-      "to": "verify_supply_chain_in_repo(&dir, &dir, Some(\"main\")"
-    }
-  ],
+  "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT68",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-68",
-      "evidence_path": "docs/reports/ac_behavior_wt68.log",
+      "ac_id": "AC-BEHAVIOR-WT69",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-69",
+      "evidence_path": "docs/reports/ac_behavior_wt69.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
-  "created_epoch_secs": 1797993312,
+  "branch_name": "feat/wt69-concise-evidence-user-monitor-table",
+  "created_epoch_secs": 1798008480,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-68 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-69 SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/vault_crypto.rs"
+        "collect_intra_project_targets",
+        "crates/nautilus-rust-harness/src/learning_release.rs"
       ],
-      "lesson_id": "HL-049",
-      "rule_summary": "Luôn giải mã toàn bộ bản ghi legacy vào bộ nhớ và ghi bản sao lưu `.bak` bất biến trước khi tạo tệp `.vault.key` mới trong `vault_crypto.rs`.",
-      "title": "Decrypt Legacy Vault Entries Before Writing New Key"
+      "lesson_id": "HL-003",
+      "rule_summary": "Dùng hàm `collect_intra_project_targets` để đồng bộ nội bộ giữa `<PROJECT_ROOT>` và `<PROJECT_ROOT>\\.worktrees\\wt*`, cấm ghi state project vào `D:\\harness-flow`.",
+      "title": "Isolate Intra-Project State Sync Across Worktrees"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/vault_crypto.rs"
+        ".agents/rules/maker_checker_policy.md",
+        "audit_always_on_rules_entropy"
       ],
-      "lesson_id": "HL-053",
-      "rule_summary": "Bắt buộc cung cấp cờ opt-in một lần (`--allow-legacy-v1-ct-tag` trong `vault_crypto.rs`), vẫn fail-closed khi dữ liệu lỗi và kiểm chứng đọc lại 100% dưới v2.",
-      "title": "Require Explicit Opt-In Flag for Legacy Crypto Migration"
+      "lesson_id": "HL-005",
+      "rule_summary": "Nén `.agents/rules/maker_checker_policy.md` xuống `<= 40 dòng` và kiểm toán tự động ngân sách Always-On bằng `audit_always_on_rules_entropy`.",
+      "title": "Keep Always-On Rule Files Within Token Budget"
     },
     {
       "anchors": [
-        ".agents/harness_runtime_lock.json",
-        "verify_workspace_directory_and_file_placement"
+        "docs/traces/HARNESS_INBOX_ESCALATIONS.md",
+        "append_harness_escalation_ticket"
       ],
-      "lesson_id": "HL-002",
-      "rule_summary": "Lưu khóa phiên bản tại `.agents/harness_runtime_lock.json` và thêm chốt chặn `[FORBIDDEN_CONFIGS_SUBFOLDER]` trong `verify_workspace_directory_and_file_placement`.",
-      "title": "Pin Runtime Lock in .agents/harness_runtime_lock.json"
+      "lesson_id": "HL-006",
+      "rule_summary": "Thiết lập hộp thư `docs/traces/HARNESS_INBOX_ESCALATIONS.md` (`--escalate-harness` & `## [HARNESS_ESCALATION]`) và tự động đóng phiếu khi build `NRH-*` mới.",
+      "title": "Route Downstream Harness Upgrades Through Escalation Inbox"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e/docs/plans/PLAN_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md",
+  "plan_path": "docs/plans/PLAN_WT69_CONCISE_EVIDENCE_USER_MONITOR_TABLE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -94,19 +83,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1797993312,
+    "epoch_secs": 1798008480,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e/docs/specs/SPEC_WT68_ZERO_COPY_CONTROL_PLANE_POLICY_SSOT_AND_CROSS_GATE_E2E.md",
+  "spec_path": "docs/specs/SPEC_WT69_CONCISE_EVIDENCE_USER_MONITOR_TABLE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-68",
-  "work_package_id": "WT-68",
-  "worktree": "wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
+  "task_id": "WT-69",
+  "work_package_id": "WT-69",
+  "worktree": "wt69-concise-evidence-user-monitor-table",
   "worktree_binding": {
-    "base_commit_sha": "962ba573338c1b5810783097d2579548250cfb8b",
-    "branch_name": "feat/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e",
-    "worktree_root": "D:/harness-flow/.worktrees/wt68-zero-copy-control-plane-policy-ssot-and-cross-gate-e2e"
+    "base_commit_sha": "c7fd357d4c76ab69fd7b6048924ac0aa7d7de1af",
+    "branch_name": "feat/wt69-concise-evidence-user-monitor-table",
+    "worktree_root": "D:/harness-flow/.worktrees/wt69-concise-evidence-user-monitor-table"
   },
   "wt_kind": "feature"
 }

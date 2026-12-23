@@ -38,10 +38,11 @@ use crate::pg_store::{
     provision_worktree_contract_and_git_dir, try_load_defect_registry,
 };
 use crate::quality_audit::{
-    DefectAuditScope, FileMaturityProjection, SettledStateCard,
-    audit_execution_contract_and_evidence_executing, audit_reviewer_attestation_gate,
-    audit_worktree_maturity_and_trace, execute_quality_audit_detailed, execute_watchdog_check,
-    print_wt_defect_lines, sync_audit_defects_to_registry, verify_candidate_diff_and_halt_gates,
+    DefectAuditScope, FileMaturityProjection, QualityAuditOutcome, SettledStateCard,
+    WatchdogCognitiveReport, audit_execution_contract_and_evidence_executing,
+    audit_reviewer_attestation_gate, audit_worktree_maturity_and_trace,
+    execute_quality_audit_detailed, execute_watchdog_check, print_wt_defect_lines,
+    sync_audit_defects_to_registry, verify_candidate_diff_and_halt_gates,
 };
 use crate::runtime_gates::{
     CiCdAttestationReceipt, bounded_runtime_probe_to_finding, execute_bounded_runtime_verification,
@@ -774,12 +775,35 @@ pub fn run_pre_sign_audit(
         quality_pass,
     )?;
 
-    let local_ci_parity_label = if quality_pass && doct_outcome.overall_pass {
-        "PASS"
-    } else {
-        "FAIL"
-    };
-    let dbtest_valid = cards[card_idx].is_dbtest_valid_for(&tree_digest);
+    let handover_brief_path = config
+        .repo
+        .main_root
+        .join("docs")
+        .join("traces")
+        .join("NEXT_AGENT_HANDOVER_BRIEF.md");
+    let handover_brief_sha256_short = fs::read(&handover_brief_path).ok().map(|bytes| {
+        crate::vault_crypto::compute_sha256_hex(&bytes)
+            .chars()
+            .take(8)
+            .collect::<String>()
+    });
+    let total_stubs: usize = wt_records_raw.iter().map(|r| r.stub_violation_count).sum();
+    let total_assertions: usize = wt_records_raw.iter().map(|r| r.test_assertion_count).sum();
+    let monitor_lines = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
+        wt_id,
+        card: &cards[card_idx],
+        tree_digest: &tree_digest,
+        quality_outcome: &quality_outcome,
+        doct_outcome,
+        tier3_cnt,
+        total_files: wt_records_raw.len(),
+        total_stubs,
+        total_assertions,
+        watchdog_rep: &watchdog_rep,
+        new_lessons,
+        handover_brief_sha256_short: handover_brief_sha256_short.as_deref(),
+        reviewer_gate_status: &reviewer_gate_status,
+    });
 
     println!("================================================================================");
     println!("📊 BẢNG GIÁM SÁT TOÀN DIỆN CHO USER ({wt_id})");
@@ -789,27 +813,9 @@ pub fn run_pre_sign_audit(
         "1. [LỖI / DEFECTS ĐÃ GẶP]        ",
         "lỗi đã xử lý và ghi nhận",
     );
-    println!(
-        "2. [KIỂM THỬ DATABASE (DBTEST)]   : requires_db_test={} | dbtest_verified={}",
-        cards[card_idx].requires_db_test, dbtest_valid
-    );
-    println!(
-        "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : doct_overall_pass={} | local_ci_parity={}",
-        doct_outcome.overall_pass, local_ci_parity_label
-    );
-    println!(
-        "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: {}/{} files đạt TIER_3_PRODUCTION_VERIFIED",
-        tier3_cnt,
-        wt_records_raw.len()
-    );
-    println!(
-        "5. [CHỈ SỐ ẢO GIÁC C_h]           : {:.4} ({})",
-        watchdog_rep.c_h_score, watchdog_rep.verdict
-    );
-    println!(
-        "6. [LEARNING & HANDOVER TABLE]    : +{new_lessons} bài học mới | NEXT_AGENT_HANDOVER_BRIEF.md synced"
-    );
-    println!("7. [REVIEWER ATTESTATION GATE]    : {reviewer_gate_status}");
+    for line in &monitor_lines {
+        println!("{line}");
+    }
     println!("================================================================================");
 
     if !audit_errors.is_empty() {
@@ -1122,7 +1128,7 @@ pub fn run_complete_seal(
     println!("• Hallucination C_h     : {c_h_score:.4}");
     println!(
         "• DBTest Verified       : {}",
-        cards[card_idx].dbtest_verified
+        format_dbtest_seal_status(&cards[card_idx], &tree_digest)
     );
     println!(
         "• CI/CD Verified        : {}",
@@ -1960,6 +1966,115 @@ fn audit_trace_honesty_for_worktree(
     }
 }
 
+/// Structured inputs for rendering concise, machine-evidenced items 2–7 of the User Monitor Table (`WT-69`).
+struct UserMonitorEvidenceInput<'a> {
+    wt_id: &'a str,
+    card: &'a WorktreeHarnessCardState,
+    tree_digest: &'a crate::domain::TreeDigest,
+    quality_outcome: &'a QualityAuditOutcome,
+    doct_outcome: &'a DoctScanOutcome,
+    tier3_cnt: usize,
+    total_files: usize,
+    total_stubs: usize,
+    total_assertions: usize,
+    watchdog_rep: &'a WatchdogCognitiveReport,
+    new_lessons: usize,
+    handover_brief_sha256_short: Option<&'a str>,
+    reviewer_gate_status: &'a str,
+}
+
+/// Formats items 2–7 of `BẢNG GIÁM SÁT TOÀN DIỆN CHO USER` with inline machine proofs (`REQ-WT69-03`).
+fn format_user_monitor_evidence_lines(input: &UserMonitorEvidenceInput<'_>) -> [String; 6] {
+    let wt_slug = input.wt_id.to_ascii_lowercase().replace('-', "");
+    let tree_short: String = input.tree_digest.as_str().chars().take(7).collect();
+
+    let item2_dbtest = if !input.card.requires_db_test {
+        "SKIPPED (requires_db_test=false)".to_string()
+    } else if input.card.is_dbtest_valid_for(input.tree_digest) {
+        let head_short = input
+            .card
+            .dbtest_proof
+            .as_ref()
+            .map(|p| p.head_sha.as_str().chars().take(7).collect::<String>())
+            .unwrap_or_else(|| "unknown".to_string());
+        format!(
+            "PASS (tree={tree_short}, head={head_short}, docs/reports/dbtest_canary_{wt_slug}.json)"
+        )
+    } else {
+        format!("FAIL (missing/stale proof for tree={tree_short})")
+    };
+
+    let local_ci_parity_label = if input.quality_outcome.passed && input.doct_outcome.overall_pass {
+        "PASS"
+    } else {
+        "FAIL"
+    };
+    let item3_ci = format!(
+        "{local_ci_parity_label} | checks={} ok, {} blocked, {} unverified | doct={} links | docs/reports/audit_findings_{wt_slug}.json",
+        input.quality_outcome.verified_count,
+        input.quality_outcome.blocked_count,
+        input.quality_outcome.unverified_count,
+        input.doct_outcome.report.markdown_links_verified
+    );
+
+    let item4_tier3 = format!(
+        "{}/{} files (stubs={}, assertions={}) | docs/reports/migration_audit_summary.json",
+        input.tier3_cnt, input.total_files, input.total_stubs, input.total_assertions
+    );
+
+    let transcript_state = if input.watchdog_rep.transcript_path.trim().is_empty()
+        || input.watchdog_rep.transcript_path == "NONE_DETECTED"
+    {
+        "NONE_DETECTED"
+    } else {
+        "BOUND"
+    };
+    let item5_ch = format!(
+        "{:.4} ({}) | steps={}, loop={:.2}, err={:.2}, churn={:.2} | transcript={transcript_state}",
+        input.watchdog_rep.c_h_score,
+        input.watchdog_rep.verdict,
+        input.watchdog_rep.session_steps,
+        input.watchdog_rep.s_loop,
+        input.watchdog_rep.s_err,
+        input.watchdog_rep.s_churn
+    );
+
+    let handover_proof = match input.handover_brief_sha256_short {
+        Some(sha) if !sha.is_empty() => {
+            format!("docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (sha256={sha})")
+        }
+        _ => "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (MISSING)".to_string(),
+    };
+    let item6_learning = format!("+{} bài học mới | {handover_proof}", input.new_lessons);
+
+    [
+        format!("2. [KIỂM THỬ DATABASE (DBTEST)]   : {item2_dbtest}"),
+        format!("3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : {item3_ci}"),
+        format!("4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: {item4_tier3}"),
+        format!("5. [CHỈ SỐ ẢO GIÁC C_h]           : {item5_ch}"),
+        format!("6. [LEARNING & HANDOVER TABLE]    : {item6_learning}"),
+        format!(
+            "7. [REVIEWER ATTESTATION GATE]    : {}",
+            input.reviewer_gate_status
+        ),
+    ]
+}
+
+/// Formats the `--complete-seal` DBTest summary status honestly (`SKIPPED` vs `VERIFIED` vs `UNVERIFIED`).
+fn format_dbtest_seal_status(
+    card: &WorktreeHarnessCardState,
+    tree_digest: &crate::domain::TreeDigest,
+) -> String {
+    if !card.requires_db_test {
+        "SKIPPED (not_required)".to_string()
+    } else if card.is_dbtest_valid_for(tree_digest) {
+        let tree_short: String = tree_digest.as_str().chars().take(7).collect();
+        format!("VERIFIED (tree={tree_short})")
+    } else {
+        "UNVERIFIED".to_string()
+    }
+}
+
 /// Validates a `TreeDigest` proof helper for test assertions.
 #[cfg(test)]
 fn parse_live_tree_digest(raw: &str) -> Result<crate::domain::TreeDigest> {
@@ -2623,6 +2738,193 @@ mod tests {
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt69_concise_user_monitor_table_evidence_and_dbtest_skipped_vs_pass() -> Result<()> {
+        let tree_hex = "a1b2c3d".to_string() + &"0".repeat(33);
+        let head_hex = "deadbee".to_string() + &"1".repeat(33);
+        let tree = crate::domain::TreeDigest::parse(&tree_hex).map_err(|e| anyhow::anyhow!(e))?;
+        let head = crate::domain::CommitSha::parse(&head_hex).map_err(|e| anyhow::anyhow!(e))?;
+
+        let quality_ok = QualityAuditOutcome {
+            passed: true,
+            terminal_verdict: "ACCEPTED".to_string(),
+            head_tree_oid: tree_hex.clone(),
+            verified_count: 10,
+            degraded_count: 0,
+            unverified_count: 0,
+            blocked_count: 0,
+        };
+        let doct_ok = DoctScanOutcome {
+            verified_tier3_files: 21,
+            total_rust_files: 21,
+            c_h_score: 0.0,
+            overall_pass: true,
+            broken_links_count: 0,
+            violations: Vec::new(),
+            records: Vec::new(),
+            report: LivingAtlasStatusReport {
+                repository_root: ".".to_string(),
+                elapsed_ms: 1,
+                rust_files_scanned: 21,
+                public_symbols_indexed: 0,
+                config_files_count: 0,
+                sql_files_count: 0,
+                markdown_links_verified: 239,
+                anchors_auto_healed: 0,
+                tier3_verified_files_count: 21,
+                tier2_ported_files_count: 0,
+                tier1_skeleton_files_count: 0,
+                agent_directives: Vec::new(),
+                overall_status: "PASS".to_string(),
+                files: Vec::new(),
+            },
+        };
+        let watchdog_bound = WatchdogCognitiveReport {
+            wt_id: "WT-69".to_string(),
+            transcript_path: "C:/logs/transcript.jsonl".to_string(),
+            session_steps: 42,
+            c_h_score: 0.1234,
+            verdict: "GREEN: CLEAN_FOCUS".to_string(),
+            s_loop: 0.05,
+            s_err: 0.0,
+            s_churn: 0.10,
+            s_stag: 0.0,
+            silent_command_failures_count: 0,
+            small_slice_reads_count: 0,
+            latency_bottlenecks_count: 0,
+            high_churn_files: Vec::new(),
+            compact_recommended: false,
+            peak_input_tokens: 1000,
+            latest_cache_read_tokens: 500,
+            cache_hit_ratio: 0.5,
+            ceiling_utilization_pct: 1.0,
+        };
+
+        // Case 1: requires_db_test=false -> SKIPPED (never misleading dbtest_verified=true) + BOUND transcript + real sha256
+        let mut card_skip = WorktreeHarnessCardState {
+            wt_id: "WT-69".to_string(),
+            requires_db_test: false,
+            ..Default::default()
+        };
+        let c3_verified = "VERIFIED (C3_ARBITER / gpt-5.4 / APPROVED | head=deadbee | P0/P1=0, P2=1 | hmac=VALID | docs/reports/reviewer_attestation_wt69.json)";
+        let lines_skip = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
+            wt_id: "WT-69",
+            card: &card_skip,
+            tree_digest: &tree,
+            quality_outcome: &quality_ok,
+            doct_outcome: &doct_ok,
+            tier3_cnt: 21,
+            total_files: 21,
+            total_stubs: 0,
+            total_assertions: 190,
+            watchdog_rep: &watchdog_bound,
+            new_lessons: 2,
+            handover_brief_sha256_short: Some("9f86d081"),
+            reviewer_gate_status: c3_verified,
+        });
+        assert_eq!(
+            lines_skip[0],
+            "2. [KIỂM THỬ DATABASE (DBTEST)]   : SKIPPED (requires_db_test=false)"
+        );
+        assert_eq!(
+            lines_skip[1],
+            "3. [KIỂM CHỨNG CI/CD CỤC BỘ (LOCAL CI PARITY)] : PASS | checks=10 ok, 0 blocked, 0 unverified | doct=239 links | docs/reports/audit_findings_wt69.json"
+        );
+        assert_eq!(
+            lines_skip[2],
+            "4. [ĐỘ CHÍN CODE DO-178C (TIER 3)]: 21/21 files (stubs=0, assertions=190) | docs/reports/migration_audit_summary.json"
+        );
+        assert_eq!(
+            lines_skip[3],
+            "5. [CHỈ SỐ ẢO GIÁC C_h]           : 0.1234 (GREEN: CLEAN_FOCUS) | steps=42, loop=0.05, err=0.00, churn=0.10 | transcript=BOUND"
+        );
+        assert_eq!(
+            lines_skip[4],
+            "6. [LEARNING & HANDOVER TABLE]    : +2 bài học mới | docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md (sha256=9f86d081)"
+        );
+        assert_eq!(
+            lines_skip[5],
+            format!("7. [REVIEWER ATTESTATION GATE]    : {c3_verified}")
+        );
+        assert_eq!(
+            format_dbtest_seal_status(&card_skip, &tree),
+            "SKIPPED (not_required)"
+        );
+
+        // Case 2: requires_db_test=true with matching tree proof -> PASS + VERIFIED (tree=a1b2c3d)
+        card_skip.requires_db_test = true;
+        card_skip.dbtest_proof = Some(crate::domain::AttestationProof {
+            tree_digest: tree.clone(),
+            head_sha: head,
+            verified_at: "2026-12-23T00:00:00Z".to_string(),
+        });
+        let lines_pass = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
+            wt_id: "WT-69",
+            card: &card_skip,
+            tree_digest: &tree,
+            quality_outcome: &quality_ok,
+            doct_outcome: &doct_ok,
+            tier3_cnt: 21,
+            total_files: 21,
+            total_stubs: 0,
+            total_assertions: 190,
+            watchdog_rep: &watchdog_bound,
+            new_lessons: 0,
+            handover_brief_sha256_short: None,
+            reviewer_gate_status: c3_verified,
+        });
+        assert_eq!(
+            lines_pass[0],
+            "2. [KIỂM THỬ DATABASE (DBTEST)]   : PASS (tree=a1b2c3d, head=deadbee, docs/reports/dbtest_canary_wt69.json)"
+        );
+        assert!(
+            lines_pass[4].contains("(MISSING)"),
+            "Absent handover brief must report MISSING, got: {}",
+            lines_pass[4]
+        );
+        assert_eq!(
+            format_dbtest_seal_status(&card_skip, &tree),
+            "VERIFIED (tree=a1b2c3d)"
+        );
+
+        // Case 3: requires_db_test=true with missing proof + NONE_DETECTED transcript -> FAIL + UNVERIFIED
+        card_skip.dbtest_proof = None;
+        let mut watchdog_unbound = watchdog_bound;
+        watchdog_unbound.transcript_path = "NONE_DETECTED".to_string();
+        let lines_fail = format_user_monitor_evidence_lines(&UserMonitorEvidenceInput {
+            wt_id: "WT-69",
+            card: &card_skip,
+            tree_digest: &tree,
+            quality_outcome: &quality_ok,
+            doct_outcome: &doct_ok,
+            tier3_cnt: 20,
+            total_files: 21,
+            total_stubs: 1,
+            total_assertions: 185,
+            watchdog_rep: &watchdog_unbound,
+            new_lessons: 0,
+            handover_brief_sha256_short: Some(""),
+            reviewer_gate_status: "UNVERIFIED",
+        });
+        assert_eq!(
+            lines_fail[0],
+            "2. [KIỂM THỬ DATABASE (DBTEST)]   : FAIL (missing/stale proof for tree=a1b2c3d)"
+        );
+        assert!(
+            lines_fail[3].ends_with("| transcript=NONE_DETECTED"),
+            "Expected NONE_DETECTED transcript label, got: {}",
+            lines_fail[3]
+        );
+        assert!(
+            lines_fail[4].contains("(MISSING)"),
+            "Empty sha256 must report MISSING, got: {}",
+            lines_fail[4]
+        );
+        assert_eq!(format_dbtest_seal_status(&card_skip, &tree), "UNVERIFIED");
+
         Ok(())
     }
 }

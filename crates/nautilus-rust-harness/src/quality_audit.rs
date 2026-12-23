@@ -296,9 +296,20 @@ pub use crate::pg_store::{
 /// Structured verdict returned by `execute_quality_audit_detailed` for Stop Gate receipt emission.
 #[derive(Debug, Clone)]
 pub struct QualityAuditOutcome {
+    /// Whether the 5-layer quality audit passed (`terminal_verdict != "BLOCKED"`).
     pub passed: bool,
+    /// Terminal audit verdict (`ACCEPTED`, `DEGRADED`, or `BLOCKED`).
     pub terminal_verdict: String,
+    /// Git tree OID (`HEAD^{tree}`) audited.
     pub head_tree_oid: String,
+    /// Count of `VERIFIED` checks recorded in the findings ledger.
+    pub verified_count: usize,
+    /// Count of `DEGRADED` findings recorded in the findings ledger.
+    pub degraded_count: usize,
+    /// Count of `UNVERIFIED` findings recorded in the findings ledger.
+    pub unverified_count: usize,
+    /// Count of `BLOCKED` findings recorded in the findings ledger.
+    pub blocked_count: usize,
 }
 
 /// Hardened execution contract binding a work package to allowed files, ACs, and terminal state.
@@ -2312,6 +2323,10 @@ pub fn execute_quality_audit_detailed(
         passed: audit_pass,
         terminal_verdict: report.terminal_verdict,
         head_tree_oid: report.head_tree_oid,
+        verified_count: report.verified_count,
+        degraded_count: report.degraded_count,
+        unverified_count: report.unverified_count,
+        blocked_count: report.blocked_count,
     })
 }
 
