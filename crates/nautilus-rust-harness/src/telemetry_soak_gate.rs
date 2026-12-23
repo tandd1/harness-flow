@@ -335,7 +335,7 @@ pub fn derive_affected_crates(anchors: &[String], allowed_paths: &[String]) -> V
     crates.into_iter().collect()
 }
 
-/// Reads `allowed_paths` from `dir/task_contract.json` when present; fails closed on corrupt JSON (`REQ-WT70-03`).
+/// Reads `allowed_paths` from `dir/task_contract.json` when present; fails closed on corrupt JSON or invalid `allowed_paths` (`REQ-WT70-03`).
 pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
     let p = dir.join("task_contract.json");
     if !p.is_file() {
@@ -345,15 +345,25 @@ pub(crate) fn read_contract_allowed_paths(dir: &Path) -> Result<Vec<String>> {
         .with_context(|| format!("[CONTRACT_READ_ERR] Failed reading `{}`", p.display()))?;
     let val: serde_json::Value = serde_json::from_str(&raw)
         .with_context(|| format!("[CONTRACT_JSON_CORRUPT] Corrupt JSON in `{}`", p.display()))?;
-    let paths = val
+    let arr = val
         .get("allowed_paths")
         .and_then(|a| a.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default();
+        .with_context(|| {
+            format!(
+                "[CONTRACT_ALLOWED_PATHS_INVALID] Missing or non-array `allowed_paths` in `{}`",
+                p.display()
+            )
+        })?;
+    let mut paths = Vec::with_capacity(arr.len());
+    for item in arr {
+        let s = item.as_str().with_context(|| {
+            format!(
+                "[CONTRACT_ALLOWED_PATHS_INVALID] Non-string entry in `allowed_paths` in `{}`",
+                p.display()
+            )
+        })?;
+        paths.push(s.to_string());
+    }
     Ok(paths)
 }
 
@@ -2001,6 +2011,20 @@ fn test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard() -> Result<
         vec!["crates/wt_crate/**".to_string()]
     );
     assert!(read_contract_allowed_paths(&bad_dir).is_err());
+    for bad_payload in [
+        r#"{}"#,
+        r#"{"allowed_paths":"crates/**"}"#,
+        r#"{"allowed_paths":[123]}"#,
+    ] {
+        fs::write(bad_dir.join("task_contract.json"), bad_payload)?;
+        let err = read_contract_allowed_paths(&bad_dir)
+            .err()
+            .context("invalid allowed_paths must fail closed")?;
+        assert!(
+            err.to_string().contains("CONTRACT_ALLOWED_PATHS_INVALID"),
+            "unexpected error for {bad_payload}: {err}"
+        );
+    }
     assert_eq!(
         resolve_contract_allowed_paths(Some(&wt_dir), &tmp)?,
         vec!["crates/wt_crate/**".to_string()]
