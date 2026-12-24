@@ -3477,9 +3477,11 @@ mod tests {
         // 1) A directory at `rust_runtime_registry.json` causes `fs::read_to_string` to fail if reached.
         let trap_hf = non_temp_hf.join("trap_hf");
         fs::create_dir_all(trap_hf.join("harness/config/rust_runtime_registry.json"))?;
+        let synthetic_non_ephemeral_root =
+            PathBuf::from("D:/harness-flow/non_ephemeral_probe_repo");
         let trap_non_temp_ctx = RepoContext {
-            repo_root: non_temp_hf.clone(),
-            main_root: non_temp_hf.clone(),
+            repo_root: synthetic_non_ephemeral_root.clone(),
+            main_root: synthetic_non_ephemeral_root,
             project_id: "trap-non-temp".to_string(),
             is_harness_flow: false,
             is_worktree: false,
