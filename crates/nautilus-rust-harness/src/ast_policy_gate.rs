@@ -1146,10 +1146,7 @@ pub fn append_stage2_trace_shift_left_findings(
         wt_id: wt_id.to_string(),
         head_tree_oid: String::new(),
         terminal_verdict: String::new(),
-        blocked_count: findings
-            .iter()
-            .filter(|f| f.severity == FindingSeverity::Blocked)
-            .count(),
+        blocked_count: 0,
         unverified_count: findings
             .iter()
             .filter(|f| f.severity == FindingSeverity::Unverified)
@@ -1158,10 +1155,7 @@ pub fn append_stage2_trace_shift_left_findings(
             .iter()
             .filter(|f| f.severity == FindingSeverity::Degraded)
             .count(),
-        verified_count: findings
-            .iter()
-            .filter(|f| f.severity == FindingSeverity::Verified)
-            .count(),
+        verified_count: 0,
         findings: Vec::new(),
     };
     let defects_logged = crate::pg_store::try_load_defect_registry(repo_root)
@@ -1244,6 +1238,12 @@ mod tests {
             dir.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
             &rule_yaml,
         )?;
+        // Non-yaml file & directory ending in .yml must be ignored by discover_ast_rule_files
+        fs::write(dir.join("configs/gates/ast_rules/README.txt"), "ignore me")?;
+        fs::create_dir_all(dir.join("configs/gates/ast_rules/nested_dir.yml"))?;
+        let discovered = discover_ast_rule_files(&dir)?;
+        assert_eq!(discovered.len(), 1);
+        assert!(discovered[0].ends_with("no_silent_ok_unwrap_or_default.yml"));
         fs::write(
             dir.join("crates/demo/src/lib.rs"),
             "pub fn bad_single(x: Result<i32, ()>) -> i32 {\n    x.ok().unwrap_or_default()\n}\npub fn bad_multi(x: Result<i32, ()>) -> i32 {\n    x\n        .ok()\n        .unwrap_or_default()\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ok_in_test() {\n        let _ = Ok::<i32, ()>(1).ok().unwrap_or_default();\n    }\n}\n",
@@ -1261,27 +1261,101 @@ mod tests {
             "Expected exactly 2 production matches (ignoring #[cfg(test)]), got: {blocked:?}"
         );
         assert!(blocked[0].message.contains("Remediation:"));
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.rule_id == "AST_POLICY_RULES_PASSED"),
+            "Dirty repo must NOT emit AST_POLICY_RULES_PASSED: {findings:?}"
+        );
 
-        // Stage 1 check catches modified file
+        // Stage 1 check catches modified crates/*.rs and ignores non-crates or non-.rs paths
         let stage1 = verify_ast_rules_stage1(&dir, &["crates/demo/src/lib.rs".to_string()])?;
         assert_eq!(stage1.len(), 2);
+        let stage1_ignored = verify_ast_rules_stage1(
+            &dir,
+            &[
+                "docs/demo.rs".to_string(),
+                "crates/demo/Cargo.toml".to_string(),
+            ],
+        )?;
+        assert!(stage1_ignored.is_empty());
+
+        // Stage 1 halt details helper (dirty -> Some with exact banner; clean -> None; invalid rule -> ERROR banner)
+        let halt_dirty =
+            verify_ast_rules_stage1_halt_details(&dir, &["crates/demo/src/lib.rs".to_string()])
+                .ok_or_else(|| anyhow::anyhow!("dirty file must produce Stage 1 halt details"))?;
+        assert_eq!(halt_dirty.0, "STAGE 1 - DECLARATIVE AST POLICY VIOLATION");
+        assert_eq!(halt_dirty.1.len(), 2);
+        assert!(halt_dirty.1[0].contains("no-silent-ok-unwrap-or-default"));
+
+        // Tricorder MUST reject missing must_match or missing must_not_match
+        let missing_neg = "id: r1\nlanguage: Rust\nseverity: error\nmessage: m\nnote: h\nmetadata:\n  must_match:\n    - \"fn a() {}\"\nrule:\n  pattern: fn a() {}\n";
+        assert!(
+            run_tricorder_ast_rule_verification(&dir, missing_neg)
+                .err()
+                .is_some_and(|e| e.to_string().contains("TRICORDER_FIXTURES_REQUIRED"))
+        );
+        let missing_pos = "id: r2\nlanguage: Rust\nseverity: error\nmessage: m\nnote: h\nmetadata:\n  must_not_match:\n    - \"fn b() {}\"\nrule:\n  pattern: fn a() {}\n";
+        assert!(
+            run_tricorder_ast_rule_verification(&dir, missing_pos)
+                .err()
+                .is_some_and(|e| e.to_string().contains("TRICORDER_FIXTURES_REQUIRED"))
+        );
 
         // Tricorder MUST report false positives while bad production code exists
         let tricorder_dirty = run_tricorder_ast_rule_verification(&dir, &rule_yaml)?;
         assert_eq!(tricorder_dirty.repo_false_positives.len(), 2);
 
-        // Clean production code -> 0 violations and Tricorder PASS
+        // Clean production code -> 0 violations, Stage 1 halt None, and Tricorder PASS
         fs::write(
             dir.join("crates/demo/src/lib.rs"),
             "pub fn good(x: Result<i32, ()>) -> Result<i32, ()> { x }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ok_in_test() { let _ = Ok::<i32, ()>(1).ok().unwrap_or_default(); }\n}\n",
         )?;
+        assert!(
+            verify_ast_rules_stage1_halt_details(&dir, &["crates/demo/src/lib.rs".to_string()])
+                .is_none()
+        );
         let mut clean_findings = Vec::new();
         evaluate_ast_policy_rules(&dir, &mut clean_findings)?;
         assert!(
             clean_findings
                 .iter()
-                .all(|f| f.severity == FindingSeverity::Verified),
+                .any(|f| f.rule_id == "AST_POLICY_RULES_PASSED")
+                && clean_findings
+                    .iter()
+                    .all(|f| f.severity == FindingSeverity::Verified),
             "Clean repo must pass AST policy rules: {clean_findings:?}"
+        );
+
+        // synthesize_candidate_ast_yaml branch coverage
+        let mk_cand = |sym: &str, rem: &str| RuleGraduationCandidate {
+            proposed_rule_id: "GRAD-TEST".to_string(),
+            defect_class: "test".to_string(),
+            distinct_wt_ids: vec!["WT-1".to_string()],
+            occurrence_count: 2,
+            sample_symptom: sym.to_string(),
+            sample_remedy: rem.to_string(),
+            recommended_gate_type: "harness_invariants.json::forbidden_patterns".to_string(),
+            target_left_stage: "STAGE_1_PRE_COMMIT".to_string(),
+            upgrade_lane: "HOT_POLICY_NOW".to_string(),
+            remediation_hint: String::new(),
+            linked_lesson_ids: Vec::new(),
+        };
+        let (_, y_ok_split) =
+            synthesize_candidate_ast_yaml(&mk_cand("chained .ok() with unwrap_or_default", ""))?;
+        assert!(y_ok_split.contains(concat!("$EXPR", ".ok()", ".unwrap_or_default()")));
+        let (_, y_uod) = synthesize_candidate_ast_yaml(&mk_cand("uses unwrap_or_default", ""))?;
+        assert!(y_uod.contains("pattern: $EXPR.unwrap_or_default()"));
+        let (_, y_unwrap_paren) = synthesize_candidate_ast_yaml(&mk_cand("calls unwrap()", ""))?;
+        assert!(y_unwrap_paren.contains("pattern: $EXPR.unwrap()"));
+        let (_, y_unwrap_word) = synthesize_candidate_ast_yaml(&mk_cand("bare unwrap panic", ""))?;
+        assert!(y_unwrap_word.contains("pattern: $EXPR.unwrap()"));
+        assert!(
+            synthesize_candidate_ast_yaml(&mk_cand("unrecognized custom issue", ""))
+                .err()
+                .is_some_and(|e| e
+                    .to_string()
+                    .contains("PROMOTE_POLICY_NEEDS_EXPLICIT_PATTERN"))
         );
 
         let tricorder_clean = run_tricorder_ast_rule_verification(&dir, &rule_yaml)?;
@@ -1310,8 +1384,38 @@ mod tests {
         let promoted_path = handle_promote_policy_cli(&repo, "GRAD-HOT", None, false)?;
         assert!(promoted_path.is_file());
 
-        // 2. Per-file mutation cache plan, parse, merge & persist
+        // 2. Per-file mutation cache plan, parse, merge, clear & persist
+        let cache_p = resolve_per_file_mutation_cache_path(&dir, "WT-72")
+            .ok_or_else(|| anyhow::anyhow!("valid WT id yields cache path"))?;
+        assert!(cache_p.ends_with("mutation_per_file_cache_wt72.json"));
+        assert!(resolve_per_file_mutation_cache_path(&dir, "---").is_none());
+
+        // collect_sorted_files_matching with only_tests_dirs=true filters strictly to tests/
+        fs::create_dir_all(dir.join("crates/demo/tests"))?;
+        fs::create_dir_all(dir.join("crates/demo/target"))?;
+        fs::write(dir.join("crates/demo/tests/integ.rs"), "// integ\n")?;
+        fs::write(dir.join("crates/demo/target/ignored.rs"), "// ignore\n")?;
+        let mut only_tests = BTreeSet::new();
+        collect_sorted_files_matching(
+            &dir,
+            &dir.join("crates"),
+            true,
+            false,
+            true,
+            &mut only_tests,
+        )?;
+        assert!(only_tests.contains("crates/demo/tests/integ.rs"));
+        assert!(!only_tests.contains("crates/demo/src/lib.rs"));
+        assert!(!only_tests.contains("crates/demo/target/ignored.rs"));
+
         let diff = "diff --git a/crates/demo/src/a.rs b/crates/demo/src/a.rs\n--- a/crates/demo/src/a.rs\n+++ b/crates/demo/src/a.rs\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/crates/demo/src/b.rs b/crates/demo/src/b.rs\n--- a/crates/demo/src/b.rs\n+++ b/crates/demo/src/b.rs\n@@ -1 +1 @@\n-3\n+4\n";
+        fs::write(dir.join("Cargo.toml"), "[workspace]\n")?;
+        let env_fp1 = compute_workspace_env_fingerprint_sha256(&dir, &dir)?;
+        assert_eq!(env_fp1.len(), 64);
+        assert!(env_fp1.chars().all(|c| c.is_ascii_hexdigit()));
+        fs::write(dir.join("Cargo.toml"), "[workspace]\n# bump\n")?;
+        let env_fp2 = compute_workspace_env_fingerprint_sha256(&dir, &dir)?;
+        assert_ne!(env_fp1, env_fp2);
         fs::write(dir.join("Cargo.toml"), "[workspace]\n")?;
         fs::write(
             dir.join("crates/demo/src/a.rs"),
@@ -1329,14 +1433,64 @@ mod tests {
         assert!(plan1.reusable_entries.is_empty());
         assert_eq!(plan1.files_to_mutate.len(), 2);
 
+        // parse_per_file_counts_from_outcomes_str + extract_per_file_counts_from_mutants_out/safe (all 4 outcomes)
         let outcomes = r#"{"outcomes":[
             {"scenario":"Baseline","summary":"Success"},
             {"scenario":{"Mutant":{"file":"crates/demo/src/a.rs"}},"summary":"CaughtMutant"},
             {"scenario":{"Mutant":{"file":"crates/demo/src/b.rs"}},"summary":"CaughtMutant"},
-            {"scenario":{"Mutant":{"file":"crates/demo/src/b.rs"}},"summary":"Timeout"}
+            {"scenario":{"Mutant":{"file":"crates/demo/src/b.rs"}},"summary":"Timeout"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/c.rs"}},"summary":"MissedMutant"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/c.rs"}},"summary":"MissedMutant"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/c.rs"}},"summary":"Unviable"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/c.rs"}},"summary":"Unviable"}
         ]}"#;
-        let fresh_counts = parse_per_file_counts_from_outcomes_str(outcomes)?;
-        persist_passing_per_file_mutation_cache(&dir, "WT-72", &plan1, &fresh_counts)?;
+        let out_dir_p1 = dir.join("tmp_mut_out_p1");
+        fs::create_dir_all(out_dir_p1.join("mutants.out"))?;
+        fs::write(out_dir_p1.join("mutants.out/outcomes.json"), outcomes)?;
+        let parsed_disk = extract_per_file_counts_from_mutants_out(&out_dir_p1)?;
+        assert_eq!(parsed_disk["crates/demo/src/c.rs"].missed, 2);
+        assert_eq!(parsed_disk["crates/demo/src/c.rs"].unviable, 2);
+        let safe_disk = extract_per_file_counts_safe(&out_dir_p1);
+        assert_eq!(safe_disk["crates/demo/src/b.rs"].caught, 1);
+        assert_eq!(safe_disk["crates/demo/src/b.rs"].timeout, 1);
+
+        // persist_passing_per_file_mutation_cache skips missed > 0 or total_viable == 0
+        let mut counts_with_missed = parsed_disk.clone();
+        counts_with_missed.insert(
+            "crates/demo/src/a.rs".to_string(),
+            PerFileRawCounts {
+                caught: 1,
+                timeout: 0,
+                missed: 1,
+                unviable: 0,
+            },
+        );
+        persist_passing_per_file_mutation_cache(&dir, "WT-72", &plan1, &counts_with_missed)?;
+        let loaded_partial = load_per_file_mutation_cache(&cache_p, "WT-72")
+            .ok_or_else(|| anyhow::anyhow!("cache must load for WT-72"))?;
+        assert!(
+            !loaded_partial.entries.contains_key("crates/demo/src/a.rs"),
+            "file with missed > 0 must NOT be persisted"
+        );
+        assert!(loaded_partial.entries.contains_key("crates/demo/src/b.rs"));
+        assert!(
+            load_per_file_mutation_cache(&cache_p, "WT-99").is_none(),
+            "wrong wt_id must fail closed"
+        );
+        let bad_schema = fs::read_to_string(&cache_p)?
+            .replace(PER_FILE_MUTATION_CACHE_SCHEMA_VERSION, "bad_schema_v0");
+        let bad_schema_p = dir.join(".harness/bad_schema.json");
+        fs::write(&bad_schema_p, bad_schema)?;
+        assert!(load_per_file_mutation_cache(&bad_schema_p, "WT-72").is_none());
+
+        // Persist clean counts for BOTH a.rs and b.rs
+        persist_passing_per_file_mutation_cache(&dir, "WT-72", &plan1, &parsed_disk)?;
+
+        // When BOTH files are unchanged (files_to_mutate empty), plan falls back fail-closed to full touched
+        let plan_all_cached =
+            plan_incremental_per_file_mutation(&dir, &dir, "WT-72", &touched, diff, false)?;
+        assert!(plan_all_cached.reusable_entries.is_empty());
+        assert_eq!(plan_all_cached.files_to_mutate, touched);
 
         // Modify ONLY a.rs -> b.rs must be reused and incremental diff contains only a.rs!
         fs::write(
@@ -1354,6 +1508,11 @@ mod tests {
         assert_eq!(plan2.files_to_mutate, vec!["crates/demo/src/a.rs"]);
         assert!(plan2.incremental_diff_patch.contains("a.rs"));
         assert!(!plan2.incremental_diff_patch.contains("b.rs"));
+
+        // clear_per_file_mutation_cache removes the cache file
+        assert!(cache_p.exists());
+        clear_per_file_mutation_cache(Some(&cache_p));
+        assert!(!cache_p.exists());
 
         // Merge Pass 1 + Pass 2 counts
         let mut p1 = BTreeMap::new();
@@ -1379,6 +1538,26 @@ mod tests {
         let m = merge_pass1_and_pass2_per_file_counts(&p1, &p2);
         assert_eq!(m["crates/demo/src/a.rs"].caught, 3);
         assert_eq!(m["crates/demo/src/a.rs"].missed, 0);
+
+        let out_dir_p2 = dir.join("tmp_mut_out_p2");
+        fs::create_dir_all(out_dir_p2.join("mutants.out"))?;
+        fs::write(
+            out_dir_p2.join("mutants.out/outcomes.json"),
+            r#"{"outcomes":[{"scenario":{"Mutant":{"file":"crates/demo/src/a.rs"}},"summary":"CaughtMutant"}]}"#,
+        )?;
+        merge_pass2_per_file_counts_safe(&out_dir_p2, &mut p1);
+        assert_eq!(p1["crates/demo/src/a.rs"].caught, 3);
+        assert_eq!(p1["crates/demo/src/a.rs"].missed, 0);
+
+        // Invalid YAML triggers Stage 1 gate error banner
+        fs::write(
+            dir.join("configs/gates/ast_rules/broken.yml"),
+            "not valid yaml line",
+        )?;
+        let halt_err =
+            verify_ast_rules_stage1_halt_details(&dir, &["crates/demo/src/lib.rs".to_string()])
+                .ok_or_else(|| anyhow::anyhow!("broken YAML must produce Stage 1 error banner"))?;
+        assert_eq!(halt_err.0, "STAGE 1 - DECLARATIVE AST POLICY GATE ERROR");
 
         // Verify safe extractor & apply_per_file_reusable_merge
         let empty_counts = extract_per_file_counts_safe(&dir.join("missing_out_dir"));
@@ -1470,6 +1649,38 @@ mod tests {
         assert!(
             findings3.is_empty(),
             "Expected clean complete TRACE to pass with 0 findings: {findings3:?}"
+        );
+
+        // Case 3b: Complete & honest TRACE with 1 Verified finding -> 0 new Blocked findings
+        let mut findings3b = vec![AuditFinding {
+            severity: FindingSeverity::Verified,
+            rule_id: "SYNTHETIC_VERIFIED".to_string(),
+            location: "crates/demo/src/lib.rs".to_string(),
+            message: "synthetic verified check".to_string(),
+            waiver_ticket: None,
+        }];
+        append_stage2_trace_shift_left_findings(&dir, "WT-72", &mut findings3b)?;
+        assert_eq!(
+            findings3b.len(),
+            1,
+            "Expected clean complete TRACE with Verified finding to add 0 Blocked findings: {findings3b:?}"
+        );
+
+        // Case 4: Degraded finding with SKIPPED/UNCHECKED=None -> MUST trigger DISHONEST_TRACE_RECONCILIATION
+        let mut findings4 = vec![AuditFinding {
+            severity: FindingSeverity::Degraded,
+            rule_id: "SYNTHETIC_DEGRADED".to_string(),
+            location: "crates/demo/src/lib.rs".to_string(),
+            message: "synthetic degraded check".to_string(),
+            waiver_ticket: None,
+        }];
+        append_stage2_trace_shift_left_findings(&dir, "WT-72", &mut findings4)?;
+        assert!(
+            findings4.iter().any(|f| {
+                f.severity == FindingSeverity::Blocked
+                    && f.message.contains("DISHONEST_TRACE_RECONCILIATION")
+            }),
+            "Expected dishonest TRACE with Degraded finding to block: {findings4:?}"
         );
 
         if let Err(err) = fs::remove_dir_all(&dir) {

@@ -644,12 +644,21 @@ mod tests {
         let (lane_hot_unwrap, hint_unwrap) = classify_upgrade_lane(
             "harness_invariants.json::forbidden_patterns",
             "STAGE_1_PRE_COMMIT",
-            "silent unwrap fallback",
+            "silent unwrap",
             "swallowed error",
         );
         assert_eq!(lane_hot_unwrap, UpgradeLane::HotPolicyNow);
         assert!(hint_unwrap.contains("--promote-policy"));
         assert!(hint_unwrap.contains("Result"));
+
+        let (lane_hot_fallback, hint_fallback) = classify_upgrade_lane(
+            "ast_rules::no_silent_fallback",
+            "STAGE_1_PRE_COMMIT",
+            "silent fallback",
+            "zeroed default",
+        );
+        assert_eq!(lane_hot_fallback, UpgradeLane::HotPolicyNow);
+        assert!(hint_fallback.contains("Result"));
 
         let (lane_hot_hardcoded, hint_hardcoded) = classify_upgrade_lane(
             "ast_rules::no_hardcoded_dsn",
@@ -680,12 +689,22 @@ mod tests {
 
         let (lane_mut, hint_mut) = classify_upgrade_lane(
             "mutation_policy_or_test_fixture",
-            "STAGE_3_MUTATION_GATE",
+            "STAGE_2_LOCAL_AUDIT",
             "missed safety branch",
             "weak test",
         );
         assert_eq!(lane_mut, UpgradeLane::CompiledEngineNext);
+        assert!(hint_mut.contains("unit tests"));
         assert!(hint_mut.contains("COMPILED_ENGINE_NEXT"));
+
+        let (lane_mut_stage, hint_mut_stage) = classify_upgrade_lane(
+            "custom_gate",
+            "STAGE_3_MUTATION_GATE",
+            "missed mutant",
+            "low kill rate",
+        );
+        assert_eq!(lane_mut_stage, UpgradeLane::CompiledEngineNext);
+        assert!(hint_mut_stage.contains("unit tests"));
 
         let (lane_cli, hint_cli) = classify_upgrade_lane(
             "cli_precheck_fail_closed",
@@ -734,6 +753,41 @@ rule:
         let spec2 = parse_ast_rule_yaml(note_yaml).expect("note fallback valid");
         assert_eq!(spec2.remediation_hint, "fix it");
         assert_eq!(spec2.severity, "warning");
+        assert_eq!(spec2.rule_block, "pattern: foo()");
+
+        // Top-level remediation_hint, inline rule, empty [] lists, explicit metadata hint beats note, unquote edge cases
+        let top_hint_yaml = "id: rule_3\nlanguage: Rust\nseverity: error\nmessage: \"msg\"\nremediation_hint: \"top-level hint\"\nnote: \"fallback note\"\nmetadata:\n  must_match: []\n  must_not_match: []\nrule: pattern: bar()\n";
+        let spec3 = parse_ast_rule_yaml(top_hint_yaml).expect("top-level hint valid");
+        assert_eq!(spec3.remediation_hint, "top-level hint");
+        assert!(spec3.must_match.is_empty());
+        assert!(spec3.must_not_match.is_empty());
+        assert_eq!(spec3.rule_block, "pattern: bar()");
+
+        let inline_lists_yaml = "id: rule_4\nlanguage: Rust\nseverity: error\nmessage: m\nnote: \"n\"\nmetadata:\n  remediation_hint: \"explicit\"\n  must_match: \"fn p() {}\"\n  must_not_match: \"fn n() {}\"\nrule:\n  pattern: baz()\n";
+        let spec4 = parse_ast_rule_yaml(inline_lists_yaml).expect("inline lists valid");
+        assert_eq!(spec4.remediation_hint, "explicit");
+        assert_eq!(spec4.must_match, vec!["fn p() {}"]);
+        assert_eq!(spec4.must_not_match, vec!["fn n() {}"]);
+
+        // unquote_yaml_scalar boundary cases (mismatched quotes stay literal)
+        assert_eq!(unquote_yaml_scalar("\"abc"), "\"abc");
+        assert_eq!(unquote_yaml_scalar("abc\""), "abc\"");
+        assert_eq!(unquote_yaml_scalar("'abc"), "'abc");
+        assert_eq!(unquote_yaml_scalar("abc'"), "abc'");
+        assert_eq!(unquote_yaml_scalar("\"a\\\"b\""), "a\"b");
+        assert_eq!(unquote_yaml_scalar("'it''s'"), "it's");
+
+        // contains_identifier_token exact boundary & multi-occurrence advance tests
+        assert!(contains_identifier_token("alpha", "alpha"));
+        assert!(contains_identifier_token("alpha()", "alpha"));
+        assert!(contains_identifier_token("::alpha", "alpha"));
+        assert!(!contains_identifier_token("xalpha", "alpha"));
+        assert!(!contains_identifier_token("_alpha", "alpha"));
+        assert!(!contains_identifier_token("alphax", "alpha"));
+        assert!(!contains_identifier_token("alpha_", "alpha"));
+        assert!(contains_identifier_token("alpha_x + alpha", "alpha"));
+        assert!(contains_identifier_token("xalpha + alpha", "alpha"));
+        assert!(!contains_identifier_token("alpha", ""));
 
         // Fail-closed malformed cases
         assert!(parse_ast_rule_yaml("broken line without colon").is_err());
@@ -837,15 +891,64 @@ rule:
         assert!(reusable_root.is_empty());
         assert_eq!(to_mutate_root, vec![p_b.clone(), p_lib]);
 
-        // Missed > 0 or total_viable == 0 or safety_branch_missed > 0 never reused
+        // Missed > 0 or total_viable == 0 or empty blob/hunk hashes never reused
         let mut bad_cache = BTreeMap::new();
         let mut bad_e = sample_entry(&p_b, "bb", "hb", "env1");
         bad_e.missed = 1;
         bad_e.total_viable = 5;
         bad_cache.insert(p_b.clone(), bad_e);
-        let (r_bad, _) =
-            select_reusable_per_file_entries(&[p_b], &bad_cache, &blobs, &hunks, &sources, "env1");
+        let (r_bad, _) = select_reusable_per_file_entries(
+            &[p_b.clone()],
+            &bad_cache,
+            &blobs,
+            &hunks,
+            &sources,
+            "env1",
+        );
         assert!(r_bad.is_empty());
+
+        let mut zero_viable_cache = BTreeMap::new();
+        let mut zero_e = sample_entry(&p_b, "bb", "hb", "env1");
+        zero_e.total_viable = 0;
+        zero_e.caught = 0;
+        zero_viable_cache.insert(p_b.clone(), zero_e);
+        let (r_zero, _) = select_reusable_per_file_entries(
+            &[p_b.clone()],
+            &zero_viable_cache,
+            &blobs,
+            &hunks,
+            &sources,
+            "env1",
+        );
+        assert!(r_zero.is_empty());
+
+        let mut empty_blob_cache = BTreeMap::new();
+        empty_blob_cache.insert(p_b.clone(), sample_entry(&p_b, "", "hb", "env1"));
+        let mut empty_blobs = blobs.clone();
+        empty_blobs.insert(p_b.clone(), String::new());
+        let (r_empty_blob, _) = select_reusable_per_file_entries(
+            &[p_b.clone()],
+            &empty_blob_cache,
+            &empty_blobs,
+            &hunks,
+            &sources,
+            "env1",
+        );
+        assert!(r_empty_blob.is_empty());
+
+        let mut empty_hunk_cache = BTreeMap::new();
+        empty_hunk_cache.insert(p_b.clone(), sample_entry(&p_b, "bb", "", "env1"));
+        let mut empty_hunks = hunks.clone();
+        empty_hunks.insert(p_b.clone(), String::new());
+        let (r_empty_hunk, _) = select_reusable_per_file_entries(
+            &[p_b],
+            &empty_hunk_cache,
+            &blobs,
+            &empty_hunks,
+            &sources,
+            "env1",
+        );
+        assert!(r_empty_hunk.is_empty());
 
         // 5. merge_per_file_cached_and_fresh_eval
         let merged = merge_per_file_cached_and_fresh_eval(&reusable, 5, 1, 0, 2);
@@ -860,14 +963,36 @@ rule:
         assert_eq!(merged_zero.total_viable, 0);
         assert!((merged_zero.kill_rate - 1.0).abs() < 1e-9);
 
-        // 6. is_ephemeral_temp_project_root
+        // 6. is_ephemeral_temp_project_root (all OS temp prefixes & exact root forms)
         let temp_roots = vec!["C:/CustomTemp/runner".to_string()];
         assert!(is_ephemeral_temp_project_root(
             "C:/Users/daodu/AppData/Local/Temp/wt70a_unsealed_merge_probe_1",
             &temp_roots
         ));
         assert!(is_ephemeral_temp_project_root(
+            "C:/Users/daodu/AppData/Local/Temp",
+            &temp_roots
+        ));
+        assert!(is_ephemeral_temp_project_root(
+            "D:/.harness_mutants_tmp/wt72_run",
+            &temp_roots
+        ));
+        assert!(is_ephemeral_temp_project_root(
             "/tmp/probe_123",
+            &temp_roots
+        ));
+        assert!(is_ephemeral_temp_project_root("/tmp", &temp_roots));
+        assert!(is_ephemeral_temp_project_root(
+            "/var/tmp/probe",
+            &temp_roots
+        ));
+        assert!(is_ephemeral_temp_project_root("/var/tmp", &temp_roots));
+        assert!(is_ephemeral_temp_project_root(
+            "/private/tmp/probe",
+            &temp_roots
+        ));
+        assert!(is_ephemeral_temp_project_root(
+            "/private/var/folders/xx/yy",
             &temp_roots
         ));
         assert!(is_ephemeral_temp_project_root(
