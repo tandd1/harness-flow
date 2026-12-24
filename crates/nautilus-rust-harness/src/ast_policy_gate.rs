@@ -283,6 +283,17 @@ pub fn evaluate_ast_policy_rules(repo_root: &Path, findings: &mut Vec<AuditFindi
     }
     let crates_dir = repo_root.join("crates");
     if !crates_dir.is_dir() {
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "AST_POLICY_CRATES_DIR_MISSING".to_string(),
+            location: "crates/".to_string(),
+            message: format!(
+                "[AST_POLICY_CRATES_DIR_MISSING] Active declarative AST rules exist ({}), but required scan directory `{}` is missing.",
+                rule_files.len(),
+                crates_dir.display()
+            ),
+            waiver_ticket: None,
+        });
         return Ok(());
     }
 
@@ -493,13 +504,15 @@ pub fn run_tricorder_ast_rule_verification(
             neg_ok += 1;
         }
         let crates_dir = repo_root.join("crates");
-        let repo_false_positives = if crates_dir.is_dir() {
-            let raw =
-                run_ast_grep_rule_on_paths(program, &rule_tmp, std::slice::from_ref(&crates_dir))?;
-            filter_production_matches(repo_root, &spec, raw)?
-        } else {
-            Vec::new()
-        };
+        if !crates_dir.is_dir() {
+            anyhow::bail!(
+                "[TRICORDER_CRATES_DIR_MISSING] Required production scan directory `{}` is missing for Tricorder dry-run verification.",
+                crates_dir.display()
+            );
+        }
+        let raw =
+            run_ast_grep_rule_on_paths(program, &rule_tmp, std::slice::from_ref(&crates_dir))?;
+        let repo_false_positives = filter_production_matches(repo_root, &spec, raw)?;
         Ok(TricorderDryRunReport {
             rule_id: spec.id.clone(),
             positive_fixtures_passed: pos_ok,
@@ -1617,12 +1630,27 @@ mod tests {
                 .err()
                 .is_some_and(|e| e.to_string().contains("AST_POLICY_CANONICALIZE_FAILED"))
         );
-        // Missing crates/ directory fails closed
+        // Missing crates/ directory fails closed across filter_production_matches, evaluate_ast_policy_rules, and Tricorder
         let no_crates_dir = mk_tmp("no_crates_root")?;
         assert!(
             filter_production_matches(&no_crates_dir, &dummy_spec, Vec::new())
                 .err()
                 .is_some_and(|e| e.to_string().contains("AST_POLICY_CRATES_DIR_INVALID"))
+        );
+        fs::create_dir_all(no_crates_dir.join("configs/gates/ast_rules"))?;
+        fs::write(
+            no_crates_dir.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+            &rule_yaml,
+        )?;
+        let mut missing_crates_findings = Vec::new();
+        evaluate_ast_policy_rules(&no_crates_dir, &mut missing_crates_findings)?;
+        assert!(missing_crates_findings.iter().any(|f| {
+            f.severity == FindingSeverity::Blocked && f.rule_id == "AST_POLICY_CRATES_DIR_MISSING"
+        }));
+        assert!(
+            run_tricorder_ast_rule_verification(&no_crates_dir, &rule_yaml)
+                .err()
+                .is_some_and(|e| e.to_string().contains("TRICORDER_CRATES_DIR_MISSING"))
         );
         // Existing file outside canonical repo_root fails closed
         let outside_file = no_crates_dir.join("outside.rs");
