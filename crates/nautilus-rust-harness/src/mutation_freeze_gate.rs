@@ -2078,6 +2078,7 @@ fn run_diff_mutation_gate_with_control_plane(
 
     let mut record_blocked = |rule_id: &str, location: &str, message: String| {
         clear_mutation_cache(cache_path.as_deref());
+        crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
         push_finding(
             findings,
             FindingSeverity::Blocked,
@@ -2148,7 +2149,14 @@ fn run_diff_mutation_gate_with_control_plane(
         &touched_rs,
         &diff_patch,
         no_cache_override,
-    )?;
+    )
+    .inspect_err(|err| {
+        record_blocked(
+            "MUTATION_PER_FILE_CACHE_PLAN_FAILED",
+            ".harness/",
+            err.to_string(),
+        );
+    })?;
     let active_touched_rs = &per_file_plan.files_to_mutate;
     let active_diff_patch = &per_file_plan.incremental_diff_patch;
     let harness_dir = repo_root.join(".harness");

@@ -172,9 +172,12 @@ fn filter_production_matches(
 ) -> Result<Vec<AstPolicyViolation>> {
     let mut prod_line_cache: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
     let mut out = Vec::new();
-    let canon_root = repo_root
-        .canonicalize()
-        .unwrap_or_else(|_| repo_root.to_path_buf());
+    let canon_root = repo_root.canonicalize().with_context(|| {
+        format!(
+            "[AST_POLICY_CANONICALIZE_FAILED] Failed canonicalizing repo_root `{}`",
+            repo_root.display()
+        )
+    })?;
 
     for m in raw_matches {
         let match_path = PathBuf::from(&m.file);
@@ -215,7 +218,12 @@ fn filter_production_matches(
             }
         }
 
-        let canon_file = abs_path.canonicalize().unwrap_or(abs_path);
+        let canon_file = abs_path.canonicalize().with_context(|| {
+            format!(
+                "[AST_POLICY_CANONICALIZE_FAILED] Failed canonicalizing matched file `{}`",
+                abs_path.display()
+            )
+        })?;
         let rel = canon_file
             .strip_prefix(&canon_root)
             .unwrap_or(&canon_file)
@@ -1563,6 +1571,29 @@ mod tests {
             verify_ast_rules_stage1_halt_details(&dir, &["crates/demo/src/lib.rs".to_string()])
                 .ok_or_else(|| anyhow::anyhow!("broken YAML must produce Stage 1 error banner"))?;
         assert_eq!(halt_err.0, "STAGE 1 - DECLARATIVE AST POLICY GATE ERROR");
+
+        // filter_production_matches MUST fail closed on uncanonicalizable repo_root or matched file
+        let dummy_spec = parse_ast_rule_yaml(&rule_yaml).map_err(anyhow::Error::msg)?;
+        let missing_root = dir.join("does_not_exist_root");
+        assert!(
+            filter_production_matches(&missing_root, &dummy_spec, Vec::new())
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_POLICY_CANONICALIZE_FAILED"))
+        );
+        let phantom_match = AstGrepRawMatch {
+            file: "crates/demo/src/nonexistent_non_rs.txt".to_string(),
+            rule_id: "r".to_string(),
+            message: "m".to_string(),
+            text: "t".to_string(),
+            range: AstGrepRange {
+                start: AstGrepRangePos { line: 0 },
+            },
+        };
+        assert!(
+            filter_production_matches(&dir, &dummy_spec, vec![phantom_match])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_POLICY_CANONICALIZE_FAILED"))
+        );
 
         // Verify safe extractor & apply_per_file_reusable_merge
         let empty_counts = extract_per_file_counts_safe(&dir.join("missing_out_dir"));
