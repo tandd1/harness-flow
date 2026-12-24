@@ -334,14 +334,23 @@ pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
         return Ok(());
     }
     let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
-    let registry_is_temp = harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
-        &harness_flow_config.to_string_lossy(),
-        &temp_roots,
-    );
-    let colocated_temp_sandbox = registry_is_temp
-        && repo.harness_flow_root.parent().is_some()
-        && repo.harness_flow_root.parent() == repo.repo_root.parent();
-    if !colocated_temp_sandbox
+    // Production builds (`#[cfg(not(test))]`) unconditionally refuse auto-registration for every
+    // ephemeral temp project root before reading or mutating `rust_runtime_registry.json` (`REQ-WT72-07`).
+    // Under `#[cfg(test)]`, only a co-located sibling temp sandbox (`harness_flow_root.parent() == repo_root.parent()`)
+    // is permitted to preserve pre-existing E2E sandbox unit tests (`Red Line #2`).
+    #[cfg(test)]
+    let allow_colocated_test_sandbox = {
+        let registry_is_temp = harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
+            &harness_flow_config.to_string_lossy(),
+            &temp_roots,
+        );
+        registry_is_temp
+            && repo.harness_flow_root.parent().is_some()
+            && repo.harness_flow_root.parent() == repo.repo_root.parent()
+    };
+    #[cfg(not(test))]
+    let allow_colocated_test_sandbox = false;
+    if !allow_colocated_test_sandbox
         && harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
             &norm_root,
             &temp_roots,

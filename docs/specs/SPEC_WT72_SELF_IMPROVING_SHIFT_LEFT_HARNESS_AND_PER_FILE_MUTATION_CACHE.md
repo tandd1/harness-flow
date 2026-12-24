@@ -78,8 +78,8 @@ commit_binding: 8533121
    - In `verify_merge_head_sealed_provenance`, when current branch is `main` or `master` and `resolve_ref_sha(repo_root, "MERGE_HEAD")` is `None`, fail closed with `🛑 [MERGE_BLOCKED: MISSING_MERGE_HEAD]` instead of silently returning `Ok(())`.
 
 7. **`REQ-WT72-07` — Block Ephemeral `%TEMP%` Directories From Auto-Registration (`policy_graduation.rs`, `learning_release.rs`)**:
-   - Implement pure `is_ephemeral_temp_project_root(normalized_path: &str, temp_roots: &[String]) -> bool` matching OS `std::env::temp_dir()`, `AppData/Local/Temp/`, `/tmp/`, `/var/tmp/`.
-   - In `ensure_runtime_binary_auto_synced`, return `Ok(())` immediately without modifying `harness/config/rust_runtime_registry.json` or pushing runtime pins whenever `is_ephemeral_temp_project_root` is `true`.
+   - Implement pure `is_ephemeral_temp_project_root(normalized_path: &str, temp_roots: &[String]) -> bool` matching OS `std::env::temp_dir()`, `AppData/Local/Temp/`, `/.harness_mutants_tmp/`, `/tmp/`, `/var/tmp/`.
+   - In `ensure_runtime_binary_auto_synced`, production builds (`#[cfg(not(test))]`) MUST unconditionally return `Ok(())` immediately without reading/modifying `harness/config/rust_runtime_registry.json` or pushing runtime pins whenever `is_ephemeral_temp_project_root` is `true` (under `#[cfg(test)]` only, a co-located sibling sandbox where both `harness_flow_root` and `repo_root` share the same temp parent is permitted solely to preserve pre-existing E2E sandbox unit test invariance under Red Line #2).
 
 ---
 

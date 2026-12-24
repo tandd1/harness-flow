@@ -14,8 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum UpgradeLane {
     /// Declarative policy/config/AST rule applied immediately without rebuilding `NRH-*.exe`.
+    #[serde(rename = "HOT_POLICY_NOW")]
     HotPolicyNow,
     /// Rust engine, CLI, schema, or mutation runner change requiring next `NRH` binary release.
+    #[serde(rename = "COMPILED_ENGINE_NEXT")]
     CompiledEngineNext,
 }
 
@@ -640,6 +642,26 @@ mod tests {
             Some(UpgradeLane::CompiledEngineNext)
         );
         assert_eq!(UpgradeLane::parse("UNKNOWN"), None);
+        assert_eq!(
+            serde_json::to_string(&UpgradeLane::HotPolicyNow).expect("serialize HotPolicyNow"),
+            "\"HOT_POLICY_NOW\""
+        );
+        assert_eq!(
+            serde_json::to_string(&UpgradeLane::CompiledEngineNext)
+                .expect("serialize CompiledEngineNext"),
+            "\"COMPILED_ENGINE_NEXT\""
+        );
+        assert_eq!(
+            serde_json::from_str::<UpgradeLane>("\"HOT_POLICY_NOW\"")
+                .expect("deserialize HOT_POLICY_NOW"),
+            UpgradeLane::HotPolicyNow
+        );
+        assert_eq!(
+            serde_json::from_str::<UpgradeLane>("\"COMPILED_ENGINE_NEXT\"")
+                .expect("deserialize COMPILED_ENGINE_NEXT"),
+            UpgradeLane::CompiledEngineNext
+        );
+        assert!(serde_json::from_str::<UpgradeLane>("\"HotPolicyNow\"").is_err());
 
         let (lane_hot_unwrap, hint_unwrap) = classify_upgrade_lane(
             "harness_invariants.json::forbidden_patterns",
