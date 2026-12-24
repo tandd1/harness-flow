@@ -86,6 +86,12 @@ pub fn resolve_ast_grep_program() -> Result<&'static str> {
 pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
     let dir = repo_root.join(AST_RULES_REL_DIR);
     if !dir.exists() {
+        if repo_root.join("crates").is_dir() || repo_root.join("configs/gates").is_dir() {
+            anyhow::bail!(
+                "[AST_RULE_DIR_MISSING] Required declarative AST policy directory `{}` is missing.",
+                dir.display()
+            );
+        }
         return Ok(Vec::new());
     }
     if !dir.is_dir() {
@@ -112,6 +118,12 @@ pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     files.sort();
+    if files.is_empty() {
+        anyhow::bail!(
+            "[AST_RULE_DIR_EMPTY] Declarative AST policy directory `{}` contains 0 `.yml`/`.yaml` rules.",
+            dir.display()
+        );
+    }
     Ok(files)
 }
 
@@ -282,7 +294,27 @@ fn filter_production_matches(
 
 /// Evaluates all declarative AST rules under `configs/gates/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`).
 pub fn evaluate_ast_policy_rules(repo_root: &Path, findings: &mut Vec<AuditFinding>) -> Result<()> {
-    let rule_files = discover_ast_rule_files(repo_root)?;
+    let rule_files = match discover_ast_rule_files(repo_root) {
+        Ok(files) => files,
+        Err(err) => {
+            let msg = err.to_string();
+            let rule_id = if msg.contains("AST_RULE_DIR_EMPTY") {
+                "AST_RULE_DIR_EMPTY"
+            } else if msg.contains("AST_RULE_DIR_INVALID") {
+                "AST_RULE_DIR_INVALID"
+            } else {
+                "AST_RULE_DIR_MISSING"
+            };
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: rule_id.to_string(),
+                location: AST_RULES_REL_DIR.to_string(),
+                message: msg,
+                waiver_ticket: None,
+            });
+            return Ok(());
+        }
+    };
     if rule_files.is_empty() {
         return Ok(());
     }
@@ -417,10 +449,6 @@ pub fn verify_ast_rules_stage1(
     repo_root: &Path,
     modified_files: &[String],
 ) -> Result<Vec<AstPolicyViolation>> {
-    let rule_files = discover_ast_rule_files(repo_root)?;
-    if rule_files.is_empty() {
-        return Ok(Vec::new());
-    }
     let scan_targets: Vec<PathBuf> = modified_files
         .iter()
         .filter(|f| f.starts_with("crates/") && f.ends_with(".rs"))
@@ -428,6 +456,10 @@ pub fn verify_ast_rules_stage1(
         .filter(|p| p.is_file())
         .collect();
     if scan_targets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rule_files = discover_ast_rule_files(repo_root)?;
+    if rule_files.is_empty() {
         return Ok(Vec::new());
     }
 
@@ -1766,6 +1798,44 @@ mod tests {
             eprintln!("cleanup warn: {err}");
         }
         if let Err(err) = fs::remove_dir_all(&no_crates_dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+
+        // Removing `configs/gates/ast_rules` in a repo with `crates/` (or emptying it / replacing with a file) MUST fail closed
+        fs::remove_dir_all(dir.join(AST_RULES_REL_DIR))?;
+        let mut missing_rules_dir_findings = Vec::new();
+        evaluate_ast_policy_rules(&dir, &mut missing_rules_dir_findings)?;
+        assert!(missing_rules_dir_findings.iter().any(|f| {
+            f.severity == FindingSeverity::Blocked && f.rule_id == "AST_RULE_DIR_MISSING"
+        }));
+        assert!(
+            verify_ast_rules_stage1(&dir, &["crates/demo/src/lib.rs".to_string()])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_RULE_DIR_MISSING"))
+        );
+
+        fs::create_dir_all(dir.join(AST_RULES_REL_DIR))?;
+        let mut empty_rules_dir_findings = Vec::new();
+        evaluate_ast_policy_rules(&dir, &mut empty_rules_dir_findings)?;
+        assert!(empty_rules_dir_findings.iter().any(|f| {
+            f.severity == FindingSeverity::Blocked && f.rule_id == "AST_RULE_DIR_EMPTY"
+        }));
+
+        fs::remove_dir_all(dir.join(AST_RULES_REL_DIR))?;
+        fs::write(dir.join(AST_RULES_REL_DIR), "not-a-dir")?;
+        let mut invalid_rules_dir_findings = Vec::new();
+        evaluate_ast_policy_rules(&dir, &mut invalid_rules_dir_findings)?;
+        assert!(invalid_rules_dir_findings.iter().any(|f| {
+            f.severity == FindingSeverity::Blocked && f.rule_id == "AST_RULE_DIR_INVALID"
+        }));
+
+        // Minimal non-Rust dir without `crates/` or `configs/gates/` returns empty cleanly
+        let bare_dir = mk_tmp("bare_non_rust")?;
+        assert!(discover_ast_rule_files(&bare_dir)?.is_empty());
+        let mut bare_findings = Vec::new();
+        evaluate_ast_policy_rules(&bare_dir, &mut bare_findings)?;
+        assert!(bare_findings.is_empty());
+        if let Err(err) = fs::remove_dir_all(&bare_dir) {
             eprintln!("cleanup warn: {err}");
         }
 
