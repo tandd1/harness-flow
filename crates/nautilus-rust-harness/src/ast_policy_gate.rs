@@ -178,6 +178,19 @@ fn filter_production_matches(
             repo_root.display()
         )
     })?;
+    let canon_crates = repo_root.join("crates").canonicalize().with_context(|| {
+        format!(
+            "[AST_POLICY_CRATES_DIR_INVALID] Failed canonicalizing `{}`",
+            repo_root.join("crates").display()
+        )
+    })?;
+    canon_crates.strip_prefix(&canon_root).with_context(|| {
+        format!(
+            "[AST_POLICY_OUTSIDE_REPO_ROOT] Canonical crates dir `{}` resolves outside repo_root `{}`",
+            canon_crates.display(),
+            canon_root.display()
+        )
+    })?;
 
     for m in raw_matches {
         let match_path = PathBuf::from(&m.file);
@@ -186,20 +199,40 @@ fn filter_production_matches(
         } else {
             repo_root.join(&match_path)
         };
+        let canon_file = abs_path.canonicalize().with_context(|| {
+            format!(
+                "[AST_POLICY_CANONICALIZE_FAILED] Failed canonicalizing matched file `{}`",
+                abs_path.display()
+            )
+        })?;
+        let rel_path = canon_file.strip_prefix(&canon_root).with_context(|| {
+            format!(
+                "[AST_POLICY_OUTSIDE_REPO_ROOT] Matched file `{}` resolves outside canonical repo_root `{}`",
+                canon_file.display(),
+                canon_root.display()
+            )
+        })?;
+        if !canon_file.starts_with(&canon_crates) {
+            anyhow::bail!(
+                "[AST_POLICY_OUTSIDE_CRATES_SCOPE] Matched file `{}` resolves outside canonical crates directory `{}`",
+                canon_file.display(),
+                canon_crates.display()
+            );
+        }
         let line_1based = m.range.start.line.saturating_add(1);
 
-        if abs_path
+        if canon_file
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
         {
-            let prod_lines = if let Some(cached) = prod_line_cache.get(&abs_path) {
+            let prod_lines = if let Some(cached) = prod_line_cache.get(&canon_file) {
                 cached
             } else {
-                let src = fs::read_to_string(&abs_path).with_context(|| {
+                let src = fs::read_to_string(&canon_file).with_context(|| {
                     format!(
                         "[AST_POLICY_SOURCE_UNREADABLE] Failed reading `{}`",
-                        abs_path.display()
+                        canon_file.display()
                     )
                 })?;
                 let lines: BTreeSet<usize> =
@@ -207,8 +240,8 @@ fn filter_production_matches(
                         .into_iter()
                         .map(|(ln, _, _)| ln)
                         .collect();
-                prod_line_cache.insert(abs_path.clone(), lines);
-                match prod_line_cache.get(&abs_path) {
+                prod_line_cache.insert(canon_file.clone(), lines);
+                match prod_line_cache.get(&canon_file) {
                     Some(v) => v,
                     None => continue,
                 }
@@ -218,17 +251,7 @@ fn filter_production_matches(
             }
         }
 
-        let canon_file = abs_path.canonicalize().with_context(|| {
-            format!(
-                "[AST_POLICY_CANONICALIZE_FAILED] Failed canonicalizing matched file `{}`",
-                abs_path.display()
-            )
-        })?;
-        let rel = canon_file
-            .strip_prefix(&canon_root)
-            .unwrap_or(&canon_file)
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel = rel_path.to_string_lossy().replace('\\', "/");
         let snippet = m.text.lines().next().unwrap_or("").trim().to_string();
         let rule_id = if m.rule_id.trim().is_empty() {
             spec.id.clone()
@@ -1594,6 +1617,48 @@ mod tests {
                 .err()
                 .is_some_and(|e| e.to_string().contains("AST_POLICY_CANONICALIZE_FAILED"))
         );
+        // Missing crates/ directory fails closed
+        let no_crates_dir = mk_tmp("no_crates_root")?;
+        assert!(
+            filter_production_matches(&no_crates_dir, &dummy_spec, Vec::new())
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_POLICY_CRATES_DIR_INVALID"))
+        );
+        // Existing file outside canonical repo_root fails closed
+        let outside_file = no_crates_dir.join("outside.rs");
+        fs::write(&outside_file, "pub fn outside() {}\n")?;
+        let outside_match = AstGrepRawMatch {
+            file: outside_file.to_string_lossy().to_string(),
+            rule_id: "r".to_string(),
+            message: "m".to_string(),
+            text: "t".to_string(),
+            range: AstGrepRange {
+                start: AstGrepRangePos { line: 0 },
+            },
+        };
+        assert!(
+            filter_production_matches(&dir, &dummy_spec, vec![outside_match])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_POLICY_OUTSIDE_REPO_ROOT"))
+        );
+        // Existing file inside repo_root but outside crates/ (docs/demo.rs) fails closed
+        let non_crates_match = AstGrepRawMatch {
+            file: "docs/demo.rs".to_string(),
+            rule_id: "r".to_string(),
+            message: "m".to_string(),
+            text: "t".to_string(),
+            range: AstGrepRange {
+                start: AstGrepRangePos { line: 0 },
+            },
+        };
+        assert!(
+            filter_production_matches(&dir, &dummy_spec, vec![non_crates_match])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_POLICY_OUTSIDE_CRATES_SCOPE"))
+        );
+        if let Err(err) = fs::remove_dir_all(&no_crates_dir) {
+            eprintln!("cleanup warn: {err}");
+        }
 
         // Verify safe extractor & apply_per_file_reusable_merge
         let empty_counts = extract_per_file_counts_safe(&dir.join("missing_out_dir"));

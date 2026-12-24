@@ -325,23 +325,15 @@ fn project_list_contains(registered: &[String], candidate: &str) -> bool {
 
 /// Ensures the local repository and all worktrees have synchronized version pins (`< 5ms`).
 pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
-    let norm_root = repo.repo_root.to_string_lossy().replace('\\', "/");
-    if norm_root.contains("nautilus-v2") && !norm_root.contains("nautilus-rust-v2") {
-        return Ok(());
-    }
-    let harness_flow_config = repo.runtime_registry_path();
-    if !harness_flow_config.exists() {
-        return Ok(());
-    }
-    let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
     // Production builds (`#[cfg(not(test))]`) unconditionally refuse auto-registration for every
     // ephemeral temp project root before reading or mutating `rust_runtime_registry.json` (`REQ-WT72-07`).
     // Under `#[cfg(test)]`, only a co-located sibling temp sandbox (`harness_flow_root.parent() == repo_root.parent()`)
     // is permitted to preserve pre-existing E2E sandbox unit tests (`Red Line #2`).
     #[cfg(test)]
     let allow_colocated_test_sandbox = {
+        let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
         let registry_is_temp = harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
-            &harness_flow_config.to_string_lossy(),
+            &repo.runtime_registry_path().to_string_lossy(),
             &temp_roots,
         );
         registry_is_temp
@@ -350,12 +342,28 @@ pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
     };
     #[cfg(not(test))]
     let allow_colocated_test_sandbox = false;
+    ensure_runtime_binary_auto_synced_with_sandbox_policy(repo, allow_colocated_test_sandbox)
+}
+
+fn ensure_runtime_binary_auto_synced_with_sandbox_policy(
+    repo: &RepoContext,
+    allow_colocated_test_sandbox: bool,
+) -> Result<()> {
+    let norm_root = repo.repo_root.to_string_lossy().replace('\\', "/");
+    if norm_root.contains("nautilus-v2") && !norm_root.contains("nautilus-rust-v2") {
+        return Ok(());
+    }
+    let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
     if !allow_colocated_test_sandbox
         && harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
             &norm_root,
             &temp_roots,
         )
     {
+        return Ok(());
+    }
+    let harness_flow_config = repo.runtime_registry_path();
+    if !harness_flow_config.exists() {
         return Ok(());
     }
     let raw = fs::read_to_string(&harness_flow_config)?;
@@ -3451,12 +3459,81 @@ mod tests {
             nautilus_rust_root: tmp_root.join("nr"),
             vault_root: tmp_root.join("vault"),
         };
+        let initial_bytes = fs::read(&reg_path)?;
         ensure_runtime_binary_auto_synced(&temp_ctx)?;
         let reg_after: RustRuntimeRegistry = serde_json::from_str(&fs::read_to_string(&reg_path)?)?;
         assert_eq!(
             reg_after.registered_projects,
             vec!["D:/harness-flow".to_string()],
             "ephemeral temp repo_root must never pollute a non-temp rust_runtime_registry.json"
+        );
+        assert_eq!(
+            fs::read(&reg_path)?,
+            initial_bytes,
+            "registry file must remain byte-identical"
+        );
+
+        // Production-path proof (`allow_colocated_test_sandbox = false`):
+        // 1) A directory at `rust_runtime_registry.json` causes `fs::read_to_string` to fail if reached.
+        let trap_hf = non_temp_hf.join("trap_hf");
+        fs::create_dir_all(trap_hf.join("harness/config/rust_runtime_registry.json"))?;
+        let trap_non_temp_ctx = RepoContext {
+            repo_root: non_temp_hf.clone(),
+            main_root: non_temp_hf.clone(),
+            project_id: "trap-non-temp".to_string(),
+            is_harness_flow: false,
+            is_worktree: false,
+            legacy_python_root: tmp_root.join("legacy"),
+            harness_flow_root: trap_hf.clone(),
+            nautilus_rust_root: tmp_root.join("nr"),
+            vault_root: tmp_root.join("vault"),
+        };
+        assert!(
+            ensure_runtime_binary_auto_synced_with_sandbox_policy(&trap_non_temp_ctx, false)
+                .is_err(),
+            "directory-backed registry MUST error when non-ephemeral root reaches fs::read_to_string"
+        );
+
+        // 2) Cover OS temp_dir, AppData/Local/Temp, /tmp, /var/tmp, and /.harness_mutants_tmp/
+        // against BOTH the unreadable directory trap AND a real JSON registry (byte-identical check).
+        let ephemeral_roots = vec![
+            temp_ctx.repo_root.clone(),
+            PathBuf::from("C:/Users/tester/AppData/Local/Temp/wt72_probe_proj"),
+            PathBuf::from("/tmp/wt72_probe_proj"),
+            PathBuf::from("/var/tmp/wt72_probe_proj"),
+            PathBuf::from("D:/nautilus-rust-v2/.harness_mutants_tmp/mut_1"),
+        ];
+        // Also test a co-located temp registry under production policy (`allow_colocated_test_sandbox = false`)
+        let colocated_temp_hf = tmp_root.join("colocated_temp_hf");
+        fs::create_dir_all(colocated_temp_hf.join("harness/config"))?;
+        let colocated_reg_path =
+            colocated_temp_hf.join("harness/config/rust_runtime_registry.json");
+        fs::write(&colocated_reg_path, &initial_bytes)?;
+        for eph_root in &ephemeral_roots {
+            for hf_root in [&trap_hf, &non_temp_hf, &colocated_temp_hf] {
+                let eph_ctx = RepoContext {
+                    repo_root: eph_root.clone(),
+                    main_root: eph_root.clone(),
+                    project_id: "ephemeral-prod-check".to_string(),
+                    is_harness_flow: false,
+                    is_worktree: false,
+                    legacy_python_root: tmp_root.join("legacy"),
+                    harness_flow_root: hf_root.clone(),
+                    nautilus_rust_root: tmp_root.join("nr"),
+                    vault_root: tmp_root.join("vault"),
+                };
+                ensure_runtime_binary_auto_synced_with_sandbox_policy(&eph_ctx, false)?;
+            }
+        }
+        assert_eq!(
+            fs::read(&reg_path)?,
+            initial_bytes,
+            "non-temp registry must remain byte-identical across all ephemeral path forms"
+        );
+        assert_eq!(
+            fs::read(&colocated_reg_path)?,
+            initial_bytes,
+            "co-located temp registry must remain byte-identical under production policy"
         );
 
         if let Err(err) = fs::remove_dir_all(&tmp_root) {
