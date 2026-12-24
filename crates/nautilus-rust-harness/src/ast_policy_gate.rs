@@ -1268,7 +1268,12 @@ mod tests {
             "Dirty repo must NOT emit AST_POLICY_RULES_PASSED: {findings:?}"
         );
 
-        // Stage 1 check catches modified crates/*.rs and ignores non-crates or non-.rs paths
+        // Stage 1 check catches modified crates/*.rs and ignores existing non-crates .rs or non-.rs paths
+        fs::create_dir_all(dir.join("docs"))?;
+        fs::write(
+            dir.join("docs/demo.rs"),
+            "pub fn doc_bad(x: Result<i32, ()>) -> i32 { x.ok().unwrap_or_default() }\n",
+        )?;
         let stage1 = verify_ast_rules_stage1(&dir, &["crates/demo/src/lib.rs".to_string()])?;
         assert_eq!(stage1.len(), 2);
         let stage1_ignored = verify_ast_rules_stage1(
