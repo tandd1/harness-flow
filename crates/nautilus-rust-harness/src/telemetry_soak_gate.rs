@@ -436,20 +436,27 @@ pub fn format_rule_graduation_candidates_summary(
         cands.len(),
         p.display()
     );
-    if let Some(m) = val
-        .get("shift_left_metrics")
-        .and_then(|v| serde_json::from_value::<ShiftLeftMetrics>(v.clone()).ok())
-        && m.total_defects > 0
-        && m.left_catch_ratio.is_finite()
-        && m.mean_detection_stage.is_finite()
-    {
-        out.push_str(&format!(
-            "   📉 Shift-Left Metrics: Left-Catch={:.1}% ({}/{}) | Mean Stage={:.2}/7.0\n",
-            m.left_catch_ratio * 100.0,
-            m.left_caught_defects,
-            m.total_defects,
-            m.mean_detection_stage
-        ));
+    if let Some(raw_metrics) = val.get("shift_left_metrics").filter(|v| !v.is_null()) {
+        match serde_json::from_value::<ShiftLeftMetrics>(raw_metrics.clone()) {
+            Ok(m) => {
+                if m.total_defects > 0 {
+                    out.push_str(&format!(
+                        "   📉 Shift-Left Metrics: Left-Catch={:.1}% ({}/{}) | Mean Stage={:.2}/7.0\n",
+                        m.left_catch_ratio * 100.0,
+                        m.left_caught_defects,
+                        m.total_defects,
+                        m.mean_detection_stage
+                    ));
+                }
+            }
+            Err(err) => {
+                eprintln!(
+                    "⚠️ [RULE_GRADUATION_SHIFT_LEFT_METRICS_INVALID] `{}`: {err}",
+                    p.display()
+                );
+                return None;
+            }
+        }
     }
     for c in cands.iter().take(max_items) {
         let linked = if c.linked_lesson_ids.is_empty() {
@@ -2599,6 +2606,64 @@ mod tests {
             s2.contains("Left-Catch=50.0% (1/2) | Mean Stage=2.50/7.0"),
             "missing shift-left summary: {s2}"
         );
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt71_shift_left_metrics_malformed_fails_closed() -> Result<()> {
+        let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt71_grad_corrupt_{ns}"));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        let cand_path = tmp.join("docs/reports/rule_graduation_candidates.json");
+        let base_cand = serde_json::json!([{
+            "proposed_rule_id": "GRAD-SILENT-UNWRAP",
+            "defect_class": "silent_unwrap",
+            "distinct_wt_ids": ["WT-1", "WT-2"],
+            "occurrence_count": 2,
+            "sample_symptom": "silent unwrap",
+            "sample_remedy": "propagate error",
+            "recommended_gate_type": "harness_invariants.json::forbidden_patterns",
+            "target_left_stage": "STAGE_1_PRE_COMMIT",
+            "linked_lesson_ids": ["HL-068"]
+        }]);
+
+        // 1. Legacy payload without shift_left_metrics -> still renders candidates
+        fs::write(
+            &cand_path,
+            serde_json::json!({"candidates": base_cand}).to_string(),
+        )?;
+        let (cnt_absent, s_absent) =
+            format_rule_graduation_candidates_summary(&tmp, 5).expect("legacy absent metrics");
+        assert_eq!(cnt_absent, 1);
+        assert!(!s_absent.contains("Shift-Left Metrics"));
+
+        // 2. Null shift_left_metrics -> treated as absent
+        fs::write(
+            &cand_path,
+            serde_json::json!({"candidates": base_cand, "shift_left_metrics": serde_json::Value::Null})
+                .to_string(),
+        )?;
+        let (cnt_null, _) =
+            format_rule_graduation_candidates_summary(&tmp, 5).expect("null metrics");
+        assert_eq!(cnt_null, 1);
+
+        // 3. Present but malformed shift_left_metrics -> fail closed (None), never silently dropped
+        fs::write(
+            &cand_path,
+            serde_json::json!({
+                "candidates": base_cand,
+                "shift_left_metrics": {"total_defects": "corrupt_type"}
+            })
+            .to_string(),
+        )?;
+        assert!(
+            format_rule_graduation_candidates_summary(&tmp, 5).is_none(),
+            "Malformed present shift_left_metrics must fail closed"
+        );
+
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
         }

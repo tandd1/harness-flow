@@ -3793,12 +3793,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2515,
-      "executable_code_lines": 2323,
+      "total_lines": 2611,
+      "executable_code_lines": 2410,
       "safety_guard_count": 6,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
-      "test_assertion_count": 74,
+      "test_assertion_count": 77,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3899,35 +3899,35 @@
         {
           "kind": "fn",
           "name": "audit_config_structs_deny_unknown_fields",
-          "line": 1368,
+          "line": 1412,
           "doc_summary": "AST Scanner #4: Enforces `#[serde(deny_unknown_fields)]` on new/modified `Deserialize` configuration structs.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_zero_exclusion_credentials_in_diff",
-          "line": 1500,
+          "line": 1544,
           "doc_summary": "AST Scanner #5 (`RC-65-02`): Scans 100% of diff files — INCLUDING `tests/` and `#[cfg(test)]` — for hardcoded credentials/DSNs.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_unwired_enum_and_pub_crate_symbols",
-          "line": 1598,
+          "line": 1642,
           "doc_summary": "AST Scanner #6: Checks production reachability for newly added `pub(crate) fn` and `enum` variants.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_syn_ast_semantic_gates",
-          "line": 1798,
+          "line": 1842,
           "doc_summary": "Runs all 6 `syn` AST semantic scanners (`WT-56` R3) in fail-closed order.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_spec_ambiguity_zero_ears",
-          "line": 1822,
+          "line": 1866,
           "doc_summary": "Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).",
           "is_associated_item": false
         }
@@ -3942,7 +3942,8 @@
         "test_wt56_c3_p1_regressions_diff_scoped_safety_and_zero_self_block",
         "test_wt64_r3_scattered_literal_call_sites_is_diff_line_scoped",
         "test_wt71_ast_silent_ok_unwrap_or_default_single_and_multiline",
-        "ok_in_tests"
+        "ok_in_tests",
+        "test_wt71_ast_silent_ok_unwrap_or_default_long_multiline_chain"
       ]
     },
     {
@@ -4088,12 +4089,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2607,
-      "executable_code_lines": 2408,
-      "safety_guard_count": 62,
+      "total_lines": 2672,
+      "executable_code_lines": 2465,
+      "safety_guard_count": 63,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 233,
+      "test_assertion_count": 237,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4208,154 +4209,154 @@
         {
           "kind": "fn",
           "name": "print_rule_graduation_candidates_summary",
-          "line": 479,
+          "line": 486,
           "doc_summary": "Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_backfill_lesson_anchors_sql",
-          "line": 490,
+          "line": 497,
           "doc_summary": "Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons scoped to `project_id` (`REQ-WT70-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_canonical_defect_stage",
-          "line": 517,
+          "line": 524,
           "doc_summary": "Parses a CLI `--stage` value into a canonical `sql/06` `detected_stage` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_canonical_defect_bucket",
-          "line": 533,
+          "line": 540,
           "doc_summary": "Parses a CLI `--bucket` value into a canonical `sql/06` `root_cause_bucket` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_defect_stage_and_bucket",
-          "line": 550,
+          "line": 557,
           "doc_summary": "Classifies defect `(stage, bucket)`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ShiftLeftMetrics",
-          "line": 589,
+          "line": 596,
           "doc_summary": "Quantitative Shift-Left effectiveness telemetry derived from `defect_registry` (`REQ-WT71-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "defect_stage_rank",
-          "line": 607,
+          "line": 614,
           "doc_summary": "Maps a canonical `sql/06` `detected_stage` token to its monotonic leftward rank `1..=7`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_shift_left_metrics",
-          "line": 624,
+          "line": 631,
           "doc_summary": "Computes finite bounded [`ShiftLeftMetrics`] over recorded defects (`REQ-WT71-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "recommend_shift_left_gate",
-          "line": 669,
+          "line": 676,
           "doc_summary": "Routes a recurring defect class to its recommended deterministic gate type and earliest Left Stage (`REQ-WT71-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "normalize_known_debt_file_path",
-          "line": 715,
+          "line": 722,
           "doc_summary": "Normalizes a `known_tech_debt` file path by using forward slashes and stripping trailing `:line` / `:line:col` / `:line-line` suffixes (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_known_tech_debt_sql",
-          "line": 734,
+          "line": 741,
           "doc_summary": "Builds `known_tech_debt` SQL upsert deduplicating `OPEN` rows per `(project_id, normalized_file_path, category)` (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_debt_inventory_command",
-          "line": 794,
+          "line": 801,
           "doc_summary": "Executes `--debt-inventory` fail-closed.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_active_conversation_id",
-          "line": 858,
+          "line": 865,
           "doc_summary": "Resolves session `conversationId` with strict precedence (`SPEC_WT67` R2):",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_auto_generated_governance_receipt_json",
-          "line": 873,
+          "line": 880,
           "doc_summary": "Returns `true` for the 6 auto-generated governance/receipt JSON artifacts (`SPEC_WT58` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state",
-          "line": 893,
+          "line": 900,
           "doc_summary": "Clears `.harness/session_verify_state.json` after verified audit PASS or clean main reconcile (`SPEC_WT58` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state_best_effort",
-          "line": 903,
+          "line": 910,
           "doc_summary": "Best-effort wrapper around [`clear_session_verify_state`] logging stderr warnings on I/O errors.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_c3_known_debt_candidates",
-          "line": 910,
+          "line": 917,
           "doc_summary": "Persists `known_debt_candidates` to PG.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_c3_rejection_defects",
-          "line": 933,
+          "line": 940,
           "doc_summary": "Records C3 adversarial rejection findings (`P0/P1` or receipt rejection) into `defect_and_bug_registry.json`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_working_tree_digest",
-          "line": 1057,
+          "line": 1064,
           "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_last_verify_receipt",
-          "line": 1135,
+          "line": 1142,
           "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stop_gate_json",
-          "line": 1162,
+          "line": 1169,
           "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_mutation_target_filter_for_repo",
-          "line": 1396,
+          "line": 1403,
           "doc_summary": "Resolves dynamic Cargo target flags (`--lib` / `--bins` / default) from touched crate manifests (`SPEC_WT71` R1).",
           "is_associated_item": false
         }
@@ -4367,7 +4368,8 @@
         "test_wt70_stage_bucket_parsers_and_c3_rejection_defect_recording",
         "test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard",
         "test_wt71_shift_left_metrics_and_stage_routing",
-        "test_wt71_shift_left_summary_and_branch_coverage"
+        "test_wt71_shift_left_summary_and_branch_coverage",
+        "test_wt71_shift_left_metrics_malformed_fails_closed"
       ]
     },
     {

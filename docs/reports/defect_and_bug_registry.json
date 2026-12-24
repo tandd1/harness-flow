@@ -994,5 +994,27 @@
     "lesson_candidate": "Return a Result from resolve_mutation_target_filter_for_repo and propagate Cargo.toml read errors; fail the mutation gate when a touched crate manifest cannot be read.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "195b4a25096b7a34",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The AST guard only searches for `.ok()` within the current line and two preceding lines when matching `.unwrap_or_default()`. A valid multi-line chain with a longer expression between `.ok()` and `.unwrap_or_default()` is missed, contrary to REQ-WT71-03's requirement to catch multi-line chains. (crates/nautilus-rust-harness/src/semantic_gates.rs:1250)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/semantic_gates.rs:1250`: The AST guard only searches for `.ok()` within the current line and two preceding lines when matching `.unwrap_or_default()`. A valid multi-line chain with a longer expression between `.ok()` and `.unwrap_or_default()` is missed, contrary to REQ-WT71-03's requirement to catch multi-line chains.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Use the parsed method-call AST relationship to identify the chain, then associate its full expression span with diff-touched lines instead of limiting the source-line search to three lines. Add a regression case with more than two intervening lines.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "372b0c60e8f89f16",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Malformed `shift_left_metrics` is silently discarded through `.ok()`, so the summary omits metrics while reporting success even when the field is present but corrupt. (crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:445)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:445`: Malformed `shift_left_metrics` is silently discarded through `.ok()`, so the summary omits metrics while reporting success even when the field is present but corrupt.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the deserialization error from `format_rule_graduation_candidates_summary`, or explicitly report invalid present metrics as an error.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

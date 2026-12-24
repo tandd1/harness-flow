@@ -1223,8 +1223,54 @@ pub fn audit_ast_fail_open_on_safety_domain(
         content: &'a str,
         added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
         untracked_rs: &'a BTreeSet<String>,
+        silent_ok_spans: Vec<(usize, usize)>,
         seen_silent_ok_lines: BTreeSet<usize>,
         findings: &'a mut Vec<AuditFinding>,
+    }
+
+    fn find_silent_ok_unwrap_chain_spans(content: &str) -> Vec<(usize, usize)> {
+        let mut compact = String::new();
+        let mut line_of_byte: Vec<usize> = Vec::new();
+        let mut in_block = false;
+        for (line_no, _, code_only) in extract_production_code_lines(content) {
+            let bytes = code_only.as_bytes();
+            let mut i = 0usize;
+            while i < bytes.len() {
+                if in_block {
+                    if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                        in_block = false;
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
+                } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
+                    break;
+                } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                    in_block = true;
+                    i += 2;
+                } else {
+                    if bytes[i].is_ascii_graphic() {
+                        compact.push(char::from(bytes[i]));
+                        line_of_byte.push(line_no);
+                    }
+                    i += 1;
+                }
+            }
+        }
+        const NEEDLE: &str = ".ok().unwrap_or_default(";
+        let mut spans = Vec::new();
+        let mut offset = 0usize;
+        while let Some(pos) = compact[offset..].find(NEEDLE) {
+            let start = offset + pos;
+            let end = start + NEEDLE.len() - 1;
+            if let (Some(&ok_ln), Some(&unwrap_ln)) =
+                (line_of_byte.get(start), line_of_byte.get(end))
+            {
+                spans.push((ok_ln, unwrap_ln));
+            }
+            offset = start + NEEDLE.len();
+        }
+        spans
     }
 
     impl<'ast> Visit<'ast> for SafetyUnwrapVisitor<'_> {
@@ -1250,27 +1296,24 @@ pub fn audit_ast_fail_open_on_safety_domain(
                 && let Expr::MethodCall(inner) = &*i.receiver
                 && inner.method == "ok"
                 && inner.args.is_empty()
-                && let Some(ln) = find_touched_line_matching(
-                    self.rel,
-                    self.content,
-                    self.added_lines,
-                    self.untracked_rs,
-                    |idx, line, lines| {
-                        if self.seen_silent_ok_lines.contains(&(idx + 1))
-                            || !line.contains(".unwrap_or_default(")
-                        {
-                            return false;
-                        }
-                        let start = idx.saturating_sub(2);
-                        lines[start..=idx].iter().any(|w| w.contains(".ok("))
-                    },
-                )
+                && let Some(&(ok_ln, unwrap_ln)) = self.silent_ok_spans.iter().find(|&&(s, e)| {
+                    !self.seen_silent_ok_lines.contains(&e)
+                        && (s..=e).any(|ln| {
+                            is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs)
+                        })
+                })
             {
-                self.seen_silent_ok_lines.insert(ln);
+                self.seen_silent_ok_lines.insert(unwrap_ln);
+                let report_ln =
+                    if is_line_touched(self.rel, unwrap_ln, self.added_lines, self.untracked_rs) {
+                        unwrap_ln
+                    } else {
+                        ok_ln
+                    };
                 self.findings.push(AuditFinding {
                     severity: FindingSeverity::Blocked,
                     rule_id: "AST_SILENT_OK_UNWRAP_OR_DEFAULT".to_string(),
-                    location: format!("{}:{ln}", self.rel),
+                    location: format!("{}:{report_ln}", self.rel),
                     message: "[AST_SILENT_OK_UNWRAP_OR_DEFAULT] Production expression chains `.ok()` into `.unwrap_or_default()` outside `#[cfg(test)]`, silently swallowing Result::Err. Propagate errors explicitly (`L5_FAIL_CLOSED`).".to_string(),
                     waiver_ticket: None,
                 });
@@ -1357,6 +1400,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
             content: &content,
             added_lines,
             untracked_rs,
+            silent_ok_spans: find_silent_ok_unwrap_chain_spans(&content),
             seen_silent_ok_lines: BTreeSet::new(),
             findings,
         };
@@ -2509,6 +2553,58 @@ mod tests {
         assert!(hits.iter().any(|f| f.location.ends_with(":2")));
         assert!(hits.iter().any(|f| f.location.ends_with(":7")));
         assert!(!hits.iter().any(|f| f.location.ends_with(":13")));
+
+        let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt71_ast_silent_ok_unwrap_or_default_long_multiline_chain() {
+        let root = std::env::temp_dir().join(format!(
+            "wt71_ast_silent_ok_long_multi_{}",
+            std::process::id()
+        ));
+        let _removed = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+        let src = "\
+fn bad_long_line_comments(p: &std::path::Path) -> String {
+    std::fs::read_to_string(p)
+        .ok()
+        // intervening comment 1
+        // intervening comment 2
+        // intervening comment 3
+
+        .unwrap_or_default()
+}
+fn bad_long_block_comment(p: &std::path::Path) -> String {
+    std::fs::read_to_string(p)
+        .ok()
+        /* block comment line 1
+         * block comment line 2
+         * block comment line 3 */
+        .unwrap_or_default()
+}
+";
+        fs::write(root.join("crates/demo/src/lib.rs"), src).expect("write");
+
+        // Touch only `.unwrap_or_default()` on fn #1 (line 8) and only `.ok()` on fn #2 (line 12)
+        let mut added = BTreeMap::new();
+        added.insert(
+            "crates/demo/src/lib.rs".to_string(),
+            BTreeSet::from([8usize, 12usize]),
+        );
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+        let hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_SILENT_OK_UNWRAP_OR_DEFAULT")
+            .collect();
+        assert_eq!(
+            hits.len(),
+            2,
+            "Expected both long multi-line chains (>3 intervening lines) to be caught, got {hits:?}"
+        );
+        assert!(hits.iter().any(|f| f.location.ends_with(":8")));
+        assert!(hits.iter().any(|f| f.location.ends_with(":12")));
 
         let _removed = fs::remove_dir_all(&root);
     }
