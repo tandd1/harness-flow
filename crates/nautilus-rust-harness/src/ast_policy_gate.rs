@@ -1,0 +1,1480 @@
+//! @module: NAUTILUS_RUST_HARNESS
+//! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
+//! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
+//! @python_origin: (Pure-Rust)
+//! @q1_owner: Declarative ast-grep AST policy engine (`configs/gates/ast_rules/*.yml`), `--promote-policy` with Google Tricorder dry-run, and per-file incremental mutation cache persistence
+//! @q2_coupling: Upstream(quality_audit.rs, learning_loop_engine.rs, mutation_freeze_gate.rs) -> Downstream(harness_core_pure::policy_graduation, semantic_gates.rs, config.rs, ast-grep CLI)
+//! @q3_bounds: Fail-closed on missing ast-grep/sg binary, malformed YAML rules, non-zero Tricorder dry-run false positives, or corrupt/mismatched per-file mutation cache entries; skips #[cfg(test)] regions
+//! @q4_test: crates/nautilus-rust-harness/src/ast_policy_gate.rs::test_wt72_ast_policy_gate_tricorder_and_per_file_cache
+
+use crate::config::{RepoContext, resolve_control_plane_policy_file};
+use crate::learning_loop_engine::{RuleGraduationCandidate, write_file_atomic};
+use crate::universal_gates::{AuditFinding, AuditFindingsReport, FindingSeverity};
+use crate::vault_crypto::compute_sha256_hex;
+use anyhow::{Context, Result};
+use harness_core_pure::policy_graduation::{
+    AstRuleSpec, PER_FILE_MUTATION_CACHE_SCHEMA_VERSION, PerFileMutationCache,
+    PerFileMutationEntry, UpgradeLane, classify_upgrade_lane, parse_ast_rule_yaml,
+    select_reusable_per_file_entries, split_unified_diff_by_file,
+};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Relative directory holding declarative `ast-grep` YAML PDI rules (`REQ-WT72-02`).
+pub const AST_RULES_REL_DIR: &str = "configs/gates/ast_rules";
+
+#[derive(Debug, Clone, Deserialize)]
+struct AstGrepRangePos {
+    line: usize,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AstGrepRange {
+    start: AstGrepRangePos,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct AstGrepRawMatch {
+    file: String,
+    #[serde(rename = "ruleId", default)]
+    rule_id: String,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    text: String,
+    range: AstGrepRange,
+}
+
+/// Verified production-code violation emitted by a declarative AST rule (`REQ-WT72-02`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AstPolicyViolation {
+    /// Rule ID from YAML manifest.
+    pub rule_id: String,
+    /// Normalized repo-relative file path.
+    pub relative_path: String,
+    /// 1-indexed start line in the source file.
+    pub line: usize,
+    /// Rule violation message.
+    pub message: String,
+    /// Actionable fail-closed remediation hint.
+    pub remediation_hint: String,
+    /// Matched snippet preview.
+    pub snippet: String,
+}
+
+/// Resolves `ast-grep` (preferred) or `sg` (fallback) executable on `PATH` (`L5_FAIL_CLOSED`).
+pub fn resolve_ast_grep_program() -> Result<&'static str> {
+    for candidate in ["ast-grep", "sg"] {
+        if Command::new(candidate)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+        {
+            return Ok(candidate);
+        }
+    }
+    anyhow::bail!(
+        "[AST_GREP_MISSING] Neither `ast-grep` nor `sg` executable is available on PATH; cannot evaluate declarative AST policy rules fail-closed."
+    )
+}
+
+/// Discovers sorted `.yml` / `.yaml` files under `configs/gates/ast_rules/` (`REQ-WT72-02`).
+pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
+    let dir = repo_root.join(AST_RULES_REL_DIR);
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    if !dir.is_dir() {
+        anyhow::bail!(
+            "[AST_RULE_DIR_INVALID] `{}` exists but is not a directory.",
+            dir.display()
+        );
+    }
+    let mut files = Vec::new();
+    for entry in fs::read_dir(&dir)
+        .with_context(|| format!("[AST_RULE_DIR_UNREADABLE] `{}`", dir.display()))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
+                })
+        {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn run_ast_grep_rule_on_paths(
+    program: &str,
+    rule_path: &Path,
+    scan_paths: &[PathBuf],
+) -> Result<Vec<AstGrepRawMatch>> {
+    if scan_paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut cmd = Command::new(program);
+    cmd.args(["scan", "--rule"])
+        .arg(rule_path)
+        .arg("--json=compact");
+    for p in scan_paths {
+        cmd.arg(p);
+    }
+    let output = cmd.output().with_context(|| {
+        format!(
+            "[AST_GREP_EXEC_FAILED] Failed spawning `{program}` for rule `{}`",
+            rule_path.display()
+        )
+    })?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let trimmed = stdout.trim();
+    if output.status.success() {
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        return serde_json::from_str::<Vec<AstGrepRawMatch>>(trimmed).with_context(|| {
+            format!(
+                "[AST_GREP_JSON_INVALID] `{program}` returned non-JSON stdout for `{}`",
+                rule_path.display()
+            )
+        });
+    }
+    // `ast-grep scan` exits with code 1 when `severity: error` finds matches and still emits valid JSON array on stdout.
+    if !trimmed.is_empty()
+        && let Ok(parsed) = serde_json::from_str::<Vec<AstGrepRawMatch>>(trimmed)
+        && !parsed.is_empty()
+    {
+        return Ok(parsed);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    anyhow::bail!(
+        "[AST_GREP_EXEC_FAILED] `{program} scan --rule {}` exited with {:?}: {}",
+        rule_path.display(),
+        output.status.code(),
+        stderr.trim()
+    );
+}
+
+fn filter_production_matches(
+    repo_root: &Path,
+    spec: &AstRuleSpec,
+    raw_matches: Vec<AstGrepRawMatch>,
+) -> Result<Vec<AstPolicyViolation>> {
+    let mut prod_line_cache: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
+    let mut out = Vec::new();
+    let canon_root = repo_root
+        .canonicalize()
+        .unwrap_or_else(|_| repo_root.to_path_buf());
+
+    for m in raw_matches {
+        let match_path = PathBuf::from(&m.file);
+        let abs_path = if match_path.is_absolute() {
+            match_path.clone()
+        } else {
+            repo_root.join(&match_path)
+        };
+        let line_1based = m.range.start.line.saturating_add(1);
+
+        if abs_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+        {
+            let prod_lines = if let Some(cached) = prod_line_cache.get(&abs_path) {
+                cached
+            } else {
+                let src = fs::read_to_string(&abs_path).with_context(|| {
+                    format!(
+                        "[AST_POLICY_SOURCE_UNREADABLE] Failed reading `{}`",
+                        abs_path.display()
+                    )
+                })?;
+                let lines: BTreeSet<usize> =
+                    crate::semantic_gates::extract_production_code_lines(&src)
+                        .into_iter()
+                        .map(|(ln, _, _)| ln)
+                        .collect();
+                prod_line_cache.insert(abs_path.clone(), lines);
+                match prod_line_cache.get(&abs_path) {
+                    Some(v) => v,
+                    None => continue,
+                }
+            };
+            if !prod_lines.contains(&line_1based) {
+                continue;
+            }
+        }
+
+        let canon_file = abs_path.canonicalize().unwrap_or(abs_path);
+        let rel = canon_file
+            .strip_prefix(&canon_root)
+            .unwrap_or(&canon_file)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let snippet = m.text.lines().next().unwrap_or("").trim().to_string();
+        let rule_id = if m.rule_id.trim().is_empty() {
+            spec.id.clone()
+        } else {
+            m.rule_id
+        };
+        let message = if m.message.trim().is_empty() {
+            spec.message.clone()
+        } else {
+            m.message
+        };
+        out.push(AstPolicyViolation {
+            rule_id,
+            relative_path: rel,
+            line: line_1based,
+            message,
+            remediation_hint: spec.remediation_hint.clone(),
+            snippet,
+        });
+    }
+    Ok(out)
+}
+
+/// Evaluates all declarative AST rules under `configs/gates/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`).
+pub fn evaluate_ast_policy_rules(repo_root: &Path, findings: &mut Vec<AuditFinding>) -> Result<()> {
+    let rule_files = discover_ast_rule_files(repo_root)?;
+    if rule_files.is_empty() {
+        return Ok(());
+    }
+    let crates_dir = repo_root.join("crates");
+    if !crates_dir.is_dir() {
+        return Ok(());
+    }
+
+    let mut parsed_rules: Vec<(PathBuf, AstRuleSpec)> = Vec::new();
+    for rule_path in &rule_files {
+        let rel = rule_path
+            .strip_prefix(repo_root)
+            .unwrap_or(rule_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let raw = match fs::read_to_string(rule_path) {
+            Ok(s) => s,
+            Err(err) => {
+                findings.push(AuditFinding {
+                    severity: FindingSeverity::Blocked,
+                    rule_id: "AST_RULE_YAML_UNREADABLE".to_string(),
+                    location: rel,
+                    message: format!("Failed reading declarative AST rule: {err}"),
+                    waiver_ticket: None,
+                });
+                continue;
+            }
+        };
+        match parse_ast_rule_yaml(&raw) {
+            Ok(spec) => parsed_rules.push((rule_path.clone(), spec)),
+            Err(err) => findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "AST_RULE_YAML_INVALID".to_string(),
+                location: rel,
+                message: err,
+                waiver_ticket: None,
+            }),
+        }
+    }
+    if parsed_rules.is_empty() {
+        return Ok(());
+    }
+
+    let program = match resolve_ast_grep_program() {
+        Ok(p) => p,
+        Err(err) => {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "AST_GREP_MISSING".to_string(),
+                location: AST_RULES_REL_DIR.to_string(),
+                message: err.to_string(),
+                waiver_ticket: None,
+            });
+            return Ok(());
+        }
+    };
+
+    let mut total_violations = 0usize;
+    for (rule_path, spec) in &parsed_rules {
+        let rel_rule = rule_path
+            .strip_prefix(repo_root)
+            .unwrap_or(rule_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        match run_ast_grep_rule_on_paths(program, rule_path, std::slice::from_ref(&crates_dir))
+            .and_then(|raw| filter_production_matches(repo_root, spec, raw))
+        {
+            Ok(violations) => {
+                total_violations += violations.len();
+                for v in violations {
+                    let rule_tag = format!(
+                        "AST_POLICY_{}",
+                        v.rule_id
+                            .chars()
+                            .map(|c| if c.is_ascii_alphanumeric() {
+                                c.to_ascii_uppercase()
+                            } else {
+                                '_'
+                            })
+                            .collect::<String>()
+                    );
+                    findings.push(AuditFinding {
+                        severity: FindingSeverity::Blocked,
+                        rule_id: rule_tag,
+                        location: format!("{}:{}", v.relative_path, v.line),
+                        message: format!(
+                            "{} | Snippet: `{}` | Remediation: {}",
+                            v.message, v.snippet, v.remediation_hint
+                        ),
+                        waiver_ticket: None,
+                    });
+                }
+            }
+            Err(err) => findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "AST_GREP_EXEC_FAILED".to_string(),
+                location: rel_rule,
+                message: err.to_string(),
+                waiver_ticket: None,
+            }),
+        }
+    }
+
+    if total_violations == 0 {
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Verified,
+            rule_id: "AST_POLICY_RULES_PASSED".to_string(),
+            location: AST_RULES_REL_DIR.to_string(),
+            message: format!(
+                "Verified {} declarative AST policy rule(s) via `{program}` with 0 production violations.",
+                parsed_rules.len()
+            ),
+            waiver_ticket: None,
+        });
+    }
+    Ok(())
+}
+
+/// Fast Stage 1 (`--verify-halt-gates`) declarative AST check on modified `.rs` files (`REQ-WT72-02`).
+pub fn verify_ast_rules_stage1(
+    repo_root: &Path,
+    modified_files: &[String],
+) -> Result<Vec<AstPolicyViolation>> {
+    let rule_files = discover_ast_rule_files(repo_root)?;
+    if rule_files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let scan_targets: Vec<PathBuf> = modified_files
+        .iter()
+        .filter(|f| f.starts_with("crates/") && f.ends_with(".rs"))
+        .map(|f| repo_root.join(f))
+        .filter(|p| p.is_file())
+        .collect();
+    if scan_targets.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let program = resolve_ast_grep_program()?;
+    let mut all_violations = Vec::new();
+    for rule_path in &rule_files {
+        let raw = fs::read_to_string(rule_path)
+            .with_context(|| format!("[AST_RULE_YAML_UNREADABLE] `{}`", rule_path.display()))?;
+        let spec = parse_ast_rule_yaml(&raw).map_err(anyhow::Error::msg)?;
+        let matches = run_ast_grep_rule_on_paths(program, rule_path, &scan_targets)?;
+        let prod_violations = filter_production_matches(repo_root, &spec, matches)?;
+        all_violations.extend(prod_violations);
+    }
+    Ok(all_violations)
+}
+
+/// Result of Google Tricorder fixture + full-repo dry-run verification (`REQ-WT72-03`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TricorderDryRunReport {
+    /// Candidate rule ID.
+    pub rule_id: String,
+    /// Number of positive fixtures verified.
+    pub positive_fixtures_passed: usize,
+    /// Number of negative fixtures verified.
+    pub negative_fixtures_passed: usize,
+    /// Production false positives detected on existing repo code (MUST be `0` to promote).
+    pub repo_false_positives: Vec<AstPolicyViolation>,
+}
+
+/// Runs Google Tricorder verification on a candidate YAML AST rule without touching `configs/gates/` (`REQ-WT72-03`).
+pub fn run_tricorder_ast_rule_verification(
+    repo_root: &Path,
+    yaml_content: &str,
+) -> Result<TricorderDryRunReport> {
+    let spec = parse_ast_rule_yaml(yaml_content).map_err(anyhow::Error::msg)?;
+    if spec.must_match.is_empty() || spec.must_not_match.is_empty() {
+        anyhow::bail!(
+            "[TRICORDER_FIXTURES_REQUIRED] Rule `{}` must include at least one `must_match` and one `must_not_match` fixture before promotion.",
+            spec.id
+        );
+    }
+    let program = resolve_ast_grep_program()?;
+
+    let uniq = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_dir =
+        std::env::temp_dir().join(format!("nrh_tricorder_{}_{}", std::process::id(), uniq));
+    fs::create_dir_all(&tmp_dir)?;
+    let rule_tmp = tmp_dir.join(format!("{}.yml", spec.id));
+    fs::write(&rule_tmp, yaml_content)?;
+
+    let verify_result: Result<TricorderDryRunReport> = (|| {
+        let mut pos_ok = 0usize;
+        for (idx, snippet) in spec.must_match.iter().enumerate() {
+            let f = tmp_dir.join(format!("pos_{idx}.rs"));
+            fs::write(&f, snippet)?;
+            let hits = run_ast_grep_rule_on_paths(program, &rule_tmp, std::slice::from_ref(&f))?;
+            if hits.is_empty() {
+                anyhow::bail!(
+                    "[TRICORDER_POSITIVE_FIXTURE_MISSED] Candidate rule `{}` failed to match `must_match[{idx}]`: `{snippet}`",
+                    spec.id
+                );
+            }
+            pos_ok += 1;
+        }
+        let mut neg_ok = 0usize;
+        for (idx, snippet) in spec.must_not_match.iter().enumerate() {
+            let f = tmp_dir.join(format!("neg_{idx}.rs"));
+            fs::write(&f, snippet)?;
+            let hits = run_ast_grep_rule_on_paths(program, &rule_tmp, std::slice::from_ref(&f))?;
+            if !hits.is_empty() {
+                anyhow::bail!(
+                    "[TRICORDER_NEGATIVE_FIXTURE_FALSE_POSITIVE] Candidate rule `{}` matched forbidden `must_not_match[{idx}]`: `{snippet}`",
+                    spec.id
+                );
+            }
+            neg_ok += 1;
+        }
+        let crates_dir = repo_root.join("crates");
+        let repo_false_positives = if crates_dir.is_dir() {
+            let raw =
+                run_ast_grep_rule_on_paths(program, &rule_tmp, std::slice::from_ref(&crates_dir))?;
+            filter_production_matches(repo_root, &spec, raw)?
+        } else {
+            Vec::new()
+        };
+        Ok(TricorderDryRunReport {
+            rule_id: spec.id.clone(),
+            positive_fixtures_passed: pos_ok,
+            negative_fixtures_passed: neg_ok,
+            repo_false_positives,
+        })
+    })();
+
+    if let Err(err) = fs::remove_dir_all(&tmp_dir) {
+        eprintln!(
+            "⚠️ [TRICORDER_TMP_CLEANUP_WARN] Failed removing `{}`: {err}",
+            tmp_dir.display()
+        );
+    }
+    verify_result
+}
+
+fn synthesize_candidate_ast_yaml(cand: &RuleGraduationCandidate) -> Result<(String, String)> {
+    let slug: String = cand
+        .proposed_rule_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim_matches('_')
+        .to_string();
+    let rule_id = slug.replace('_', "-");
+    let combined = format!("{} {}", cand.sample_symptom, cand.sample_remedy).to_ascii_lowercase();
+    let hint = if cand.remediation_hint.trim().is_empty() {
+        classify_upgrade_lane(
+            &cand.recommended_gate_type,
+            &cand.target_left_stage,
+            &cand.sample_symptom,
+            &cand.sample_remedy,
+        )
+        .1
+    } else {
+        cand.remediation_hint.trim().to_string()
+    };
+    let (pattern, must_match, must_not_match) = if combined
+        .contains(concat!("ok().", "unwrap_or_default"))
+        || (combined.contains("unwrap_or_default") && combined.contains(".ok()"))
+    {
+        (
+            concat!("$EXPR", ".ok()", ".unwrap_or_default()"),
+            concat!(
+                "fn bad(x: Result<i32, ()>) -> i32 { x",
+                ".ok()",
+                ".unwrap_or_default() }"
+            ),
+            "fn good(x: Result<i32, ()>) -> Result<i32, ()> { x }",
+        )
+    } else if combined.contains("unwrap_or_default") {
+        (
+            "$EXPR.unwrap_or_default()",
+            "fn bad(x: Option<i32>) -> i32 { x.unwrap_or_default() }",
+            "fn good(x: Option<i32>) -> Option<i32> { x }",
+        )
+    } else if combined.contains("unwrap()") || combined.contains("unwrap") {
+        (
+            "$EXPR.unwrap()",
+            "fn bad(x: Option<i32>) -> i32 { x.unwrap() }",
+            "fn good(x: Option<i32>) -> Option<i32> { x }",
+        )
+    } else {
+        anyhow::bail!(
+            "[PROMOTE_POLICY_NEEDS_EXPLICIT_PATTERN] Candidate `{}` does not map to a safe built-in AST pattern; pass `--rule-file <PATH>` with an explicit declarative YAML rule.",
+            cand.proposed_rule_id
+        );
+    };
+    let escaped_msg = cand.sample_symptom.replace('"', "'");
+    let escaped_hint = hint.replace('"', "'");
+    let yaml = format!(
+        "id: {rule_id}\nlanguage: Rust\nseverity: error\nmessage: \"{escaped_msg}\"\nnote: \"{escaped_hint}\"\nmetadata:\n  remediation_hint: \"{escaped_hint}\"\n  must_match:\n    - \"{must_match}\"\n  must_not_match:\n    - \"{must_not_match}\"\nrule:\n  pattern: {pattern}\n"
+    );
+    Ok((format!("{slug}.yml"), yaml))
+}
+
+/// Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing Tricorder verification (`REQ-WT72-03`).
+pub fn handle_promote_policy_cli(
+    repo: &RepoContext,
+    grad_id: &str,
+    rule_file_override: Option<&str>,
+    dry_run: bool,
+) -> Result<PathBuf> {
+    let repo_root = &repo.repo_root;
+    let (file_name, yaml_content) = if let Some(override_path) = rule_file_override {
+        let p = PathBuf::from(override_path);
+        let raw = fs::read_to_string(&p).with_context(|| {
+            format!("[PROMOTE_POLICY_READ_ERR] Failed reading `{override_path}`")
+        })?;
+        let spec = parse_ast_rule_yaml(&raw).map_err(anyhow::Error::msg)?;
+        let fname = format!("{}.yml", spec.id.replace('-', "_"));
+        (fname, raw)
+    } else {
+        let cand_path = repo_root.join("docs/reports/rule_graduation_candidates.json");
+        let raw = fs::read_to_string(&cand_path).with_context(|| {
+            format!(
+                "[PROMOTE_POLICY_CANDIDATES_MISSING] Run `--graduate-lessons` first; missing `{}`",
+                cand_path.display()
+            )
+        })?;
+        let val: serde_json::Value = serde_json::from_str(&raw).with_context(
+            || "[PROMOTE_POLICY_JSON_CORRUPT] Invalid rule_graduation_candidates.json",
+        )?;
+        let cands: Vec<RuleGraduationCandidate> =
+            serde_json::from_value(val.get("candidates").cloned().ok_or_else(|| {
+                anyhow::anyhow!("[PROMOTE_POLICY_SCHEMA_INVALID] Missing `candidates`")
+            })?)?;
+        let cand = cands
+            .iter()
+            .find(|c| c.proposed_rule_id == grad_id)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "[PROMOTE_POLICY_NOT_FOUND] Candidate `{grad_id}` not found in `{}`.",
+                    cand_path.display()
+                )
+            })?;
+        let lane = UpgradeLane::parse(&cand.upgrade_lane).unwrap_or_else(|| {
+            classify_upgrade_lane(
+                &cand.recommended_gate_type,
+                &cand.target_left_stage,
+                &cand.sample_symptom,
+                &cand.sample_remedy,
+            )
+            .0
+        });
+        if lane != UpgradeLane::HotPolicyNow {
+            anyhow::bail!(
+                "[PROMOTE_POLICY_COMPILED_ENGINE_ONLY] Candidate `{grad_id}` is classified as `COMPILED_ENGINE_NEXT` (`{}` / `{}`). Implement it in the next `NRH` binary release WT rather than hot-promoting a PDI rule.",
+                cand.recommended_gate_type,
+                cand.target_left_stage
+            );
+        }
+        synthesize_candidate_ast_yaml(cand)?
+    };
+
+    let report = run_tricorder_ast_rule_verification(repo_root, &yaml_content)?;
+    if !report.repo_false_positives.is_empty() {
+        let preview: Vec<String> = report
+            .repo_false_positives
+            .iter()
+            .take(5)
+            .map(|v| format!("{}:{} ({})", v.relative_path, v.line, v.snippet))
+            .collect();
+        anyhow::bail!(
+            "[TRICORDER_DRY_RUN_FALSE_POSITIVE] Auto-aborted promotion of `{}`: {} existing production match(es) detected in `crates/` (0 allowed). Rollback guaranteed (configs/gates untouched). Sample: {}",
+            report.rule_id,
+            report.repo_false_positives.len(),
+            preview.join(" ; ")
+        );
+    }
+
+    let dest = repo_root.join(AST_RULES_REL_DIR).join(&file_name);
+    if !dry_run {
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        write_file_atomic(&dest, yaml_content.as_bytes())?;
+    }
+    println!(
+        "🛡️ [PROMOTE_POLICY_TRICORDER_PASS] rule=`{}` | fixtures=({}+/{}-) | repo_fp=0 | dry_run={dry_run} | target=`{}`",
+        report.rule_id,
+        report.positive_fixtures_passed,
+        report.negative_fixtures_passed,
+        dest.display()
+    );
+    Ok(dest)
+}
+
+/// Resolves per-file mutation cache file under `<repo_root>/.harness/mutation_per_file_cache_<wt_slug>.json`.
+pub fn resolve_per_file_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
+    let wt_slug = wt_id
+        .trim()
+        .to_ascii_lowercase()
+        .replace(|c: char| !c.is_ascii_alphanumeric(), "");
+    if wt_slug.is_empty() {
+        return None;
+    }
+    Some(
+        repo_root
+            .join(".harness")
+            .join(format!("mutation_per_file_cache_{wt_slug}.json")),
+    )
+}
+
+/// Best-effort removal of per-file mutation cache file (`L5_FAIL_CLOSED`).
+pub fn clear_per_file_mutation_cache(cache_path: Option<&Path>) {
+    if let Some(p) = cache_path
+        && p.exists()
+        && let Err(err) = fs::remove_file(p)
+    {
+        eprintln!(
+            "⚠️ [PER_FILE_MUTATION_CACHE_CLEAR_WARN] Failed removing `{}`: {err}",
+            p.display()
+        );
+    }
+}
+
+/// Collects sorted repo-relative paths of regular files under `dir`, optionally skipping `target/` (`REQ-WT72-04`).
+pub fn collect_sorted_regular_files_under(
+    repo_root: &Path,
+    dir: &Path,
+    skip_target: bool,
+    out: &mut BTreeSet<String>,
+) -> Result<()> {
+    collect_sorted_files_matching(repo_root, dir, false, false, skip_target, out)
+}
+
+fn collect_sorted_files_matching(
+    repo_root: &Path,
+    dir: &Path,
+    only_tests_dirs: bool,
+    in_tests_dir: bool,
+    skip_target: bool,
+    out: &mut BTreeSet<String>,
+) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let ft = entry.file_type()?;
+        if ft.is_symlink() {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
+        if ft.is_dir() {
+            if skip_target && name == "target" {
+                continue;
+            }
+            let next_in_tests = in_tests_dir || name == "tests";
+            collect_sorted_files_matching(
+                repo_root,
+                &path,
+                only_tests_dirs,
+                next_in_tests,
+                skip_target,
+                out,
+            )?;
+        } else if ft.is_file() && (!only_tests_dirs || in_tests_dir) {
+            let rel = path
+                .strip_prefix(repo_root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            out.insert(rel);
+        }
+    }
+    Ok(())
+}
+
+/// Computes SHA-256 fingerprint over Cargo manifests, lockfile, toolchain, nextest/cargo config,
+/// SSOT baseline, AND all `crates/*/tests/**` integration test files (`REQ-WT72-04`).
+pub fn compute_workspace_env_fingerprint_sha256(
+    repo_root: &Path,
+    control_plane_root: &Path,
+) -> Result<String> {
+    let mut hasher = Sha256::new();
+    let mut feed = |tag: &[u8], payload: &[u8]| {
+        hasher.update((tag.len() as u64).to_le_bytes());
+        hasher.update(tag);
+        hasher.update((payload.len() as u64).to_le_bytes());
+        hasher.update(payload);
+    };
+    feed(
+        b"ENV_SCHEMA",
+        PER_FILE_MUTATION_CACHE_SCHEMA_VERSION.as_bytes(),
+    );
+    let baseline_rel = "harness/config/lint_ssot_baseline.toml";
+    let baseline_abs =
+        resolve_control_plane_policy_file(repo_root, control_plane_root, baseline_rel);
+    for (rel, abs) in [
+        ("Cargo.toml", repo_root.join("Cargo.toml")),
+        ("Cargo.lock", repo_root.join("Cargo.lock")),
+        ("rust-toolchain.toml", repo_root.join("rust-toolchain.toml")),
+        (
+            ".config/nextest.toml",
+            repo_root.join(".config/nextest.toml"),
+        ),
+        (baseline_rel, baseline_abs),
+    ] {
+        feed(b"ROOT", rel.as_bytes());
+        if abs.symlink_metadata().is_ok() {
+            let bytes = fs::read(&abs)?;
+            feed(b"PRESENT", &bytes);
+        } else {
+            feed(b"ABSENT", b"");
+        }
+    }
+    let mut extra = BTreeSet::new();
+    let cargo_dir = repo_root.join(".cargo");
+    if cargo_dir.is_dir() {
+        collect_sorted_files_matching(repo_root, &cargo_dir, false, false, false, &mut extra)?;
+    }
+    let crates_dir = repo_root.join("crates");
+    if crates_dir.is_dir() {
+        collect_sorted_files_matching(repo_root, &crates_dir, true, false, true, &mut extra)?;
+    }
+    for rel in extra {
+        let bytes = fs::read(repo_root.join(&rel))?;
+        feed(b"EXTRA_PATH", rel.as_bytes());
+        feed(b"EXTRA_BYTES", &bytes);
+    }
+    let digest = hasher.finalize();
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Loads persisted per-file mutation cache if schema and `wt_id` match (`L5_FAIL_CLOSED`).
+pub fn load_per_file_mutation_cache(
+    cache_path: &Path,
+    expected_wt_id: &str,
+) -> Option<PerFileMutationCache> {
+    let raw = fs::read_to_string(cache_path).ok()?;
+    let cache: PerFileMutationCache = serde_json::from_str(&raw).ok()?;
+    if cache.schema_version != PER_FILE_MUTATION_CACHE_SCHEMA_VERSION
+        || cache.wt_id != expected_wt_id
+    {
+        return None;
+    }
+    Some(cache)
+}
+
+/// Atomically persists per-file mutation cache (`REQ-WT72-04`).
+pub fn save_per_file_mutation_cache(cache_path: &Path, cache: &PerFileMutationCache) -> Result<()> {
+    if let Some(parent) = cache_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let payload = serde_json::to_string_pretty(cache)?;
+    write_file_atomic(cache_path, payload.as_bytes())
+}
+
+/// Incremental per-file mutation plan for `mutation_freeze_gate.rs` (`REQ-WT72-04`).
+#[derive(Debug, Clone)]
+pub struct IncrementalMutationPlan {
+    /// Cached entries proven unchanged, zero-missed, and decoupled from changed files.
+    pub reusable_entries: Vec<PerFileMutationEntry>,
+    /// Subset of `touched_rs` that MUST be mutated live in this run.
+    pub files_to_mutate: Vec<String>,
+    /// Filtered unified diff covering only `files_to_mutate`.
+    pub incremental_diff_patch: String,
+    /// Current SHA-256 digests per touched file blob.
+    pub blob_hashes: BTreeMap<String, String>,
+    /// Current SHA-256 digests per touched file diff hunk.
+    pub hunk_hashes: BTreeMap<String, String>,
+    /// Current workspace env SHA-256 fingerprint.
+    pub workspace_env_sha256: String,
+}
+
+/// Builds an incremental per-file mutation plan; falls back fail-closed to full `touched_rs` on any ambiguity (`REQ-WT72-04`).
+pub fn plan_incremental_per_file_mutation(
+    repo_root: &Path,
+    control_plane_root: &Path,
+    wt_id: &str,
+    touched_rs: &[String],
+    diff_patch: &str,
+    no_cache_override: bool,
+) -> Result<IncrementalMutationPlan> {
+    let workspace_env_sha256 =
+        compute_workspace_env_fingerprint_sha256(repo_root, control_plane_root)?;
+    let split = split_unified_diff_by_file(diff_patch);
+    let mut blob_hashes = BTreeMap::new();
+    let mut hunk_hashes = BTreeMap::new();
+    let mut sources = BTreeMap::new();
+    for rel in touched_rs {
+        let norm = rel.trim().replace('\\', "/");
+        let abs = repo_root.join(&norm);
+        if abs.is_file() {
+            let bytes = fs::read(&abs)?;
+            blob_hashes.insert(norm.clone(), compute_sha256_hex(&bytes));
+            sources.insert(norm.clone(), String::from_utf8_lossy(&bytes).into_owned());
+        }
+        if let Some(hunk) = split.get(&norm) {
+            hunk_hashes.insert(norm, compute_sha256_hex(hunk.as_bytes()));
+        }
+    }
+
+    let cached_map = if no_cache_override {
+        BTreeMap::new()
+    } else {
+        resolve_per_file_mutation_cache_path(repo_root, wt_id)
+            .and_then(|p| load_per_file_mutation_cache(&p, wt_id))
+            .map(|c| c.entries)
+            .unwrap_or_default()
+    };
+
+    let (reusable, mut files_to_mutate) = select_reusable_per_file_entries(
+        touched_rs,
+        &cached_map,
+        &blob_hashes,
+        &hunk_hashes,
+        &sources,
+        &workspace_env_sha256,
+    );
+
+    if reusable.is_empty() || files_to_mutate.is_empty() {
+        return Ok(IncrementalMutationPlan {
+            reusable_entries: Vec::new(),
+            files_to_mutate: touched_rs.to_vec(),
+            incremental_diff_patch: diff_patch.to_string(),
+            blob_hashes,
+            hunk_hashes,
+            workspace_env_sha256,
+        });
+    }
+
+    let mut incremental_diff = String::new();
+    files_to_mutate.sort();
+    for rel in &files_to_mutate {
+        let Some(section) = split.get(rel) else {
+            // Fail-closed: if any changed file lacks a diff hunk section, fall back to full diff.
+            return Ok(IncrementalMutationPlan {
+                reusable_entries: Vec::new(),
+                files_to_mutate: touched_rs.to_vec(),
+                incremental_diff_patch: diff_patch.to_string(),
+                blob_hashes,
+                hunk_hashes,
+                workspace_env_sha256,
+            });
+        };
+        incremental_diff.push_str(section);
+    }
+
+    Ok(IncrementalMutationPlan {
+        reusable_entries: reusable,
+        files_to_mutate,
+        incremental_diff_patch: incremental_diff,
+        blob_hashes,
+        hunk_hashes,
+        workspace_env_sha256,
+    })
+}
+
+/// Per-file raw outcome counts extracted from `mutants.out/outcomes.json` (`REQ-WT72-04`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PerFileRawCounts {
+    /// Caught mutants.
+    pub caught: usize,
+    /// Timed-out mutants.
+    pub timeout: usize,
+    /// Missed mutants.
+    pub missed: usize,
+    /// Unviable mutants.
+    pub unviable: usize,
+}
+
+/// Extracts per-file outcome counts from `cargo-mutants` `outcomes.json` under `out_dir` (`REQ-WT72-04`).
+pub fn extract_per_file_counts_from_mutants_out(
+    out_dir: &Path,
+) -> Result<BTreeMap<String, PerFileRawCounts>> {
+    let nested = out_dir.join("mutants.out").join("outcomes.json");
+    let direct = out_dir.join("outcomes.json");
+    let path = if nested.is_file() {
+        nested
+    } else if direct.is_file() {
+        direct
+    } else {
+        return Ok(BTreeMap::new());
+    };
+    let raw = fs::read_to_string(&path)?;
+    parse_per_file_counts_from_outcomes_str(&raw)
+}
+
+/// Pure parser extracting per-file outcome counts from `outcomes.json` text (`REQ-WT72-04`).
+pub fn parse_per_file_counts_from_outcomes_str(
+    outcomes_json: &str,
+) -> Result<BTreeMap<String, PerFileRawCounts>> {
+    let root: serde_json::Value = serde_json::from_str(outcomes_json)?;
+    let arr = root
+        .get("outcomes")
+        .and_then(|v| v.as_array())
+        .or_else(|| root.as_array())
+        .ok_or_else(|| anyhow::anyhow!("Missing `outcomes` array in outcomes.json"))?;
+    let mut map: BTreeMap<String, PerFileRawCounts> = BTreeMap::new();
+    for item in arr {
+        let Some(mutant) = item.get("scenario").and_then(|s| s.get("Mutant")) else {
+            continue;
+        };
+        let Some(file) = mutant.get("file").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let norm = file.trim().replace('\\', "/");
+        let summary = item
+            .get("summary")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default();
+        let c = map.entry(norm).or_default();
+        match summary {
+            "CaughtMutant" => c.caught += 1,
+            "Timeout" => c.timeout += 1,
+            "MissedMutant" => c.missed += 1,
+            "Unviable" => c.unviable += 1,
+            _ => {}
+        }
+    }
+    Ok(map)
+}
+
+/// Merges Pass 1 per-file counts with targeted Pass 2 fallback counts (`REQ-WT72-04`).
+pub fn merge_pass1_and_pass2_per_file_counts(
+    pass1: &BTreeMap<String, PerFileRawCounts>,
+    pass2: &BTreeMap<String, PerFileRawCounts>,
+) -> BTreeMap<String, PerFileRawCounts> {
+    let mut merged = pass1.clone();
+    for (file, p2) in pass2 {
+        let entry = merged.entry(file.clone()).or_default();
+        let newly_killed = p2.caught.saturating_add(p2.timeout).min(entry.missed);
+        let add_caught = p2.caught.min(newly_killed);
+        let add_timeout = newly_killed.saturating_sub(add_caught);
+        entry.caught = entry.caught.saturating_add(add_caught);
+        entry.timeout = entry.timeout.saturating_add(add_timeout);
+        entry.missed = entry.missed.saturating_sub(newly_killed);
+    }
+    merged
+}
+
+/// Builds and persists updated [`PerFileMutationCache`] after a passing mutation run (`REQ-WT72-04`).
+pub fn persist_passing_per_file_mutation_cache(
+    repo_root: &Path,
+    wt_id: &str,
+    plan: &IncrementalMutationPlan,
+    fresh_counts: &BTreeMap<String, PerFileRawCounts>,
+) -> Result<()> {
+    let Some(cache_path) = resolve_per_file_mutation_cache_path(repo_root, wt_id) else {
+        return Ok(());
+    };
+    let mut entries: BTreeMap<String, PerFileMutationEntry> = BTreeMap::new();
+    for reused in &plan.reusable_entries {
+        entries.insert(reused.relative_path.clone(), reused.clone());
+    }
+    for rel in &plan.files_to_mutate {
+        let norm = rel.trim().replace('\\', "/");
+        let (Some(blob), Some(hunk), Some(cnt)) = (
+            plan.blob_hashes.get(&norm),
+            plan.hunk_hashes.get(&norm),
+            fresh_counts.get(&norm),
+        ) else {
+            continue;
+        };
+        let total_viable = cnt
+            .caught
+            .saturating_add(cnt.timeout)
+            .saturating_add(cnt.missed);
+        if total_viable == 0 || cnt.missed > 0 {
+            continue;
+        }
+        entries.insert(
+            norm.clone(),
+            PerFileMutationEntry {
+                relative_path: norm,
+                file_blob_sha256: blob.clone(),
+                diff_hunk_sha256: hunk.clone(),
+                workspace_env_sha256: plan.workspace_env_sha256.clone(),
+                total_viable,
+                caught: cnt.caught,
+                timeout: cnt.timeout,
+                missed: cnt.missed,
+                unviable: cnt.unviable,
+                safety_branch_missed_count: 0,
+            },
+        );
+    }
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let cache = PerFileMutationCache {
+        schema_version: PER_FILE_MUTATION_CACHE_SCHEMA_VERSION.to_string(),
+        wt_id: wt_id.to_string(),
+        entries,
+    };
+    save_per_file_mutation_cache(&cache_path, &cache)
+}
+
+/// Extracts per-file mutation counts without silent `.unwrap_or_default()` (`L5_FAIL_CLOSED`).
+pub fn extract_per_file_counts_safe(out_dir: &Path) -> BTreeMap<String, PerFileRawCounts> {
+    match extract_per_file_counts_from_mutants_out(out_dir) {
+        Ok(counts) => counts,
+        Err(err) => {
+            eprintln!(
+                "⚠️ [PER_FILE_MUTATION_COUNTS_READ_WARN] Unable to read per-file outcomes from `{}`: {err}",
+                out_dir.display()
+            );
+            BTreeMap::new()
+        }
+    }
+}
+
+/// Merges Pass 2 per-file counts from `out_dir` into `pass1_counts` (`REQ-WT72-04`).
+pub fn merge_pass2_per_file_counts_safe(
+    out_dir: &Path,
+    pass1_counts: &mut BTreeMap<String, PerFileRawCounts>,
+) {
+    let p2_counts = extract_per_file_counts_safe(out_dir);
+    *pass1_counts = merge_pass1_and_pass2_per_file_counts(pass1_counts, &p2_counts);
+}
+
+/// Merges reusable cached per-file mutation counts into a fresh `MutationGateEvaluation` (`REQ-WT72-04`).
+pub fn apply_per_file_reusable_merge(
+    plan: &IncrementalMutationPlan,
+    eval: &mut crate::mutation_freeze_gate::MutationOutcomeEvaluation,
+    required_threshold: f64,
+) {
+    if plan.reusable_entries.is_empty() {
+        return;
+    }
+    let merged = harness_core_pure::policy_graduation::merge_per_file_cached_and_fresh_eval(
+        &plan.reusable_entries,
+        eval.caught,
+        eval.timeout,
+        eval.missed,
+        eval.unviable,
+    );
+    eval.total_viable = merged.total_viable;
+    eval.caught = merged.caught;
+    eval.timeout = merged.timeout;
+    eval.missed = merged.missed;
+    eval.unviable = merged.unviable;
+    eval.kill_rate = merged.kill_rate;
+    eval.required_threshold = required_threshold;
+    eval.timeout_saturated = crate::mutation_freeze_gate::is_timeout_saturated(
+        eval.caught,
+        eval.timeout,
+        eval.total_viable,
+    );
+}
+
+/// Evaluates Stage 1 declarative `ast-grep` rules and returns halt banner `(title, details)` on violation/error (`REQ-WT72-02`).
+pub fn verify_ast_rules_stage1_halt_details(
+    repo_root: &Path,
+    modified_files: &[String],
+) -> Option<(&'static str, Vec<String>)> {
+    match verify_ast_rules_stage1(repo_root, modified_files) {
+        Ok(violations) if !violations.is_empty() => {
+            let details = violations
+                .iter()
+                .take(8)
+                .map(|v| {
+                    format!(
+                        "[{}] {}:{} -> {} | Remediation: {}",
+                        v.rule_id, v.relative_path, v.line, v.message, v.remediation_hint
+                    )
+                })
+                .collect();
+            Some(("STAGE 1 - DECLARATIVE AST POLICY VIOLATION", details))
+        }
+        Ok(_) => None,
+        Err(err) => Some((
+            "STAGE 1 - DECLARATIVE AST POLICY GATE ERROR",
+            vec![err.to_string()],
+        )),
+    }
+}
+
+/// Shift-Left Stage 2 `TRACE_<WT>.md` accountability footer & honesty check (`REQ-WT72-05`).
+pub fn append_stage2_trace_shift_left_findings(
+    repo_root: &Path,
+    wt_id: &str,
+    findings: &mut Vec<AuditFinding>,
+) -> Result<()> {
+    let wt_slug_trace = wt_id.replace('-', "");
+    let trace_file_name = format!("TRACE_{wt_slug_trace}.md");
+    let trace_file_path = repo_root.join("docs").join("traces").join(&trace_file_name);
+    if !trace_file_path.is_file() {
+        return Ok(());
+    }
+    let mut trace_errors = Vec::new();
+    crate::quality_audit::audit_trace_file(repo_root, wt_id, &mut trace_errors)?;
+    let partial_report = AuditFindingsReport {
+        wt_id: wt_id.to_string(),
+        head_tree_oid: String::new(),
+        terminal_verdict: String::new(),
+        blocked_count: findings
+            .iter()
+            .filter(|f| f.severity == FindingSeverity::Blocked)
+            .count(),
+        unverified_count: findings
+            .iter()
+            .filter(|f| f.severity == FindingSeverity::Unverified)
+            .count(),
+        degraded_count: findings
+            .iter()
+            .filter(|f| f.severity == FindingSeverity::Degraded)
+            .count(),
+        verified_count: findings
+            .iter()
+            .filter(|f| f.severity == FindingSeverity::Verified)
+            .count(),
+        findings: Vec::new(),
+    };
+    let defects_logged = crate::pg_store::try_load_defect_registry(repo_root)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter(|e| e.wt_id.eq_ignore_ascii_case(wt_id))
+                .count()
+        })
+        .unwrap_or(0);
+    let trace_raw = fs::read_to_string(&trace_file_path)?;
+    crate::universal_gates::audit_trace_honesty(
+        &trace_file_name,
+        &trace_raw,
+        defects_logged,
+        &partial_report,
+        &mut trace_errors,
+    );
+    for err in trace_errors {
+        let rule_id = if let Some(rest) = err.strip_prefix('[')
+            && let Some((tag, _)) = rest.split_once(']')
+        {
+            tag.split(':').next().unwrap_or(tag).trim().to_string()
+        } else {
+            "TRACE_SHIFT_LEFT_VIOLATION".to_string()
+        };
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id,
+            location: format!("docs/traces/{trace_file_name}"),
+            message: err,
+            waiver_ticket: None,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_tmp(tag: &str) -> Result<PathBuf> {
+        let p = std::env::temp_dir().join(format!(
+            "nrh_wt72_ast_{tag}_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&p)?;
+        Ok(p)
+    }
+
+    #[test]
+    fn test_wt72_ast_policy_gate_tricorder_and_per_file_cache() -> Result<()> {
+        // 1. Live ast-grep declarative rule evaluation (production caught, #[cfg(test)] ignored)
+        let dir = mk_tmp("live_ast")?;
+        fs::create_dir_all(dir.join("configs/gates/ast_rules"))?;
+        fs::create_dir_all(dir.join("crates/demo/src"))?;
+
+        let rule_yaml = [
+            "id: no-silent-ok-unwrap-or-default",
+            "language: Rust",
+            "severity: error",
+            "message: \"Forbidden silent .ok().unwrap_or_default() in production Rust code.\"",
+            "note: \"Replace .ok().unwrap_or_default() with explicit Result propagation (?).\"",
+            "metadata:",
+            "  remediation_hint: \"Replace .ok().unwrap_or_default() with explicit Result propagation (?).\"",
+            "  must_match:",
+            "    - \"fn bad(x: Result<i32, ()>) -> i32 { x.ok().unwrap_or_default() }\"",
+            "  must_not_match:",
+            "    - \"fn good(x: Result<i32, ()>) -> Result<i32, ()> { x }\"",
+            "rule:",
+            "  pattern: $EXPR.ok().unwrap_or_default()",
+            "",
+        ]
+        .join("\n");
+        fs::write(
+            dir.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+            &rule_yaml,
+        )?;
+        fs::write(
+            dir.join("crates/demo/src/lib.rs"),
+            "pub fn bad_single(x: Result<i32, ()>) -> i32 {\n    x.ok().unwrap_or_default()\n}\npub fn bad_multi(x: Result<i32, ()>) -> i32 {\n    x\n        .ok()\n        .unwrap_or_default()\n}\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ok_in_test() {\n        let _ = Ok::<i32, ()>(1).ok().unwrap_or_default();\n    }\n}\n",
+        )?;
+
+        let mut findings = Vec::new();
+        evaluate_ast_policy_rules(&dir, &mut findings)?;
+        let blocked: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.severity == FindingSeverity::Blocked)
+            .collect();
+        assert_eq!(
+            blocked.len(),
+            2,
+            "Expected exactly 2 production matches (ignoring #[cfg(test)]), got: {blocked:?}"
+        );
+        assert!(blocked[0].message.contains("Remediation:"));
+
+        // Stage 1 check catches modified file
+        let stage1 = verify_ast_rules_stage1(&dir, &["crates/demo/src/lib.rs".to_string()])?;
+        assert_eq!(stage1.len(), 2);
+
+        // Tricorder MUST report false positives while bad production code exists
+        let tricorder_dirty = run_tricorder_ast_rule_verification(&dir, &rule_yaml)?;
+        assert_eq!(tricorder_dirty.repo_false_positives.len(), 2);
+
+        // Clean production code -> 0 violations and Tricorder PASS
+        fs::write(
+            dir.join("crates/demo/src/lib.rs"),
+            "pub fn good(x: Result<i32, ()>) -> Result<i32, ()> { x }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn ok_in_test() { let _ = Ok::<i32, ()>(1).ok().unwrap_or_default(); }\n}\n",
+        )?;
+        let mut clean_findings = Vec::new();
+        evaluate_ast_policy_rules(&dir, &mut clean_findings)?;
+        assert!(
+            clean_findings
+                .iter()
+                .all(|f| f.severity == FindingSeverity::Verified),
+            "Clean repo must pass AST policy rules: {clean_findings:?}"
+        );
+
+        let tricorder_clean = run_tricorder_ast_rule_verification(&dir, &rule_yaml)?;
+        assert!(tricorder_clean.repo_false_positives.is_empty());
+        assert_eq!(tricorder_clean.positive_fixtures_passed, 1);
+        assert_eq!(tricorder_clean.negative_fixtures_passed, 1);
+
+        // --promote-policy CLI: rejects COMPILED_ENGINE_NEXT, succeeds on clean HOT_POLICY_NOW
+        fs::create_dir_all(dir.join("docs/reports"))?;
+        fs::write(
+            dir.join("docs/reports/rule_graduation_candidates.json"),
+            r#"{"schema_version":"1.0.0","project_id":"demo","candidate_count":2,"candidates":[
+                {"proposed_rule_id":"GRAD-COMP","defect_class":"late_footer","distinct_wt_ids":["WT-1","WT-2"],"occurrence_count":2,"sample_symptom":"missing footer","sample_remedy":"shift left","recommended_gate_type":"semantic_gates_or_structural_test","target_left_stage":"STAGE_2_LOCAL_AUDIT","upgrade_lane":"COMPILED_ENGINE_NEXT","remediation_hint":"compile in next NRH","linked_lesson_ids":[]},
+                {"proposed_rule_id":"GRAD-HOT","defect_class":"silent_ok","distinct_wt_ids":["WT-1","WT-2"],"occurrence_count":3,"sample_symptom":"silent ok().unwrap_or_default()","sample_remedy":"propagate Result","recommended_gate_type":"harness_invariants.json::forbidden_patterns","target_left_stage":"STAGE_1_PRE_COMMIT","upgrade_lane":"HOT_POLICY_NOW","remediation_hint":"use ?","linked_lesson_ids":[]}
+            ]}"#,
+        )?;
+        let repo = RepoContext::from_repo_root(dir.clone());
+        let err_comp = handle_promote_policy_cli(&repo, "GRAD-COMP", None, false)
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("COMPILED_ENGINE_NEXT must fail closed"))?;
+        assert!(
+            err_comp
+                .to_string()
+                .contains("PROMOTE_POLICY_COMPILED_ENGINE_ONLY")
+        );
+        let promoted_path = handle_promote_policy_cli(&repo, "GRAD-HOT", None, false)?;
+        assert!(promoted_path.is_file());
+
+        // 2. Per-file mutation cache plan, parse, merge & persist
+        let diff = "diff --git a/crates/demo/src/a.rs b/crates/demo/src/a.rs\n--- a/crates/demo/src/a.rs\n+++ b/crates/demo/src/a.rs\n@@ -1 +1 @@\n-1\n+2\ndiff --git a/crates/demo/src/b.rs b/crates/demo/src/b.rs\n--- a/crates/demo/src/b.rs\n+++ b/crates/demo/src/b.rs\n@@ -1 +1 @@\n-3\n+4\n";
+        fs::write(dir.join("Cargo.toml"), "[workspace]\n")?;
+        fs::write(
+            dir.join("crates/demo/src/a.rs"),
+            "pub fn a() -> i32 { 2 }\n",
+        )?;
+        fs::write(
+            dir.join("crates/demo/src/b.rs"),
+            "pub fn b() -> i32 { 4 }\n",
+        )?;
+        let touched = vec![
+            "crates/demo/src/a.rs".to_string(),
+            "crates/demo/src/b.rs".to_string(),
+        ];
+        let plan1 = plan_incremental_per_file_mutation(&dir, &dir, "WT-72", &touched, diff, false)?;
+        assert!(plan1.reusable_entries.is_empty());
+        assert_eq!(plan1.files_to_mutate.len(), 2);
+
+        let outcomes = r#"{"outcomes":[
+            {"scenario":"Baseline","summary":"Success"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/a.rs"}},"summary":"CaughtMutant"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/b.rs"}},"summary":"CaughtMutant"},
+            {"scenario":{"Mutant":{"file":"crates/demo/src/b.rs"}},"summary":"Timeout"}
+        ]}"#;
+        let fresh_counts = parse_per_file_counts_from_outcomes_str(outcomes)?;
+        persist_passing_per_file_mutation_cache(&dir, "WT-72", &plan1, &fresh_counts)?;
+
+        // Modify ONLY a.rs -> b.rs must be reused and incremental diff contains only a.rs!
+        fs::write(
+            dir.join("crates/demo/src/a.rs"),
+            "pub fn a() -> i32 { 99 }\n",
+        )?;
+        let diff2 = "diff --git a/crates/demo/src/a.rs b/crates/demo/src/a.rs\n--- a/crates/demo/src/a.rs\n+++ b/crates/demo/src/a.rs\n@@ -1 +1 @@\n-1\n+99\ndiff --git a/crates/demo/src/b.rs b/crates/demo/src/b.rs\n--- a/crates/demo/src/b.rs\n+++ b/crates/demo/src/b.rs\n@@ -1 +1 @@\n-3\n+4\n";
+        let plan2 =
+            plan_incremental_per_file_mutation(&dir, &dir, "WT-72", &touched, diff2, false)?;
+        assert_eq!(plan2.reusable_entries.len(), 1);
+        assert_eq!(
+            plan2.reusable_entries[0].relative_path,
+            "crates/demo/src/b.rs"
+        );
+        assert_eq!(plan2.files_to_mutate, vec!["crates/demo/src/a.rs"]);
+        assert!(plan2.incremental_diff_patch.contains("a.rs"));
+        assert!(!plan2.incremental_diff_patch.contains("b.rs"));
+
+        // Merge Pass 1 + Pass 2 counts
+        let mut p1 = BTreeMap::new();
+        p1.insert(
+            "crates/demo/src/a.rs".to_string(),
+            PerFileRawCounts {
+                caught: 2,
+                timeout: 0,
+                missed: 1,
+                unviable: 0,
+            },
+        );
+        let mut p2 = BTreeMap::new();
+        p2.insert(
+            "crates/demo/src/a.rs".to_string(),
+            PerFileRawCounts {
+                caught: 1,
+                timeout: 0,
+                missed: 0,
+                unviable: 0,
+            },
+        );
+        let m = merge_pass1_and_pass2_per_file_counts(&p1, &p2);
+        assert_eq!(m["crates/demo/src/a.rs"].caught, 3);
+        assert_eq!(m["crates/demo/src/a.rs"].missed, 0);
+
+        // Verify safe extractor & apply_per_file_reusable_merge
+        let empty_counts = extract_per_file_counts_safe(&dir.join("missing_out_dir"));
+        assert!(empty_counts.is_empty());
+        let mut merged_eval = crate::mutation_freeze_gate::MutationOutcomeEvaluation {
+            total_viable: 2,
+            caught: 2,
+            missed: 0,
+            timeout: 0,
+            unviable: 0,
+            kill_rate: 1.0,
+            required_threshold: 0.85,
+            is_core_crate: true,
+            missed_details: Vec::new(),
+            safety_branch_missed: Vec::new(),
+            baseline_ok: true,
+            baseline_skipped: false,
+            timeout_saturated: false,
+        };
+        apply_per_file_reusable_merge(&plan2, &mut merged_eval, 0.85);
+        assert_eq!(merged_eval.total_viable, 4);
+        assert_eq!(merged_eval.caught, 3);
+        assert_eq!(merged_eval.timeout, 1);
+        assert!((merged_eval.kill_rate - 1.0).abs() < 1e-9);
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt72_stage2_shift_left_trace_honesty_and_footer_gate() -> Result<()> {
+        let dir = mk_tmp("trace_shift_left")?;
+        fs::create_dir_all(dir.join("docs/traces"))?;
+        let trace_path = dir.join("docs/traces/TRACE_WT72.md");
+
+        // Case 1: Incomplete ACCOUNTABILITY_FOOTER (missing RISKS) -> BLOCKED
+        let incomplete_trace = [
+            "## [DECISIONS]",
+            "- Decided to implement shift-left trace check.",
+            "## [DEFECTS_AND_BUGS_FIXED]",
+            "- None.",
+            "## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]",
+            "- 1 pass.",
+            "## [FRICTION_TAGS]",
+            "- None.",
+            "## [LESSON_CANDIDATES]",
+            "- Shift-left validation prevents late close-prepare rejects.",
+            "## [ACCOUNTABILITY_FOOTER]",
+            "- SKIPPED: None",
+            "- UNCHECKED: None",
+        ]
+        .join("\n");
+        fs::write(&trace_path, &incomplete_trace)?;
+        let mut findings1 = Vec::new();
+        append_stage2_trace_shift_left_findings(&dir, "WT-72", &mut findings1)?;
+        assert!(
+            findings1.iter().any(|f| {
+                f.severity == FindingSeverity::Blocked
+                    && f.message.contains("ACCOUNTABILITY_FOOTER_INCOMPLETE")
+                    && f.message.contains("RISKS")
+            }),
+            "Expected missing RISKS in ACCOUNTABILITY_FOOTER to block: {findings1:?}"
+        );
+
+        // Case 2: Dishonest `SKIPPED: None` + `UNCHECKED: None` while UNVERIFIED finding exists -> BLOCKED
+        let dishonest_trace = format!("{incomplete_trace}\n- RISKS: Low\n");
+        fs::write(&trace_path, &dishonest_trace)?;
+        let mut findings2 = vec![AuditFinding {
+            severity: FindingSeverity::Unverified,
+            rule_id: "SYNTHETIC_UNVERIFIED".to_string(),
+            location: "crates/demo/src/lib.rs".to_string(),
+            message: "synthetic unverified check".to_string(),
+            waiver_ticket: None,
+        }];
+        append_stage2_trace_shift_left_findings(&dir, "WT-72", &mut findings2)?;
+        assert!(
+            findings2.iter().any(|f| {
+                f.severity == FindingSeverity::Blocked
+                    && f.message.contains("DISHONEST_TRACE_RECONCILIATION")
+            }),
+            "Expected dishonest SKIPPED/UNCHECKED=None with UNVERIFIED finding to block: {findings2:?}"
+        );
+
+        // Case 3: Complete & honest TRACE with 0 prior findings -> 0 new Blocked findings
+        let mut findings3 = Vec::new();
+        append_stage2_trace_shift_left_findings(&dir, "WT-72", &mut findings3)?;
+        assert!(
+            findings3.is_empty(),
+            "Expected clean complete TRACE to pass with 0 findings: {findings3:?}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+}

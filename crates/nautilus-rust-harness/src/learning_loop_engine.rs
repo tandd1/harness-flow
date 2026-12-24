@@ -654,6 +654,12 @@ pub struct RuleGraduationCandidate {
     /// Target Left Stage (`STAGE_1_PRE_COMMIT`, `STAGE_2_LOCAL_AUDIT`, `STAGE_3_MUTATION_GATE`).
     #[serde(default)]
     pub target_left_stage: String,
+    /// DO-178C PDI-vs-EOC upgrade lane (`HOT_POLICY_NOW` or `COMPILED_ENGINE_NEXT`).
+    #[serde(default)]
+    pub upgrade_lane: String,
+    /// Actionable fail-closed remediation hint.
+    #[serde(default)]
+    pub remediation_hint: String,
     /// Lessons.
     #[serde(default)]
     pub linked_lesson_ids: Vec<String>,
@@ -1568,6 +1574,8 @@ pub fn analyze_rule_graduation_candidates(
         }
         let (gt, tls) =
             crate::telemetry_soak_gate::recommend_shift_left_gate(&sym, &rem, bkt.as_deref());
+        let (lane, hint) =
+            harness_core_pure::policy_graduation::classify_upgrade_lane(gt, tls, &sym, &rem);
         cands.push(RuleGraduationCandidate {
             proposed_rule_id: rid,
             defect_class: ck,
@@ -1577,6 +1585,8 @@ pub fn analyze_rule_graduation_candidates(
             sample_remedy: rem,
             recommended_gate_type: gt.into(),
             target_left_stage: tls.into(),
+            upgrade_lane: lane.as_str().into(),
+            remediation_hint: hint,
             linked_lesson_ids: lk.into_iter().collect(),
         });
     }
@@ -2419,60 +2429,50 @@ pub fn try_handle_learning_cli_command(
             &config.repo,
             esc,
         )?);
-        return Ok(true);
-    }
-    if has_flag("export-ledger") || has_flag("--export-ledger") {
+    } else if has_flag("export-ledger") || has_flag("--export-ledger") {
         let out = export_ledger_to_markdown(store, &config.repo.project_id)?;
         println!(
             "✅ [EXPORT_LEDGER] Exported lessons ledger to {}",
             out.display()
         );
-        return Ok(true);
-    }
-    if let Some(wt_id) = get_arg_value(args, "--log-defect") {
+    } else if let Some(wt_id) = get_arg_value(args, "--log-defect") {
         handle_log_defect(config, store, &wt_id, args)?;
-        return Ok(true);
-    }
-    if has_flag("--graduate-lessons") {
+    } else if let Some(grad_id) = get_arg_value(args, "--promote-policy") {
+        let _ = crate::ast_policy_gate::handle_promote_policy_cli(
+            &main_root_scoped_repo(&config.repo),
+            &grad_id,
+            get_arg_value(args, "--rule-file").as_deref(),
+            has_flag("--dry-run"),
+        )?;
+    } else if has_flag("--graduate-lessons") {
         let cands = analyze_rule_graduation_candidates(&main_root_scoped_repo(&config.repo))?;
         println!(
             "🎓 [RULE_GRADUATION] Detected {} candidate(s) eligible for graduation.",
             cands.len()
         );
-        return Ok(true);
-    }
-    if let Some(lid) = get_arg_value(args, "--mark-lesson-graduated") {
+    } else if let Some(lid) = get_arg_value(args, "--mark-lesson-graduated") {
         let rid = get_arg_value(args, "--rule-id")
             .ok_or_else(|| anyhow::anyhow!("[GRADUATE_INVALID] Missing `--rule-id <RULE_ID>`."))?;
         mark_lesson_graduated(store, &lid, &rid)?;
         println!("🎓 [LESSON_GRADUATED] Marked `{lid}` SUPERSEDED (GRADUATED_TO_GATE:{rid}).");
-        return Ok(true);
-    }
-    if let Some(wt_id) = get_arg_value(args, "--sync-lessons") {
+    } else if let Some(wt_id) = get_arg_value(args, "--sync-lessons") {
         let added = sync_lessons_and_handover_from_trace(config, &wt_id, 0, 0, 0.0)?;
         println!("📚 [SYNC_LESSONS] `{wt_id}` synced +{added} lesson(s) to SSOT.");
-        return Ok(true);
-    }
-    if has_flag("--prune-stale-lessons") {
+    } else if has_flag("--prune-stale-lessons") {
         let dry_run = has_flag("--dry-run");
         let decs = prune_stale_lessons(store, dry_run)?;
-        let stale_cnt = decs.iter().filter(|d| d.stale).count();
         println!(
             "🧹 [PRUNE_STALE_LESSONS] Checked {} lesson(s) -> {} stale (dry_run={dry_run}).",
             decs.len(),
-            stale_cnt
+            decs.iter().filter(|d| d.stale).count()
         );
-        return Ok(true);
-    }
-    if has_flag("--backfill-lesson-anchors") {
+    } else if has_flag("--backfill-lesson-anchors") {
         let dry_run = has_flag("--dry-run");
         let (empty_cnt, updated_cnt) = backfill_lesson_anchors(store, dry_run)?;
         println!(
             "⚓ [BACKFILL_LESSON_ANCHORS] Scanned {empty_cnt} anchorless lesson(s) -> {updated_cnt} backfilled (dry_run={dry_run})."
         );
-        return Ok(true);
-    }
-    if has_flag("--validate-trade-rec") {
+    } else if has_flag("--validate-trade-rec") {
         let fp = get_arg_value(args, "--file")
             .ok_or_else(|| anyhow::anyhow!("[TRADE_REC_INVALID] Missing `--file <PATH>`."))?;
         let raw = fs::read_to_string(&fp)
@@ -2482,9 +2482,10 @@ pub fn try_handle_learning_cli_command(
             "✅ [TRADE_REC_VALID] `{}` ({}/{}/{}) passed wire gate.",
             rec.recommendation_id, rec.strategy_id, rec.symbol, rec.severity
         );
-        return Ok(true);
+    } else {
+        return Ok(false);
     }
-    Ok(false)
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -4685,6 +4686,106 @@ mod tests {
                 .abs()
                 < 1e-9
         );
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt72_rule_graduation_two_lane_classification_and_summary() -> Result<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp = std::env::temp_dir().join(format!(
+            "nrh_wt72_grad_lanes_{}_{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        fs::create_dir_all(tmp.join("docs/traces"))?;
+        let entries = vec![
+            DefectRegistryEntry {
+                wt_id: "WT-71".into(),
+                failure_signature_hash: "sig_pdi_1".into(),
+                attempt_count: 1,
+                symptom: "silent ok unwrap_or_default".into(),
+                root_cause: "ast pattern violation".into(),
+                fix_applied: "fail closed".into(),
+                lesson_candidate: "add ast rule".into(),
+                detected_stage: Some("STAGE_2_AUDIT_QUALITY".into()),
+                root_cause_bucket: Some("PDI_VIOLATION".into()),
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-72".into(),
+                failure_signature_hash: "sig_pdi_2".into(),
+                attempt_count: 1,
+                symptom: "silent ok unwrap_or_default again".into(),
+                root_cause: "ast pattern violation".into(),
+                fix_applied: "fail closed".into(),
+                lesson_candidate: "add ast rule".into(),
+                detected_stage: Some("STAGE_2_AUDIT_QUALITY".into()),
+                root_cause_bucket: Some("PDI_VIOLATION".into()),
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-71".into(),
+                failure_signature_hash: "sig_mut_1".into(),
+                attempt_count: 1,
+                symptom: "bin-only crate cargo mutants --lib failed".into(),
+                root_cause: "mutation target discovery bug".into(),
+                fix_applied: "detect bin target".into(),
+                lesson_candidate: "update rust engine".into(),
+                detected_stage: Some("STAGE_3_C3_REVIEW".into()),
+                root_cause_bucket: Some("MUTATION_TARGET_MISMATCH".into()),
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-72".into(),
+                failure_signature_hash: "sig_mut_2".into(),
+                attempt_count: 1,
+                symptom: "bin-only crate cargo mutants failed again".into(),
+                root_cause: "mutation target discovery bug".into(),
+                fix_applied: "detect bin target".into(),
+                lesson_candidate: "update rust engine".into(),
+                detected_stage: Some("STAGE_4_CLOSE_PREPARE".into()),
+                root_cause_bucket: Some("MUTATION_TARGET_MISMATCH".into()),
+            },
+        ];
+        save_defect_registry(&tmp, &entries)?;
+        let repo = crate::config::RepoContext {
+            repo_root: tmp.clone(),
+            main_root: tmp.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: tmp.clone(),
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        };
+        let cands = analyze_rule_graduation_candidates(&repo)?;
+        assert_eq!(cands.len(), 2);
+        let pdi = cands
+            .iter()
+            .find(|c| c.defect_class == "ast_pattern_violation")
+            .context("missing ast_pattern_violation candidate")?;
+        assert_eq!(pdi.upgrade_lane, "HOT_POLICY_NOW");
+        assert!(!pdi.remediation_hint.is_empty());
+
+        let mut_cand = cands
+            .iter()
+            .find(|c| c.defect_class == "mutation_target_discovery_bug")
+            .context("missing mutation_target_discovery_bug candidate")?;
+        assert_eq!(mut_cand.upgrade_lane, "COMPILED_ENGINE_NEXT");
+        assert!(!mut_cand.remediation_hint.is_empty());
+
+        let (count, summary) =
+            crate::telemetry_soak_gate::format_rule_graduation_candidates_summary(&tmp, 5)
+                .context("expected formatted rule graduation summary")?;
+        assert_eq!(count, 2);
+        assert!(summary.contains("<HOT_POLICY_NOW>"));
+        assert!(summary.contains("<COMPILED_ENGINE_NEXT>"));
+        assert!(summary.contains("Hint:"));
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");

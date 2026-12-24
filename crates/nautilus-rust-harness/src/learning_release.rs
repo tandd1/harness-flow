@@ -333,6 +333,22 @@ pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
     if !harness_flow_config.exists() {
         return Ok(());
     }
+    let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
+    let registry_is_temp = harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
+        &harness_flow_config.to_string_lossy(),
+        &temp_roots,
+    );
+    let colocated_temp_sandbox = registry_is_temp
+        && repo.harness_flow_root.parent().is_some()
+        && repo.harness_flow_root.parent() == repo.repo_root.parent();
+    if !colocated_temp_sandbox
+        && harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
+            &norm_root,
+            &temp_roots,
+        )
+    {
+        return Ok(());
+    }
     let raw = fs::read_to_string(&harness_flow_config)?;
     let mut reg: RustRuntimeRegistry = match serde_json::from_str(&raw) {
         Ok(r) => r,
@@ -1436,7 +1452,9 @@ pub fn verify_merge_head_sealed_provenance(
         return Ok(());
     }
     let Some(merge_head) = resolve_ref_sha(repo_root, "MERGE_HEAD") else {
-        return Ok(());
+        anyhow::bail!(
+            "🛑 [MERGE_BLOCKED: MISSING_MERGE_HEAD] On protected branch `{branch}` during `--verify-merge-seal`, `.git/MERGE_HEAD` is absent or unresolved (`L5_FAIL_CLOSED`). Complete sealed worktree merge provenance before committing to `{branch}`!"
+        );
     };
     let merge_tree = commit_tree_digest(repo_root, merge_head.as_str())?;
     let cards = store.load_cards().context(
@@ -3317,6 +3335,125 @@ mod tests {
         assert_eq!(sc_still_ok.cooldown_days, 14);
 
         if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt72_merge_head_missing_fail_closed_and_temp_registry_guard() -> Result<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_root = std::env::temp_dir().join(format!(
+            "nrh_wt72_release_guard_{}_{nanos}",
+            std::process::id()
+        ));
+        let git_repo = tmp_root.join("repo");
+        fs::create_dir_all(&git_repo)?;
+
+        let git_exec = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&git_repo)
+                .output()?;
+            if !out.status.success() {
+                anyhow::bail!(
+                    "git {:?} failed: {}",
+                    args,
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            Ok(())
+        };
+
+        git_exec(&["init", "-b", "main"])?;
+        git_exec(&["config", "user.email", "wt72@test.local"])?;
+        git_exec(&["config", "user.name", "WT72 Test"])?;
+        fs::write(git_repo.join("README.md"), "# wt72\n")?;
+        git_exec(&["add", "README.md"])?;
+        git_exec(&["commit", "-m", "init"])?;
+
+        let git_cfg = HarnessRuntimeConfig {
+            repo: RepoContext {
+                repo_root: git_repo.clone(),
+                main_root: git_repo.clone(),
+                project_id: "harness-flow".to_string(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp_root.join("legacy"),
+                harness_flow_root: git_repo.clone(),
+                nautilus_rust_root: tmp_root.join("nr"),
+                vault_root: tmp_root.join("vault"),
+            },
+            pg: PgConnectionConfig::from_env(),
+            state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
+        };
+        let git_store = StateStore::new(&git_cfg);
+
+        // AC-WT72-06: On `main` without `MERGE_HEAD` -> fail-closed `[MERGE_BLOCKED: MISSING_MERGE_HEAD]`
+        let missing_err = verify_merge_head_sealed_provenance(&git_cfg, &git_store)
+            .expect_err("main without MERGE_HEAD must fail closed")
+            .to_string();
+        assert!(
+            missing_err.contains("[MERGE_BLOCKED: MISSING_MERGE_HEAD]"),
+            "unexpected error: {missing_err}"
+        );
+
+        // On non-main branch -> allowed without MERGE_HEAD
+        git_exec(&["checkout", "-b", "feat/wt72-probe"])?;
+        verify_merge_head_sealed_provenance(&git_cfg, &git_store)?;
+
+        // AC-WT72-07: Non-temp live registry MUST NOT register ephemeral %TEMP% project roots
+        let non_temp_hf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join(format!(
+                "wt72_non_temp_registry_{}_{nanos}",
+                std::process::id()
+            ));
+        fs::create_dir_all(non_temp_hf.join("harness/config"))?;
+        let reg_path = non_temp_hf.join("harness/config/rust_runtime_registry.json");
+        let initial_reg = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.8".to_string(),
+            active_version: "NRH-2.0.8".to_string(),
+            binary_fnv1a64: "aaaa111122223333".to_string(),
+            source_code_fnv1a64: "bbbb444455556666".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.8/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec!["D:/harness-flow".to_string()],
+        };
+        fs::write(&reg_path, serde_json::to_string_pretty(&initial_reg)?)?;
+
+        let temp_proj = tmp_root.join("ephemeral_probe_proj");
+        fs::create_dir_all(&temp_proj)?;
+        let temp_ctx = RepoContext {
+            repo_root: temp_proj.clone(),
+            main_root: temp_proj,
+            project_id: "ephemeral-probe".to_string(),
+            is_harness_flow: false,
+            is_worktree: false,
+            legacy_python_root: tmp_root.join("legacy"),
+            harness_flow_root: non_temp_hf.clone(),
+            nautilus_rust_root: tmp_root.join("nr"),
+            vault_root: tmp_root.join("vault"),
+        };
+        ensure_runtime_binary_auto_synced(&temp_ctx)?;
+        let reg_after: RustRuntimeRegistry = serde_json::from_str(&fs::read_to_string(&reg_path)?)?;
+        assert_eq!(
+            reg_after.registered_projects,
+            vec!["D:/harness-flow".to_string()],
+            "ephemeral temp repo_root must never pollute a non-temp rust_runtime_registry.json"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&tmp_root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        if let Err(err) = fs::remove_dir_all(&non_temp_hf) {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())

@@ -961,9 +961,7 @@ pub fn build_cargo_mutants_invocation(
         args.push("-E".to_string());
         args.push(expr.to_string());
     }
-    // For parallel `--jobs > 1`, use a relative `target` path so each cargo-mutants scratch
-    // worker build dir compiles into its own `<worker-dir>/target` (avoiding binary-overwrite
-    // races while still overriding any global `~/.cargo/config.toml` target-dir).
+    // For parallel `--jobs > 1`, use relative `target` so worker builds stay isolated.
     let target_dir = if bounded_jobs > 1 {
         PathBuf::from("target")
     } else {
@@ -979,10 +977,7 @@ fn update_hasher_tagged_field(hasher: &mut Sha256, tag: &[u8], payload: &[u8]) {
     hasher.update(payload);
 }
 
-/// Computes a deterministic SHA-256 cache digest over mutation thresholds, sorted `touched_rs`,
-/// `diff_patch`, root build/toolchain/nextest manifests, `.cargo/*`, Control-Plane baseline policy,
-/// and all files under `crates/` (skipping `target/` directories) using canonical tagged
-/// length-prefixed framing (`SPEC_WT59` R4.1, `SPEC_WT68` R4).
+/// Computes deterministic SHA-256 mutation cache digest over thresholds, diff, manifests, and `crates/` (`SPEC_WT59` R4.1, `SPEC_WT68` R4).
 pub fn compute_mutation_cache_key_sha256(
     repo_root: &Path,
     control_plane_root: &Path,
@@ -1008,7 +1003,6 @@ pub fn compute_mutation_cache_key_sha256(
     ] {
         update_hasher_tagged_field(&mut hasher, tag, val);
     }
-
     let mut sorted_touched: Vec<String> = touched_rs
         .iter()
         .map(|p| p.trim().replace('\\', "/"))
@@ -1024,14 +1018,13 @@ pub fn compute_mutation_cache_key_sha256(
         update_hasher_tagged_field(&mut hasher, b"TOUCHED_PATH", rel.as_bytes());
     }
     update_hasher_tagged_field(&mut hasher, b"DIFF_PATCH", diff_patch.as_bytes());
-
     let baseline_rel = "harness/config/lint_ssot_baseline.toml";
     let baseline_abs = crate::config::resolve_control_plane_policy_file(
         repo_root,
         control_plane_root,
         baseline_rel,
     );
-    let root_entries = [
+    for (root_rel, abs) in [
         ("Cargo.toml", repo_root.join("Cargo.toml")),
         ("Cargo.lock", repo_root.join("Cargo.lock")),
         ("rust-toolchain.toml", repo_root.join("rust-toolchain.toml")),
@@ -1040,8 +1033,7 @@ pub fn compute_mutation_cache_key_sha256(
             repo_root.join(".config/nextest.toml"),
         ),
         (baseline_rel, baseline_abs),
-    ];
-    for (root_rel, abs) in root_entries {
+    ] {
         update_hasher_tagged_field(&mut hasher, b"ROOT_PATH", root_rel.as_bytes());
         if abs.symlink_metadata().is_ok() {
             let bytes = fs::read(&abs).with_context(|| {
@@ -1055,15 +1047,15 @@ pub fn compute_mutation_cache_key_sha256(
             update_hasher_tagged_field(&mut hasher, b"ROOT_ABSENT", b"");
         }
     }
-
     let mut walked_files = BTreeSet::new();
+    let collect = crate::ast_policy_gate::collect_sorted_regular_files_under;
     let cargo_dir = repo_root.join(".cargo");
     if cargo_dir.is_dir() {
-        collect_sorted_regular_files_under(repo_root, &cargo_dir, false, &mut walked_files)?;
+        collect(repo_root, &cargo_dir, false, &mut walked_files)?;
     }
     let crates_dir = repo_root.join("crates");
     if crates_dir.is_dir() {
-        collect_sorted_regular_files_under(repo_root, &crates_dir, true, &mut walked_files)?;
+        collect(repo_root, &crates_dir, true, &mut walked_files)?;
     }
     update_hasher_tagged_field(
         &mut hasher,
@@ -1076,49 +1068,8 @@ pub fn compute_mutation_cache_key_sha256(
         update_hasher_tagged_field(&mut hasher, b"FILE_PATH", rel.as_bytes());
         update_hasher_tagged_field(&mut hasher, b"FILE_BYTES", &bytes);
     }
-
     let digest = hasher.finalize();
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
-}
-
-fn collect_sorted_regular_files_under(
-    repo_root: &Path,
-    dir: &Path,
-    skip_target: bool,
-    out: &mut BTreeSet<String>,
-) -> Result<()> {
-    for entry in fs::read_dir(dir).with_context(|| {
-        format!(
-            "Failed listing `{}` for mutation cache digest",
-            dir.display()
-        )
-    })? {
-        let entry = entry?;
-        let path = entry.path();
-        let file_type = entry.file_type()?;
-        if file_type.is_symlink() {
-            continue;
-        }
-        if file_type.is_dir() {
-            if skip_target
-                && path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n == "target")
-            {
-                continue;
-            }
-            collect_sorted_regular_files_under(repo_root, &path, skip_target, out)?;
-        } else if file_type.is_file() {
-            let rel = path
-                .strip_prefix(repo_root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            out.insert(rel);
-        }
-    }
-    Ok(())
 }
 
 fn validate_mutation_cache_receipt(
@@ -2041,6 +1992,8 @@ fn run_diff_mutation_gate_with_control_plane(
     }
 
     let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
+    let per_file_cache_path =
+        crate::ast_policy_gate::resolve_per_file_mutation_cache_path(repo_root, wt_id);
 
     // Fail-closed policy validation FIRST: before cache-key hashing or cache lookup so missing,
     // unreadable, or invalid baseline ALWAYS clears stale cache, records Blocked, and returns Err (`SPEC_WT68` R4).
@@ -2048,6 +2001,7 @@ fn run_diff_mutation_gate_with_control_plane(
         Ok(p) => p,
         Err((rule_id, msg)) => {
             clear_mutation_cache(cache_path.as_deref());
+            crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
             push_finding(
                 findings,
                 FindingSeverity::Blocked,
@@ -2093,9 +2047,12 @@ fn run_diff_mutation_gate_with_control_plane(
         );
         return Ok(());
     }
-    // Fail-closed hygiene: always invalidate any stale/corrupt/mismatched cache file on cache miss
-    // (including when HARNESS_MUTATION_NO_CACHE is set) before tool availability or job checks.
+    // Fail-closed hygiene: always invalidate any stale/corrupt/mismatched full-WT cache on miss;
+    // also invalidate per-file cache when HARNESS_MUTATION_NO_CACHE is set.
     clear_mutation_cache(cache_path.as_deref());
+    if no_cache_override {
+        crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
+    }
 
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
         let rule_id = if missing_tools
@@ -2184,10 +2141,24 @@ fn run_diff_mutation_gate_with_control_plane(
         "harness/config/lint_ssot_baseline.toml"
     );
 
+    let per_file_plan = crate::ast_policy_gate::plan_incremental_per_file_mutation(
+        repo_root,
+        control_plane_root,
+        wt_id,
+        &touched_rs,
+        &diff_patch,
+        no_cache_override,
+    )?;
+    let active_touched_rs = &per_file_plan.files_to_mutate;
+    let active_diff_patch = &per_file_plan.incremental_diff_patch;
     let harness_dir = repo_root.join(".harness");
     fs::create_dir_all(&harness_dir)?;
-    let patch_path = harness_dir.join("wt_diff.patch");
-    fs::write(&patch_path, &diff_patch)?;
+    let patch_path = harness_dir.join(if per_file_plan.reusable_entries.is_empty() {
+        "wt_diff.patch"
+    } else {
+        "wt_diff_incremental.patch"
+    });
+    fs::write(&patch_path, active_diff_patch)?;
     let out_dir = harness_dir.join("mutants_out");
 
     let manifest_raw = fs::read_to_string(&manifest_path).with_context(|| {
@@ -2200,7 +2171,7 @@ fn run_diff_mutation_gate_with_control_plane(
     let has_mutants_nextest_profile = fs::read_to_string(repo_root.join(".config/nextest.toml"))
         .is_ok_and(|raw| raw.contains("[profile.mutants]"));
     let mutant_files = if full_override {
-        touched_rs.clone()
+        active_touched_rs.clone()
     } else {
         discover_mutant_files_from_list_json(
             repo_root,
@@ -2208,11 +2179,11 @@ fn run_diff_mutation_gate_with_control_plane(
             &patch_path,
             &exclusions.exclude_globs,
             &exclusions.exclude_regexes,
-            &touched_rs,
+            active_touched_rs,
         )
     };
     let target_filter = or_block!(
-        resolve_mutation_target_filter_for_repo(repo_root, &touched_rs),
+        resolve_mutation_target_filter_for_repo(repo_root, active_touched_rs),
         "MUTATION_TARGET_MANIFEST_UNREADABLE",
         "Cargo.toml"
     );
@@ -2245,11 +2216,12 @@ fn run_diff_mutation_gate_with_control_plane(
             filter,
             &opts,
             use_sccache,
-            &touched_rs,
+            active_touched_rs,
         )
     };
 
     let first_attempt = run_once(active_scoped.as_deref(), None, false);
+    let mut fresh_per_file_counts = crate::ast_policy_gate::extract_per_file_counts_safe(&out_dir);
     let final_attempt = if active_scoped.is_some() {
         match first_attempt {
             Ok(Ok(pass1_eval)) => match decide_pass2_fallback(
@@ -2259,7 +2231,7 @@ fn run_diff_mutation_gate_with_control_plane(
                 pass1_eval.caught.saturating_add(pass1_eval.timeout),
                 pass1_eval.missed,
                 &pass1_eval.missed_details,
-                &touched_rs,
+                active_touched_rs,
                 &policy,
             ) {
                 Pass2Decision::SkipAlreadyPassing | Pass2Decision::SkipTimeoutSaturated => {
@@ -2288,6 +2260,10 @@ fn run_diff_mutation_gate_with_control_plane(
                     skip_baseline,
                 } => match run_once(crate_filter.as_deref(), Some(&target_re), skip_baseline) {
                     Ok(Ok(pass2_eval)) => {
+                        crate::ast_policy_gate::merge_pass2_per_file_counts_safe(
+                            &out_dir,
+                            &mut fresh_per_file_counts,
+                        );
                         match merge_scoped_and_targeted_fallback_eval(&pass1_eval, &pass2_eval) {
                             Ok(merged) => Ok(Ok(merged)),
                             Err(_) => run_once(None, None, false),
@@ -2303,18 +2279,25 @@ fn run_diff_mutation_gate_with_control_plane(
         first_attempt
     };
 
-    let eval = match final_attempt {
+    let mut eval = match final_attempt {
         Ok(Ok(eval)) => eval,
         Ok(Err(missing_finding)) => {
             clear_mutation_cache(cache_path.as_deref());
+            crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
             findings.push(missing_finding);
             return Ok(());
         }
         Err(err) => {
             clear_mutation_cache(cache_path.as_deref());
+            crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
             return Err(err);
         }
     };
+    crate::ast_policy_gate::apply_per_file_reusable_merge(
+        &per_file_plan,
+        &mut eval,
+        required_threshold,
+    );
 
     if !eval.baseline_ok {
         push_finding(
@@ -2380,6 +2363,7 @@ fn run_diff_mutation_gate_with_control_plane(
     }
     if !is_mutation_eval_passing(&eval) {
         clear_mutation_cache(cache_path.as_deref());
+        crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
     } else {
         if let Some(ref cp) = cache_path {
             let receipt = MutationGateCacheReceipt {
@@ -2401,6 +2385,12 @@ fn run_diff_mutation_gate_with_control_plane(
             };
             save_verified_mutation_cache(cp, &receipt)?;
         }
+        crate::ast_policy_gate::persist_passing_per_file_mutation_cache(
+            repo_root,
+            wt_id,
+            &per_file_plan,
+            &fresh_per_file_counts,
+        )?;
         push_finding(
             findings,
             FindingSeverity::Verified,

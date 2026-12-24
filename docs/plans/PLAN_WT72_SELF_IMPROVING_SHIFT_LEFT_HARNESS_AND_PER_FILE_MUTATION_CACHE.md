@@ -49,7 +49,15 @@ updated_at: 2026-12-24
 
 ---
 
-## 2. Acceptance Verification
+## Impact Analysis
+
+- **Blast Radius**: `9` Rust files (`2` new cohesive modules: `crates/harness-core-pure/src/policy_graduation.rs` and `crates/nautilus-rust-harness/src/ast_policy_gate.rs`; `7` localized edits across `lib.rs`, `learning_loop_engine.rs`, `telemetry_soak_gate.rs`, `quality_audit.rs`, `mutation_freeze_gate.rs`, `learning_release.rs`) + `1` declarative AST PDI rule (`configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml`) + `2` SPEC/PLAN docs (`12 <= 15` governed files). Zero SQL DDL migrations, zero new external crates, zero `.agents/` byte additions, zero mutations to pre-existing test assertions (`Red Line #2`).
+- **Line Budget (`T7 <= 2,500` Production Lines / Module)**: All new pure logic is isolated in `crates/harness-core-pure/src/policy_graduation.rs` and new I/O logic in `crates/nautilus-rust-harness/src/ast_policy_gate.rs`; `learning_loop_engine.rs` (`2489` -> `<= 2498`), `mutation_freeze_gate.rs` (`2500` -> `<= 2495` via delegating cache helpers), `quality_audit.rs` (`<= 2450`), `learning_release.rs` (`<= 1960`), `telemetry_soak_gate.rs` (`<= 1480`).
+- **Rollback Strategy**: Atomic git branch `feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache` isolated from `NRH-2.0.8` active runtime in `harness/config/rust_runtime_registry.json`. Reverting the WT-72 merge commit or keeping `NRH-2.0.8` pinned restores prior runtime behavior with zero schema or downstream state drift.
+
+---
+
+## 3. Acceptance Verification
 
 ```powershell
 cargo fmt --all -- --check

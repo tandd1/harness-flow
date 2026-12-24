@@ -18,6 +18,8 @@
 
 /// Archify interactive HTML architecture atlas compiler.
 pub mod archify_html_compiler;
+/// Declarative `ast-grep` AST policy engine, `--promote-policy` Tricorder dry-run, and per-file mutation cache I/O.
+pub mod ast_policy_gate;
 /// Tamper-proof cross-model adversarial C3 Evaluator runner and `ReviewerAttestationReceiptV2` gate.
 pub mod c3_evaluator;
 /// Centralized startup configuration, repository context, and storage backend resolution.

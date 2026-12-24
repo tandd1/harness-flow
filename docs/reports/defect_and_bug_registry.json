@@ -1016,5 +1016,275 @@
     "lesson_candidate": "Propagate the deserialization error from `format_rule_graduation_candidates_summary`, or explicitly report invalid present metrics as an error.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "1b15065c13026ae2",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT72` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-72/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-72/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "6121678f2d3779a3",
+    "attempt_count": 1,
+    "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `ast_policy_gate` uses `.unwrap_or_default(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
+    "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2148`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2148`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "bd407c65e9a26f2f",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_KILL_RATE_BELOW_THRESHOLD] [MUTATION_KILL_RATE_BELOW_THRESHOLD] Kill rate 84.6% < 85% required (caught=22, timeout=0, missed=4, unviable=2). Missed: crates/nautilus-rust-harness/src/learning_loop_engine.rs:2281: replace `print_prepare_wt_learning_summary` -> `` ; crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2186: replace `run_diff_mutation_gate_with_control_plane` -> `` ; crates/nautilus-rust-harness/src/learning_loop_engine.rs:2295: replace `print_prepare_wt_learning_summary` -> `&&` ; crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2226: replace `run_diff_mutation_gate_with_control_plane` -> ``",
+    "root_cause": "Quality gate `MUTATION_KILL_RATE_BELOW_THRESHOLD` failed at `crates/ (kill_rate=84.6%)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `MUTATION_KILL_RATE_BELOW_THRESHOLD` (`crates/ (kill_rate=84.6%)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "97bb832185fb43d3",
+    "attempt_count": 1,
+    "symptom": "[HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT] Silent `.ok().unwrap_or_default()` swallows Result::Err in production code; propagate errors or match io::ErrorKind::NotFound explicitly (L5_FAIL_CLOSED)",
+    "root_cause": "Quality gate `HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:520`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:520`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "97bb822185fb4220",
+    "attempt_count": 1,
+    "symptom": "[HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT] Silent `.ok().unwrap_or_default()` swallows Result::Err in production code; propagate errors or match io::ErrorKind::NotFound explicitly (L5_FAIL_CLOSED)",
+    "root_cause": "Quality gate `HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:521`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:521`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "508cf9b1fafb9183",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:742`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:742`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:742`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "508d03b1fafba281",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `rust-toolchain.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:748`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:748`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:748`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "27890e3ae9d79071",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `MUTATION_CACHE_KEY_V1` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1066`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1066`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1066`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2789083ae9d7863f",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `CORE_THRESH` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1068`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1068`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1068`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2789073ae9d7848c",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `STD_THRESH` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1069`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1069`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1069`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "27860b3ae9d55581",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `MAX_TIMEOUT_RATIO` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1071`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1071`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1071`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2759803ae9af2e65",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `TOUCHED_COUNT` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1084`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1084`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1084`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2759843ae9af3531",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `TOUCHED_PATH` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1088`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1088`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1088`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2756763ae9ace790",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `DIFF_PATCH` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1090`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1090`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1090`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2756773ae9ace943",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1091`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1091`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1091`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "27567d3ae9acf375",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `rust-toolchain.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1097`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1097`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1097`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2011d53ae5f41b82",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `ROOT_PATH` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1104`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1104`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1104`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2014d93ae5f65825",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `ROOT_PRESENT` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1112`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1112`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1112`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "2014d33ae5f64df3",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `ROOT_ABSENT` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1114`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1114`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1114`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "200ae33ae5ee149e",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `WALKED_COUNT` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1126`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1126`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1126`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "200e6b3ae5f1318d",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `FILE_PATH` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1130`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1130`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1130`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "200e6a3ae5f12fda",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `FILE_BYTES` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1131`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/ast_policy_gate.rs:1131`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/ast_policy_gate.rs:1131`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "f2828fe51450fa1f",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `rust-toolchain.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/doct_scanner.rs:812`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:812`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/doct_scanner.rs:812`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "1d759e9636d90379",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `rust-toolchain.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/learning_release.rs:794`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/learning_release.rs:794`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/learning_release.rs:794`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "cfce36960af30d18",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/learning_release.rs:803`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/learning_release.rs:803`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/learning_release.rs:803`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "cfafa7960ad91c8c",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/learning_release.rs:894`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/learning_release.rs:894`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/learning_release.rs:894`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "c6aa829605a35156",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `rust-toolchain.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/learning_release.rs:944`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/learning_release.rs:944`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/learning_release.rs:944`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "3b6856f739bc6614",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1818`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1818`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1818`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "340532f735e9bdde",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1931`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1931`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1931`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-72",
+    "failure_signature_hash": "aba2880006005c41",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `harness/config/lint_ssot_baseline.toml` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2063`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2063`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2063`) and document in `TRACE` before `--close-prepare`."
   }
 ]

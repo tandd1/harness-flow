@@ -614,6 +614,11 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
             }
         }
     }
+    if let Some((title, details)) =
+        crate::ast_policy_gate::verify_ast_rules_stage1_halt_details(repo_root, &modified_files)
+    {
+        check_halt_and_exit(title, &details);
+    }
     Ok(())
 }
 
@@ -2120,6 +2125,8 @@ pub fn execute_quality_audit_detailed(
         )?;
     }
 
+    crate::ast_policy_gate::evaluate_ast_policy_rules(repo_root, &mut findings)?;
+
     let (graph_fresh, graph_msg) = universal_gates::inspect_graph_index_freshness(repo_root);
     if graph_fresh {
         println!("  ✅ [GRAPH_INDEX_FRESH] {graph_msg}");
@@ -2269,6 +2276,13 @@ pub fn execute_quality_audit_detailed(
             &mut findings,
         );
     }
+
+    // Shift-Left Stage 2 TRACE accountability footer & honesty check (`REQ-WT72-05`).
+    crate::ast_policy_gate::append_stage2_trace_shift_left_findings(
+        repo_root,
+        wt_id,
+        &mut findings,
+    )?;
 
     // Layer 5: Structured Diagnostic Summary & Fail-Closed `audit_findings.json`
     println!("\n[Layer 5/5] Audit Findings Ledger & Terminal Verdict Synthesis...");
