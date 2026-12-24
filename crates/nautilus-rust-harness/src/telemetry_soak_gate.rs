@@ -1390,31 +1390,39 @@ pub(crate) fn read_contract_jit_lesson_ids(wt_dir: &Path) -> Result<Vec<String>>
 }
 
 /// Resolves dynamic Cargo target flags (`--lib` / `--bins` / default) from touched crate manifests (`SPEC_WT71` R1).
+///
+/// Preserves legacy `LibOnly` when a per-crate `Cargo.toml` is absent (`NotFound`), and fails closed
+/// if an existing manifest cannot be read (e.g., I/O error, directory, or invalid UTF-8).
 pub fn resolve_mutation_target_filter_for_repo(
     repo_root: &Path,
     touched_rs: &[String],
-) -> MutationCargoTargetFilter {
-    let has_libs: Vec<bool> = extract_touched_crate_roots(touched_rs)
-        .iter()
-        .map(|rel| {
-            let dir = if rel.is_empty() {
-                repo_root.to_path_buf()
-            } else {
-                repo_root.join(rel)
-            };
-            let src_lib = dir.join("src/lib.rs").is_file();
-            let toml = dir.join("Cargo.toml");
-            if !toml.is_file() {
-                return true;
+) -> Result<MutationCargoTargetFilter> {
+    let mut has_libs = Vec::new();
+    for rel in extract_touched_crate_roots(touched_rs) {
+        let dir = repo_root.join(&rel);
+        let src_lib = dir.join("src/lib.rs").is_file();
+        let toml = dir.join("Cargo.toml");
+        let raw = match fs::read_to_string(&toml) {
+            Ok(content) => content,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                has_libs.push(true);
+                continue;
             }
-            fs::read_to_string(&toml)
-                .map_or(src_lib, |raw| crate_manifest_has_lib_target(&raw, src_lib))
-        })
-        .collect();
-    select_mutation_cargo_target_filter(
+            Err(err) => {
+                return Err(err).with_context(|| {
+                    format!(
+                        "🛑 [MUTATION_TARGET_MANIFEST_UNREADABLE] Failed reading touched crate manifest `{}`",
+                        toml.display()
+                    )
+                });
+            }
+        };
+        has_libs.push(crate_manifest_has_lib_target(&raw, src_lib));
+    }
+    Ok(select_mutation_cargo_target_filter(
         &has_libs,
         touched_rs.iter().any(|p| is_rust_binary_entry_path(p)),
-    )
+    ))
 }
 
 #[cfg(test)]

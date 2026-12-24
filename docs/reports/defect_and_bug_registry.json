@@ -983,5 +983,16 @@
     "lesson_candidate": "Represent unrecognized stages explicitly and exclude or fail closed on them when computing left-catch metrics; do not assign an early-stage rank.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "6c6afbc3a7298a5a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] A failed read of an existing Cargo.toml silently falls back to src_lib. If the manifest is unreadable and src/lib.rs is absent, the resolver classifies the crate as bin-only and selects --bins, masking an input error and potentially running the wrong target set. (crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1417)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1417`: A failed read of an existing Cargo.toml silently falls back to src_lib. If the manifest is unreadable and src/lib.rs is absent, the resolver classifies the crate as bin-only and selects --bins, masking an input error and potentially running the wrong target set.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return a Result from resolve_mutation_target_filter_for_repo and propagate Cargo.toml read errors; fail the mutation gate when a touched crate manifest cannot be read.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

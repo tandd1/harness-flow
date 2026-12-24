@@ -2211,7 +2211,11 @@ fn run_diff_mutation_gate_with_control_plane(
             &touched_rs,
         )
     };
-    let target_filter = resolve_mutation_target_filter_for_repo(repo_root, &touched_rs);
+    let target_filter = or_block!(
+        resolve_mutation_target_filter_for_repo(repo_root, &touched_rs),
+        "MUTATION_TARGET_MANIFEST_UNREADABLE",
+        "Cargo.toml"
+    );
     let candidate_scoped = derive_scoped_nextest_filter(&mutant_files, full_override);
     let active_scoped = candidate_scoped.filter(|expr| {
         verify_scoped_filter_covers_all_modules(repo_root, nextest_program, expr, target_filter)
@@ -4380,12 +4384,12 @@ mod tests {
         let bin_only = resolve_mutation_target_filter_for_repo(
             &root,
             &["crates/node-bin/src/bin/arch_doc_sync.rs".to_string()],
-        );
+        )?;
         assert_eq!(bin_only, MutationCargoTargetFilter::BinsOnly);
         let lib_only = resolve_mutation_target_filter_for_repo(
             &root,
             &["crates/core-lib/src/lib.rs".to_string()],
-        );
+        )?;
         assert_eq!(lib_only, MutationCargoTargetFilter::LibOnly);
         let mixed = resolve_mutation_target_filter_for_repo(
             &root,
@@ -4393,8 +4397,47 @@ mod tests {
                 "crates/node-bin/src/bin/arch_doc_sync.rs".to_string(),
                 "crates/core-lib/src/lib.rs".to_string(),
             ],
-        );
+        )?;
         assert_eq!(mixed, MutationCargoTargetFilter::DefaultTargets);
+
+        // Absent per-crate Cargo.toml (NotFound) preserves legacy LibOnly; existing unreadable Cargo.toml fails closed
+        fs::create_dir_all(root.join("crates/missing-toml/src"))?;
+        fs::write(
+            root.join("crates/missing-toml/src/alpha.rs"),
+            "pub fn a() {}\n",
+        )?;
+        let missing_ok = resolve_mutation_target_filter_for_repo(
+            &root,
+            &["crates/missing-toml/src/alpha.rs".to_string()],
+        )?;
+        assert_eq!(missing_ok, MutationCargoTargetFilter::LibOnly);
+
+        fs::create_dir_all(root.join("crates/corrupt-toml/src"))?;
+        fs::write(
+            root.join("crates/corrupt-toml/Cargo.toml"),
+            [0xFFu8, 0xFEu8],
+        )?;
+        fs::write(
+            root.join("crates/corrupt-toml/src/main.rs"),
+            "fn main() {}\n",
+        )?;
+        let unreadable_err = resolve_mutation_target_filter_for_repo(
+            &root,
+            &["crates/corrupt-toml/src/main.rs".to_string()],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            unreadable_err.contains("MUTATION_TARGET_MANIFEST_UNREADABLE"),
+            "got: {unreadable_err}"
+        );
+
+        // Root crate manifest path (rel == "")
+        fs::create_dir_all(root.join("src"))?;
+        fs::write(root.join("Cargo.toml"), "[package]\nname = \"root-pkg\"\n")?;
+        fs::write(root.join("src/lib.rs"), "pub fn root_ok() {}\n")?;
+        let root_lib = resolve_mutation_target_filter_for_repo(&root, &["src/lib.rs".to_string()])?;
+        assert_eq!(root_lib, MutationCargoTargetFilter::LibOnly);
 
         let patch = Path::new(".harness/wt_diff.patch");
         let out_dir = Path::new(".harness/mutants_out");

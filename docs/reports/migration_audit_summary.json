@@ -2504,12 +2504,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4450,
-      "executable_code_lines": 4039,
+      "total_lines": 4493,
+      "executable_code_lines": 4077,
       "safety_guard_count": 64,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-      "test_assertion_count": 248,
+      "test_assertion_count": 251,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2778,7 +2778,7 @@
         {
           "kind": "fn",
           "name": "evaluate_atomic_scope_cap",
-          "line": 2422,
+          "line": 2426,
           "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
           "is_associated_item": false
         }
@@ -4088,9 +4088,9 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2599,
-      "executable_code_lines": 2403,
-      "safety_guard_count": 58,
+      "total_lines": 2607,
+      "executable_code_lines": 2408,
+      "safety_guard_count": 62,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
       "test_assertion_count": 233,
@@ -4355,7 +4355,7 @@
         {
           "kind": "fn",
           "name": "resolve_mutation_target_filter_for_repo",
-          "line": 1393,
+          "line": 1396,
           "doc_summary": "Resolves dynamic Cargo target flags (`--lib` / `--bins` / default) from touched crate manifests (`SPEC_WT71` R1).",
           "is_associated_item": false
         }
