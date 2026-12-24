@@ -122,6 +122,20 @@ fn unquote_yaml_scalar(raw: &str) -> String {
     trimmed.to_string()
 }
 
+fn is_valid_rule_yaml_line(trimmed: &str) -> bool {
+    if let Some(item) = trimmed.strip_prefix("- ") {
+        return !item.trim().is_empty();
+    }
+    if let Some((k, _)) = trimmed.split_once(':') {
+        let key = k.trim();
+        return !key.is_empty()
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    }
+    false
+}
+
 /// Pure-std fail-closed parser & validator for `configs/gates/ast_rules/*.yml` (`REQ-WT72-02`).
 pub fn parse_ast_rule_yaml(raw: &str) -> Result<AstRuleSpec, String> {
     let mut id = String::new();
@@ -133,6 +147,8 @@ pub fn parse_ast_rule_yaml(raw: &str) -> Result<AstRuleSpec, String> {
     let mut rule_lines: Vec<String> = Vec::new();
     let mut must_match: Vec<String> = Vec::new();
     let mut must_not_match: Vec<String> = Vec::new();
+    let mut seen_top_keys: BTreeSet<String> = BTreeSet::new();
+    let mut seen_meta_keys: BTreeSet<String> = BTreeSet::new();
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Section {
@@ -157,100 +173,172 @@ pub fn parse_ast_rule_yaml(raw: &str) -> Result<AstRuleSpec, String> {
             continue;
         }
         let indent = line.len().saturating_sub(line.trim_start().len());
+        if line.as_bytes()[..indent].contains(&b'\t') {
+            return Err(format!(
+                "[AST_RULE_YAML_INVALID] Tab indentation is forbidden in YAML line `{trimmed}`."
+            ));
+        }
         if indent == 0 {
             meta_list = MetaList::None;
-            if let Some((key, val)) = trimmed.split_once(':') {
-                let k = key.trim();
-                let v = unquote_yaml_scalar(val);
-                match k {
-                    "id" => {
-                        section = Section::Top;
-                        id = v;
-                    }
-                    "language" => {
-                        section = Section::Top;
-                        language = v;
-                    }
-                    "severity" => {
-                        section = Section::Top;
-                        severity = v;
-                    }
-                    "message" => {
-                        section = Section::Top;
-                        message = v;
-                    }
-                    "note" => {
-                        section = Section::Top;
-                        note = v;
-                    }
-                    "remediation_hint" => {
-                        section = Section::Top;
-                        remediation_hint = v;
-                    }
-                    "metadata" => {
-                        section = Section::Metadata;
-                    }
-                    "rule" => {
-                        section = Section::Rule;
-                        if !v.is_empty() {
-                            rule_lines.push(v);
-                        }
-                    }
-                    _ => {
-                        section = Section::Top;
-                    }
-                }
-            } else {
+            let Some((key, val)) = trimmed.split_once(':') else {
                 return Err(format!(
                     "[AST_RULE_YAML_INVALID] Malformed top-level YAML line `{trimmed}`."
                 ));
+            };
+            let k = key.trim();
+            let v = unquote_yaml_scalar(val);
+            if !seen_top_keys.insert(k.to_string()) {
+                return Err(format!(
+                    "[AST_RULE_YAML_INVALID] Duplicate top-level key `{k}`."
+                ));
+            }
+            match k {
+                "id" => {
+                    section = Section::Top;
+                    id = v;
+                }
+                "language" => {
+                    section = Section::Top;
+                    language = v;
+                }
+                "severity" => {
+                    section = Section::Top;
+                    severity = v;
+                }
+                "message" => {
+                    section = Section::Top;
+                    message = v;
+                }
+                "note" => {
+                    section = Section::Top;
+                    note = v;
+                }
+                "remediation_hint" => {
+                    section = Section::Top;
+                    remediation_hint = v;
+                }
+                "metadata" => {
+                    if !v.is_empty() {
+                        return Err(format!(
+                            "[AST_RULE_YAML_INVALID] `metadata` must be a block mapping, found `{v}`."
+                        ));
+                    }
+                    section = Section::Metadata;
+                }
+                "rule" => {
+                    section = Section::Rule;
+                    if !v.is_empty() {
+                        if !is_valid_rule_yaml_line(&v) {
+                            return Err(format!(
+                                "[AST_RULE_YAML_INVALID] Malformed inline `rule` expression `{v}`."
+                            ));
+                        }
+                        rule_lines.push(v);
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "[AST_RULE_YAML_INVALID] Unrecognized top-level key `{k}`."
+                    ));
+                }
             }
             continue;
         }
 
+        if indent < 2 {
+            return Err(format!(
+                "[AST_RULE_YAML_INVALID] Invalid indentation ({indent}) for line `{trimmed}`."
+            ));
+        }
+
         match section {
             Section::Rule => {
+                if !is_valid_rule_yaml_line(trimmed) {
+                    return Err(format!(
+                        "[AST_RULE_YAML_INVALID] Malformed `rule` YAML line `{trimmed}`."
+                    ));
+                }
                 rule_lines.push(trimmed.to_string());
             }
             Section::Metadata => {
-                if let Some(item) = trimmed.strip_prefix("- ") {
+                if trimmed.starts_with('-') {
+                    let Some(item) = trimmed.strip_prefix("- ") else {
+                        return Err(format!(
+                            "[AST_RULE_YAML_INVALID] Malformed metadata list item `{trimmed}`."
+                        ));
+                    };
                     let parsed = unquote_yaml_scalar(item);
-                    if !parsed.is_empty() {
-                        match meta_list {
-                            MetaList::MustMatch => must_match.push(parsed),
-                            MetaList::MustNotMatch => must_not_match.push(parsed),
-                            MetaList::None => {}
+                    if parsed.is_empty() {
+                        return Err(
+                            "[AST_RULE_YAML_INVALID] Empty metadata list item is forbidden."
+                                .to_string(),
+                        );
+                    }
+                    match meta_list {
+                        MetaList::MustMatch => must_match.push(parsed),
+                        MetaList::MustNotMatch => must_not_match.push(parsed),
+                        MetaList::None => {
+                            return Err(format!(
+                                "[AST_RULE_YAML_INVALID] Unexpected list item `{trimmed}` outside `must_match`/`must_not_match`."
+                            ));
                         }
                     }
                 } else if let Some((k, val)) = trimmed.split_once(':') {
                     let key = k.trim();
                     let v = unquote_yaml_scalar(val);
+                    if !seen_meta_keys.insert(key.to_string()) {
+                        return Err(format!(
+                            "[AST_RULE_YAML_INVALID] Duplicate metadata key `{key}`."
+                        ));
+                    }
                     match key {
                         "remediation_hint" => {
                             meta_list = MetaList::None;
-                            if !v.is_empty() {
-                                remediation_hint = v;
+                            if v.is_empty() {
+                                return Err(
+                                    "[AST_RULE_YAML_INVALID] `metadata.remediation_hint` must be non-empty."
+                                        .to_string(),
+                                );
                             }
+                            remediation_hint = v;
                         }
                         "must_match" => {
-                            meta_list = MetaList::MustMatch;
-                            if !v.is_empty() && v != "[]" {
-                                must_match.push(v);
+                            if v == "[]" {
+                                meta_list = MetaList::None;
+                            } else {
+                                meta_list = MetaList::MustMatch;
+                                if !v.is_empty() {
+                                    must_match.push(v);
+                                }
                             }
                         }
                         "must_not_match" => {
-                            meta_list = MetaList::MustNotMatch;
-                            if !v.is_empty() && v != "[]" {
-                                must_not_match.push(v);
+                            if v == "[]" {
+                                meta_list = MetaList::None;
+                            } else {
+                                meta_list = MetaList::MustNotMatch;
+                                if !v.is_empty() {
+                                    must_not_match.push(v);
+                                }
                             }
                         }
                         _ => {
-                            meta_list = MetaList::None;
+                            return Err(format!(
+                                "[AST_RULE_YAML_INVALID] Unrecognized metadata key `{key}`."
+                            ));
                         }
                     }
+                } else {
+                    return Err(format!(
+                        "[AST_RULE_YAML_INVALID] Malformed metadata line `{trimmed}`."
+                    ));
                 }
             }
-            Section::Top => {}
+            Section::Top => {
+                return Err(format!(
+                    "[AST_RULE_YAML_INVALID] Unexpected indented line `{trimmed}` outside `metadata`/`rule`."
+                ));
+            }
         }
     }
 
@@ -837,6 +925,39 @@ rule:
             parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\n")
                 .is_err()
         );
+        // Strict YAML subset fail-closed checks (unknown keys, duplicates, bad indent/tabs, malformed metadata/rule lines)
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nunknown_top: x\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nid: dup\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\n  stray_indent: x\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n\tpattern: x\n").is_err());
+        assert!(
+            parse_ast_rule_yaml(
+                "id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n pattern: x\n"
+            )
+            .is_err()
+        );
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata: inline_bad\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  broken_meta_no_colon\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  unknown_meta: x\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  remediation_hint: \"a\"\n  remediation_hint: \"b\"\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  remediation_hint: \"\"\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  - stray_item\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  must_match:\n    -missing_space\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  must_match:\n    - \"\"\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nmetadata:\n  must_match: []\n    - \"late_item\"\nrule:\n  pattern: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n  not a valid yaml line\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule: malformed inline\n").is_err());
+        assert!(
+            parse_ast_rule_yaml(
+                "id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n  - \n"
+            )
+            .is_err()
+        );
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n  bad!key: x\n").is_err());
+        assert!(parse_ast_rule_yaml("id: ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n  : missing_key\n").is_err());
+        // Valid sequence item inside rule block (e.g. `any:` / `- pattern: ...`) succeeds
+        let seq_rule = parse_ast_rule_yaml("id: seq_ok\nlanguage: Rust\nseverity: error\nmessage: m\nnote: n\nrule:\n  any:\n    - pattern: foo()\n").expect("valid sequence rule");
+        assert!(seq_rule.rule_block.contains("- pattern: foo()"));
 
         // 3. split_unified_diff_by_file
         let diff = "diff --git a/crates/a/src/alpha.rs b/crates/a/src/alpha.rs\n--- a/crates/a/src/alpha.rs\n+++ b/crates/a/src/alpha.rs\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/crates/a/src/beta.rs b/crates/a/src/beta.rs\n--- a/crates/a/src/beta.rs\n+++ b/crates/a/src/beta.rs\n@@ -1 +1 @@\n-c\n+d\n";

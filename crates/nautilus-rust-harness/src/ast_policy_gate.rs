@@ -193,6 +193,9 @@ fn filter_production_matches(
     })?;
 
     for m in raw_matches {
+        if m.file.trim().is_empty() {
+            anyhow::bail!("[AST_GREP_JSON_INVALID] Match has empty `file` field.");
+        }
         let match_path = PathBuf::from(&m.file);
         let abs_path = if match_path.is_absolute() {
             match_path.clone()
@@ -253,16 +256,18 @@ fn filter_production_matches(
 
         let rel = rel_path.to_string_lossy().replace('\\', "/");
         let snippet = m.text.lines().next().unwrap_or("").trim().to_string();
-        let rule_id = if m.rule_id.trim().is_empty() {
-            spec.id.clone()
-        } else {
-            m.rule_id
-        };
-        let message = if m.message.trim().is_empty() {
-            spec.message.clone()
-        } else {
-            m.message
-        };
+        let rule_id = m.rule_id.trim().to_string();
+        if rule_id.is_empty() {
+            anyhow::bail!(
+                "[AST_GREP_JSON_INVALID] Match for `{rel}:{line_1based}` has empty `ruleId`."
+            );
+        }
+        let message = m.message.trim().to_string();
+        if message.is_empty() {
+            anyhow::bail!(
+                "[AST_GREP_JSON_INVALID] Match for `{rel}:{line_1based}` has empty `message`."
+            );
+        }
         out.push(AstPolicyViolation {
             rule_id,
             relative_path: rel,
@@ -636,7 +641,7 @@ pub fn handle_promote_policy_cli(
                     cand_path.display()
                 )
             })?;
-        let lane = UpgradeLane::parse(&cand.upgrade_lane).unwrap_or_else(|| {
+        let lane = if cand.upgrade_lane.trim().is_empty() {
             classify_upgrade_lane(
                 &cand.recommended_gate_type,
                 &cand.target_left_stage,
@@ -644,7 +649,14 @@ pub fn handle_promote_policy_cli(
                 &cand.sample_remedy,
             )
             .0
-        });
+        } else {
+            UpgradeLane::parse(&cand.upgrade_lane).ok_or_else(|| {
+                anyhow::anyhow!(
+                    "[PROMOTE_POLICY_LANE_INVALID] Candidate `{grad_id}` has unrecognized `upgrade_lane` (`{}`).",
+                    cand.upgrade_lane
+                )
+            })?
+        };
         if lane != UpgradeLane::HotPolicyNow {
             anyhow::bail!(
                 "[PROMOTE_POLICY_COMPILED_ENGINE_ONLY] Candidate `{grad_id}` is classified as `COMPILED_ENGINE_NEXT` (`{}` / `{}`). Implement it in the next `NRH` binary release WT rather than hot-promoting a PDI rule.",
@@ -1684,6 +1696,75 @@ mod tests {
                 .err()
                 .is_some_and(|e| e.to_string().contains("AST_POLICY_OUTSIDE_CRATES_SCOPE"))
         );
+        // Empty file, empty ruleId, or empty message in ast-grep JSON output MUST fail closed (zero synthesis)
+        let empty_file_match = AstGrepRawMatch {
+            file: "  ".to_string(),
+            rule_id: "r".to_string(),
+            message: "m".to_string(),
+            text: "t".to_string(),
+            range: AstGrepRange {
+                start: AstGrepRangePos { line: 0 },
+            },
+        };
+        assert!(
+            filter_production_matches(&dir, &dummy_spec, vec![empty_file_match])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_GREP_JSON_INVALID"))
+        );
+        let empty_rule_id_match = AstGrepRawMatch {
+            file: "crates/demo/src/lib.rs".to_string(),
+            rule_id: "   ".to_string(),
+            message: "m".to_string(),
+            text: "t".to_string(),
+            range: AstGrepRange {
+                start: AstGrepRangePos { line: 0 },
+            },
+        };
+        assert!(
+            filter_production_matches(&dir, &dummy_spec, vec![empty_rule_id_match])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_GREP_JSON_INVALID"))
+        );
+        let empty_msg_match = AstGrepRawMatch {
+            file: "crates/demo/src/lib.rs".to_string(),
+            rule_id: "no-silent-ok-unwrap-or-default".to_string(),
+            message: "".to_string(),
+            text: "t".to_string(),
+            range: AstGrepRange {
+                start: AstGrepRangePos { line: 0 },
+            },
+        };
+        assert!(
+            filter_production_matches(&dir, &dummy_spec, vec![empty_msg_match])
+                .err()
+                .is_some_and(|e| e.to_string().contains("AST_GREP_JSON_INVALID"))
+        );
+        // Unrecognized upgrade_lane in rule_graduation_candidates.json fails closed
+        let bad_lane_dir = mk_tmp("bad_lane")?;
+        fs::create_dir_all(bad_lane_dir.join("docs/reports"))?;
+        fs::write(
+            bad_lane_dir.join("docs/reports/rule_graduation_candidates.json"),
+            r#"{"candidates":[{"proposed_rule_id":"GRAD-BAD-LANE","defect_class":"x","distinct_wt_ids":["WT-1"],"occurrence_count":2,"sample_symptom":"unwrap","sample_remedy":"fix","recommended_gate_type":"ast_rules::x","target_left_stage":"STAGE_1","upgrade_lane":"BOGUS_LANE","remediation_hint":"fix","linked_lesson_ids":[]}]}"#,
+        )?;
+        let bad_lane_ctx = crate::config::RepoContext {
+            repo_root: bad_lane_dir.clone(),
+            main_root: bad_lane_dir.clone(),
+            project_id: "harness-flow".to_string(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: bad_lane_dir.clone(),
+            harness_flow_root: bad_lane_dir.clone(),
+            nautilus_rust_root: bad_lane_dir.clone(),
+            vault_root: bad_lane_dir.clone(),
+        };
+        assert!(
+            handle_promote_policy_cli(&bad_lane_ctx, "GRAD-BAD-LANE", None, true)
+                .err()
+                .is_some_and(|e| e.to_string().contains("PROMOTE_POLICY_LANE_INVALID"))
+        );
+        if let Err(err) = fs::remove_dir_all(&bad_lane_dir) {
+            eprintln!("cleanup warn: {err}");
+        }
         if let Err(err) = fs::remove_dir_all(&no_crates_dir) {
             eprintln!("cleanup warn: {err}");
         }
