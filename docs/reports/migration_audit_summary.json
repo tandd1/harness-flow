@@ -2,7 +2,7 @@
   "repository_root": "D:/harness-flow",
   "elapsed_ms": 0,
   "rust_files_scanned": 24,
-  "public_symbols_indexed": 576,
+  "public_symbols_indexed": 589,
   "config_files_count": 1,
   "sql_files_count": 7,
   "markdown_links_verified": 239,
@@ -504,12 +504,12 @@
     {
       "rel_path": "crates/harness-core-pure/src/mutation_policy.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 872,
-      "executable_code_lines": 746,
+      "total_lines": 1030,
+      "executable_code_lines": 884,
       "safety_guard_count": 15,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/harness-core-pure/src/mutation_policy.rs::test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
-      "test_assertion_count": 79,
+      "test_assertion_count": 98,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -683,11 +683,54 @@
           "line": 548,
           "doc_summary": "Returns whether a mutation progress update should be emitted for the current `(done, total)` pair.",
           "is_associated_item": false
+        },
+        {
+          "kind": "enum",
+          "name": "MutationCargoTargetFilter",
+          "line": 558,
+          "doc_summary": "Deterministic Cargo/nextest target flag selection for `cargo-mutants` (`SPEC_WT71` R1).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "nextest_target_args",
+          "line": 570,
+          "doc_summary": "Returns the extra target flags forwarded to `cargo nextest` (`run` and `list`).",
+          "is_associated_item": true
+        },
+        {
+          "kind": "fn",
+          "name": "crate_manifest_has_lib_target",
+          "line": 580,
+          "doc_summary": "Returns `true` when a crate manifest declares `[lib]` or `src/lib.rs` exists on disk (`SPEC_WT71` R1).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "is_rust_binary_entry_path",
+          "line": 591,
+          "doc_summary": "Returns `true` when a repo-relative Rust source path is a binary entrypoint (`src/main.rs` or `src/bin/*.rs`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "extract_touched_crate_roots",
+          "line": 600,
+          "doc_summary": "Extracts sorted unique crate root paths (`crates/<name>` or `\"\"` for root crate) from touched `.rs` paths.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "select_mutation_cargo_target_filter",
+          "line": 618,
+          "doc_summary": "Selects deterministic Cargo/nextest target flags from touched crates' `[lib]` presence and bin entrypoints (`SPEC_WT71` R1).",
+          "is_associated_item": false
         }
       ],
       "unit_tests": [
         "test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
-        "test_wt66_merge_cargo_config_rejects_quote_and_backslash"
+        "test_wt66_merge_cargo_config_rejects_quote_and_backslash",
+        "test_wt71_bin_only_and_mixed_mutation_target_filter"
       ]
     },
     {
@@ -835,12 +878,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3405,
-      "executable_code_lines": 3008,
-      "safety_guard_count": 72,
+      "total_lines": 3661,
+      "executable_code_lines": 3240,
+      "safety_guard_count": 75,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
-      "test_assertion_count": 138,
+      "test_assertion_count": 145,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -857,294 +900,301 @@
         {
           "kind": "const",
           "name": "REVIEWER_ATTESTATION_V2_SCHEMA_VERSION",
-          "line": 31,
+          "line": 32,
           "doc_summary": "Canonical schema version for tamper-proof `ReviewerAttestationReceiptV2`.",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "REVIEWER_ATTESTATION_V2_RECEIPT_TYPE",
-          "line": 33,
+          "line": 34,
           "doc_summary": "Canonical receipt type discriminator for V2 C3 attestation receipts.",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "REVIEWER_ATTESTATION_V1_RECEIPT_TYPE",
-          "line": 35,
+          "line": 36,
           "doc_summary": "Legacy V1 receipt type accepted read-only solely for historical `CLOSED_WITH_EVIDENCE` worktrees (`WT-0..54`).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "C3_CLEAN_BUNDLE_MAX_BYTES",
-          "line": 37,
+          "line": 38,
           "doc_summary": "Maximum Clean Context Bundle payload size passed over piped stdin (`120 KB`, `SPEC_WT55` Axis 2).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "C3_SUBPROCESS_TIMEOUT_SECS",
-          "line": 39,
+          "line": 40,
           "doc_summary": "Hard timeout ceiling for each external C3 reviewer CLI subprocess (`180s`, `SPEC_WT55` Axis 2).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "EMBEDDED_C3_ADVERSARIAL_PROMPT",
-          "line": 41,
+          "line": 42,
           "doc_summary": "Compile-time embedded 6-axis adversarial prompt template portable across all governed projects (`SPEC_WT55` R4).",
           "is_associated_item": false
         },
         {
           "kind": "enum",
           "name": "ReviewerVerdict",
-          "line": 46,
+          "line": 47,
           "doc_summary": "Strict terminal verdict enum emitted by `ReviewerAttestationReceiptV2` (consumed by `WT-56` exhaustive match lints).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "as_str",
-          "line": 58,
+          "line": 59,
           "doc_summary": "Returns the canonical wire token for this verdict.",
           "is_associated_item": true
         },
         {
           "kind": "struct",
           "name": "RubricAxisCheck",
-          "line": 69,
+          "line": 70,
           "doc_summary": "Evaluation status and mandatory `file:line` citations for a single adversarial rubric axis.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "AdversarialRubricChecks",
-          "line": 79,
+          "line": 80,
           "doc_summary": "Mandatory 6-axis adversarial review rubric embedded in `ReviewerAttestationReceiptV2`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "all_axes",
-          "line": 96,
+          "line": 97,
           "doc_summary": "Returns all 6 `(axis_name, &RubricAxisCheck)` pairs in canonical order.",
           "is_associated_item": true
         },
         {
           "kind": "struct",
           "name": "AdversarialFinding",
-          "line": 120,
+          "line": 121,
           "doc_summary": "Structured adversarial finding reported by the independent C3 Evaluator.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "C3RawEvaluationOutput",
-          "line": 136,
+          "line": 137,
           "doc_summary": "Strict JSON output schema expected from the read-only external C3 provider CLI.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ReviewerAttestationReceiptV2",
-          "line": 158,
+          "line": 159,
           "doc_summary": "Tamper-proof HKDF/HMAC-SHA256 signed V2 C3 Reviewer Attestation Receipt (`SPEC_WT55` R2).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "C3RoundRecord",
-          "line": 208,
+          "line": 209,
           "doc_summary": "Append-only per-round C3 evaluation telemetry persisted in `.harness/c3_rounds_<wt_slug>.jsonl` (`G9`, `WT-57` handoff).",
           "is_associated_item": false
         },
         {
           "kind": "enum",
           "name": "C3Provider",
-          "line": 235,
+          "line": 236,
           "doc_summary": "Supported external read-only C3 reviewer CLI providers (`SPEC_WT55` Q1=A).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "as_str",
-          "line": 246,
+          "line": 247,
           "doc_summary": "Returns the canonical lowercase CLI/receipt identifier for this provider.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "model_family",
-          "line": 255,
+          "line": 256,
           "doc_summary": "Returns the coarse model family identifier used to determine cross-model independence.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "command_spec",
-          "line": 264,
+          "line": 265,
           "doc_summary": "Returns the executable binary name, read-only non-interactive CLI arguments, and model label (`G6`).",
           "is_associated_item": true
         },
         {
           "kind": "struct",
           "name": "CleanC3Bundle",
-          "line": 297,
+          "line": 298,
           "doc_summary": "Deterministic Clean Context Bundle assembled for an isolated C3 reviewer session (`SPEC_WT55` R1).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "C3ReviewOptions",
-          "line": 310,
+          "line": 311,
           "doc_summary": "Execution options for `--run-c3-review <WT-X>`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "C3ReviewExecutionResult",
-          "line": 327,
+          "line": 328,
           "doc_summary": "Summary returned after `--run-c3-review <WT-X>` completes and signs `ReviewerAttestationReceiptV2`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "canonical_c3_receipt_signing_bytes",
-          "line": 369,
+          "line": 370,
           "doc_summary": "Serializes the canonical field-ordered signing payload of `ReviewerAttestationReceiptV2` (excluding `harness_hmac_sha256`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sign_reviewer_attestation_v2",
-          "line": 399,
+          "line": 400,
           "doc_summary": "Signs a `ReviewerAttestationReceiptV2` in place using HKDF/HMAC-SHA256 from `vault_root` (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_reviewer_gate_status_verified",
-          "line": 410,
+          "line": 411,
           "doc_summary": "Evaluates whether a `ReviewerGate` status label represents a verified or non-required C3 state (`G3` allowlist).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_model_family",
-          "line": 419,
+          "line": 420,
           "doc_summary": "Detects the coarse model family of a Maker model string (`\"claude\"`, `\"openai\"`, or `\"gemini\"`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_cross_model_family",
-          "line": 441,
+          "line": 442,
           "doc_summary": "Returns `true` when the selected C3 reviewer provider comes from a different model family than the Maker.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "select_cross_model_provider_chain",
-          "line": 446,
+          "line": 447,
           "doc_summary": "Selects the ordered cross-model C3 provider fallback chain per `SPEC_WT55` R1 (`Q1=A`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "collect_required_c3_diff_paths",
-          "line": 567,
+          "line": 568,
           "doc_summary": "Collects the sorted list of `.rs`/`.sql`/`.json`/`.toml` files (outside `docs/`) changed up to `reviewed_head_sha`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_reviewer_attestation_receipt_v2",
-          "line": 623,
+          "line": 624,
           "doc_summary": "Validates a `ReviewerAttestationReceiptV2` against all 6 fail-closed security & coverage invariants (`SPEC_WT55` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "check_high_risk_cross_model_policy",
-          "line": 837,
+          "line": 838,
           "doc_summary": "Enforces cross-model independence on `high_risk` worktrees (`SPEC_WT58` R2).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_reviewer_attestation_gate_with_vault_root",
-          "line": 950,
+          "line": 951,
           "doc_summary": "Hardened independent C3 Reviewer attestation gate (`SPEC_WT55` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "allocate_priority_tiered_diff_budgets",
-          "line": 1177,
+          "line": 1178,
           "doc_summary": "Priority-weighted water-fill allocator (`SPEC_WT58` R1): allocates fair water-fill across",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "find_inline_cfg_test_line",
-          "line": 1228,
+          "line": 1229,
           "doc_summary": "Finds the 1-indexed line number of the first top-level `#[cfg(test)]` attribute in a Rust source file (`SPEC_WT61A` R3.1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "split_rust_diff_prod_and_inline_tests",
-          "line": 1247,
+          "line": 1248,
           "doc_summary": "Splits a unified git diff of a single `.rs` file into `(production_diff, optional_inline_test_diff)`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "summarize_inline_test_diff",
-          "line": 1307,
+          "line": 1308,
           "doc_summary": "Produces a deterministic compact summary of omitted inline `#[cfg(test)]` diff hunks listing touched test functions (`SPEC_WT61A` R3.1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_clean_c3_context_bundle",
-          "line": 1344,
+          "line": 1345,
           "doc_summary": "Builds a Clean Context Bundle (`<= 120 KB`, `0` bytes from Maker `transcript.jsonl`) for isolated C3 evaluation (`SPEC_WT55` R1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_c3_json_from_provider_output",
-          "line": 1641,
+          "line": 1642,
           "doc_summary": "Extracts and strictly parses `C3RawEvaluationOutput` from direct JSON, CLI wrapper JSON (`result`/`response`), or fenced JSON output.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "append_c3_round_record",
-          "line": 1875,
+          "line": 1876,
           "doc_summary": "Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "update_last_verify_receipt_c3_status",
-          "line": 1917,
+          "line": 1918,
           "doc_summary": "Updates `.harness/last_verify_receipt.json` setting `c3_verified` for `current_tree_digest` without forging `overall_verdict` (`G8`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_fresh_reviewer_session_id",
-          "line": 1962,
+          "line": 1963,
           "doc_summary": "Resolves the reviewer session ID from provider JSON output and fails closed with `[C3_NOT_FRESH_CONTEXT]`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "verify_c3_preconditions_before_invocation",
+          "line": 2005,
+          "doc_summary": "Stage 2 (`0.1s`) fail-closed pre-check before invoking any external C3 LLM provider (`REQ-WT71-04`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "execute_c3_adversarial_review",
-          "line": 2002,
+          "line": 2104,
           "doc_summary": "Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,",
           "is_associated_item": false
         }
@@ -1157,7 +1207,8 @@
         "test_wt55_negative_main_root_fallback_rubric_verdict_session_and_bundle_budget",
         "test_wt58_codex_jsonl_priority_waterfill_and_cross_model_enforcement",
         "test_wt59_required_paths_checked_manifest_and_contract_inlining",
-        "test_wt61a_r2_r3_inline_test_diff_split_and_atomic_receipt"
+        "test_wt61a_r2_r3_inline_test_diff_split_and_atomic_receipt",
+        "test_wt71_c3_preconditions_fail_closed_on_dirty_missing_blocked_and_stale"
       ]
     },
     {
@@ -1710,12 +1761,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4634,
-      "executable_code_lines": 4316,
-      "safety_guard_count": 93,
+      "total_lines": 4694,
+      "executable_code_lines": 4373,
+      "safety_guard_count": 94,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-      "test_assertion_count": 334,
+      "test_assertion_count": 340,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -1858,168 +1909,168 @@
         {
           "kind": "fn",
           "name": "extract_anchors_from_text",
-          "line": 662,
+          "line": 665,
           "doc_summary": "Extracts sorted unique file/symbol anchors from backtick-delimited prose (`R2.3`, `R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_scoped_lesson_penalty",
-          "line": 704,
+          "line": 707,
           "doc_summary": "Computes a per-lesson scoped recurrence penalty (`0..=25`) from defect registry & escape rate (`R2.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "score_single_lesson_row",
-          "line": 754,
+          "line": 757,
           "doc_summary": "Evaluates a single Markdown ledger row on the `4 x 25 = 100` anti-truncation rubric (`R2.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_and_save_learning_scorecards",
-          "line": 901,
+          "line": 904,
           "doc_summary": "Evaluates and persists Learning Loop Scorecards with `main_root`-scoped writes & scoped defect penalties (`R2.2`, `G6`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "should_auto_escalate_harness_lesson",
-          "line": 956,
+          "line": 959,
           "doc_summary": "Returns `true` only when a `[HARNESS_OS]` lesson should auto-escalate (downstream repos only) (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_upsert_trace_lessons_sql",
-          "line": 1067,
+          "line": 1070,
           "doc_summary": "Builds transactional idempotent SQL upserting parsed Trace lessons into `harness.lessons_learned`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_lessons_and_handover_from_trace",
-          "line": 1239,
+          "line": 1242,
           "doc_summary": "Extracts `HL-*`/`L-*`/`LC-*` from `TRACE_<WT>.md`, syncs ledger/handover/PG fail-closed (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "analyze_rule_graduation_candidates",
-          "line": 1440,
+          "line": 1443,
           "doc_summary": "Analyzes `defect_and_bug_registry.json` for recurring defect classes (`>= 2` WTs) (`R1.1`, `R1.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_defect_class_key",
-          "line": 1586,
+          "line": 1594,
           "doc_summary": "Extracts a normalized defect class key from bracketed tags, root cause tokens, or signature hash (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "StaleLessonDecision",
-          "line": 1638,
+          "line": 1646,
           "doc_summary": "Deterministic pruning decision for a single engineering lesson (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_prune_candidates_query_sql",
-          "line": 1648,
+          "line": 1656,
           "doc_summary": "Builds the repo- & domain-isolated SQL query for `--prune-stale-lessons` (`R3.1`, `G5`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_deprecate_stale_lesson_sql",
-          "line": 1662,
+          "line": 1670,
           "doc_summary": "Builds soft-deprecation SQL (`DEPRECATED`, zero `DELETE`) for a stale lesson (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "collect_repo_live_symbols",
-          "line": 1767,
+          "line": 1775,
           "doc_summary": "Collects live repo paths, `syn` AST symbol names (`crates/**/*.rs`), and `graphify-out/graph.json` nodes (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_anchor_live",
-          "line": 1817,
+          "line": 1825,
           "doc_summary": "Returns `true` when an anchor resolves on disk, in `syn` AST symbols, or in Graphify nodes (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "backfill_lesson_anchors",
-          "line": 1960,
+          "line": 1968,
           "doc_summary": "Backfills empty `harness.lessons_learned.source_anchors` from prose/backticks (`REQ-WT70-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "prune_stale_lessons",
-          "line": 1976,
+          "line": 1984,
           "doc_summary": "Soft-deprecates stale engineering lessons whose authoritative anchors no longer exist in the current repo (`R3.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_glicko2_lesson_update",
-          "line": 2009,
+          "line": 2017,
           "doc_summary": "Computes a bounded, fail-closed Glicko-2 update `(mu, sigma, volatility, effectiveness_score)` (`R3.2`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_audit_learning_loop",
-          "line": 2111,
+          "line": 2100,
           "doc_summary": "Runs post-audit closed-loop learning: Trace->PG sync, Glicko-2 feedback for injected JIT lessons,",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "TradeRecommendationWire",
-          "line": 2157,
+          "line": 2146,
           "doc_summary": "Cross-repo wire schema matching live `public.hsm8_recommendations` & `Hsm8Recommendation` 1:1 (`R4.1`, `G2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trade_recommendation_wire",
-          "line": 2214,
+          "line": 2203,
           "doc_summary": "Validates a [`TradeRecommendationWire`] against live `public.hsm8_recommendations` bounds (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trade_rec_json_str",
-          "line": 2251,
+          "line": 2240,
           "doc_summary": "Parses and validates a JSON string representing a [`TradeRecommendationWire`] (`R4.2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_prepare_wt_learning_summary",
-          "line": 2274,
+          "line": 2263,
           "doc_summary": "Prints the `--prepare-wt` local ledger highlights, handover brief, escalations, and scorecard (`R1.1`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "handle_log_defect",
-          "line": 2327,
+          "line": 2316,
           "doc_summary": "Logs a structured defect entry into `defect_and_bug_registry.json` and PostgreSQL (when online) (`R1.1`, `REQ-WT70-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_learning_cli_command",
-          "line": 2421,
+          "line": 2410,
           "doc_summary": "Single canonical fast-CLI dispatcher for all learning-loop commands (`R1.1`, `R2`, `R3`, `R4`).",
           "is_associated_item": false
         }
@@ -2030,7 +2081,8 @@
         "test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
         "test_wt61a_r2_r4_anchor_hardening_trace_dir_and_fail_closed_defect",
         "test_wt70_closed_loop_handover_bootstrap_crates_graduation_and_stage",
-        "test_wt70_mutation_hardening_merge_graduation_backfill_and_defect_routing"
+        "test_wt70_mutation_hardening_merge_graduation_backfill_and_defect_routing",
+        "test_wt71_analyze_graduation_persists_target_stage_and_shift_left_metrics"
       ]
     },
     {
@@ -2452,12 +2504,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4347,
-      "executable_code_lines": 3944,
-      "safety_guard_count": 62,
+      "total_lines": 4450,
+      "executable_code_lines": 4039,
+      "safety_guard_count": 64,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-      "test_assertion_count": 240,
+      "test_assertion_count": 248,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2579,154 +2631,154 @@
         {
           "kind": "fn",
           "name": "run_freeze_tests_command",
-          "line": 251,
+          "line": 255,
           "doc_summary": "Freezes one or more acceptance test files into `task_contract.json.frozen_acceptance_tests`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_frozen_acceptance_tests",
-          "line": 339,
+          "line": 343,
           "doc_summary": "Audits `task_contract.json.frozen_acceptance_tests` during G-5 `--audit-quality`:",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_and_evaluate_mutants_outcomes",
-          "line": 537,
+          "line": 541,
           "doc_summary": "Parses `cargo-mutants` `outcomes.json` and computes deterministic kill-rate & safety-branch metrics.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_anchored_tool_semver",
-          "line": 696,
+          "line": 700,
           "doc_summary": "Parses a `major.minor.patch` semver strictly from a line anchored with `tool_prefix` (`SPEC_WT60B` R5.4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "check_mutation_tools_available",
-          "line": 719,
+          "line": 723,
           "doc_summary": "Verifies whether `cargo-nextest` (>= pinned SSOT version) and `cargo-mutants` binaries are runnable on the host.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_diff_mutation_gate",
-          "line": 849,
+          "line": 853,
           "doc_summary": "Runs Layer 3B Incremental Diff Mutation Testing (`cargo mutants --in-diff --test-tool nextest`)",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "MutationInvocationOptions",
-          "line": 859,
+          "line": 863,
           "doc_summary": "Optional invocation controls for tiered exclusions, Pass-2 `--baseline skip`, `--re`, and opt-in `--copy-target` (`SPEC_WT65`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_cargo_mutants_invocation",
-          "line": 877,
+          "line": 886,
           "doc_summary": "Builds deterministic `cargo mutants` CLI arguments (`--timeout-multiplier 3.0`, `--minimum-test-timeout 60`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_mutation_cache_key_sha256",
-          "line": 975,
+          "line": 986,
           "doc_summary": "Computes a deterministic SHA-256 cache digest over mutation thresholds, sorted `touched_rs`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_load_verified_mutation_cache",
-          "line": 1186,
+          "line": 1197,
           "doc_summary": "Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_mutants_jobs",
-          "line": 1212,
+          "line": 1223,
           "doc_summary": "Resolves bounded `cargo mutants --jobs <N>` worker concurrency (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_nextest_test_threads",
-          "line": 1236,
+          "line": 1247,
           "doc_summary": "Resolves bounded per-worker `cargo nextest --test-threads <N>` (`1..=16`, fail-closed `[MUTATION_INVALID_TEST_THREADS]`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_mutant_files_from_list_json",
-          "line": 1258,
+          "line": 1269,
           "doc_summary": "Parses deduplicated repository-relative `.rs` file paths emitted by `cargo mutants --list --json` (`SPEC_WT60B` R5.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_scoped_nextest_filter",
-          "line": 1339,
+          "line": 1350,
           "doc_summary": "Derives a mathematically monotonic leaf-module nextest filterset (`test(<stem>::) | ...`)",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reset_mutation_progress_snapshot",
-          "line": 1384,
+          "line": 1395,
           "doc_summary": "Immediately zeroes `<git-dir>/harness_state/mutation_progress_<wt>.json` before spawning a fresh `cargo-mutants` run (`SPEC_WT65` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_mutation_progress_path",
-          "line": 1454,
+          "line": 1465,
           "doc_summary": "Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "read_mutants_out_progress",
-          "line": 1465,
+          "line": 1476,
           "doc_summary": "Reads incremental `cargo-mutants` `mutants.out/` progress files (`mutants.json`, `caught.txt`, `missed.txt`, `timeout.txt`, `unviable.txt`) (`SPEC_WT61A` R1.1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "emit_mutation_progress_update",
-          "line": 1497,
+          "line": 1508,
           "doc_summary": "Emits mutation progress in TTY (`\\r` in-place) or Piped/Agent mode (0 stderr bytes + atomic JSON file) (`SPEC_WT61A` R1.2).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "merge_scoped_and_targeted_fallback_eval",
-          "line": 1640,
+          "line": 1646,
           "doc_summary": "Fail-closed conservation-preserving merge of Pass-1 scoped evaluation with Pass-2 targeted missed-only evaluation (`SPEC_WT62A` R2, `SPEC_WT65` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_mutants_scratch_tmp_dir",
-          "line": 1690,
+          "line": 1696,
           "doc_summary": "Resolves a per-run scratch temp directory STRICTLY outside `repo_root` (preventing recursive tree-copy panics",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_diff_mutation_gate_using_programs",
-          "line": 1965,
+          "line": 1971,
           "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_atomic_scope_cap",
-          "line": 2414,
+          "line": 2422,
           "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
           "is_associated_item": false
         }
@@ -2741,18 +2793,19 @@
         "test_wt61a_r1_zero_token_mutation_progress_snapshot_and_io",
         "test_wt62a_targeted_pass2_invocation_and_merge_invariants",
         "test_wt65_tiered_exclusions_skip_baseline_progress_reset_and_cache",
-        "test_wt68_mutation_policy_fails_closed_when_baseline_missing_in_both_roots"
+        "test_wt68_mutation_policy_fails_closed_when_baseline_missing_in_both_roots",
+        "test_wt71_bin_only_and_mixed_target_filter_invocation_and_repo_detection"
       ]
     },
     {
       "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2637,
-      "executable_code_lines": 2423,
+      "total_lines": 2701,
+      "executable_code_lines": 2475,
       "safety_guard_count": 59,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
-      "test_assertion_count": 33,
+      "test_assertion_count": 37,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2915,176 +2968,183 @@
         },
         {
           "kind": "fn",
+          "name": "resolve_contract_forbidden_paths",
+          "line": 1016,
+          "doc_summary": "Resolves fail-closed `forbidden_paths` for a generated `task_contract.json` (`REQ-WT71-02`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "normalize_wt_id_parts",
-          "line": 1008,
+          "line": 1038,
           "doc_summary": "Normalizes a Worktree ID into `(numeric_part, WT-<num>, WT<num>)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_epoch_for_wt_id",
-          "line": 1022,
+          "line": 1052,
           "doc_summary": "Derives the canonical 20-worktree Epoch bucket (`epoch_01_wt01_wt20`, `epoch_02_wt21_wt40`, ...).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_topic_from_spec_path",
-          "line": 1035,
+          "line": 1065,
           "doc_summary": "Extracts uppercase `<TOPIC>` from symmetric `SPEC_WT<X>_<TOPIC>.md` filenames.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "count_trace_decisions",
-          "line": 1054,
+          "line": 1084,
           "doc_summary": "Counts bullet items recorded inside `## [DECISIONS]` of `TRACE_WT<X>.md`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "find_spec_and_plan_paths",
-          "line": 1086,
+          "line": 1116,
           "doc_summary": "Locates symmetric `SPEC_WT<X>_*.md` and `PLAN_WT<X>_*.md` with worktree-first SSOT precedence.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "hydrate_worktree_card_metadata",
-          "line": 1141,
+          "line": 1171,
           "doc_summary": "Populates `project_id`, `epoch`, `topic`, `spec_path`, `plan_path`, `trace_path`, `rubric_score`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "default_worktree_cards",
-          "line": 1195,
+          "line": 1225,
           "doc_summary": "Returns the default 6 legacy Worktree cards (`WT-1` .. `WT-6`) for `nautilus-rust-v2`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_yaml_target_files_from_spec",
-          "line": 1298,
+          "line": 1328,
           "doc_summary": "Extracts `target_files` entries from a SPEC Markdown YAML frontmatter block.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_allowed_paths_from_spec_targets",
-          "line": 1358,
+          "line": 1388,
           "doc_summary": "Derives `(allowed_paths, allowed_source_files)` globs from SPEC `target_files`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_worktree_dir_from_spec",
-          "line": 1404,
+          "line": 1434,
           "doc_summary": "Derives canonical `.worktrees/<slug>` directory name from a SPEC filename.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "contract_matches_wt_id",
-          "line": 1436,
+          "line": 1466,
           "doc_summary": "Checks whether a parsed `task_contract.json` value belongs to `wt_id`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "infer_requires_db_test_from_spec",
-          "line": 1451,
+          "line": 1481,
           "doc_summary": "Infers `requires_db_test` from SPEC target files and content unless overridden by `--no-db-test`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "provision_worktree_contract_and_git_dir",
-          "line": 1483,
+          "line": 1513,
           "doc_summary": "Provisions an isolated git worktree directory and auto-generates `task_contract.json` from SPEC frontmatter.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "discover_and_create_worktree_card",
-          "line": 1812,
+          "line": 1843,
           "doc_summary": "Discovers or constructs a new `WorktreeHarnessCardState` for an unregistered `wt_id`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "ensure_or_create_trace_template",
-          "line": 1936,
+          "line": 1967,
           "doc_summary": "Ensures a 6-section DO-178C `docs/traces/TRACE_WT<X>.md` template exists in the target worktree.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_load_defect_registry",
-          "line": 2022,
+          "line": 2053,
           "doc_summary": "Fail-closed loader for `docs/reports/defect_and_bug_registry.json`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_defect_registry",
-          "line": 2037,
+          "line": 2068,
           "doc_summary": "Loads `docs/reports/defect_and_bug_registry.json` from `repo_root` (returns empty vec if absent; warns on corrupt JSON).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "save_defect_registry",
-          "line": 2048,
+          "line": 2079,
           "doc_summary": "Persists `docs/reports/defect_and_bug_registry.json` under `repo_root`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "WorktreeBinding",
-          "line": 2061,
+          "line": 2092,
           "doc_summary": "Machine-checked worktree binding auto-provisioned in `task_contract.json` (`WT-54` R4).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "CommandTimeoutResult",
-          "line": 2072,
+          "line": 2103,
           "doc_summary": "Structured output of a bounded subprocess command executed for a behavioral AC (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_safe_relative_evidence_path",
-          "line": 2084,
+          "line": 2115,
           "doc_summary": "Validates a repository-relative AC `evidence_path` against path traversal and rooted/drive escapes (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "should_apply_workspace_test_threads",
-          "line": 2188,
+          "line": 2219,
           "doc_summary": "Returns `true` when tokenized verification command invokes `cargo test` (`SPEC_WT66` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_command_with_timeout",
-          "line": 2198,
+          "line": 2229,
           "doc_summary": "Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_behavioral_ac_to_evidence",
-          "line": 2278,
+          "line": 2309,
           "doc_summary": "Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_worktree_binding",
-          "line": 2308,
+          "line": 2339,
           "doc_summary": "Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.",
           "is_associated_item": false
         }
@@ -3094,7 +3154,8 @@
         "test_pg_store_stale_proof_projects_false_when_head_tree_moves",
         "test_wt48_jsonb_key_removal_valid_ledger_export_and_corrupt_defect_fail_closed",
         "test_wt60b_pg_executor_docker_probe_output_sanitization_and_fail_closed",
-        "test_wt66_should_apply_workspace_test_threads"
+        "test_wt66_should_apply_workspace_test_threads",
+        "test_wt71_resolve_contract_forbidden_paths_spec_exact_match_and_fail_closed"
       ]
     },
     {
@@ -3732,12 +3793,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2436,
-      "executable_code_lines": 2247,
+      "total_lines": 2515,
+      "executable_code_lines": 2323,
       "safety_guard_count": 6,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
-      "test_assertion_count": 70,
+      "test_assertion_count": 74,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3838,35 +3899,35 @@
         {
           "kind": "fn",
           "name": "audit_config_structs_deny_unknown_fields",
-          "line": 1337,
+          "line": 1368,
           "doc_summary": "AST Scanner #4: Enforces `#[serde(deny_unknown_fields)]` on new/modified `Deserialize` configuration structs.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_zero_exclusion_credentials_in_diff",
-          "line": 1469,
+          "line": 1500,
           "doc_summary": "AST Scanner #5 (`RC-65-02`): Scans 100% of diff files — INCLUDING `tests/` and `#[cfg(test)]` — for hardcoded credentials/DSNs.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_unwired_enum_and_pub_crate_symbols",
-          "line": 1567,
+          "line": 1598,
           "doc_summary": "AST Scanner #6: Checks production reachability for newly added `pub(crate) fn` and `enum` variants.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_syn_ast_semantic_gates",
-          "line": 1767,
+          "line": 1798,
           "doc_summary": "Runs all 6 `syn` AST semantic scanners (`WT-56` R3) in fail-closed order.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_spec_ambiguity_zero_ears",
-          "line": 1791,
+          "line": 1822,
           "doc_summary": "Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).",
           "is_associated_item": false
         }
@@ -3879,7 +3940,9 @@
         "test_wt56_syn_ast_semantic_scanners_all_six_rules",
         "test_with_secret",
         "test_wt56_c3_p1_regressions_diff_scoped_safety_and_zero_self_block",
-        "test_wt64_r3_scattered_literal_call_sites_is_diff_line_scoped"
+        "test_wt64_r3_scattered_literal_call_sites_is_diff_line_scoped",
+        "test_wt71_ast_silent_ok_unwrap_or_default_single_and_multiline",
+        "ok_in_tests"
       ]
     },
     {
@@ -4025,12 +4088,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2163,
-      "executable_code_lines": 2001,
-      "safety_guard_count": 52,
+      "total_lines": 2599,
+      "executable_code_lines": 2403,
+      "safety_guard_count": 58,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-      "test_assertion_count": 179,
+      "test_assertion_count": 233,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4047,218 +4110,253 @@
         {
           "kind": "const",
           "name": "ALWAYS_ON_HARD_TOKEN_CEILING",
-          "line": 29,
+          "line": 33,
           "doc_summary": "Hard Always-On ceiling.",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "ALWAYS_ON_TARGET_TOKEN_BUDGET",
-          "line": 31,
+          "line": 35,
           "doc_summary": "Target Always-On budget.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "AlwaysOnBudgetSummary",
-          "line": 35,
+          "line": 39,
           "doc_summary": "Always-On budget summary.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_always_on_budget_tokens",
-          "line": 45,
+          "line": 49,
           "doc_summary": "Computes Always-On budget.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RealRubricMetrics",
-          "line": 88,
+          "line": 92,
           "doc_summary": "Inputs for real `rubric_score`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_real_rubric_score",
-          "line": 104,
+          "line": 108,
           "doc_summary": "Deterministic real `rubric_score` (`0..=100`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_gate_history_event",
-          "line": 146,
+          "line": 150,
           "doc_summary": "Appends gate outcome to git-dir history.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_mutation_gate_outcome",
-          "line": 167,
+          "line": 171,
           "doc_summary": "Records mutation-gate outcome.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_layer2_4_blocked_if_any",
-          "line": 177,
+          "line": 181,
           "doc_summary": "Records `layer2_4_blocked` if present.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_worktree_real_rubric",
-          "line": 274,
+          "line": 278,
           "doc_summary": "Evaluates real `rubric_score` (`0` on missing/corrupt).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_trace_lesson_candidate",
-          "line": 287,
+          "line": 291,
           "doc_summary": "Validates `TRACE` lesson bullet fail-closed.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_lesson_title_and_summary",
-          "line": 300,
+          "line": 304,
           "doc_summary": "Rejects severity-literal or blank lessons.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "derive_affected_crates",
-          "line": 318,
+          "line": 322,
           "doc_summary": "Extracts normalized crate names (`crates/<crate>/...`) from anchors and contract `allowed_paths` (`REQ-WT70-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "format_rule_graduation_candidates_summary",
-          "line": 392,
+          "line": 396,
           "doc_summary": "Formats actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_rule_graduation_candidates_summary",
-          "line": 454,
+          "line": 479,
           "doc_summary": "Prints actionable open rule-graduation candidates from `docs/reports/rule_graduation_candidates.json` (`REQ-WT70-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_backfill_lesson_anchors_sql",
-          "line": 465,
+          "line": 490,
           "doc_summary": "Builds idempotent SQL backfilling empty `source_anchors` on `VALID` engineering lessons scoped to `project_id` (`REQ-WT70-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_canonical_defect_stage",
-          "line": 492,
+          "line": 517,
           "doc_summary": "Parses a CLI `--stage` value into a canonical `sql/06` `detected_stage` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_canonical_defect_bucket",
-          "line": 508,
+          "line": 533,
           "doc_summary": "Parses a CLI `--bucket` value into a canonical `sql/06` `root_cause_bucket` token (`REQ-WT70-05`, `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_defect_stage_and_bucket",
-          "line": 525,
+          "line": 550,
           "doc_summary": "Classifies defect `(stage, bucket)`.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "struct",
+          "name": "ShiftLeftMetrics",
+          "line": 589,
+          "doc_summary": "Quantitative Shift-Left effectiveness telemetry derived from `defect_registry` (`REQ-WT71-05`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "defect_stage_rank",
+          "line": 607,
+          "doc_summary": "Maps a canonical `sql/06` `detected_stage` token to its monotonic leftward rank `1..=7`,",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "compute_shift_left_metrics",
+          "line": 624,
+          "doc_summary": "Computes finite bounded [`ShiftLeftMetrics`] over recorded defects (`REQ-WT71-05`, `L5_FAIL_CLOSED`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "recommend_shift_left_gate",
+          "line": 669,
+          "doc_summary": "Routes a recurring defect class to its recommended deterministic gate type and earliest Left Stage (`REQ-WT71-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "normalize_known_debt_file_path",
-          "line": 563,
+          "line": 715,
           "doc_summary": "Normalizes a `known_tech_debt` file path by using forward slashes and stripping trailing `:line` / `:line:col` / `:line-line` suffixes (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "sync_known_tech_debt_sql",
-          "line": 582,
+          "line": 734,
           "doc_summary": "Builds `known_tech_debt` SQL upsert deduplicating `OPEN` rows per `(project_id, normalized_file_path, category)` (`SPEC_WT61A` R2.3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_debt_inventory_command",
-          "line": 642,
+          "line": 794,
           "doc_summary": "Executes `--debt-inventory` fail-closed.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_active_conversation_id",
-          "line": 706,
+          "line": 858,
           "doc_summary": "Resolves session `conversationId` with strict precedence (`SPEC_WT67` R2):",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_auto_generated_governance_receipt_json",
-          "line": 721,
+          "line": 873,
           "doc_summary": "Returns `true` for the 6 auto-generated governance/receipt JSON artifacts (`SPEC_WT58` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state",
-          "line": 741,
+          "line": 893,
           "doc_summary": "Clears `.harness/session_verify_state.json` after verified audit PASS or clean main reconcile (`SPEC_WT58` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "clear_session_verify_state_best_effort",
-          "line": 751,
+          "line": 903,
           "doc_summary": "Best-effort wrapper around [`clear_session_verify_state`] logging stderr warnings on I/O errors.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_c3_known_debt_candidates",
-          "line": 758,
+          "line": 910,
           "doc_summary": "Persists `known_debt_candidates` to PG.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "record_c3_rejection_defects",
-          "line": 781,
+          "line": 933,
           "doc_summary": "Records C3 adversarial rejection findings (`P0/P1` or receipt rejection) into `defect_and_bug_registry.json`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_working_tree_digest",
-          "line": 905,
+          "line": 1057,
           "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_last_verify_receipt",
-          "line": 983,
+          "line": 1135,
           "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stop_gate_json",
-          "line": 1010,
+          "line": 1162,
           "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "resolve_mutation_target_filter_for_repo",
+          "line": 1393,
+          "doc_summary": "Resolves dynamic Cargo target flags (`--lib` / `--bins` / default) from touched crate manifests (`SPEC_WT71` R1).",
           "is_associated_item": false
         }
       ],
@@ -4267,7 +4365,9 @@
         "test_wt64_r5_known_tech_debt_ddl_has_updated_at_parity",
         "test_wt67_r2_conversation_id_precedence_and_blocklist",
         "test_wt70_stage_bucket_parsers_and_c3_rejection_defect_recording",
-        "test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard"
+        "test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard",
+        "test_wt71_shift_left_metrics_and_stage_routing",
+        "test_wt71_shift_left_summary_and_branch_coverage"
       ]
     },
     {

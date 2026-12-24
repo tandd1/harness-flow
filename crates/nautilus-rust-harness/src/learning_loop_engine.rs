@@ -651,6 +651,9 @@ pub struct RuleGraduationCandidate {
     pub sample_remedy: String,
     /// Gate type.
     pub recommended_gate_type: String,
+    /// Target Left Stage (`STAGE_1_PRE_COMMIT`, `STAGE_2_LOCAL_AUDIT`, `STAGE_3_MUTATION_GATE`).
+    #[serde(default)]
+    pub target_left_stage: String,
     /// Lessons.
     #[serde(default)]
     pub linked_lesson_ids: Vec<String>,
@@ -1450,9 +1453,18 @@ pub fn analyze_rule_graduation_candidates(
             ex.insert(r.to_ascii_uppercase());
         }
     }
-    type Grp = (BTreeSet<String>, usize, String, String, BTreeSet<String>);
+    type Grp = (
+        BTreeSet<String>,
+        usize,
+        String,
+        String,
+        BTreeSet<String>,
+        Option<String>,
+    );
     let mut grp: BTreeMap<String, Grp> = BTreeMap::new();
-    for d in &try_load_defect_registry(scope_root)? {
+    let defects = try_load_defect_registry(scope_root)?;
+    let shift_left_metrics = crate::telemetry_soak_gate::compute_shift_left_metrics(&defects);
+    for d in &defects {
         let k = extract_defect_class_key(&d.symptom, &d.root_cause, &d.failure_signature_hash);
         let e = grp.entry(k).or_insert_with(|| {
             (
@@ -1461,8 +1473,12 @@ pub fn analyze_rule_graduation_candidates(
                 d.symptom.clone(),
                 d.lesson_candidate.clone(),
                 BTreeSet::new(),
+                d.root_cause_bucket.clone(),
             )
         });
+        if e.5.is_none() && d.root_cause_bucket.is_some() {
+            e.5 = d.root_cause_bucket.clone();
+        }
         e.0.insert(d.wt_id.clone());
         e.1 += d.attempt_count.max(1);
         for tok in format!("{} {}", d.symptom, d.lesson_candidate)
@@ -1503,7 +1519,7 @@ pub fn analyze_rule_graduation_candidates(
         })
         .unwrap_or_default();
     let mut cands = Vec::new();
-    for (ck, (wts, cnt, sym, rem, mut lk)) in grp {
+    for (ck, (wts, cnt, sym, rem, mut lk, bkt)) in grp {
         if wts.len() < 2 {
             continue;
         }
@@ -1550,17 +1566,8 @@ pub fn analyze_rule_graduation_candidates(
         if ex.contains(&rid) {
             continue;
         }
-        let lo = sym.to_ascii_lowercase();
-        let gt = if "unwrap fallback hardcod python"
-            .split_whitespace()
-            .any(|k| lo.contains(k))
-        {
-            "harness_invariants.json::forbidden_patterns"
-        } else if lo.contains("unwired") || lo.contains("call") {
-            "harness_invariants.json::required_call_edges"
-        } else {
-            "semantic_gates_or_structural_test"
-        };
+        let (gt, tls) =
+            crate::telemetry_soak_gate::recommend_shift_left_gate(&sym, &rem, bkt.as_deref());
         cands.push(RuleGraduationCandidate {
             proposed_rule_id: rid,
             defect_class: ck,
@@ -1569,12 +1576,13 @@ pub fn analyze_rule_graduation_candidates(
             sample_symptom: sym,
             sample_remedy: rem,
             recommended_gate_type: gt.into(),
+            target_left_stage: tls.into(),
             linked_lesson_ids: lk.into_iter().collect(),
         });
     }
     let d = scope_root.join("docs/reports");
     fs::create_dir_all(&d)?;
-    let pay = serde_json::json!({"schema_version":"1.0.0","project_id":repo.project_id,"candidate_count":cands.len(),"candidates":cands});
+    let pay = serde_json::json!({"schema_version":"1.0.0","project_id":repo.project_id,"candidate_count":cands.len(),"shift_left_metrics":shift_left_metrics,"candidates":cands});
     write_file_atomic(
         &d.join("rule_graduation_candidates.json"),
         serde_json::to_string_pretty(&pay)?.as_bytes(),
@@ -2053,26 +2061,7 @@ struct LessonBayesianRow {
     volatility_decay: f64,
 }
 
-fn read_contract_jit_lesson_ids(wt_dir: &Path) -> Result<Vec<String>> {
-    let cp = wt_dir.join("task_contract.json");
-    if !cp.is_file() {
-        return Ok(Vec::new());
-    }
-    let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&cp)?)?;
-    let Some(arr) = val.get("jit_lessons").and_then(|v| v.as_array()) else {
-        return Ok(Vec::new());
-    };
-    let mut ids = Vec::new();
-    for item in arr {
-        if let Some(lid) = item.get("lesson_id").and_then(|v| v.as_str()) {
-            let trimmed = lid.trim();
-            if !trimmed.is_empty() {
-                ids.push(trimmed.to_string());
-            }
-        }
-    }
-    Ok(ids)
-}
+use crate::telemetry_soak_gate::read_contract_jit_lesson_ids;
 
 fn build_glicko2_batch_update_sql(
     rows: &[LessonBayesianRow],
@@ -4625,6 +4614,77 @@ mod tests {
             vault_root: tmp.join("vault"),
         };
         assert!(analyze_rule_graduation_candidates(&absent_repo)?.is_empty());
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt71_analyze_graduation_persists_target_stage_and_shift_left_metrics() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!("wt71_grad_shift_left_{}", std::process::id()));
+        if tmp.exists() {
+            fs::remove_dir_all(&tmp)?;
+        }
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        save_defect_registry(
+            &tmp,
+            &[
+                DefectRegistryEntry {
+                    wt_id: "WT-70".into(),
+                    failure_signature_hash: "sig1".into(),
+                    attempt_count: 1,
+                    symptom: "[FAIL_OPEN_IO] silent unwrap fallback".into(),
+                    root_cause: "swallowed error".into(),
+                    fix_applied: "propagate".into(),
+                    lesson_candidate: "fail closed".into(),
+                    detected_stage: Some("C3_ARBITER".into()),
+                    root_cause_bucket: Some("FAIL_OPEN".into()),
+                },
+                DefectRegistryEntry {
+                    wt_id: "WT-71".into(),
+                    failure_signature_hash: "sig2".into(),
+                    attempt_count: 1,
+                    symptom: "[FAIL_OPEN_IO] silent unwrap fallback".into(),
+                    root_cause: "swallowed error".into(),
+                    fix_applied: "propagate".into(),
+                    lesson_candidate: "fail closed".into(),
+                    detected_stage: Some("PRE_COMMIT".into()),
+                    root_cause_bucket: Some("FAIL_OPEN".into()),
+                },
+            ],
+        )?;
+        let repo = crate::config::RepoContext {
+            repo_root: tmp.clone(),
+            main_root: tmp.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: tmp.join("legacy"),
+            harness_flow_root: tmp.clone(),
+            nautilus_rust_root: tmp.join("nr"),
+            vault_root: tmp.join("vault"),
+        };
+        let cands = analyze_rule_graduation_candidates(&repo)?;
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].target_left_stage, "STAGE_1_PRE_COMMIT");
+        assert_eq!(
+            cands[0].recommended_gate_type,
+            "harness_invariants.json::forbidden_patterns"
+        );
+        let raw = fs::read_to_string(tmp.join("docs/reports/rule_graduation_candidates.json"))?;
+        let val: serde_json::Value = serde_json::from_str(&raw)?;
+        assert_eq!(val["shift_left_metrics"]["total_defects"], 2);
+        assert_eq!(val["shift_left_metrics"]["left_caught_defects"], 1);
+        assert!(
+            (val["shift_left_metrics"]["left_catch_ratio"]
+                .as_f64()
+                .unwrap_or(0.0)
+                - 0.5)
+                .abs()
+                < 1e-9
+        );
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");

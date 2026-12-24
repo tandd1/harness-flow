@@ -17,8 +17,12 @@ use crate::pg_store::{
 use crate::universal_gates::{AuditFinding, FindingSeverity as F};
 use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
+use harness_core_pure::mutation_policy::{
+    MutationCargoTargetFilter, crate_manifest_has_lib_target, extract_touched_crate_roots,
+    is_rust_binary_entry_path, select_mutation_cargo_target_filter,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -432,18 +436,39 @@ pub fn format_rule_graduation_candidates_summary(
         cands.len(),
         p.display()
     );
+    if let Some(m) = val
+        .get("shift_left_metrics")
+        .and_then(|v| serde_json::from_value::<ShiftLeftMetrics>(v.clone()).ok())
+        && m.total_defects > 0
+        && m.left_catch_ratio.is_finite()
+        && m.mean_detection_stage.is_finite()
+    {
+        out.push_str(&format!(
+            "   📉 Shift-Left Metrics: Left-Catch={:.1}% ({}/{}) | Mean Stage={:.2}/7.0\n",
+            m.left_catch_ratio * 100.0,
+            m.left_caught_defects,
+            m.total_defects,
+            m.mean_detection_stage
+        ));
+    }
     for c in cands.iter().take(max_items) {
         let linked = if c.linked_lesson_ids.is_empty() {
             "none".to_string()
         } else {
             c.linked_lesson_ids.join(",")
         };
+        let stage_suffix = if c.target_left_stage.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" [{}]", c.target_left_stage.trim())
+        };
         out.push_str(&format!(
-            "   • {} ({} WTs, {}x) -> {} | linked=[{}]\n",
+            "   • {} ({} WTs, {}x) -> {}{} | linked=[{}]\n",
             c.proposed_rule_id,
             c.distinct_wt_ids.len(),
             c.occurrence_count,
             c.recommended_gate_type,
+            stage_suffix,
             linked
         ));
     }
@@ -557,6 +582,133 @@ pub fn classify_defect_stage_and_bucket(d: &DefectRegistryEntry) -> (&'static st
     let st = pick(d.detected_stage.as_deref(), ST, "LOCAL_AUDIT");
     let bk = pick(d.root_cause_bucket.as_deref(), BK, "GOVERNANCE");
     (st, bk)
+}
+
+/// Quantitative Shift-Left effectiveness telemetry derived from `defect_registry` (`REQ-WT71-05`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShiftLeftMetrics {
+    /// Total defects evaluated.
+    pub total_defects: usize,
+    /// Defects caught at Stage 1 (`PRE_COMMIT`) or Stage 2 (`LOCAL_AUDIT` / `PRE_SEAL`).
+    pub left_caught_defects: usize,
+    /// Defects with missing or unrecognized `detected_stage`, never credited as early catches.
+    #[serde(default)]
+    pub unclassified_defects: usize,
+    /// Fraction of defects caught at Stage 1-2 (`1.0` when empty; finite in `[0.0, 1.0]`).
+    pub left_catch_ratio: f64,
+    /// Mean detection stage rank over classified defects (`1.0` = `PRE_COMMIT`, `7.0` = `LIVE_RUNTIME`; `0.0` when none classified).
+    pub mean_detection_stage: f64,
+    /// Per-stage defect distribution (including `"UNCLASSIFIED"` for missing/unknown stages).
+    pub stage_counts: BTreeMap<String, usize>,
+}
+
+/// Maps a canonical `sql/06` `detected_stage` token to its monotonic leftward rank `1..=7`,
+/// returning `None` fail-closed for missing or unrecognized stage values (`REQ-WT71-05`).
+pub fn defect_stage_rank(stage: &str) -> Option<u8> {
+    match stage.trim().to_ascii_uppercase().as_str() {
+        "PRE_COMMIT" => Some(1),
+        "LOCAL_AUDIT" | "PRE_SEAL" => Some(2),
+        "MUTATION_GATE" => Some(3),
+        "C3_ARBITER" => Some(4),
+        "RUNTIME_SOAK" => Some(5),
+        "POST_SEAL_ESCAPE" | "POST_MERGE" => Some(6),
+        "LIVE_RUNTIME" | "RUNTIME" => Some(7),
+        _ => None,
+    }
+}
+
+/// Computes finite bounded [`ShiftLeftMetrics`] over recorded defects (`REQ-WT71-05`, `L5_FAIL_CLOSED`).
+///
+/// Missing or unrecognized `detected_stage` values are recorded under `"UNCLASSIFIED"`
+/// (`unclassified_defects`) and are never credited as Stage 1-2 `left_caught_defects`.
+pub fn compute_shift_left_metrics(defects: &[DefectRegistryEntry]) -> ShiftLeftMetrics {
+    let mut stage_counts = BTreeMap::new();
+    let mut left_caught = 0usize;
+    let mut classified = 0usize;
+    let mut unclassified = 0usize;
+    let mut rank_sum = 0usize;
+    for d in defects {
+        let parsed = d.detected_stage.as_deref().and_then(|raw| {
+            let norm = raw.trim().to_ascii_uppercase();
+            defect_stage_rank(&norm).map(|rank| (norm, rank))
+        });
+        if let Some((norm_stage, rank)) = parsed {
+            *stage_counts.entry(norm_stage).or_insert(0) += 1;
+            classified += 1;
+            if rank <= 2 {
+                left_caught += 1;
+            }
+            rank_sum += usize::from(rank);
+        } else {
+            *stage_counts.entry("UNCLASSIFIED".to_string()).or_insert(0) += 1;
+            unclassified += 1;
+        }
+    }
+    let total = defects.len();
+    let left_catch_ratio = if total == 0 {
+        1.0
+    } else {
+        (left_caught as f64 / total as f64).clamp(0.0, 1.0)
+    };
+    let mean_detection_stage = if classified == 0 {
+        0.0
+    } else {
+        (rank_sum as f64 / classified as f64).clamp(1.0, 7.0)
+    };
+    ShiftLeftMetrics {
+        total_defects: total,
+        left_caught_defects: left_caught,
+        unclassified_defects: unclassified,
+        left_catch_ratio,
+        mean_detection_stage,
+        stage_counts,
+    }
+}
+
+/// Routes a recurring defect class to its recommended deterministic gate type and earliest Left Stage (`REQ-WT71-05`).
+pub fn recommend_shift_left_gate(
+    symptom: &str,
+    root_cause: &str,
+    bucket: Option<&str>,
+) -> (&'static str, &'static str) {
+    let lo = format!("{symptom} {root_cause}").to_ascii_lowercase();
+    let bkt = bucket.map(|b| b.trim().to_ascii_uppercase());
+    if matches!(
+        bkt.as_deref(),
+        Some("FAIL_OPEN" | "SYNTHETIC_FALLBACK" | "HARDCODED_CONST")
+    ) || "unwrap fallback hardcod python"
+        .split_whitespace()
+        .any(|k| lo.contains(k))
+    {
+        (
+            "harness_invariants.json::forbidden_patterns",
+            "STAGE_1_PRE_COMMIT",
+        )
+    } else if matches!(bkt.as_deref(), Some("UNWIRED_CODE" | "SSOT_DRIFT"))
+        || lo.contains("unwired")
+        || lo.contains("call")
+    {
+        (
+            "harness_invariants.json::required_call_edges",
+            "STAGE_1_PRE_COMMIT",
+        )
+    } else if matches!(bkt.as_deref(), Some("WEAK_TEST")) || lo.contains("mutation") {
+        ("mutation_policy_or_test_fixture", "STAGE_3_MUTATION_GATE")
+    } else if matches!(bkt.as_deref(), Some("GOVERNANCE"))
+        || [
+            "stale_head",
+            "audit_findings",
+            "dirty",
+            "pre_sign",
+            "preflight",
+        ]
+        .iter()
+        .any(|k| lo.contains(k))
+    {
+        ("cli_precheck_fail_closed", "STAGE_2_LOCAL_AUDIT")
+    } else {
+        ("semantic_gates_or_structural_test", "STAGE_2_LOCAL_AUDIT")
+    }
 }
 
 /// Normalizes a `known_tech_debt` file path by using forward slashes and stripping trailing `:line` / `:line:col` / `:line-line` suffixes (`SPEC_WT61A` R2.3).
@@ -1213,6 +1365,56 @@ pub fn evaluate_stop_gate_json(stdin_json: &str) -> String {
         "STOP_GATE_BLOCKED: Tree hien tai ({short_digest}) chua co bien lai verify ACCEPTED. Chay D:\\harness-flow\\harness-rust.cmd --audit-quality {wt_label} truoc khi bao hoan thanh."
     );
     block(reason)
+}
+
+/// Reads `jit_lessons[].lesson_id` from `task_contract.json` (`R3.2`).
+pub(crate) fn read_contract_jit_lesson_ids(wt_dir: &Path) -> Result<Vec<String>> {
+    let cp = wt_dir.join("task_contract.json");
+    if !cp.is_file() {
+        return Ok(Vec::new());
+    }
+    let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(&cp)?)?;
+    let Some(arr) = val.get("jit_lessons").and_then(|v| v.as_array()) else {
+        return Ok(Vec::new());
+    };
+    let mut ids = Vec::new();
+    for item in arr {
+        if let Some(lid) = item.get("lesson_id").and_then(|v| v.as_str()) {
+            let trimmed = lid.trim();
+            if !trimmed.is_empty() {
+                ids.push(trimmed.to_string());
+            }
+        }
+    }
+    Ok(ids)
+}
+
+/// Resolves dynamic Cargo target flags (`--lib` / `--bins` / default) from touched crate manifests (`SPEC_WT71` R1).
+pub fn resolve_mutation_target_filter_for_repo(
+    repo_root: &Path,
+    touched_rs: &[String],
+) -> MutationCargoTargetFilter {
+    let has_libs: Vec<bool> = extract_touched_crate_roots(touched_rs)
+        .iter()
+        .map(|rel| {
+            let dir = if rel.is_empty() {
+                repo_root.to_path_buf()
+            } else {
+                repo_root.join(rel)
+            };
+            let src_lib = dir.join("src/lib.rs").is_file();
+            let toml = dir.join("Cargo.toml");
+            if !toml.is_file() {
+                return true;
+            }
+            fs::read_to_string(&toml)
+                .map_or(src_lib, |raw| crate_manifest_has_lib_target(&raw, src_lib))
+        })
+        .collect();
+    select_mutation_cargo_target_filter(
+        &has_libs,
+        touched_rs.iter().any(|p| is_rust_binary_entry_path(p)),
+    )
 }
 
 #[cfg(test)]
@@ -2160,4 +2362,238 @@ fn test_wt70_mutation_hardening_contract_graduation_and_c3_pg_guard() -> Result<
         eprintln!("cleanup warn: {err}");
     }
     Ok(())
+}
+
+#[test]
+fn test_wt71_shift_left_metrics_and_stage_routing() -> Result<()> {
+    let mk_def = |wt: &str, st: Option<&str>, bkt: Option<&str>, sym: &str| DefectRegistryEntry {
+        wt_id: wt.into(),
+        failure_signature_hash: format!("sig_{wt}"),
+        attempt_count: 1,
+        symptom: sym.into(),
+        root_cause: "rc".into(),
+        fix_applied: "fix".into(),
+        lesson_candidate: "lc".into(),
+        detected_stage: st.map(Into::into),
+        root_cause_bucket: bkt.map(Into::into),
+    };
+    let empty = compute_shift_left_metrics(&[]);
+    assert_eq!(empty.total_defects, 0);
+    assert!((empty.left_catch_ratio - 1.0).abs() < 1e-9);
+    assert!((empty.mean_detection_stage - 0.0).abs() < 1e-9);
+
+    let sample = vec![
+        mk_def("WT-1", Some("PRE_COMMIT"), Some("FAIL_OPEN"), "unwrap"),
+        mk_def("WT-2", Some("LOCAL_AUDIT"), Some("GOVERNANCE"), "dirty"),
+        mk_def("WT-3", Some("C3_ARBITER"), Some("FAIL_OPEN"), "fallback"),
+        mk_def(
+            "WT-4",
+            Some("POST_SEAL_ESCAPE"),
+            Some("SSOT_DRIFT"),
+            "drift",
+        ),
+    ];
+    let m = compute_shift_left_metrics(&sample);
+    assert_eq!(m.total_defects, 4);
+    assert_eq!(m.left_caught_defects, 2);
+    assert!((m.left_catch_ratio - 0.5).abs() < 1e-9);
+    assert!((m.mean_detection_stage - 3.25).abs() < 1e-9);
+    assert_eq!(m.stage_counts.get("PRE_COMMIT"), Some(&1));
+    assert_eq!(m.stage_counts.get("POST_SEAL_ESCAPE"), Some(&1));
+
+    assert_eq!(
+        recommend_shift_left_gate("silent unwrap fallback", "", Some("FAIL_OPEN")),
+        (
+            "harness_invariants.json::forbidden_patterns",
+            "STAGE_1_PRE_COMMIT"
+        )
+    );
+    assert_eq!(
+        recommend_shift_left_gate("unwired handler", "", Some("UNWIRED_CODE")),
+        (
+            "harness_invariants.json::required_call_edges",
+            "STAGE_1_PRE_COMMIT"
+        )
+    );
+    assert_eq!(
+        recommend_shift_left_gate("stale_head audit_findings", "", Some("GOVERNANCE")),
+        ("cli_precheck_fail_closed", "STAGE_2_LOCAL_AUDIT")
+    );
+    assert_eq!(
+        recommend_shift_left_gate("missed mutant", "", Some("WEAK_TEST")),
+        ("mutation_policy_or_test_fixture", "STAGE_3_MUTATION_GATE")
+    );
+    assert_eq!(
+        recommend_shift_left_gate("generic formatting issue", "", None),
+        ("semantic_gates_or_structural_test", "STAGE_2_LOCAL_AUDIT")
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_wt71_shift_left_summary_and_branch_coverage() -> Result<()> {
+        let mk_def =
+            |wt: &str, st: Option<&str>, bkt: Option<&str>, sym: &str| DefectRegistryEntry {
+                wt_id: wt.into(),
+                failure_signature_hash: format!("sig_{wt}"),
+                attempt_count: 1,
+                symptom: sym.into(),
+                root_cause: "rc".into(),
+                fix_applied: "fix".into(),
+                lesson_candidate: "lc".into(),
+                detected_stage: st.map(Into::into),
+                root_cause_bucket: bkt.map(Into::into),
+            };
+        assert_eq!(defect_stage_rank("PRE_COMMIT"), Some(1));
+        assert_eq!(defect_stage_rank("LOCAL_AUDIT"), Some(2));
+        assert_eq!(defect_stage_rank("PRE_SEAL"), Some(2));
+        assert_eq!(defect_stage_rank("MUTATION_GATE"), Some(3));
+        assert_eq!(defect_stage_rank("C3_ARBITER"), Some(4));
+        assert_eq!(defect_stage_rank("RUNTIME_SOAK"), Some(5));
+        assert_eq!(defect_stage_rank("POST_SEAL_ESCAPE"), Some(6));
+        assert_eq!(defect_stage_rank("POST_MERGE"), Some(6));
+        assert_eq!(defect_stage_rank("LIVE_RUNTIME"), Some(7));
+        assert_eq!(defect_stage_rank("RUNTIME"), Some(7));
+        assert_eq!(defect_stage_rank("UNKNOWN_STAGE"), None);
+        assert_eq!(defect_stage_rank(""), None);
+
+        let left_only =
+            compute_shift_left_metrics(&[mk_def("WT-L", Some("LOCAL_AUDIT"), None, "x")]);
+        assert_eq!(left_only.left_caught_defects, 1);
+        assert_eq!(left_only.unclassified_defects, 0);
+        let right_only =
+            compute_shift_left_metrics(&[mk_def("WT-R", Some("MUTATION_GATE"), None, "x")]);
+        assert_eq!(right_only.left_caught_defects, 0);
+        assert_eq!(right_only.unclassified_defects, 0);
+
+        // Fail-closed: missing or unrecognized detected_stage must NEVER inflate left_catch_ratio
+        let only_unknown = compute_shift_left_metrics(&[
+            mk_def("WT-U1", Some("UNKNOWN_STAGE"), None, "x"),
+            mk_def("WT-U2", None, None, "y"),
+        ]);
+        assert_eq!(only_unknown.total_defects, 2);
+        assert_eq!(only_unknown.left_caught_defects, 0);
+        assert_eq!(only_unknown.unclassified_defects, 2);
+        assert!((only_unknown.left_catch_ratio - 0.0).abs() < 1e-9);
+        assert!((only_unknown.mean_detection_stage - 0.0).abs() < 1e-9);
+        assert_eq!(only_unknown.stage_counts.get("UNCLASSIFIED"), Some(&2));
+
+        let mixed_unknown = compute_shift_left_metrics(&[
+            mk_def("WT-M1", Some("PRE_COMMIT"), None, "x"),
+            mk_def("WT-M2", Some("CUSTOM_UNKNOWN"), None, "y"),
+            mk_def("WT-M3", None, None, "z"),
+        ]);
+        assert_eq!(mixed_unknown.total_defects, 3);
+        assert_eq!(mixed_unknown.left_caught_defects, 1);
+        assert_eq!(mixed_unknown.unclassified_defects, 2);
+        assert!((mixed_unknown.left_catch_ratio - (1.0 / 3.0)).abs() < 1e-9);
+        assert!((mixed_unknown.mean_detection_stage - 1.0).abs() < 1e-9);
+        assert_eq!(mixed_unknown.stage_counts.get("PRE_COMMIT"), Some(&1));
+        assert_eq!(mixed_unknown.stage_counts.get("UNCLASSIFIED"), Some(&2));
+
+        assert_eq!(
+            recommend_shift_left_gate("silent unwrap", "", None),
+            (
+                "harness_invariants.json::forbidden_patterns",
+                "STAGE_1_PRE_COMMIT"
+            )
+        );
+        assert_eq!(
+            recommend_shift_left_gate("", "", Some("SSOT_DRIFT")),
+            (
+                "harness_invariants.json::required_call_edges",
+                "STAGE_1_PRE_COMMIT"
+            )
+        );
+        assert_eq!(
+            recommend_shift_left_gate("unwired handler", "", None),
+            (
+                "harness_invariants.json::required_call_edges",
+                "STAGE_1_PRE_COMMIT"
+            )
+        );
+        assert_eq!(
+            recommend_shift_left_gate("missing call edge", "", None),
+            (
+                "harness_invariants.json::required_call_edges",
+                "STAGE_1_PRE_COMMIT"
+            )
+        );
+        assert_eq!(
+            recommend_shift_left_gate("dirty preflight", "", None),
+            ("cli_precheck_fail_closed", "STAGE_2_LOCAL_AUDIT")
+        );
+        assert_eq!(
+            recommend_shift_left_gate("mutation timeout", "", None),
+            ("mutation_policy_or_test_fixture", "STAGE_3_MUTATION_GATE")
+        );
+
+        let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt71_grad_fmt_{ns}"));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        let cand_path = tmp.join("docs/reports/rule_graduation_candidates.json");
+        let base_cand = serde_json::json!([{
+            "proposed_rule_id": "GRAD-SILENT-UNWRAP",
+            "defect_class": "silent_unwrap",
+            "distinct_wt_ids": ["WT-1", "WT-2"],
+            "occurrence_count": 2,
+            "sample_symptom": "silent unwrap",
+            "sample_remedy": "propagate error",
+            "recommended_gate_type": "harness_invariants.json::forbidden_patterns",
+            "target_left_stage": "STAGE_1_PRE_COMMIT",
+            "linked_lesson_ids": ["HL-068"]
+        }]);
+        fs::write(
+            &cand_path,
+            serde_json::json!({
+                "candidates": base_cand,
+                "shift_left_metrics": {
+                    "total_defects": 0,
+                    "left_caught_defects": 0,
+                    "left_catch_ratio": 1.0,
+                    "mean_detection_stage": 0.0,
+                    "stage_counts": {}
+                }
+            })
+            .to_string(),
+        )?;
+        let (cnt0, s0) =
+            format_rule_graduation_candidates_summary(&tmp, 5).expect("summary with 0 defects");
+        assert_eq!(cnt0, 1);
+        assert!(
+            !s0.contains("Shift-Left Metrics"),
+            "unexpected metrics: {s0}"
+        );
+        assert!(s0.contains("[STAGE_1_PRE_COMMIT]"), "missing stage: {s0}");
+
+        fs::write(
+            &cand_path,
+            serde_json::json!({
+                "candidates": base_cand,
+                "shift_left_metrics": {
+                    "total_defects": 2,
+                    "left_caught_defects": 1,
+                    "left_catch_ratio": 0.5,
+                    "mean_detection_stage": 2.5,
+                    "stage_counts": {"PRE_COMMIT": 1, "C3_ARBITER": 1}
+                }
+            })
+            .to_string(),
+        )?;
+        let (cnt2, s2) =
+            format_rule_graduation_candidates_summary(&tmp, 5).expect("summary with 2 defects");
+        assert_eq!(cnt2, 1);
+        assert!(
+            s2.contains("Left-Catch=50.0% (1/2) | Mean Stage=2.50/7.0"),
+            "missing shift-left summary: {s2}"
+        );
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
 }

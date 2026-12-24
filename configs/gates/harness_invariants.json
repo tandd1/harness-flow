@@ -21,6 +21,16 @@
       "severity": "BLOCKED",
       "waiver_ticket": null,
       "message": "Database passwords must come from HARNESS_PGPASSWORD/PGPASSWORD environment variables, never hardcoded literals"
+    },
+    {
+      "rule_id": "HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT",
+      "scope": "production_only",
+      "file_path_contains": [],
+      "exclude_path_contains": [],
+      "contains_all_tokens": [".ok().unwrap_or_default()"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Silent `.ok().unwrap_or_default()` swallows Result::Err in production code; propagate errors or match io::ErrorKind::NotFound explicitly (L5_FAIL_CLOSED)"
     }
   ],
   "required_call_edges": [

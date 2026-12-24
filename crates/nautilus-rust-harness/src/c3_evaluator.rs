@@ -11,7 +11,8 @@ use crate::config::{HarnessRuntimeConfig, StateBackend};
 use crate::domain::WorktreeHarnessCardState;
 use crate::error_sanitizer::{DEFAULT_AGENT_ERROR_MAX_CHARS, sanitize_agent_error};
 use crate::git_worktree::{
-    current_head_sha, resolve_main_root, resolve_worktree_git_dir, verify_reviewer_head_binding,
+    current_head_sha, list_dirty_non_receipt_files, resolve_main_root, resolve_worktree_git_dir,
+    verify_reviewer_head_binding,
 };
 use crate::pg_store::StateStore;
 use crate::semantic_gates::{any_high_risk_path, collect_live_diff_paths, normalize_risk_lane};
@@ -1997,6 +1998,107 @@ fn resolve_provider_model_label(provider: C3Provider, default_label: &str) -> St
     }
 }
 
+/// Stage 2 (`0.1s`) fail-closed pre-check before invoking any external C3 LLM provider (`REQ-WT71-04`).
+///
+/// Rejects worktrees with uncommitted non-receipt changes (including dirty Living Doct metadata)
+/// or a missing, corrupt, blocked, or stale `docs/reports/audit_findings_<wt_slug>.json`.
+pub fn verify_c3_preconditions_before_invocation(
+    wt_dir: &Path,
+    wt_id: &str,
+    head_tree_oid: &str,
+) -> Result<()> {
+    let dirty = list_dirty_non_receipt_files(wt_dir)
+        .context("Failed checking git cleanliness before C3 invocation")?;
+    if !dirty.is_empty() {
+        let preview = dirty.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
+        anyhow::bail!(
+            "🛑 [C3_PRECHECK_DIRTY_WORKTREE] Worktree has {} uncommitted change(s) ({preview}). Run `--sync --verify`, commit all code & Living Doct metadata, and re-run `--audit-quality {wt_id}` before `--run-c3-review {wt_id}`.",
+            dirty.len()
+        );
+    }
+
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let audit_rel = format!("docs/reports/audit_findings_{wt_slug}.json");
+    let audit_path = wt_dir.join(&audit_rel);
+    if !audit_path.is_file() {
+        anyhow::bail!(
+            "🛑 [C3_PRECHECK_AUDIT_MISSING] Missing `{audit_rel}`. Run `--audit-quality {wt_id}` on the committed HEAD before `--run-c3-review {wt_id}`."
+        );
+    }
+    let raw = fs::read_to_string(&audit_path).with_context(|| {
+        format!("🛑 [C3_PRECHECK_AUDIT_CORRUPT] Unable to read `{audit_rel}` before C3 review")
+    })?;
+    let val: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
+        format!("🛑 [C3_PRECHECK_AUDIT_CORRUPT] Invalid JSON in `{audit_rel}` before C3 review")
+    })?;
+    let blocked_count = val
+        .get("blocked_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `blocked_count`."
+            )
+        })?;
+    let unverified_count = val
+        .get("unverified_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `unverified_count`."
+            )
+        })?;
+    let verified_count = val
+        .get("verified_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `verified_count`."
+            )
+        })?;
+    let verdict_raw = val
+        .get("terminal_verdict")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing non-empty string `terminal_verdict`."
+            )
+        })?;
+    let verdict_upper = verdict_raw.to_ascii_uppercase();
+    if verdict_upper == "BLOCKED"
+        || blocked_count > 0
+        || unverified_count > 0
+        || verified_count == 0
+    {
+        anyhow::bail!(
+            "🛑 [C3_PRECHECK_AUDIT_BLOCKED] `{audit_rel}` reports blocked_count={blocked_count}, unverified_count={unverified_count}, verified_count={verified_count}, verdict={verdict_upper}. Resolve all findings and re-run `--audit-quality {wt_id}` before `--run-c3-review {wt_id}`."
+        );
+    }
+    if verdict_upper != "ACCEPTED" && verdict_upper != "ACCEPTED_WITH_DEFERRED_FINDINGS" {
+        anyhow::bail!(
+            "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` has unrecognized `terminal_verdict` `{verdict_raw}` (expected `ACCEPTED` or `ACCEPTED_WITH_DEFERRED_FINDINGS`). Re-run `--audit-quality {wt_id}`."
+        );
+    }
+    let report_tree = val
+        .get("head_tree_oid")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing non-empty string `head_tree_oid`."
+            )
+        })?;
+    if report_tree != "NO_GIT_TREE" && report_tree != head_tree_oid.trim() {
+        anyhow::bail!(
+            "🛑 [C3_PRECHECK_AUDIT_STALE] `{audit_rel}` was generated for tree `{report_tree}` != current HEAD^{{tree}} `{}`. Re-run `--audit-quality {wt_id}` on the committed HEAD before `--run-c3-review {wt_id}`.",
+            head_tree_oid.trim()
+        );
+    }
+    Ok(())
+}
+
 /// Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,
 /// persists raw transcript + append-only round telemetry, and returns execution details (`SPEC_WT55` R1/R2/R4/R5).
 pub fn execute_c3_adversarial_review(
@@ -2014,6 +2116,7 @@ pub fn execute_c3_adversarial_review(
     let tree_sha = run_git_text(wt_dir, &["rev-parse", &tree_spec])?
         .trim()
         .to_string();
+    verify_c3_preconditions_before_invocation(wt_dir, wt_id, &tree_sha)?;
 
     let bundle = build_clean_c3_context_bundle(wt_dir, wt_id, None)?;
     if bundle.truncated {
@@ -3396,6 +3499,159 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
             .count();
         assert_eq!(tmps, 0);
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt71_c3_preconditions_fail_closed_on_dirty_missing_blocked_and_stale() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("wt71_c3_precheck_{}", std::process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(root.join("docs/reports"))?;
+        git_ok(&root, &["init", "-b", "main"]);
+        git_ok(&root, &["config", "user.email", "wt71@test.local"]);
+        git_ok(&root, &["config", "user.name", "WT71"]);
+        fs::write(root.join("README.md"), "# init\n")?;
+        git_ok(&root, &["add", "."]);
+        git_ok(&root, &["commit", "-m", "init"]);
+        let head_tree = run_git_text(&root, &["rev-parse", "HEAD^{tree}"])?
+            .trim()
+            .to_string();
+
+        // 1. Missing audit_findings -> C3_PRECHECK_AUDIT_MISSING
+        let e1 = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(e1.contains("C3_PRECHECK_AUDIT_MISSING"), "got: {e1}");
+
+        // 2. Corrupt JSON -> C3_PRECHECK_AUDIT_CORRUPT
+        let af_path = root.join("docs/reports/audit_findings_wt71.json");
+        fs::write(&af_path, "{bad-json")?;
+        let e2 = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(e2.contains("C3_PRECHECK_AUDIT_CORRUPT"), "got: {e2}");
+
+        // 2b. Missing/invalid required schema fields or unrecognized terminal_verdict -> C3_PRECHECK_AUDIT_CORRUPT
+        let corrupt_payloads = [
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": "ACCEPTED", "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": "ACCEPTED", "blocked_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": "ACCEPTED", "blocked_count": 0, "unverified_count": 0}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": 123, "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": "  ", "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": "UNKNOWN", "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": head_tree, "terminal_verdict": "PASS", "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "head_tree_oid": "", "terminal_verdict": "ACCEPTED", "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+            serde_json::json!({"wt_id": "WT-71", "terminal_verdict": "ACCEPTED", "blocked_count": 0, "unverified_count": 0, "verified_count": 5}),
+        ];
+        for (idx, payload) in corrupt_payloads.iter().enumerate() {
+            fs::write(&af_path, payload.to_string())?;
+            let err = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("C3_PRECHECK_AUDIT_CORRUPT"),
+                "case {idx} got: {err}"
+            );
+        }
+
+        // 3. Blocked audit -> C3_PRECHECK_AUDIT_BLOCKED
+        fs::write(
+            &af_path,
+            serde_json::json!({
+                "wt_id": "WT-71",
+                "head_tree_oid": head_tree,
+                "terminal_verdict": "BLOCKED",
+                "blocked_count": 2,
+                "unverified_count": 0,
+                "verified_count": 5
+            })
+            .to_string(),
+        )?;
+        let e3 = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(e3.contains("C3_PRECHECK_AUDIT_BLOCKED"), "got: {e3}");
+
+        // 3b..3e. Independently verify blocked_count > 0, unverified_count > 0, verified_count == 0, and BLOCKED verdict
+        for (verdict, blocked_count, unverified_count, verified_count) in [
+            ("ACCEPTED", 1u64, 0u64, 5u64),
+            ("ACCEPTED", 0u64, 1u64, 5u64),
+            ("ACCEPTED", 0u64, 0u64, 0u64),
+            ("BLOCKED", 0u64, 0u64, 5u64),
+        ] {
+            fs::write(
+                &af_path,
+                serde_json::json!({
+                    "wt_id": "WT-71",
+                    "head_tree_oid": head_tree,
+                    "terminal_verdict": verdict,
+                    "blocked_count": blocked_count,
+                    "unverified_count": unverified_count,
+                    "verified_count": verified_count
+                })
+                .to_string(),
+            )?;
+            let e3_ind = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e3_ind.contains("C3_PRECHECK_AUDIT_BLOCKED"),
+                "verdict={verdict} blocked={blocked_count} unverified={unverified_count} verified={verified_count} got: {e3_ind}"
+            );
+        }
+
+        // 4. Stale tree -> C3_PRECHECK_AUDIT_STALE
+        fs::write(
+            &af_path,
+            serde_json::json!({
+                "wt_id": "WT-71",
+                "head_tree_oid": "0000000000000000000000000000000000000000",
+                "terminal_verdict": "ACCEPTED",
+                "blocked_count": 0,
+                "unverified_count": 0,
+                "verified_count": 5
+            })
+            .to_string(),
+        )?;
+        let e4 = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(e4.contains("C3_PRECHECK_AUDIT_STALE"), "got: {e4}");
+
+        // 5. Fresh passing audits (ACCEPTED, ACCEPTED_WITH_DEFERRED_FINDINGS, and NO_GIT_TREE sentinel) -> PASS
+        for (verdict, tree_val) in [
+            ("ACCEPTED", head_tree.as_str()),
+            ("ACCEPTED_WITH_DEFERRED_FINDINGS", head_tree.as_str()),
+            ("ACCEPTED", "NO_GIT_TREE"),
+        ] {
+            fs::write(
+                &af_path,
+                serde_json::json!({
+                    "wt_id": "WT-71",
+                    "head_tree_oid": tree_val,
+                    "terminal_verdict": verdict,
+                    "blocked_count": 0,
+                    "unverified_count": 0,
+                    "verified_count": 5
+                })
+                .to_string(),
+            )?;
+            verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)?;
+        }
+
+        // 6. Dirty Living Doct or tracked file -> C3_PRECHECK_DIRTY_WORKTREE
+        fs::write(root.join("README.md"), "# dirty\n")?;
+        let e6 = verify_c3_preconditions_before_invocation(&root, "WT-71", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(e6.contains("C3_PRECHECK_DIRTY_WORKTREE"), "got: {e6}");
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

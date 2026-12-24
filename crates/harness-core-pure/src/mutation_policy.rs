@@ -553,6 +553,86 @@ pub fn should_emit_mutation_progress(
     is_tty || last_seen != Some(current)
 }
 
+/// Deterministic Cargo/nextest target flag selection for `cargo-mutants` (`SPEC_WT71` R1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MutationCargoTargetFilter {
+    /// Default fast library-only unit-test selection (`--lib`) when all touched crates have `[lib]`.
+    #[default]
+    LibOnly,
+    /// Binary-only unit-test selection (`--bins`) when every touched crate lacks a `[lib]` target.
+    BinsOnly,
+    /// Unfiltered package default targets (`&[]`) when mixed lib + bin-only crates or bin entrypoints alongside libs are touched.
+    DefaultTargets,
+}
+
+impl MutationCargoTargetFilter {
+    /// Returns the extra target flags forwarded to `cargo nextest` (`run` and `list`).
+    pub const fn nextest_target_args(self) -> &'static [&'static str] {
+        match self {
+            Self::LibOnly => &["--lib"],
+            Self::BinsOnly => &["--bins"],
+            Self::DefaultTargets => &[],
+        }
+    }
+}
+
+/// Returns `true` when a crate manifest declares `[lib]` or `src/lib.rs` exists on disk (`SPEC_WT71` R1).
+pub fn crate_manifest_has_lib_target(cargo_toml: &str, src_lib_exists: bool) -> bool {
+    if src_lib_exists {
+        return true;
+    }
+    cargo_toml.lines().any(|line| {
+        let code = line.split('#').next().unwrap_or_default().trim();
+        code == "[lib]"
+    })
+}
+
+/// Returns `true` when a repo-relative Rust source path is a binary entrypoint (`src/main.rs` or `src/bin/*.rs`).
+pub fn is_rust_binary_entry_path(rel_path: &str) -> bool {
+    let norm = rel_path.trim().replace('\\', "/");
+    norm == "src/main.rs"
+        || norm.ends_with("/src/main.rs")
+        || norm.starts_with("src/bin/")
+        || norm.contains("/src/bin/")
+}
+
+/// Extracts sorted unique crate root paths (`crates/<name>` or `""` for root crate) from touched `.rs` paths.
+pub fn extract_touched_crate_roots(touched_rs: &[String]) -> Vec<String> {
+    let mut roots = BTreeSet::new();
+    for raw in touched_rs {
+        let norm = raw.trim().replace('\\', "/");
+        let trimmed = norm.trim_start_matches("./");
+        if let Some(rest) = trimmed.strip_prefix("crates/")
+            && let Some((crate_dir, _)) = rest.split_once('/')
+            && !crate_dir.is_empty()
+        {
+            roots.insert(format!("crates/{crate_dir}"));
+        } else if trimmed.starts_with("src/") {
+            roots.insert(String::new());
+        }
+    }
+    roots.into_iter().collect()
+}
+
+/// Selects deterministic Cargo/nextest target flags from touched crates' `[lib]` presence and bin entrypoints (`SPEC_WT71` R1).
+pub fn select_mutation_cargo_target_filter(
+    touched_crate_has_lib: &[bool],
+    any_touched_bin_rs: bool,
+) -> MutationCargoTargetFilter {
+    if touched_crate_has_lib.is_empty() {
+        return MutationCargoTargetFilter::LibOnly;
+    }
+    let any_has_lib = touched_crate_has_lib.iter().any(|&has_lib| has_lib);
+    let any_bin_only = touched_crate_has_lib.iter().any(|&has_lib| !has_lib);
+    if !any_has_lib {
+        MutationCargoTargetFilter::BinsOnly
+    } else if any_bin_only || any_touched_bin_rs {
+        MutationCargoTargetFilter::DefaultTargets
+    } else {
+        MutationCargoTargetFilter::LibOnly
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -868,5 +948,83 @@ mod tests {
                 .expect_err("quote/backslash/control linker must fail closed");
             assert!(err.contains("CARGO_CONFIG_INVALID_LINKER"));
         }
+    }
+
+    #[test]
+    fn test_wt71_bin_only_and_mixed_mutation_target_filter() {
+        assert_eq!(
+            MutationCargoTargetFilter::default(),
+            MutationCargoTargetFilter::LibOnly
+        );
+        assert_eq!(
+            MutationCargoTargetFilter::LibOnly.nextest_target_args(),
+            &["--lib"]
+        );
+        assert_eq!(
+            MutationCargoTargetFilter::BinsOnly.nextest_target_args(),
+            &["--bins"]
+        );
+        assert!(
+            MutationCargoTargetFilter::DefaultTargets
+                .nextest_target_args()
+                .is_empty()
+        );
+
+        let bin_only_toml = "[package]\nname = \"nautilus-rust-node\"\n# [lib]\n[[bin]]\nname = \"arch_doc_sync\"\n";
+        assert!(!crate_manifest_has_lib_target(bin_only_toml, false));
+        assert!(crate_manifest_has_lib_target(bin_only_toml, true));
+        assert!(crate_manifest_has_lib_target(
+            "[package]\n[lib]\npath = \"src/custom.rs\"\n",
+            false
+        ));
+
+        assert!(is_rust_binary_entry_path(
+            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"
+        ));
+        assert!(is_rust_binary_entry_path(
+            "crates/nautilus-rust-node/src/main.rs"
+        ));
+        assert!(is_rust_binary_entry_path("src/main.rs"));
+        assert!(is_rust_binary_entry_path("src/bin/tool.rs"));
+        assert!(!is_rust_binary_entry_path("crates/common-icd/src/lib.rs"));
+
+        let roots = extract_touched_crate_roots(&[
+            "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs".into(),
+            "crates/module-a/src/feed.rs".into(),
+            "src/main.rs".into(),
+        ]);
+        assert_eq!(
+            roots,
+            vec![
+                "".to_string(),
+                "crates/module-a".to_string(),
+                "crates/nautilus-rust-node".to_string()
+            ]
+        );
+
+        assert_eq!(
+            select_mutation_cargo_target_filter(&[], false),
+            MutationCargoTargetFilter::LibOnly
+        );
+        assert_eq!(
+            select_mutation_cargo_target_filter(&[true], false),
+            MutationCargoTargetFilter::LibOnly
+        );
+        assert_eq!(
+            select_mutation_cargo_target_filter(&[false], true),
+            MutationCargoTargetFilter::BinsOnly
+        );
+        assert_eq!(
+            select_mutation_cargo_target_filter(&[false, false], false),
+            MutationCargoTargetFilter::BinsOnly
+        );
+        assert_eq!(
+            select_mutation_cargo_target_filter(&[true, false], true),
+            MutationCargoTargetFilter::DefaultTargets
+        );
+        assert_eq!(
+            select_mutation_cargo_target_filter(&[true], true),
+            MutationCargoTargetFilter::DefaultTargets
+        );
     }
 }

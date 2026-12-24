@@ -1223,6 +1223,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
         content: &'a str,
         added_lines: &'a BTreeMap<String, BTreeSet<usize>>,
         untracked_rs: &'a BTreeSet<String>,
+        seen_silent_ok_lines: BTreeSet<usize>,
         findings: &'a mut Vec<AuditFinding>,
     }
 
@@ -1245,6 +1246,35 @@ pub fn audit_ast_fail_open_on_safety_domain(
         #[allow(clippy::wildcard_enum_match_arm)]
         fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
             let method = i.method.to_string();
+            if method == "unwrap_or_default"
+                && let Expr::MethodCall(inner) = &*i.receiver
+                && inner.method == "ok"
+                && inner.args.is_empty()
+                && let Some(ln) = find_touched_line_matching(
+                    self.rel,
+                    self.content,
+                    self.added_lines,
+                    self.untracked_rs,
+                    |idx, line, lines| {
+                        if self.seen_silent_ok_lines.contains(&(idx + 1))
+                            || !line.contains(".unwrap_or_default(")
+                        {
+                            return false;
+                        }
+                        let start = idx.saturating_sub(2);
+                        lines[start..=idx].iter().any(|w| w.contains(".ok("))
+                    },
+                )
+            {
+                self.seen_silent_ok_lines.insert(ln);
+                self.findings.push(AuditFinding {
+                    severity: FindingSeverity::Blocked,
+                    rule_id: "AST_SILENT_OK_UNWRAP_OR_DEFAULT".to_string(),
+                    location: format!("{}:{ln}", self.rel),
+                    message: "[AST_SILENT_OK_UNWRAP_OR_DEFAULT] Production expression chains `.ok()` into `.unwrap_or_default()` outside `#[cfg(test)]`, silently swallowing Result::Err. Propagate errors explicitly (`L5_FAIL_CLOSED`).".to_string(),
+                    waiver_ticket: None,
+                });
+            }
             let is_fail_open_method = if method == "unwrap_or_default" {
                 true
             } else if method == "unwrap_or" {
@@ -1327,6 +1357,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
             content: &content,
             added_lines,
             untracked_rs,
+            seen_silent_ok_lines: BTreeSet::new(),
             findings,
         };
         visitor.visit_file(&ast);
@@ -2430,6 +2461,54 @@ fn multiline_caller() {
             find_bare_literal_call_line_ranges(nested, "evaluate_entry_gates"),
             vec![(1, 1)]
         );
+
+        let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt71_ast_silent_ok_unwrap_or_default_single_and_multiline() {
+        let root =
+            std::env::temp_dir().join(format!("wt71_ast_silent_ok_unwrap_{}", std::process::id()));
+        let _removed = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+        let src = "\
+fn bad_single(p: &std::path::Path) -> String {
+    std::fs::read_to_string(p).ok().unwrap_or_default()
+}
+fn bad_multi(p: &std::path::Path) -> String {
+    std::fs::read_to_string(p)
+        .ok()
+        .unwrap_or_default()
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ok_in_tests() {
+        let _ = std::fs::read_to_string(\"x\").ok().unwrap_or_default();
+    }
+}
+";
+        fs::write(root.join("crates/demo/src/lib.rs"), src).expect("write");
+
+        let mut added = BTreeMap::new();
+        added.insert(
+            "crates/demo/src/lib.rs".to_string(),
+            BTreeSet::from([2usize, 7usize, 13usize]),
+        );
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+        let hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_SILENT_OK_UNWRAP_OR_DEFAULT")
+            .collect();
+        assert_eq!(
+            hits.len(),
+            2,
+            "Expected 2 production hits (single+multi), got {hits:?}"
+        );
+        assert!(hits.iter().any(|f| f.location.ends_with(":2")));
+        assert!(hits.iter().any(|f| f.location.ends_with(":7")));
+        assert!(!hits.iter().any(|f| f.location.ends_with(":13")));
 
         let _removed = fs::remove_dir_all(&root);
     }

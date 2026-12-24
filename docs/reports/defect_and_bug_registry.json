@@ -916,5 +916,72 @@
     "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-70`)",
     "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "bfeb806e89ffcd9c",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `bad_single` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/semantic_gates.rs:2475`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-71`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/semantic_gates.rs:2475`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "bfeb856e89ffd61b",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `bad_multi` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/semantic_gates.rs:2478`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-71`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/semantic_gates.rs:2478`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "a0da2045e76b254c",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 4 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/c3_evaluator.rs:2046: replace `verify_c3_preconditions_before_invocation` -> `&&` ; crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:442: replace `format_rule_graduation_candidates_summary` -> `==` ; crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:442: replace `format_rule_graduation_candidates_summary` -> `<` ; crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:442: replace `format_rule_graduation_candidates_summary` -> `>=`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (4 safety missed)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-71`)",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (4 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "85de6c226d222523",
+    "attempt_count": 1,
+    "symptom": "[HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT] Silent `.ok().unwrap_or_default()` swallows Result::Err in production code; propagate errors or match io::ErrorKind::NotFound explicitly (L5_FAIL_CLOSED)",
+    "root_cause": "Quality gate `HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT` failed at `crates/nautilus-rust-harness/src/semantic_gates.rs:1274`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-71`)",
+    "lesson_candidate": "Resolve `HARNESS-NO-SILENT-OK-UNWRAP-OR-DEFAULT` (`crates/nautilus-rust-harness/src/semantic_gates.rs:1274`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "5220d04cdba180ff",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `ae4c5821`, HEAD is `945568f`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-71`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "b1ecdf45bcc557dc",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The C3 precheck substitutes \"UNKNOWN\" when terminal_verdict is absent or not a string, then only rejects an explicit BLOCKED verdict. A structurally valid but incomplete audit report can therefore pass the gate and reach the external reviewer. (crates/nautilus-rust-harness/src/c3_evaluator.rs:2038)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:2038`: The C3 precheck substitutes \"UNKNOWN\" when terminal_verdict is absent or not a string, then only rejects an explicit BLOCKED verdict. A structurally valid but incomplete audit report can therefore pass the gate and reach the external reviewer.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Treat a missing or invalid terminal_verdict as C3_PRECHECK_AUDIT_CORRUPT and accept only the documented passing verdicts after validating the report schema.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-71",
+    "failure_signature_hash": "24f14760de64c6e7",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Unknown detected_stage values default to rank 2, which counts the defect as caught at Stage 1–2 and improves left_catch_ratio despite missing or unrecognized detection-stage data. (crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:604)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:604`: Unknown detected_stage values default to rank 2, which counts the defect as caught at Stage 1–2 and improves left_catch_ratio despite missing or unrecognized detection-stage data.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Represent unrecognized stages explicitly and exclude or fail closed on them when computing left-catch metrics; do not assign an early-stage rank.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

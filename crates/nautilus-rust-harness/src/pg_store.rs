@@ -1004,6 +1004,36 @@ pub fn build_trace_registry_markdown(
 // Card Metadata Hydration, Contract Provisioning & Defect Registry Helpers
 // ============================================================================
 
+const DEFAULT_PROJECT_PROTECTED_SYNC_BIN: &str =
+    "crates/nautilus-rust-node/src/bin/arch_doc_sync.rs";
+
+/// Resolves fail-closed `forbidden_paths` for a generated `task_contract.json` (`REQ-WT71-02`).
+///
+/// - For `harness-flow`, `bin/releases/**` is ALWAYS forbidden (never exempt via SPEC).
+/// - For project repos, `crates/nautilus-rust-node/src/bin/arch_doc_sync.rs` is protected by
+///   default and exempted ONLY when explicitly named as an exact normalized path in `spec_targets`
+///   (wildcard globs such as `crates/**` never bypass protection).
+pub fn resolve_contract_forbidden_paths(
+    is_hf_project: bool,
+    spec_targets: &[String],
+) -> Vec<String> {
+    if is_hf_project {
+        return vec!["bin/releases/**".to_string()];
+    }
+    let explicitly_targeted = spec_targets.iter().any(|raw| {
+        let mut norm = raw.trim().replace('\\', "/");
+        while let Some(stripped) = norm.strip_prefix("./") {
+            norm = stripped.to_string();
+        }
+        norm == DEFAULT_PROJECT_PROTECTED_SYNC_BIN
+    });
+    if explicitly_targeted {
+        Vec::new()
+    } else {
+        vec![DEFAULT_PROJECT_PROTECTED_SYNC_BIN.to_string()]
+    }
+}
+
 /// Normalizes a Worktree ID into `(numeric_part, WT-<num>, WT<num>)`.
 pub fn normalize_wt_id_parts(wt_id: &str) -> (String, String, String) {
     let wt_num = wt_id
@@ -1625,11 +1655,12 @@ pub fn provision_worktree_contract_and_git_dir(
     } else {
         "cargo run --bin arch_doc_sync -- --sync --verify"
     };
-    let forbidden_paths: Vec<&str> = if is_hf_project {
-        vec!["bin/releases/**"]
-    } else {
-        vec!["crates/nautilus-rust-node/src/bin/arch_doc_sync.rs"]
-    };
+    let forbidden_paths = resolve_contract_forbidden_paths(is_hf_project, &targets);
+    if !is_hf_project && forbidden_paths.is_empty() {
+        println!(
+            "🔓 [FORBIDDEN_PATH_SPEC_EXEMPT] `{DEFAULT_PROJECT_PROTECTED_SYNC_BIN}` explicitly listed in SPEC target_files; excluded from forbidden_paths."
+        );
+    }
 
     let mut acceptance_criteria = vec![
         serde_json::json!({
@@ -2633,5 +2664,38 @@ mod tests {
         assert!(!should_apply_workspace_test_threads(&mk(&["git", "test"])));
         assert!(!should_apply_workspace_test_threads(&mk(&["cargo"])));
         assert!(!should_apply_workspace_test_threads(&mk(&[])));
+    }
+
+    #[test]
+    fn test_wt71_resolve_contract_forbidden_paths_spec_exact_match_and_fail_closed() {
+        let mk = |items: &[&str]| items.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        // 1. harness-flow ALWAYS keeps bin/releases/** forbidden even if SPEC mentions it.
+        assert_eq!(
+            resolve_contract_forbidden_paths(
+                true,
+                &mk(&["bin/releases/**", "bin/releases/NRH-2.0.8"])
+            ),
+            vec!["bin/releases/**".to_string()]
+        );
+        // 2. Project repo keeps arch_doc_sync.rs protected by default and rejects wildcard bypasses.
+        assert_eq!(
+            resolve_contract_forbidden_paths(false, &mk(&[])),
+            vec!["crates/nautilus-rust-node/src/bin/arch_doc_sync.rs".to_string()]
+        );
+        assert_eq!(
+            resolve_contract_forbidden_paths(
+                false,
+                &mk(&["crates/**", "crates/nautilus-rust-node/**"])
+            ),
+            vec!["crates/nautilus-rust-node/src/bin/arch_doc_sync.rs".to_string()]
+        );
+        // 3. Project repo exempts arch_doc_sync.rs ONLY on exact normalized path match.
+        assert!(
+            resolve_contract_forbidden_paths(
+                false,
+                &mk(&["./crates\\nautilus-rust-node\\src\\bin\\arch_doc_sync.rs"])
+            )
+            .is_empty()
+        );
     }
 }

@@ -30,8 +30,8 @@ use harness_core_pure::mutation_policy::{
     effective_pass2_baseline_ok, resolve_dal_arid_exclusions, resolve_sccache_wrapper_mode,
 };
 pub use harness_core_pure::mutation_policy::{
-    MutationProgressSnapshot, compute_mutation_progress_snapshot, format_mutation_progress_tty,
-    parse_opt_in_copy_target_env,
+    MutationCargoTargetFilter, MutationProgressSnapshot, compute_mutation_progress_snapshot,
+    format_mutation_progress_tty, parse_opt_in_copy_target_env,
 };
 
 /// Official `nautilus_engineering` pinned `cargo-nextest` version (`harness/tools.toml` SSOT).
@@ -222,6 +222,10 @@ fn build_cargo_test_command_for_file(repo_root: &Path, rel_path: &str) -> Comman
     }
     if (rel_path.starts_with("tests/") || rel_path.contains("/tests/")) && !stem.is_empty() {
         cmd.arg("--test").arg(stem);
+    } else if (rel_path.starts_with("src/bin/") || rel_path.contains("/src/bin/"))
+        && !stem.is_empty()
+    {
+        cmd.arg("--bin").arg(stem);
     } else if !stem.is_empty() {
         cmd.arg("--lib").arg(stem);
     }
@@ -867,7 +871,12 @@ pub struct MutationInvocationOptions<'a> {
     pub skip_baseline: bool,
     /// Opt-in `--copy-target true` (`HARNESS_MUTANTS_COPY_TARGET`, default `false`).
     pub copy_target: bool,
+    /// Dynamic Cargo target flag (`--lib`, `--bins`, or unfiltered) resolved from touched crates (`SPEC_WT71` R1).
+    pub target_filter: MutationCargoTargetFilter,
 }
+
+/// Re-exported dynamic Cargo target resolver (`SPEC_WT71` R1).
+pub use crate::telemetry_soak_gate::resolve_mutation_target_filter_for_repo;
 
 /// Builds deterministic `cargo mutants` CLI arguments (`--timeout-multiplier 3.0`, `--minimum-test-timeout 60`,
 /// `--jobs <N>`, optional `--exclude`/`--exclude-re`/`--baseline skip`/`--copy-target true`/`--re <regex>`,
@@ -938,7 +947,9 @@ pub fn build_cargo_mutants_invocation(
         args.push(re.to_string());
     }
     args.push("--".to_string());
-    args.push("--lib".to_string());
+    for flag in options.target_filter.nextest_target_args() {
+        args.push((*flag).to_string());
+    }
     args.push("--fail-fast".to_string());
     args.push("--test-threads".to_string());
     args.push(bounded_threads.to_string());
@@ -1570,6 +1581,7 @@ fn verify_scoped_filter_covers_all_modules(
     repo_root: &Path,
     nextest_program: &str,
     scoped_filter: &str,
+    target_filter: MutationCargoTargetFilter,
 ) -> bool {
     let terms: Vec<&str> = scoped_filter
         .split(" | ")
@@ -1580,17 +1592,11 @@ fn verify_scoped_filter_covers_all_modules(
         return false;
     }
     for term in terms {
+        let mut list_args = vec!["nextest", "list", "--workspace"];
+        list_args.extend_from_slice(target_filter.nextest_target_args());
+        list_args.extend_from_slice(&["--message-format", "json", "-E", term]);
         let Ok(out) = Command::new(nextest_program)
-            .args([
-                "nextest",
-                "list",
-                "--workspace",
-                "--lib",
-                "--message-format",
-                "json",
-                "-E",
-                term,
-            ])
+            .args(&list_args)
             .current_dir(repo_root)
             .env_remove("NEXTEST_PROFILE")
             .env_remove("NEXTEST_TEST_THREADS")
@@ -2022,7 +2028,6 @@ fn run_diff_mutation_gate_with_control_plane(
         );
         return Ok(());
     }
-
     let (diff_patch, touched_rs) = collect_crates_prod_rust_diff(repo_root)?;
     if diff_patch.trim().is_empty() || touched_rs.is_empty() {
         push_finding(
@@ -2206,9 +2211,11 @@ fn run_diff_mutation_gate_with_control_plane(
             &touched_rs,
         )
     };
+    let target_filter = resolve_mutation_target_filter_for_repo(repo_root, &touched_rs);
     let candidate_scoped = derive_scoped_nextest_filter(&mutant_files, full_override);
-    let active_scoped = candidate_scoped
-        .filter(|expr| verify_scoped_filter_covers_all_modules(repo_root, nextest_program, expr));
+    let active_scoped = candidate_scoped.filter(|expr| {
+        verify_scoped_filter_covers_all_modules(repo_root, nextest_program, expr, target_filter)
+    });
 
     let progress_json_path = resolve_mutation_progress_path(repo_root, wt_id);
     let run_once = |filter: Option<&str>, examine_re: Option<&str>, skip_baseline: bool| {
@@ -2218,6 +2225,7 @@ fn run_diff_mutation_gate_with_control_plane(
             exclude_regexes: &exclusions.exclude_regexes,
             skip_baseline,
             copy_target,
+            target_filter,
         };
         execute_cargo_mutants_once(
             repo_root,
@@ -3949,6 +3957,7 @@ mod tests {
             exclude_regexes: &regexes,
             skip_baseline: true,
             copy_target: true,
+            ..MutationInvocationOptions::default()
         };
         let (args, _) = build_cargo_mutants_invocation(
             patch,
@@ -4338,6 +4347,100 @@ mod tests {
             !stale_cache.exists(),
             "stale mutation cache must be cleared on unreadable baseline"
         );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt71_bin_only_and_mixed_target_filter_invocation_and_repo_detection() -> Result<()> {
+        let root =
+            std::env::temp_dir().join(format!("wt71_bin_only_mutants_{}", std::process::id()));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(root.join("crates/node-bin/src/bin"))?;
+        fs::create_dir_all(root.join("crates/core-lib/src"))?;
+        fs::write(
+            root.join("crates/node-bin/Cargo.toml"),
+            "[package]\nname = \"node-bin\"\n[[bin]]\nname = \"arch_doc_sync\"\npath = \"src/bin/arch_doc_sync.rs\"\n",
+        )?;
+        fs::write(
+            root.join("crates/node-bin/src/bin/arch_doc_sync.rs"),
+            "fn main() {}\n",
+        )?;
+        fs::write(
+            root.join("crates/core-lib/Cargo.toml"),
+            "[package]\nname = \"core-lib\"\n",
+        )?;
+        fs::write(root.join("crates/core-lib/src/lib.rs"), "pub fn ok() {}\n")?;
+
+        let bin_only = resolve_mutation_target_filter_for_repo(
+            &root,
+            &["crates/node-bin/src/bin/arch_doc_sync.rs".to_string()],
+        );
+        assert_eq!(bin_only, MutationCargoTargetFilter::BinsOnly);
+        let lib_only = resolve_mutation_target_filter_for_repo(
+            &root,
+            &["crates/core-lib/src/lib.rs".to_string()],
+        );
+        assert_eq!(lib_only, MutationCargoTargetFilter::LibOnly);
+        let mixed = resolve_mutation_target_filter_for_repo(
+            &root,
+            &[
+                "crates/node-bin/src/bin/arch_doc_sync.rs".to_string(),
+                "crates/core-lib/src/lib.rs".to_string(),
+            ],
+        );
+        assert_eq!(mixed, MutationCargoTargetFilter::DefaultTargets);
+
+        let patch = Path::new(".harness/wt_diff.patch");
+        let out_dir = Path::new(".harness/mutants_out");
+        let (bins_args, _) = build_cargo_mutants_invocation(
+            patch,
+            out_dir,
+            false,
+            false,
+            2,
+            2,
+            None,
+            &MutationInvocationOptions {
+                target_filter: MutationCargoTargetFilter::BinsOnly,
+                ..MutationInvocationOptions::default()
+            },
+        );
+        assert!(bins_args.iter().any(|a| a == "--bins"));
+        assert!(!bins_args.iter().any(|a| a == "--lib"));
+
+        let (default_args, _) = build_cargo_mutants_invocation(
+            patch,
+            out_dir,
+            false,
+            false,
+            2,
+            2,
+            None,
+            &MutationInvocationOptions {
+                target_filter: MutationCargoTargetFilter::DefaultTargets,
+                ..MutationInvocationOptions::default()
+            },
+        );
+        assert!(!default_args.iter().any(|a| a == "--lib" || a == "--bins"));
+
+        let bin_cmd =
+            build_cargo_test_command_for_file(&root, "crates/node-bin/src/bin/arch_doc_sync.rs");
+        let bin_cmd_args: Vec<String> = bin_cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(
+            bin_cmd_args
+                .windows(2)
+                .any(|w| w == ["--bin", "arch_doc_sync"])
+        );
+        assert!(!bin_cmd_args.iter().any(|a| a == "--lib"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
