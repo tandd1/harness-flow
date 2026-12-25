@@ -722,12 +722,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/policy_graduation.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 887,
-    "executable_code_lines": 751,
-    "safety_guard_count": 10,
+    "total_lines": 1190,
+    "executable_code_lines": 1036,
+    "safety_guard_count": 25,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/policy_graduation.rs::test_wt72_policy_graduation_and_per_file_cache_invariants",
-    "test_assertion_count": 61,
+    "test_assertion_count": 128,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -751,98 +751,98 @@
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 24,
+        "line": 26,
         "doc_summary": "Returns the canonical serialized wire identifier (`HOT_POLICY_NOW` or `COMPILED_ENGINE_NEXT`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 32,
+        "line": 34,
         "doc_summary": "Parses a canonical upgrade lane string (`L5_FAIL_CLOSED`: returns `None` on unknown values).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "classify_upgrade_lane",
-        "line": 43,
+        "line": 53,
         "doc_summary": "Classifies a recurring defect candidate into `HOT_POLICY_NOW` (PDI) vs `COMPILED_ENGINE_NEXT` (EOC)",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "AstRuleSpec",
-        "line": 86,
+        "line": 92,
         "doc_summary": "Validated declarative `ast-grep` rule manifest (`configs/gates/ast_rules/*.yml`, `REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_ast_rule_yaml",
-        "line": 124,
+        "line": 144,
         "doc_summary": "Pure-std fail-closed parser & validator for `configs/gates/ast_rules/*.yml` (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "PER_FILE_MUTATION_CACHE_SCHEMA_VERSION",
-        "line": 312,
+        "line": 406,
         "doc_summary": "Schema version for per-file incremental mutation cache (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "PerFileMutationEntry",
-        "line": 317,
+        "line": 411,
         "doc_summary": "Verified per-file mutation test result bound to blob, diff-hunk, and workspace env digests (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "PerFileMutationCache",
-        "line": 343,
+        "line": 437,
         "doc_summary": "Persisted per-file mutation cache container stored under `.harness/mutation_per_file_cache_<wt>.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "split_unified_diff_by_file",
-        "line": 353,
+        "line": 447,
         "doc_summary": "Splits a git unified diff (`diff --git a/<path> b/<path>`) into per-file sections (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "rust_module_stem",
-        "line": 383,
+        "line": 477,
         "doc_summary": "Extracts a normalized Rust module stem from a relative path (e.g. `crates/a/src/foo.rs` -> `foo`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "select_reusable_per_file_entries",
-        "line": 430,
+        "line": 524,
         "doc_summary": "Fail-closed partition of `touched_rs` into `(reusable_cached_entries, files_to_mutate)` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MergedMutationTotals",
-        "line": 520,
+        "line": 614,
         "doc_summary": "Conservation-preserving aggregate mutation counts merged from cached + freshly mutated files (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_per_file_cached_and_fresh_eval",
-        "line": 536,
+        "line": 630,
         "doc_summary": "Merges verified cached per-file counts with fresh `cargo-mutants` counts preserving exact conservation (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_ephemeral_temp_project_root",
-        "line": 570,
+        "line": 664,
         "doc_summary": "Returns `true` when `normalized_path` resides inside an OS temp or ephemeral test directory (`REQ-WT72-07`).",
         "is_associated_item": false
       }
@@ -996,12 +996,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1480,
-    "executable_code_lines": 1336,
-    "safety_guard_count": 38,
+    "total_lines": 2016,
+    "executable_code_lines": 1830,
+    "safety_guard_count": 44,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/ast_policy_gate.rs::test_wt72_ast_policy_gate_tricorder_and_per_file_cache",
-    "test_assertion_count": 27,
+    "test_assertion_count": 90,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1032,182 +1032,183 @@
       {
         "kind": "fn",
         "name": "resolve_ast_grep_program",
-        "line": 70,
-        "doc_summary": "Resolves `ast-grep` (preferred) or `sg` (fallback) executable on `PATH` (`L5_FAIL_CLOSED`).",
+        "line": 81,
+        "doc_summary": "Resolves `ast-grep` (preferred) or verified `sg` (fallback) executable on `PATH` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "discover_ast_rule_files",
-        "line": 86,
+        "line": 99,
         "doc_summary": "Discovers sorted `.yml` / `.yaml` files under `configs/gates/ast_rules/` (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_ast_policy_rules",
-        "line": 248,
+        "line": 306,
         "doc_summary": "Evaluates all declarative AST rules under `configs/gates/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_ast_rules_stage1",
-        "line": 369,
+        "line": 458,
         "doc_summary": "Fast Stage 1 (`--verify-halt-gates`) declarative AST check on modified `.rs` files (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "TricorderDryRunReport",
-        "line": 402,
+        "line": 491,
         "doc_summary": "Result of Google Tricorder fixture + full-repo dry-run verification (`REQ-WT72-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_tricorder_ast_rule_verification",
-        "line": 414,
+        "line": 503,
         "doc_summary": "Runs Google Tricorder verification on a candidate YAML AST rule without touching `configs/gates/` (`REQ-WT72-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_promote_policy_cli",
-        "line": 556,
+        "line": 647,
         "doc_summary": "Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing Tricorder verification (`REQ-WT72-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_per_file_mutation_cache_path",
-        "line": 648,
+        "line": 746,
         "doc_summary": "Resolves per-file mutation cache file under `<repo_root>/.harness/mutation_per_file_cache_<wt_slug>.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "clear_per_file_mutation_cache",
-        "line": 664,
+        "line": 762,
         "doc_summary": "Best-effort removal of per-file mutation cache file (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_sorted_regular_files_under",
-        "line": 677,
+        "line": 775,
         "doc_summary": "Collects sorted repo-relative paths of regular files under `dir`, optionally skipping `target/` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_workspace_env_fingerprint_sha256",
-        "line": 732,
+        "line": 830,
         "doc_summary": "Computes SHA-256 fingerprint over Cargo manifests, lockfile, toolchain, nextest/cargo config,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_per_file_mutation_cache",
-        "line": 787,
+        "line": 885,
         "doc_summary": "Loads persisted per-file mutation cache if schema and `wt_id` match (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "save_per_file_mutation_cache",
-        "line": 802,
+        "line": 900,
         "doc_summary": "Atomically persists per-file mutation cache (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "IncrementalMutationPlan",
-        "line": 812,
+        "line": 910,
         "doc_summary": "Incremental per-file mutation plan for `mutation_freeze_gate.rs` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "plan_incremental_per_file_mutation",
-        "line": 828,
+        "line": 926,
         "doc_summary": "Builds an incremental per-file mutation plan; falls back fail-closed to full `touched_rs` on any ambiguity (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "PerFileRawCounts",
-        "line": 913,
+        "line": 1011,
         "doc_summary": "Per-file raw outcome counts extracted from `mutants.out/outcomes.json` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_per_file_counts_from_mutants_out",
-        "line": 925,
+        "line": 1023,
         "doc_summary": "Extracts per-file outcome counts from `cargo-mutants` `outcomes.json` under `out_dir` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_per_file_counts_from_outcomes_str",
-        "line": 942,
+        "line": 1040,
         "doc_summary": "Pure parser extracting per-file outcome counts from `outcomes.json` text (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_pass1_and_pass2_per_file_counts",
-        "line": 977,
+        "line": 1075,
         "doc_summary": "Merges Pass 1 per-file counts with targeted Pass 2 fallback counts (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "persist_passing_per_file_mutation_cache",
-        "line": 995,
+        "line": 1093,
         "doc_summary": "Builds and persists updated [`PerFileMutationCache`] after a passing mutation run (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_per_file_counts_safe",
-        "line": 1052,
+        "line": 1150,
         "doc_summary": "Extracts per-file mutation counts without silent `.unwrap_or_default()` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_pass2_per_file_counts_safe",
-        "line": 1066,
+        "line": 1164,
         "doc_summary": "Merges Pass 2 per-file counts from `out_dir` into `pass1_counts` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "apply_per_file_reusable_merge",
-        "line": 1075,
+        "line": 1173,
         "doc_summary": "Merges reusable cached per-file mutation counts into a fresh `MutationGateEvaluation` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_ast_rules_stage1_halt_details",
-        "line": 1105,
+        "line": 1203,
         "doc_summary": "Evaluates Stage 1 declarative `ast-grep` rules and returns halt banner `(title, details)` on violation/error (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_stage2_trace_shift_left_findings",
-        "line": 1132,
+        "line": 1230,
         "doc_summary": "Shift-Left Stage 2 `TRACE_<WT>.md` accountability footer & honesty check (`REQ-WT72-05`).",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
       "test_wt72_ast_policy_gate_tricorder_and_per_file_cache",
-      "test_wt72_stage2_shift_left_trace_honesty_and_footer_gate"
+      "test_wt72_stage2_shift_left_trace_honesty_and_footer_gate",
+      "test_wt72_ast_grep_version_probe_rejects_shadow_utils_sg"
     ]
   },
   {
@@ -2424,12 +2425,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3461,
-    "executable_code_lines": 3080,
-    "safety_guard_count": 71,
+    "total_lines": 3549,
+    "executable_code_lines": 3156,
+    "safety_guard_count": 72,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-    "test_assertion_count": 154,
+    "test_assertion_count": 158,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2516,119 +2517,119 @@
       {
         "kind": "fn",
         "name": "push_runtime_to_project",
-        "line": 398,
+        "line": 415,
         "doc_summary": "Pushes runtime version pin (`.agents/harness_runtime_lock.json`) and release manifest into a project and all its worktrees.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_two_phase_file_commit",
-        "line": 481,
+        "line": 498,
         "doc_summary": "Executes a strict 2-Phase Commit (Stage + Validate -> Backup + Atomic Swap / Rollback) guarded by a PID+TTL lock (`SPEC_WT61B` R4.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_governance_to_all_projects",
-        "line": 628,
+        "line": 645,
         "doc_summary": "Synchronizes AGENTS.md 5 Red Lines and `maker_checker_policy.md` across all registered projects via 2PC (`SPEC_WT61B` R4.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_lint_ssot_for_repo",
-        "line": 887,
+        "line": 904,
         "doc_summary": "Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_lint_ssot_cli",
-        "line": 961,
+        "line": 978,
         "doc_summary": "Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_staged_git_blobs",
-        "line": 1017,
+        "line": 1034,
         "doc_summary": "Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_staged_cli",
-        "line": 1116,
+        "line": 1133,
         "doc_summary": "Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 1211,
+        "line": 1228,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 1227,
+        "line": 1244,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1402,
+        "line": 1419,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1445,
+        "line": 1462,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_artifact_executable",
-        "line": 1482,
+        "line": 1499,
         "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_harness_source_fnv1a64",
-        "line": 1553,
+        "line": 1570,
         "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1588,
+        "line": 1605,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1846,
+        "line": 1863,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1862,
+        "line": 1879,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1917,
+        "line": 1934,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -2841,8 +2842,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4483,
-    "executable_code_lines": 4077,
+    "total_lines": 4491,
+    "executable_code_lines": 4085,
     "safety_guard_count": 63,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
@@ -3115,7 +3116,7 @@
       {
         "kind": "fn",
         "name": "evaluate_atomic_scope_cap",
-        "line": 2416,
+        "line": 2424,
         "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
         "is_associated_item": false
       }

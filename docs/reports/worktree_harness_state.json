@@ -1840,6 +1840,37 @@
     "sealed_head_sha": "a85a56cb46fbe6f459bfaa3f16e0ef5db5754d25"
   },
   {
+    "wt_id": "WT-72",
+    "worktree_dir_name": "wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
+    "branch_name": "feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
+    "allowed_crate_prefix": "task_contract.json,crates/harness-core-pure/**,crates/nautilus-rust-harness/**,configs/**,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 47,
+    "owner_signature_hash": "fddad6b3b7ce15812d5d05179ff6b6fc62d613b585905bac04cea5eff56ad52aade16fa4408124ba3c56cf750aaee59bcf4d83d2498bc7bae7424f966a468c01",
+    "merged_main_sha": "d0cd48a5b7edbe1889a0bc88c71dbd512323c389",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE",
+    "spec_path": "docs/specs/SPEC_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
+    "plan_path": "docs/plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
+    "trace_path": "docs/traces/TRACE_WT72.md",
+    "rubric_score": 0,
+    "decisions_count": 6,
+    "ci_proof": {
+      "tree_digest": "4f4c221b1f67a9b116081f9b6b06da29e5784525",
+      "head_sha": "467ceb2028d81791e9dc02d354afc702d68deb84",
+      "verified_at": "timestamp-1798168110"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "4f4c221b1f67a9b116081f9b6b06da29e5784525",
+    "preflight_spec_hash": "c80149f4a8cfcce4",
+    "owner_signed_tree_hash": "4f4c221b1f67a9b116081f9b6b06da29e5784525",
+    "sealed_head_sha": "467ceb2028d81791e9dc02d354afc702d68deb84"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
