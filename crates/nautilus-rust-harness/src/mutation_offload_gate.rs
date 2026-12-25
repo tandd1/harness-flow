@@ -628,10 +628,10 @@ fn try_run_github_actions_mutation_offload_with_runner(
     // yields the EXACT same `diff_patch_sha256` and `touched_rs`.
     let mut resolved_sha = head_sha.clone();
     let mut fast_skipped = false;
+    let mut base_unresolved = false;
     let matching_run = if let Some(run) = head_match {
         Some(run)
-    } else {
-        let base_ref = resolve_git_branch_base(ctx.repo_root).unwrap_or_else(|| "main".to_string());
+    } else if let Some(base_ref) = resolve_git_branch_base(ctx.repo_root) {
         let mut found = None;
         for ancestor_sha in
             list_recent_ancestor_commits(ctx.repo_root, ANCESTOR_FAST_SKIP_MAX_DEPTH)
@@ -656,16 +656,24 @@ fn try_run_github_actions_mutation_offload_with_runner(
             }
         }
         found
+    } else {
+        base_unresolved = true;
+        None
     };
 
     let Some(run) = matching_run else {
+        let base_note = if base_unresolved {
+            " Ancestor fast-skip stopped fail-closed: git branch merge-base unresolved (refusing to substitute `main`)."
+        } else {
+            ""
+        };
         push_blocked_and_clear(
             ctx,
             findings,
             "MUTATION_OFFLOAD_RUN_MISSING",
             MUTATION_OFFLOAD_WORKFLOW_FILE,
             format!(
-                "[MUTATION_OFFLOAD_RUN_MISSING] No `{MUTATION_OFFLOAD_WORKFLOW_FILE}` GitHub Actions run found for HEAD `{head_sha}`. Push branch to `origin` and wait for completion."
+                "[MUTATION_OFFLOAD_RUN_MISSING] No `{MUTATION_OFFLOAD_WORKFLOW_FILE}` GitHub Actions run found for HEAD `{head_sha}`.{base_note} Push branch to `origin` and wait for completion."
             ),
         );
         return Ok(true);
@@ -3509,6 +3517,52 @@ mod tests {
         )?);
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].rule_id, "MUTATION_OFFLOAD_RUN_MISSING");
+
+        // 6b. C3 P1 fail-closed regression: when merge-base cannot be resolved (no `main` ref),
+        //     ancestor fast-skip MUST emit `MUTATION_OFFLOAD_BASE_UNRESOLVED` instead of substituting `main`.
+        let (orphan_dir, _) = make_temp_git_repo("wt74a_no_base")?;
+        let _cleanup_orphan = TempDirCleanupGuard(orphan_dir.clone());
+        let run_orphan_git = |args: &[&str]| -> Result<()> {
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(&orphan_dir)
+                .args(args)
+                .status()?;
+            anyhow::ensure!(st.success(), "git {args:?} failed");
+            Ok(())
+        };
+        run_orphan_git(&["branch", "-m", "main", "orphan-only"])?;
+        fs::create_dir_all(orphan_dir.join("docs"))?;
+        fs::write(orphan_dir.join("docs/note.txt"), "hi\n")?;
+        run_orphan_git(&["add", "."])?;
+        run_orphan_git(&["commit", "-m", "docs: orphan"])?;
+        let ctx_no_base = MutationOffloadCheckContext {
+            repo_root: &orphan_dir,
+            wt_id: "WT-74A",
+            touched_rs: &rev_touched,
+            diff_patch: &head_diff,
+            policy: &policy,
+            required_threshold: 0.75,
+            cache_key_sha256: &cache_key,
+            cache_path: None,
+            per_file_cache_path: None,
+        };
+        let mut no_base_findings = Vec::new();
+        assert!(try_run_github_actions_mutation_offload_with_runner(
+            &ctx_no_base,
+            Some("github_actions"),
+            &|_, _| Ok("[]".to_string()),
+            &dl,
+            &mut no_base_findings,
+        )?);
+        assert_eq!(no_base_findings.len(), 1);
+        assert_eq!(no_base_findings[0].severity, FindingSeverity::Blocked);
+        assert_eq!(no_base_findings[0].rule_id, "MUTATION_OFFLOAD_RUN_MISSING");
+        assert!(
+            no_base_findings[0]
+                .message
+                .contains("git branch merge-base unresolved")
+        );
 
         // 7. `merge_mutation_ci_receipts_on_disk` shard filename filter + every single tamper field
         //    (kills lines 1784, 1786, 1804-1807, 1851-1854).

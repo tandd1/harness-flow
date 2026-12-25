@@ -1418,5 +1418,16 @@
     "root_cause": "New WT-74A shard planner/merger/filter helpers lacked direct single-field tamper killers in mutation_offload_gate::tests",
     "fix_applied": "Added test_wt74a_pass1_local_mutation_killers covering raw_counts_to_shard_map, assemble_incremental_diff, applicable=false, and per-field checkout/cache tamper checks",
     "lesson_candidate": "Add direct module unit killers for every new ||/&& tamper guard before running local diff mutation"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "126ffe164c4a7632",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Ancestor fast-skip falls back to `main` when `resolve_git_branch_base` fails. That can compute a different diff scope and accept an ancestor receipt against an unintended base instead of failing closed. (crates/nautilus-rust-harness/src/mutation_offload_gate.rs:635)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/mutation_offload_gate.rs:635`: Ancestor fast-skip falls back to `main` when `resolve_git_branch_base` fails. That can compute a different diff scope and accept an ancestor receipt against an unintended base instead of failing closed.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the base-resolution error as a blocked finding and stop ancestor lookup; do not substitute `main`.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
