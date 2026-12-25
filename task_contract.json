@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT72",
-      "description": "Maintain DO-178C 6-section execution trace for WT-72",
-      "evidence_path": "docs/traces/TRACE_WT72.md",
+      "ac_id": "AC-TRACE-WT73",
+      "description": "Maintain DO-178C 6-section execution trace for WT-73",
+      "evidence_path": "docs/traces/TRACE_WT73.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT72.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-72"
+      "target_file": "docs/traces/TRACE_WT73.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-73"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT72",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-72",
+      "ac_id": "AC-DOCT-SSOT-WT73",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-73",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -21,8 +21,8 @@
     "task_contract.json",
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
-    "configs/**",
-    ".github/workflows/harness_flow_ci.yml",
+    "harness/tools.toml",
+    ".github/workflows/harness_flow_mutation_offload.yml",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -32,22 +32,22 @@
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT72",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-72",
-      "evidence_path": "docs/reports/ac_behavior_wt72.log",
+      "ac_id": "AC-BEHAVIOR-WT73",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-73",
+      "evidence_path": "docs/reports/ac_behavior_wt73.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
-  "created_epoch_secs": 1798157351,
+  "branch_name": "feat/wt73-gha-mutation-offload-and-ast-rules-sync",
+  "created_epoch_secs": 1798174902,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-72 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-73 SPEC"
   },
   "jit_lessons": [
     {
@@ -85,27 +85,27 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache/docs/plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
+  "plan_path": "docs/plans/PLAN_WT73_GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
-    "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1798157351,
+    "approved_by": "owner_via_prepare_wt",
+    "epoch_secs": 1798174902,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache/docs/specs/SPEC_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
+  "spec_path": "docs/specs/SPEC_WT73_GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-72",
-  "work_package_id": "WT-72",
-  "worktree": "wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
+  "task_id": "WT-73",
+  "work_package_id": "WT-73",
+  "worktree": "wt73-gha-mutation-offload-and-ast-rules-sync",
   "worktree_binding": {
-    "base_commit_sha": "c5b6876e6e8f71a6e7aa68bf369fa8d5fe0a3b28",
-    "branch_name": "feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
-    "worktree_root": "D:/harness-flow/.worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache"
+    "base_commit_sha": "27483aabc9a5fd6d328949383b06fece6a810fb4",
+    "branch_name": "feat/wt73-gha-mutation-offload-and-ast-rules-sync",
+    "worktree_root": "D:/harness-flow/.worktrees/wt73-gha-mutation-offload-and-ast-rules-sync"
   },
   "wt_kind": "feature"
 }

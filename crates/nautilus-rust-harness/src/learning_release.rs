@@ -856,6 +856,52 @@ Immediately **HALT** with Friction Log on:
                     .map_err(|e| anyhow::anyhow!(e))?;
                 planned_writes.push((target_deny_path, merged_deny));
             }
+            // Sync validated declarative AST rules (`configs/gates/ast_rules/*.yml`, `SPEC_WT73` R4).
+            let src_ast_rules_dir = repo
+                .harness_flow_root
+                .join(crate::ast_policy_gate::AST_RULES_REL_DIR);
+            if classify_ast_rules_dir_stat(
+                src_ast_rules_dir.symlink_metadata().map(|m| m.is_dir()),
+                &src_ast_rules_dir,
+            )? {
+                let mut rule_files: Vec<(String, PathBuf)> = Vec::new();
+                for entry in fs::read_dir(&src_ast_rules_dir)? {
+                    let entry = entry?;
+                    let path = entry.path();
+                    if !entry.file_type()?.is_file() {
+                        continue;
+                    }
+                    let ext_ok = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                        e.eq_ignore_ascii_case("yml") || e.eq_ignore_ascii_case("yaml")
+                    });
+                    if ext_ok && let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                        rule_files.push((name.to_string(), path));
+                    }
+                }
+                if rule_files.is_empty() {
+                    anyhow::bail!(
+                        "[SYNC_GOVERNANCE_AST_RULES_EMPTY] `{}` contains 0 declarative `.yml`/`.yaml` rules.",
+                        src_ast_rules_dir.display()
+                    );
+                }
+                rule_files.sort_by(|a, b| a.0.cmp(&b.0));
+                for (name, src_rule_path) in rule_files {
+                    let raw_rule = fs::read_to_string(&src_rule_path)?;
+                    let rule_lf = raw_rule.replace("\r\n", "\n").replace('\r', "\n");
+                    harness_core_pure::policy_graduation::parse_ast_rule_yaml(&rule_lf).map_err(
+                        |err| {
+                            anyhow::anyhow!(
+                                "[SYNC_GOVERNANCE_INVALID_AST_RULE] Refusing to sync malformed `{}`: {err}",
+                                src_rule_path.display()
+                            )
+                        },
+                    )?;
+                    let dst_rule_path = proj_path
+                        .join(crate::ast_policy_gate::AST_RULES_REL_DIR)
+                        .join(&name);
+                    planned_writes.push((dst_rule_path, rule_lf));
+                }
+            }
         }
 
         let wt_dir = proj_path.join(".worktrees");
@@ -1951,6 +1997,27 @@ pub fn print_mandatory_post_milestone_chat_directive(wt_id: &str) {
         "   4. [HANDOVER TABLE & MCP SYNC]   : Cập nhật Bảng Chuyển Giao trong NEXT_AGENT_HANDOVER_BRIEF.md, ENGINEERING_LESSONS_LEDGER.md và gọi `memories_write` (`{wt_slug}-*-sealed-ledger`) trên `cloud-harness` MCP."
     );
     println!("================================================================================");
+}
+
+/// Classifies `symlink_metadata().map(|m| m.is_dir())` for `configs/gates/ast_rules/`:
+/// returns `Ok(true)` for a real directory, `Ok(false)` only for `ErrorKind::NotFound`,
+/// and fails closed on non-directory paths or any other I/O / permission error.
+fn classify_ast_rules_dir_stat(
+    meta_res: std::io::Result<bool>,
+    src_ast_rules_dir: &Path,
+) -> Result<bool> {
+    match meta_res {
+        Ok(true) => Ok(true),
+        Ok(false) => anyhow::bail!(
+            "[SYNC_GOVERNANCE_AST_RULES_NOT_DIR] `{}` must be a directory.",
+            src_ast_rules_dir.display()
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => anyhow::bail!(
+            "[SYNC_GOVERNANCE_AST_RULES_STAT_ERR] Failed inspecting `{}`: {e}",
+            src_ast_rules_dir.display()
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -3545,5 +3612,182 @@ mod tests {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt73_sync_governance_propagates_validated_ast_rules_fail_closed() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "wt73_ast_rules_sync_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(73)
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        let hf_root = root.join("harness-flow");
+        let downstream = root.join("nautilus-rust-v2");
+        let legacy = root.join("nautilus-v2");
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(hf_root.join(".git/harness_state"))?;
+        fs::create_dir_all(hf_root.join("configs/gates/ast_rules/nested.yml"))?;
+        fs::create_dir_all(&downstream)?;
+        fs::create_dir_all(&legacy)?;
+
+        let real_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root")
+            .to_path_buf();
+        let src_rule = real_root.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml");
+        let rule_lf_expected = fs::read_to_string(&src_rule)?
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
+        fs::write(
+            hf_root.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+            rule_lf_expected.replace('\n', "\r\n"),
+        )?;
+        fs::write(
+            hf_root.join("configs/gates/ast_rules/README.txt"),
+            "non-yaml ignored\n",
+        )?;
+
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.9".to_string(),
+            active_version: "NRH-2.0.9".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.9/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                hf_root.to_string_lossy().replace('\\', "/"),
+                downstream.to_string_lossy().replace('\\', "/"),
+                legacy.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+
+        // 1. Valid AST rule syncs to downstream normalized to LF; ignores README.txt, nested dir, and legacy nautilus-v2
+        let hf_ctx = make_test_repo_context(&root, true);
+        sync_governance_to_all_projects(&hf_ctx)?;
+        let synced_rule =
+            downstream.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml");
+        assert!(
+            synced_rule.is_file(),
+            "downstream must receive validated AST rule"
+        );
+        let synced_text = fs::read_to_string(&synced_rule)?;
+        assert!(
+            !synced_text.contains('\r'),
+            "synced rule must be LF normalized"
+        );
+        assert_eq!(synced_text, rule_lf_expected);
+        assert!(
+            !downstream
+                .join("configs/gates/ast_rules/README.txt")
+                .exists()
+        );
+        assert!(
+            !downstream
+                .join("configs/gates/ast_rules/nested.yml")
+                .exists()
+        );
+        assert!(
+            !legacy.join("configs/gates/ast_rules").exists(),
+            "Zero-Touch legacy nautilus-v2 must never be mutated"
+        );
+
+        // 2. Malformed source AST rule YAML must fail closed BEFORE modifying downstream
+        fs::write(
+            hf_root.join("configs/gates/ast_rules/broken.yaml"),
+            "id: broken_without_pattern\n",
+        )?;
+        let err = sync_governance_to_all_projects(&hf_ctx).unwrap_err();
+        assert!(
+            err.to_string().contains("SYNC_GOVERNANCE_INVALID_AST_RULE"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            !downstream
+                .join("configs/gates/ast_rules/broken.yaml")
+                .exists(),
+            "malformed rule must never be written downstream"
+        );
+
+        // 3. Empty ast_rules directory must fail closed (`SYNC_GOVERNANCE_AST_RULES_EMPTY`)
+        fs::remove_file(hf_root.join("configs/gates/ast_rules/broken.yaml"))?;
+        fs::remove_file(
+            hf_root.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+        )?;
+        let empty_err = sync_governance_to_all_projects(&hf_ctx).unwrap_err();
+        assert!(
+            empty_err
+                .to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_EMPTY"),
+            "unexpected error: {empty_err}"
+        );
+
+        // 4. Non-directory ast_rules path must fail closed (`SYNC_GOVERNANCE_AST_RULES_NOT_DIR`)
+        fs::remove_dir_all(hf_root.join("configs/gates/ast_rules"))?;
+        fs::write(hf_root.join("configs/gates/ast_rules"), "not a directory\n")?;
+        let not_dir_err = sync_governance_to_all_projects(&hf_ctx).unwrap_err();
+        assert!(
+            not_dir_err
+                .to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_NOT_DIR"),
+            "unexpected error: {not_dir_err}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt73_classify_ast_rules_dir_stat_fail_closed() {
+        let p = Path::new("configs/gates/ast_rules");
+        assert!(classify_ast_rules_dir_stat(Ok(true), p).unwrap());
+        assert!(
+            !classify_ast_rules_dir_stat(
+                Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing")),
+                p,
+            )
+            .unwrap()
+        );
+        let not_dir = classify_ast_rules_dir_stat(Ok(false), p).unwrap_err();
+        assert!(
+            not_dir
+                .to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_NOT_DIR"),
+            "unexpected error: {not_dir}"
+        );
+        let perm = classify_ast_rules_dir_stat(
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "denied",
+            )),
+            p,
+        )
+        .unwrap_err();
+        assert!(
+            perm.to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_STAT_ERR"),
+            "unexpected error: {perm}"
+        );
+        let other =
+            classify_ast_rules_dir_stat(Err(std::io::Error::other("io failure")), p).unwrap_err();
+        assert!(
+            other
+                .to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_STAT_ERR"),
+            "unexpected error: {other}"
+        );
     }
 }

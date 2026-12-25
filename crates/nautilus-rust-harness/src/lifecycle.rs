@@ -1271,6 +1271,10 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if crate::mutation_offload_gate::try_handle_mutation_offload_cli(&config.repo, args)? {
+        return Ok(true);
+    }
+
     if args.iter().any(|a| a == "--verify-halt-gates") {
         verify_candidate_diff_and_halt_gates(&config.repo.repo_root)?;
         println!("✅ [HALT_GATES_PASS] All candidate diff & halt gates passed.");

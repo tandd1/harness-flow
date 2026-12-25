@@ -108,13 +108,7 @@ pub struct MutationOutcomeEvaluation {
 /// Prevents false-green passes when systemic CPU contention causes timeouts to masquerade as caught mutants,
 /// while still permitting isolated infinite-loop timeouts (`timeout < MIN_TIMEOUT_SATURATION_SAMPLES`).
 pub fn is_timeout_saturated(caught: usize, timeout: usize, total_viable: usize) -> bool {
-    if timeout < MIN_TIMEOUT_SATURATION_SAMPLES {
-        return false;
-    }
-    if caught == 0 {
-        return true;
-    }
-    (timeout as f64 / total_viable.max(1) as f64) > MAX_MUTATION_TIMEOUT_RATIO
+    harness_core_pure::mutation_offload::is_timeout_saturated_pure(caught, timeout, total_viable)
 }
 
 /// Fail-closed SHA-256 digest cache receipt persisted inside `<git-dir>/harness_state/` (`SPEC_WT59` R4.1).
@@ -163,7 +157,7 @@ pub fn compute_file_sha256_hex(path: &Path) -> Result<String> {
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn current_utc_rfc3339_stamp() -> String {
+pub(crate) fn current_utc_rfc3339_stamp() -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -798,7 +792,7 @@ pub fn check_mutation_tools_available(
     Ok((nextest_ver, mutants_ver))
 }
 
-fn collect_crates_prod_rust_diff(repo_root: &Path) -> Result<(String, Vec<String>)> {
+pub(crate) fn collect_crates_prod_rust_diff(repo_root: &Path) -> Result<(String, Vec<String>)> {
     let base = resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
     let mut combined_diff = String::new();
     let mut touched_files = BTreeSet::new();
@@ -1241,7 +1235,7 @@ pub fn parse_mutant_files_from_list_json(stdout: &str) -> Result<Vec<String>> {
 
 /// Discovers exact files carrying actual mutants for `patch_path` via `< 1s` AST `cargo mutants --list --json`,
 /// forwarding tiered `--exclude`/`--exclude-re` flags and falling back fail-closed to `fallback_touched_rs`.
-fn discover_mutant_files_from_list_json(
+pub(crate) fn discover_mutant_files_from_list_json(
     repo_root: &Path,
     mutants_program: &str,
     patch_path: &Path,
@@ -1334,7 +1328,7 @@ pub fn derive_scoped_nextest_filter(
     )
 }
 
-fn parse_env_truthy(val: Option<&str>) -> bool {
+pub(crate) fn parse_env_truthy(val: Option<&str>) -> bool {
     val.map(|v| {
         let t = v.trim();
         t == "1" || t.eq_ignore_ascii_case("true")
@@ -1350,7 +1344,7 @@ pub fn reset_mutation_progress_snapshot(progress_json_path: Option<&Path>, wt_id
             .is_ok();
 }
 
-fn is_program_on_path(program: &str) -> bool {
+pub(crate) fn is_program_on_path(program: &str) -> bool {
     Command::new(program)
         .arg("--version")
         .stdout(Stdio::null())
@@ -1359,7 +1353,7 @@ fn is_program_on_path(program: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-fn required_threshold_for_touched_rs(touched_rs: &[String]) -> f64 {
+pub(crate) fn required_threshold_for_touched_rs(touched_rs: &[String]) -> f64 {
     let is_core = touched_rs.iter().any(|p| {
         let norm = p.replace('\\', "/");
         DEFAULT_DAL_A_CORE_CRATES.iter().any(|c| norm.contains(c))
@@ -1408,7 +1402,7 @@ fn resolve_harness_state_file(repo_root: &Path, wt_id: &str, prefix: &str) -> Op
     )
 }
 
-fn resolve_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
+pub(crate) fn resolve_mutation_cache_path(repo_root: &Path, wt_id: &str) -> Option<PathBuf> {
     resolve_harness_state_file(repo_root, wt_id, "mutation_cache")
 }
 
@@ -1478,7 +1472,7 @@ pub fn emit_mutation_progress_update(
     Ok(())
 }
 
-fn save_verified_mutation_cache(
+pub(crate) fn save_verified_mutation_cache(
     cache_path: &Path,
     receipt: &MutationGateCacheReceipt,
 ) -> Result<()> {
@@ -1490,7 +1484,7 @@ fn save_verified_mutation_cache(
     Ok(())
 }
 
-fn clear_mutation_cache(cache_path: Option<&Path>) {
+pub(crate) fn clear_mutation_cache(cache_path: Option<&Path>) {
     if let Some(path) = cache_path
         && path.is_file()
         && let Err(err) = fs::remove_file(path)
@@ -1528,7 +1522,7 @@ fn nextest_list_json_has_matched_tests(stdout: &str) -> bool {
     false
 }
 
-fn verify_scoped_filter_covers_all_modules(
+pub(crate) fn verify_scoped_filter_covers_all_modules(
     repo_root: &Path,
     nextest_program: &str,
     scoped_filter: &str,
@@ -1569,7 +1563,7 @@ fn verify_scoped_filter_covers_all_modules(
     true
 }
 
-fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
+pub(crate) fn is_mutation_eval_passing(eval: &MutationOutcomeEvaluation) -> bool {
     if !eval.baseline_ok
         || eval.timeout_saturated
         || !eval.safety_branch_missed.is_empty()
@@ -1642,49 +1636,11 @@ pub fn merge_scoped_and_targeted_fallback_eval(
     })
 }
 
-/// Resolves a per-run scratch temp directory STRICTLY outside `repo_root` (preventing recursive tree-copy panics
-/// inside `cargo-mutants`) on the repository's drive when distinct from the OS temp drive (`SPEC_WT62A` R2.2).
-pub fn resolve_mutants_scratch_tmp_dir(repo_root: &Path, wt_id: &str) -> PathBuf {
-    let wt_slug: String = wt_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
-    let safe_slug = if wt_slug.is_empty() {
-        "wt".to_string()
-    } else {
-        wt_slug
-    };
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let leaf = format!(
-        "harness_mutants_tmp_{safe_slug}_{}_{nanos}",
-        std::process::id()
-    );
-    let os_tmp = std::env::temp_dir();
-    let repo_prefix = repo_root.components().next();
-    let os_prefix = os_tmp.components().next();
-    if let (Some(std::path::Component::Prefix(rp)), Some(std::path::Component::Prefix(op))) =
-        (repo_prefix, os_prefix)
-        && !rp
-            .as_os_str()
-            .to_string_lossy()
-            .eq_ignore_ascii_case(&op.as_os_str().to_string_lossy())
-    {
-        let mut drive_root = PathBuf::from(rp.as_os_str());
-        drive_root.push(std::path::MAIN_SEPARATOR_STR);
-        let candidate = drive_root.join(".harness_mutants_tmp").join(&leaf);
-        if !candidate.starts_with(repo_root) {
-            return candidate;
-        }
-    }
-    os_tmp.join(leaf)
-}
+/// Re-exported per-run scratch temp directory resolver (`SPEC_WT62A` R2.2).
+pub use crate::mutation_offload_gate::resolve_mutants_scratch_tmp_dir;
 
 #[allow(clippy::too_many_arguments)]
-fn execute_cargo_mutants_once(
+pub(crate) fn execute_cargo_mutants_once(
     repo_root: &Path,
     wt_id: &str,
     mutants_program: &str,
@@ -1937,6 +1893,11 @@ pub fn run_diff_mutation_gate_using_programs(
     )
 }
 
+fn clear_all_mutation_caches(cache_path: Option<&Path>, per_file_cache_path: Option<&Path>) {
+    clear_mutation_cache(cache_path);
+    crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path);
+}
+
 fn run_diff_mutation_gate_with_control_plane(
     repo_root: &Path,
     control_plane_root: &Path,
@@ -2000,8 +1961,7 @@ fn run_diff_mutation_gate_with_control_plane(
     let policy = match load_mutation_policy_from_baseline(repo_root, control_plane_root) {
         Ok(p) => p,
         Err((rule_id, msg)) => {
-            clear_mutation_cache(cache_path.as_deref());
-            crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
+            clear_all_mutation_caches(cache_path.as_deref(), per_file_cache_path.as_deref());
             push_finding(
                 findings,
                 FindingSeverity::Blocked,
@@ -2054,6 +2014,20 @@ fn run_diff_mutation_gate_with_control_plane(
         crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
     }
 
+    if mutants_program == "cargo"
+        && crate::mutation_offload_gate::try_run_github_actions_mutation_offload(
+            repo_root,
+            wt_id,
+            &touched_rs,
+            &diff_patch,
+            &policy,
+            &cache_key_sha256,
+            findings,
+        )?
+    {
+        return Ok(());
+    }
+
     if let Err(missing_tools) = check_mutation_tools_available(nextest_program, mutants_program) {
         let rule_id = if missing_tools
             .iter()
@@ -2077,8 +2051,7 @@ fn run_diff_mutation_gate_with_control_plane(
     }
 
     let mut record_blocked = |rule_id: &str, location: &str, message: String| {
-        clear_mutation_cache(cache_path.as_deref());
-        crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
+        clear_all_mutation_caches(cache_path.as_deref(), per_file_cache_path.as_deref());
         push_finding(
             findings,
             FindingSeverity::Blocked,
@@ -2290,14 +2263,12 @@ fn run_diff_mutation_gate_with_control_plane(
     let mut eval = match final_attempt {
         Ok(Ok(eval)) => eval,
         Ok(Err(missing_finding)) => {
-            clear_mutation_cache(cache_path.as_deref());
-            crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
+            clear_all_mutation_caches(cache_path.as_deref(), per_file_cache_path.as_deref());
             findings.push(missing_finding);
             return Ok(());
         }
         Err(err) => {
-            clear_mutation_cache(cache_path.as_deref());
-            crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
+            clear_all_mutation_caches(cache_path.as_deref(), per_file_cache_path.as_deref());
             return Err(err);
         }
     };
@@ -2370,8 +2341,7 @@ fn run_diff_mutation_gate_with_control_plane(
         );
     }
     if !is_mutation_eval_passing(&eval) {
-        clear_mutation_cache(cache_path.as_deref());
-        crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
+        clear_all_mutation_caches(cache_path.as_deref(), per_file_cache_path.as_deref());
     } else {
         if let Some(ref cp) = cache_path {
             let receipt = MutationGateCacheReceipt {

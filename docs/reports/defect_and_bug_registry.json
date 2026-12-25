@@ -1286,5 +1286,83 @@
     "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2063`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-72`)",
     "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:2063`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "3f07238d1dd1a6ea",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT73` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-73/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-73`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-73/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "6552c90448737a17",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test mutation_freeze_gate::tests::test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e ... FAILED | thread 'mutation_freeze_gate::tests::test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e' panicked at crates\\nautilus-rust-harness\\src\\mutation_freeze_gate.rs:3285:9: | test result: FAILED. 170 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 37.09s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-73`)",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "b75b2dc6596af5f1",
+    "attempt_count": 2,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `fe17093a`, HEAD is `db6e435`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-73`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "1a80455d2a9b7c5c",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT73.md` documents 4 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT73.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-73`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT73.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "ded25d7b745088f7",
+    "attempt_count": 1,
+    "symptom": "Child cargo test inherited HARNESS_MUTATION_OFFLOAD=github_actions during live GHA offload audit and failed test_wt59_run_diff_mutation_gate_cache_hit_and_scoped_fallback_e2e",
+    "root_cause": "Command::new(cargo) in universal_gates.rs and pg_store.rs inherited outer HARNESS_MUTATION_OFFLOAD env var and try_run_github_actions_mutation_offload ran even for fake non-cargo mutants_program test stubs",
+    "fix_applied": "Cleared HARNESS_MUTATION_OFFLOAD via env_remove on child test/AC commands in universal_gates.rs and pg_store.rs and gated GHA offload to mutants_program == cargo in mutation_freeze_gate.rs",
+    "lesson_candidate": "Always strip outer offload control env vars from spawned child test/AC processes so self-hosting harness audits stay isolated from unit-test fixtures"
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "7a2fdcf9400e13e9",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] AST rules directory inspection uses `if let Ok(meta) = symlink_metadata(...)`, silently treating every inspection error as an absent directory. Permission errors or other I/O failures therefore skip governance rule validation and propagation instead of failing closed. (crates/nautilus-rust-harness/src/learning_release.rs:857)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/learning_release.rs:857`: AST rules directory inspection uses `if let Ok(meta) = symlink_metadata(...)`, silently treating every inspection error as an absent directory. Permission errors or other I/O failures therefore skip governance rule validation and propagation instead of failing closed.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Handle `NotFound` explicitly according to the intended missing-directory policy and propagate all other `symlink_metadata` errors before planning downstream writes.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "cc25467cd43bbd7c",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The GitHub run query omits workflowName from its requested JSON fields, although REQ-WT73-02 requires querying databaseId,status,conclusion,workflowName,headSha,url. The run metadata therefore cannot be checked for workflow-name parity before trusting its artifact. (crates/nautilus-rust-harness/src/mutation_offload_gate.rs:180)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/mutation_offload_gate.rs:180`: The GitHub run query omits workflowName from its requested JSON fields, although REQ-WT73-02 requires querying databaseId,status,conclusion,workflowName,headSha,url. The run metadata therefore cannot be checked for workflow-name parity before trusting its artifact.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Request workflowName in gh run list --json and validate the returned workflow name against the expected mutation offload workflow before downloading or accepting its artifact.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "ab3cf387bdae9c00",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The pull_request workflow checks out GitHub's default synthetic merge ref. The receipt emitter runs against that checkout, while the local verifier binds the receipt to the local HEAD SHA. For pull requests, these SHAs can differ, so the specified local offload verification rejects the workflow receipt even when mutation testing succeeds. (.github/workflows/harness_flow_mutation_offload.yml:29)",
+    "root_cause": "C3 Round #3 P1 on `.github/workflows/harness_flow_mutation_offload.yml:29`: The pull_request workflow checks out GitHub's default synthetic merge ref. The receipt emitter runs against that checkout, while the local verifier binds the receipt to the local HEAD SHA. For pull requests, these SHAs can differ, so the specified local offload verification rejects the workflow receipt even when mutation testing succeeds.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Make the workflow checkout and receipt SHA binding use the same commit identity that the local verifier queries. For pull_request runs, explicitly check out the PR head SHA and ensure the workflow run remains discoverable by that SHA; otherwise define and implement a consistent merge-SHA binding in both verifier and SPEC.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]
