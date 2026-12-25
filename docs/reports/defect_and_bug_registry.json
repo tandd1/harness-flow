@@ -1364,5 +1364,59 @@
     "lesson_candidate": "Make the workflow checkout and receipt SHA binding use the same commit identity that the local verifier queries. For pull_request runs, explicitly check out the PR head SHA and ensure the workflow run remains discoverable by that SHA; otherwise define and implement a consistent merge-SHA binding in both verifier and SPEC.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "9910f594b427e7a7",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_PASS2_BUDGET_EXCEEDED] [MUTATION_PASS2_BUDGET_EXCEEDED] Fail-Fast: Pass #1 missed 35 mutant(s) (> cap 30); skipped expensive Pass #2. Add local module unit tests (full list: `.harness/mutants_out/missed.txt`). Top missed: crates/nautilus-rust-harness/src/mutation_offload_gate.rs:486: replace `collect_crates_prod_rust_diff_at_rev` -> `||` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:485: replace `collect_crates_prod_rust_diff_at_rev` -> `||` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:644: replace `try_run_github_actions_mutation_offload_with_runner` -> `&&` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::new()` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::from_iter([(String::new(), Default::default())])` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::from_iter([(\"xyzzy\".into(), Default::default())])` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1107: replace `count_viable_mutants_from_list_json` -> `Ok(0)` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1107: replace `count_viable_mutants_from_list_json` -> `Ok(1)` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1119: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1128: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1143: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1201: replace `assemble_incremental_diff` -> `Some(String::new())` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1201: replace `assemble_incremental_diff` -> `Some(\"xyzzy\".into())` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1238: replace `plan_mutation_shards_with_counter` -> `==` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1238: replace `plan_mutation_shards_with_counter` -> `>=`",
+    "root_cause": "Quality gate `MUTATION_PASS2_BUDGET_EXCEEDED` failed at `.harness/mutants_out/missed.txt`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_PASS2_BUDGET_EXCEEDED` (`.harness/mutants_out/missed.txt`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "d205bf56c7a6574f",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `40c126ce`, HEAD is `36e2652`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "2925d54ac34782c0",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT74A.md` documents 7 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT74A.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT74A.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "4b2c3face9713f06",
+    "attempt_count": 1,
+    "symptom": "merge-receipt job failed with missing ld under RUSTFLAGS=-fuse-ld=lld",
+    "root_cause": "harness_flow_mutation_offload.yml omitted Install Fast LLD Linker step in merge-receipt job",
+    "fix_applied": "Added apt-get install lld step to merge-receipt job in harness_flow_mutation_offload.yml",
+    "lesson_candidate": "Every GHA job inheriting global RUSTFLAGS=-fuse-ld=lld must install lld before cargo run"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "580422aa3db663b6",
+    "attempt_count": 1,
+    "symptom": "Sharded Pass-2 re-tested mutants from other shards, duplicating line 387 and bloating shard 3 to 19m23s",
+    "root_cause": "run_ci_diff_mutation_eval passed coarse file:line regex with shard=None during sharded Pass-2",
+    "fix_applied": "Added build_exact_missed_mutants_regex reading Pass-1 mutants.out/missed.txt verbatim anchors for 1-to-1 shard isolation",
+    "lesson_candidate": "Sharded mutation Pass-2 must anchor exact missed.txt lines rather than coarse file:line prefixes"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "47aefd9c515cc6d1",
+    "attempt_count": 1,
+    "symptom": "Local Pass-1 mutation missed 35 mutants (>30 cap) in mutation_offload_gate.rs",
+    "root_cause": "New WT-74A shard planner/merger/filter helpers lacked direct single-field tamper killers in mutation_offload_gate::tests",
+    "fix_applied": "Added test_wt74a_pass1_local_mutation_killers covering raw_counts_to_shard_map, assemble_incremental_diff, applicable=false, and per-field checkout/cache tamper checks",
+    "lesson_candidate": "Add direct module unit killers for every new ||/&& tamper guard before running local diff mutation"
   }
 ]

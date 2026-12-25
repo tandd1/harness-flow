@@ -3334,4 +3334,330 @@ mod tests {
 
         Ok(())
     }
+
+    #[test]
+    fn test_wt74a_pass1_local_mutation_killers() -> Result<()> {
+        // 1. Kill `raw_counts_to_shard_map` (3 mutants)
+        let raw_map = BTreeMap::from([(
+            "crates/demo/src/a.rs".to_string(),
+            PerFileRawCounts {
+                caught: 7,
+                timeout: 1,
+                missed: 2,
+                unviable: 3,
+            },
+        )]);
+        let shard_map = raw_counts_to_shard_map(raw_map);
+        assert_eq!(shard_map.len(), 1);
+        assert_eq!(
+            shard_map.get("crates/demo/src/a.rs"),
+            Some(&ShardFileCounts {
+                caught: 7,
+                timeout: 1,
+                missed: 2,
+                unviable: 3,
+            })
+        );
+
+        // 2. Kill `assemble_incremental_diff` (2 mutants)
+        let split = BTreeMap::from([
+            ("a.rs".to_string(), "diff-a\n".to_string()),
+            ("b.rs".to_string(), "diff-b\n".to_string()),
+        ]);
+        assert_eq!(
+            assemble_incremental_diff(&["a.rs".to_string(), "b.rs".to_string()], &split),
+            Some("diff-a\ndiff-b\n".to_string())
+        );
+        assert_eq!(
+            assemble_incremental_diff(&["a.rs".to_string(), "missing.rs".to_string()], &split),
+            None
+        );
+
+        // 3. No-crates-diff repo kills `applicable == false` guards in `plan_mutation_shards_with_counter`
+        //    and `emit_mutation_shard_receipt` (lines 1252, 1255, 1270, 1630, 1633, 1694).
+        let (no_diff_dir, no_diff_head) = make_temp_git_repo("wt74a_nodiff")?;
+        let _cleanup_nodiff = TempDirCleanupGuard(no_diff_dir.clone());
+        let no_diff_plan_path = no_diff_dir.join(".harness/plan_nodiff.json");
+        let no_diff_plan = plan_mutation_shards_with_counter(
+            &no_diff_dir,
+            &no_diff_dir,
+            MAX_MUTATION_SHARDS,
+            None,
+            &no_diff_plan_path,
+            &|_, _, _, _| anyhow::bail!("counter must not run when not applicable"),
+        )?;
+        assert!(!no_diff_plan.applicable);
+        assert_eq!(no_diff_plan.base_sha, no_diff_head);
+        assert_eq!(no_diff_plan.shard_total, 1);
+        assert!(no_diff_plan.reusable_entries.is_empty());
+
+        let no_diff_shard_out = no_diff_dir.join(".harness/shard_nodiff_0.json");
+        let no_diff_shard = emit_mutation_shard_receipt(
+            &no_diff_dir,
+            &no_diff_dir,
+            "0/1",
+            None,
+            &no_diff_shard_out,
+        )?;
+        assert!(!no_diff_shard.applicable);
+        assert_eq!(no_diff_shard.base_sha, no_diff_head);
+        assert_eq!(no_diff_shard.total_viable, 0);
+        assert!(no_diff_shard.baseline_ok);
+
+        // 4. `max_shards` exact boundary (`MAX_MUTATION_SHARDS` vs `MAX_MUTATION_SHARDS + 1`) kills line 1238.
+        assert!(
+            plan_mutation_shards_with_counter(
+                &no_diff_dir,
+                &no_diff_dir,
+                MAX_MUTATION_SHARDS + 1,
+                None,
+                &no_diff_plan_path,
+                &|_, _, _, _| Ok(1),
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("MUTATION_PLAN_INVALID_MAX_SHARDS")
+        );
+
+        // 5. Repo with crates diff including non-.rs (`Cargo.toml`) and `/tests/` kills lines 485-486.
+        let (dir, base_sha) = make_temp_git_repo("wt74a_killers")?;
+        let _cleanup = TempDirCleanupGuard(dir.clone());
+        let run_git = |args: &[&str]| -> Result<()> {
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(args)
+                .status()?;
+            anyhow::ensure!(st.success(), "git {args:?} failed");
+            Ok(())
+        };
+        run_git(&["checkout", "-b", "feat/wt74a-killers"])?;
+        fs::create_dir_all(dir.join("crates/demo/src"))?;
+        fs::create_dir_all(dir.join("crates/demo/tests"))?;
+        fs::write(
+            dir.join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\n",
+        )?;
+        fs::write(
+            dir.join("crates/demo/src/alpha.rs"),
+            "pub fn a() -> i32 { 1 }\n",
+        )?;
+        fs::write(
+            dir.join("crates/demo/src/beta.rs"),
+            "pub fn b() -> i32 { 2 }\n",
+        )?;
+        fs::write(
+            dir.join("crates/demo/tests/it.rs"),
+            "#[test] fn t() { assert_eq!(1, 1); }\n",
+        )?;
+        run_git(&["add", "."])?;
+        run_git(&["commit", "-m", "feat: alpha beta toml and test"])?;
+        let code_sha = resolve_git_oid(&dir, "HEAD")?;
+
+        let (rev_diff, rev_touched) =
+            collect_crates_prod_rust_diff_at_rev(&dir, &base_sha, &code_sha)?;
+        assert_eq!(
+            rev_touched,
+            vec![
+                "crates/demo/src/alpha.rs".to_string(),
+                "crates/demo/src/beta.rs".to_string(),
+            ]
+        );
+        assert!(!rev_diff.contains("Cargo.toml"));
+        assert!(!rev_diff.contains("tests/it.rs"));
+
+        // 6. `try_run_github_actions_mutation_offload_with_runner` line 644 (`||` -> `&&` on touched_rs mismatch)
+        fs::create_dir_all(dir.join("docs/reports"))?;
+        fs::write(dir.join("docs/reports/only_doc.txt"), "doc\n")?;
+        run_git(&["add", "."])?;
+        run_git(&["commit", "-m", "docs: only"])?;
+        let (head_diff, _) = collect_crates_prod_rust_diff(&dir)?;
+        let policy = load_mutation_policy_from_baseline(&dir, &dir).unwrap();
+        let cache_key = "b".repeat(64);
+        let mismatched_touched = vec!["crates/demo/src/other.rs".to_string()];
+        let ctx_mismatch = MutationOffloadCheckContext {
+            repo_root: &dir,
+            wt_id: "WT-74A",
+            touched_rs: &mismatched_touched,
+            diff_patch: &head_diff,
+            policy: &policy,
+            required_threshold: 0.75,
+            cache_key_sha256: &cache_key,
+            cache_path: None,
+            per_file_cache_path: None,
+        };
+        let code_sha_q = code_sha.clone();
+        let q = move |_: &Path, sha: &str| -> Result<String> {
+            if sha.eq_ignore_ascii_case(&code_sha_q) {
+                Ok(format!(
+                    r#"[{{"databaseId":123,"status":"completed","conclusion":"success","workflowName":"{MUTATION_OFFLOAD_WORKFLOW_NAME}","headSha":"{code_sha_q}","url":"https://github.com/tandd1/harness-flow/actions/runs/123"}}]"#
+                ))
+            } else {
+                Ok("[]".to_string())
+            }
+        };
+        let dl = |_: &Path, _: u64, _: &str, _: &Path| -> Result<()> {
+            anyhow::bail!("download must not run when touched_rs mismatches")
+        };
+        let mut findings = Vec::new();
+        assert!(try_run_github_actions_mutation_offload_with_runner(
+            &ctx_mismatch,
+            Some("github_actions"),
+            &q,
+            &dl,
+            &mut findings,
+        )?);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "MUTATION_OFFLOAD_RUN_MISSING");
+
+        // 7. `merge_mutation_ci_receipts_on_disk` shard filename filter + every single tamper field
+        //    (kills lines 1784, 1786, 1804-1807, 1851-1854).
+        let cur_head = resolve_git_oid(&dir, "HEAD")?;
+        let env_sha = compute_workspace_env_fingerprint_sha256(&dir, &dir)?;
+        let hashes = compute_file_hashes_and_sources(&dir, &rev_touched, &head_diff)?;
+        let alpha_rel = "crates/demo/src/alpha.rs".to_string();
+        let beta_rel = "crates/demo/src/beta.rs".to_string();
+        let cache_in_path = dir.join(".harness/k_cache_in.json");
+        save_per_file_mutation_cache(
+            &cache_in_path,
+            &PerFileMutationCache {
+                schema_version: PER_FILE_MUTATION_CACHE_SCHEMA_VERSION.to_string(),
+                wt_id: CI_PER_FILE_CACHE_WT_ID.to_string(),
+                entries: BTreeMap::from([(
+                    beta_rel.clone(),
+                    PerFileMutationEntry {
+                        relative_path: beta_rel.clone(),
+                        file_blob_sha256: hashes.blob_hashes[&beta_rel].clone(),
+                        diff_hunk_sha256: hashes.hunk_hashes[&beta_rel].clone(),
+                        workspace_env_sha256: env_sha,
+                        total_viable: 4,
+                        caught: 4,
+                        timeout: 0,
+                        missed: 0,
+                        unviable: 0,
+                        safety_branch_missed_count: 0,
+                    },
+                )]),
+            },
+        )?;
+        let plan_path = dir.join(".harness/k_plan.json");
+        let plan = plan_mutation_shards_with_counter(
+            &dir,
+            &dir,
+            6,
+            Some(&cache_in_path),
+            &plan_path,
+            &|_, _, _, _| Ok(10),
+        )?;
+        assert_eq!(plan.shard_total, 1);
+
+        let valid_shard = MutationShardReceipt {
+            schema_version: MUTATION_SHARD_RECEIPT_SCHEMA_VERSION.to_string(),
+            repository: "tandd1/harness-flow".to_string(),
+            workflow_name: MUTATION_OFFLOAD_WORKFLOW_NAME.to_string(),
+            run_id: 9090,
+            run_attempt: 1,
+            head_sha: cur_head,
+            base_sha,
+            diff_patch_sha256: plan.diff_patch_sha256.clone(),
+            policy_sha256: plan.policy_sha256.clone(),
+            touched_rs: plan.touched_rs.clone(),
+            shard_index: 0,
+            shard_total: 1,
+            applicable: true,
+            baseline_ok: true,
+            total_viable: 3,
+            caught: 3,
+            timeout: 0,
+            missed: 0,
+            unviable: 0,
+            missed_details: Vec::new(),
+            safety_branch_missed: Vec::new(),
+            per_file_counts: BTreeMap::from([(
+                alpha_rel,
+                ShardFileCounts {
+                    caught: 3,
+                    timeout: 0,
+                    missed: 0,
+                    unviable: 0,
+                },
+            )]),
+            elapsed_secs: 42,
+            emitted_at: "epoch-1766640100Z".to_string(),
+        };
+
+        let sdir = dir.join(".harness/k_shards");
+        fs::create_dir_all(sdir.join("shard_receipt_dir.json"))?;
+        fs::write(sdir.join("shard_receipt_wrong.txt"), "not json")?;
+        fs::write(sdir.join("other.json"), "{}")?;
+        fs::write(
+            sdir.join("shard_receipt_0.json"),
+            serde_json::to_string_pretty(&valid_shard)?,
+        )?;
+        let out_ok = dir.join(".harness/k_merged_ok.json");
+        let merged_ok =
+            merge_mutation_ci_receipts_on_disk(&dir, &dir, &sdir, Some(&plan_path), None, &out_ok)?;
+        assert!(merged_ok.passed);
+
+        // Tamper each checkout-match field on shard_receipt_0 individually -> MUTATION_MERGE_CHECKOUT_MISMATCH
+        let shard_mutators: [(&str, fn(&mut MutationShardReceipt)); 5] = [
+            ("head_sha", |s| s.head_sha = "0".repeat(40)),
+            ("diff_patch_sha256", |s| {
+                s.diff_patch_sha256 = "0".repeat(64);
+            }),
+            ("policy_sha256", |s| s.policy_sha256 = "0".repeat(64)),
+            ("touched_rs", |s| {
+                s.touched_rs.push("crates/x/src/lib.rs".into());
+            }),
+            ("applicable", |s| s.applicable = false),
+        ];
+        for (name, mutate) in shard_mutators {
+            let tdir = dir.join(format!(".harness/k_shard_tamper_{name}"));
+            fs::create_dir_all(&tdir)?;
+            let mut bad = valid_shard.clone();
+            mutate(&mut bad);
+            fs::write(
+                tdir.join("shard_receipt_0.json"),
+                serde_json::to_string_pretty(&bad)?,
+            )?;
+            let err = merge_mutation_ci_receipts_on_disk(&dir, &dir, &tdir, None, None, &out_ok)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("MUTATION_MERGE_CHECKOUT_MISMATCH"),
+                "shard tamper {name} unexpected err: {err}"
+            );
+        }
+
+        // Tamper each cached-entry digest field on plan.reusable_entries[0] -> MUTATION_MERGE_CACHED_ENTRY_INVALID
+        let entry_mutators: [(&str, fn(&mut PerFileMutationEntry)); 5] = [
+            ("workspace_env", |e| e.workspace_env_sha256 = "0".repeat(64)),
+            ("missed", |e| e.missed = 1),
+            ("safety_branch", |e| e.safety_branch_missed_count = 1),
+            ("blob_hash", |e| e.file_blob_sha256 = "0".repeat(64)),
+            ("hunk_hash", |e| e.diff_hunk_sha256 = "0".repeat(64)),
+        ];
+        for (name, mutate) in entry_mutators {
+            let mut bad_plan = plan.clone();
+            mutate(&mut bad_plan.reusable_entries[0]);
+            let bad_plan_path = dir.join(format!(".harness/k_plan_tamper_{name}.json"));
+            fs::write(&bad_plan_path, serde_json::to_string_pretty(&bad_plan)?)?;
+            let err = merge_mutation_ci_receipts_on_disk(
+                &dir,
+                &dir,
+                &sdir,
+                Some(&bad_plan_path),
+                None,
+                &out_ok,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                err.contains("MUTATION_MERGE_CACHED_ENTRY_INVALID"),
+                "plan entry tamper {name} unexpected err: {err}"
+            );
+        }
+
+        Ok(())
+    }
 }
