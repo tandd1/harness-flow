@@ -2,63 +2,63 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-72",
-  "reviewed_head_sha": "e5cbfe5a062d4b87dd6edeff623eb8c2cda78484",
-  "reviewed_tree_sha": "8a6adbb271894b7c35c12010afaf265fdb2bf6c6",
+  "reviewed_head_sha": "1f079bb6ae56ba9cdfe627701de833ff90cc5526",
+  "reviewed_tree_sha": "1b941ef718221d2914d2a25906cdaf122556881c",
   "maker_model": "gemini",
   "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2a975-a84f-74d1-889b-80efafa2458c",
-  "reviewer_transcript_sha256": "70b74b75a2fe4aa123db899bcc21aff63f0e24fea9348199e06eb56a2d7e8777",
+  "reviewer_session_id": "01a2ab23-b0c7-7a60-964e-68ce944a8cbf",
+  "reviewer_transcript_sha256": "a8856bc0d3f5da4abebcb56f670d41d89e8828482d2706e3a1fa91602d48d5bc",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:1577",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2432",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2128"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:657",
+        "crates/harness-core-pure/src/lib.rs:13"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_release.rs:335",
-        "crates/nautilus-rust-harness/src/learning_release.rs:1472"
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:190",
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:192"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/learning_release.rs:1472",
-        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:90"
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:77"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lib.rs:22",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:2128",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:2432"
+        "crates/nautilus-rust-harness/src/lib.rs:21",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:617",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2128"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/learning_release.rs:3370",
-        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4695"
+        "crates/nautilus-rust-harness/src/learning_release.rs:3390",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4740"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "crates/harness-core-pure/src/lib.rs:13",
-        "task_contract.json:1"
+        "task_contract.json:1",
+        ".github/workflows/harness_flow_ci.yml:40"
       ]
     }
   },
   "paths_checked": [
+    ".github/workflows/harness_flow_ci.yml",
     "configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml",
     "crates/harness-core-pure/src/lib.rs",
     "crates/harness-core-pure/src/policy_graduation.rs",
@@ -72,9 +72,17 @@
     "task_contract.json"
   ],
   "p0_p1_findings": [],
-  "p2_deferred_backlog": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/ast_policy_gate.rs:190",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "Matched text preview falls back to an empty string when the AST tool returns no text. This affects the displayed snippet only; the violation remains recorded.",
+      "remediation": "Represent a missing snippet explicitly (for example, with an Option) or emit a diagnostic when the AST tool omits match text."
+    }
+  ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1798139428",
-  "harness_hmac_sha256": "3e70590407e7e75f5e06d02e8898903725ce0a0defbeb7ac1a06373858df80d5"
+  "issued_at_utc": "epoch:1798167613",
+  "harness_hmac_sha256": "60ce4b17dc10f7cf43bf46ec062e6ceee8699647d0d5c50d576652f4d8577a33"
 }
