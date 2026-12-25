@@ -325,8 +325,41 @@ fn project_list_contains(registered: &[String], candidate: &str) -> bool {
 
 /// Ensures the local repository and all worktrees have synchronized version pins (`< 5ms`).
 pub fn ensure_runtime_binary_auto_synced(repo: &RepoContext) -> Result<()> {
+    // Production builds (`#[cfg(not(test))]`) unconditionally refuse auto-registration for every
+    // ephemeral temp project root before reading or mutating `rust_runtime_registry.json` (`REQ-WT72-07`).
+    // Under `#[cfg(test)]`, only a co-located sibling temp sandbox (`harness_flow_root.parent() == repo_root.parent()`)
+    // is permitted to preserve pre-existing E2E sandbox unit tests (`Red Line #2`).
+    #[cfg(test)]
+    let allow_colocated_test_sandbox = {
+        let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
+        let registry_is_temp = harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
+            &repo.runtime_registry_path().to_string_lossy(),
+            &temp_roots,
+        );
+        registry_is_temp
+            && repo.harness_flow_root.parent().is_some()
+            && repo.harness_flow_root.parent() == repo.repo_root.parent()
+    };
+    #[cfg(not(test))]
+    let allow_colocated_test_sandbox = false;
+    ensure_runtime_binary_auto_synced_with_sandbox_policy(repo, allow_colocated_test_sandbox)
+}
+
+fn ensure_runtime_binary_auto_synced_with_sandbox_policy(
+    repo: &RepoContext,
+    allow_colocated_test_sandbox: bool,
+) -> Result<()> {
     let norm_root = repo.repo_root.to_string_lossy().replace('\\', "/");
     if norm_root.contains("nautilus-v2") && !norm_root.contains("nautilus-rust-v2") {
+        return Ok(());
+    }
+    let temp_roots = vec![std::env::temp_dir().to_string_lossy().replace('\\', "/")];
+    if !allow_colocated_test_sandbox
+        && harness_core_pure::policy_graduation::is_ephemeral_temp_project_root(
+            &norm_root,
+            &temp_roots,
+        )
+    {
         return Ok(());
     }
     let harness_flow_config = repo.runtime_registry_path();
@@ -1436,7 +1469,9 @@ pub fn verify_merge_head_sealed_provenance(
         return Ok(());
     }
     let Some(merge_head) = resolve_ref_sha(repo_root, "MERGE_HEAD") else {
-        return Ok(());
+        anyhow::bail!(
+            "🛑 [MERGE_BLOCKED: MISSING_MERGE_HEAD] On protected branch `{branch}` during `--verify-merge-seal`, `.git/MERGE_HEAD` is absent or unresolved (`L5_FAIL_CLOSED`). Complete sealed worktree merge provenance before committing to `{branch}`!"
+        );
     };
     let merge_tree = commit_tree_digest(repo_root, merge_head.as_str())?;
     let cards = store.load_cards().context(
@@ -3317,6 +3352,196 @@ mod tests {
         assert_eq!(sc_still_ok.cooldown_days, 14);
 
         if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt72_merge_head_missing_fail_closed_and_temp_registry_guard() -> Result<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp_root = std::env::temp_dir().join(format!(
+            "nrh_wt72_release_guard_{}_{nanos}",
+            std::process::id()
+        ));
+        let git_repo = tmp_root.join("repo");
+        fs::create_dir_all(&git_repo)?;
+
+        let git_exec = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(&git_repo)
+                .output()?;
+            if !out.status.success() {
+                anyhow::bail!(
+                    "git {:?} failed: {}",
+                    args,
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            Ok(())
+        };
+
+        git_exec(&["init", "-b", "main"])?;
+        git_exec(&["config", "user.email", "wt72@test.local"])?;
+        git_exec(&["config", "user.name", "WT72 Test"])?;
+        fs::write(git_repo.join("README.md"), "# wt72\n")?;
+        git_exec(&["add", "README.md"])?;
+        git_exec(&["commit", "-m", "init"])?;
+
+        let git_cfg = HarnessRuntimeConfig {
+            repo: RepoContext {
+                repo_root: git_repo.clone(),
+                main_root: git_repo.clone(),
+                project_id: "harness-flow".to_string(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp_root.join("legacy"),
+                harness_flow_root: git_repo.clone(),
+                nautilus_rust_root: tmp_root.join("nr"),
+                vault_root: tmp_root.join("vault"),
+            },
+            pg: PgConnectionConfig::from_env(),
+            state_backend: StateBackend::FileOnly,
+            config_errors: Vec::new(),
+        };
+        let git_store = StateStore::new(&git_cfg);
+
+        // AC-WT72-06: On `main` without `MERGE_HEAD` -> fail-closed `[MERGE_BLOCKED: MISSING_MERGE_HEAD]`
+        let missing_err = verify_merge_head_sealed_provenance(&git_cfg, &git_store)
+            .expect_err("main without MERGE_HEAD must fail closed")
+            .to_string();
+        assert!(
+            missing_err.contains("[MERGE_BLOCKED: MISSING_MERGE_HEAD]"),
+            "unexpected error: {missing_err}"
+        );
+
+        // On non-main branch -> allowed without MERGE_HEAD
+        git_exec(&["checkout", "-b", "feat/wt72-probe"])?;
+        verify_merge_head_sealed_provenance(&git_cfg, &git_store)?;
+
+        // AC-WT72-07: Non-temp live registry MUST NOT register ephemeral %TEMP% project roots
+        let non_temp_hf = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join(format!(
+                "wt72_non_temp_registry_{}_{nanos}",
+                std::process::id()
+            ));
+        fs::create_dir_all(non_temp_hf.join("harness/config"))?;
+        let reg_path = non_temp_hf.join("harness/config/rust_runtime_registry.json");
+        let initial_reg = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.8".to_string(),
+            active_version: "NRH-2.0.8".to_string(),
+            binary_fnv1a64: "aaaa111122223333".to_string(),
+            source_code_fnv1a64: "bbbb444455556666".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.8/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec!["D:/harness-flow".to_string()],
+        };
+        fs::write(&reg_path, serde_json::to_string_pretty(&initial_reg)?)?;
+
+        let temp_proj = tmp_root.join("ephemeral_probe_proj");
+        fs::create_dir_all(&temp_proj)?;
+        let temp_ctx = RepoContext {
+            repo_root: temp_proj.clone(),
+            main_root: temp_proj,
+            project_id: "ephemeral-probe".to_string(),
+            is_harness_flow: false,
+            is_worktree: false,
+            legacy_python_root: tmp_root.join("legacy"),
+            harness_flow_root: non_temp_hf.clone(),
+            nautilus_rust_root: tmp_root.join("nr"),
+            vault_root: tmp_root.join("vault"),
+        };
+        let initial_bytes = fs::read(&reg_path)?;
+        ensure_runtime_binary_auto_synced(&temp_ctx)?;
+        let reg_after: RustRuntimeRegistry = serde_json::from_str(&fs::read_to_string(&reg_path)?)?;
+        assert_eq!(
+            reg_after.registered_projects,
+            vec!["D:/harness-flow".to_string()],
+            "ephemeral temp repo_root must never pollute a non-temp rust_runtime_registry.json"
+        );
+        assert_eq!(
+            fs::read(&reg_path)?,
+            initial_bytes,
+            "registry file must remain byte-identical"
+        );
+
+        // Production-path proof (`allow_colocated_test_sandbox = false`):
+        // 1) A directory at `rust_runtime_registry.json` causes `fs::read_to_string` to fail if reached.
+        let trap_hf = non_temp_hf.join("trap_hf");
+        fs::create_dir_all(trap_hf.join("harness/config/rust_runtime_registry.json"))?;
+        let synthetic_non_ephemeral_root =
+            PathBuf::from("D:/harness-flow/non_ephemeral_probe_repo");
+        let trap_non_temp_ctx = RepoContext {
+            repo_root: synthetic_non_ephemeral_root.clone(),
+            main_root: synthetic_non_ephemeral_root,
+            project_id: "trap-non-temp".to_string(),
+            is_harness_flow: false,
+            is_worktree: false,
+            legacy_python_root: tmp_root.join("legacy"),
+            harness_flow_root: trap_hf.clone(),
+            nautilus_rust_root: tmp_root.join("nr"),
+            vault_root: tmp_root.join("vault"),
+        };
+        assert!(
+            ensure_runtime_binary_auto_synced_with_sandbox_policy(&trap_non_temp_ctx, false)
+                .is_err(),
+            "directory-backed registry MUST error when non-ephemeral root reaches fs::read_to_string"
+        );
+
+        // 2) Cover OS temp_dir, AppData/Local/Temp, /tmp, /var/tmp, and /.harness_mutants_tmp/
+        // against BOTH the unreadable directory trap AND a real JSON registry (byte-identical check).
+        let ephemeral_roots = vec![
+            temp_ctx.repo_root.clone(),
+            PathBuf::from("C:/Users/tester/AppData/Local/Temp/wt72_probe_proj"),
+            PathBuf::from("/tmp/wt72_probe_proj"),
+            PathBuf::from("/var/tmp/wt72_probe_proj"),
+            PathBuf::from("D:/nautilus-rust-v2/.harness_mutants_tmp/mut_1"),
+        ];
+        // Also test a co-located temp registry under production policy (`allow_colocated_test_sandbox = false`)
+        let colocated_temp_hf = tmp_root.join("colocated_temp_hf");
+        fs::create_dir_all(colocated_temp_hf.join("harness/config"))?;
+        let colocated_reg_path =
+            colocated_temp_hf.join("harness/config/rust_runtime_registry.json");
+        fs::write(&colocated_reg_path, &initial_bytes)?;
+        for eph_root in &ephemeral_roots {
+            for hf_root in [&trap_hf, &non_temp_hf, &colocated_temp_hf] {
+                let eph_ctx = RepoContext {
+                    repo_root: eph_root.clone(),
+                    main_root: eph_root.clone(),
+                    project_id: "ephemeral-prod-check".to_string(),
+                    is_harness_flow: false,
+                    is_worktree: false,
+                    legacy_python_root: tmp_root.join("legacy"),
+                    harness_flow_root: hf_root.clone(),
+                    nautilus_rust_root: tmp_root.join("nr"),
+                    vault_root: tmp_root.join("vault"),
+                };
+                ensure_runtime_binary_auto_synced_with_sandbox_policy(&eph_ctx, false)?;
+            }
+        }
+        assert_eq!(
+            fs::read(&reg_path)?,
+            initial_bytes,
+            "non-temp registry must remain byte-identical across all ephemeral path forms"
+        );
+        assert_eq!(
+            fs::read(&colocated_reg_path)?,
+            initial_bytes,
+            "co-located temp registry must remain byte-identical under production policy"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&tmp_root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        if let Err(err) = fs::remove_dir_all(&non_temp_hf) {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())

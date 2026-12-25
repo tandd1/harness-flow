@@ -469,15 +469,24 @@ pub fn format_rule_graduation_candidates_summary(
         } else {
             format!(" [{}]", c.target_left_stage.trim())
         };
+        let lane_suffix = if c.upgrade_lane.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" <{}>", c.upgrade_lane.trim())
+        };
         out.push_str(&format!(
-            "   • {} ({} WTs, {}x) -> {}{} | linked=[{}]\n",
+            "   • {} ({} WTs, {}x) -> {}{}{} | linked=[{}]\n",
             c.proposed_rule_id,
             c.distinct_wt_ids.len(),
             c.occurrence_count,
             c.recommended_gate_type,
             stage_suffix,
+            lane_suffix,
             linked
         ));
+        if !c.remediation_hint.trim().is_empty() {
+            out.push_str(&format!("     ↳ Hint: {}\n", c.remediation_hint.trim()));
+        }
     }
     Some((cands.len(), out))
 }

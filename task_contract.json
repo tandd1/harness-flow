@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT71",
-      "description": "Maintain DO-178C 6-section execution trace for WT-71",
-      "evidence_path": "docs/traces/TRACE_WT71.md",
+      "ac_id": "AC-TRACE-WT72",
+      "description": "Maintain DO-178C 6-section execution trace for WT-72",
+      "evidence_path": "docs/traces/TRACE_WT72.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT71.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-71"
+      "target_file": "docs/traces/TRACE_WT72.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-72"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT71",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-71",
+      "ac_id": "AC-DOCT-SSOT-WT72",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-72",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -22,6 +22,7 @@
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
     "configs/**",
+    ".github/workflows/harness_flow_ci.yml",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -31,22 +32,22 @@
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT71",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-71",
-      "evidence_path": "docs/reports/ac_behavior_wt71.log",
+      "ac_id": "AC-BEHAVIOR-WT72",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-72",
+      "evidence_path": "docs/reports/ac_behavior_wt72.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt71-bin-only-mutation-targets-spec-forbidden-paths-and-shift-left-gates",
-  "created_epoch_secs": 1798040513,
+  "branch_name": "feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
+  "created_epoch_secs": 1798157351,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-71 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-72 SPEC"
   },
   "jit_lessons": [
     {
@@ -84,7 +85,7 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT71_BIN_ONLY_MUTATION_TARGETS_SPEC_FORBIDDEN_PATHS_AND_SHIFT_LEFT_GATES.md",
+  "plan_path": ".worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache/docs/plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -92,19 +93,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1798040513,
+    "epoch_secs": 1798157351,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT71_BIN_ONLY_MUTATION_TARGETS_SPEC_FORBIDDEN_PATHS_AND_SHIFT_LEFT_GATES.md",
+  "spec_path": ".worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache/docs/specs/SPEC_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-71",
-  "work_package_id": "WT-71",
-  "worktree": "wt71-bin-only-mutation-targets-spec-forbidden-paths-and-shift-left-gates",
+  "task_id": "WT-72",
+  "work_package_id": "WT-72",
+  "worktree": "wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
   "worktree_binding": {
-    "base_commit_sha": "a769cff369d3b30e594345b945705643056ea655",
-    "branch_name": "feat/wt71-bin-only-mutation-targets-spec-forbidden-paths-and-shift-left-gates",
-    "worktree_root": "D:/harness-flow/.worktrees/wt71-bin-only-mutation-targets-spec-forbidden-paths-and-shift-left-gates"
+    "base_commit_sha": "c5b6876e6e8f71a6e7aa68bf369fa8d5fe0a3b28",
+    "branch_name": "feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
+    "worktree_root": "D:/harness-flow/.worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache"
   },
   "wt_kind": "feature"
 }

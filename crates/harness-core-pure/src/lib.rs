@@ -10,6 +10,9 @@
 /// Pure zero-I/O Aerospace DAL-A protection, Google Arid-Node exclusions, Pass-2 decision engine,
 /// sccache wrapper resolver, and Windows `rust-lld` Cargo config merger (`SPEC_WT65`).
 pub mod mutation_policy;
+/// Pure zero-I/O 2-lane policy graduation classifier, declarative AST YAML validator, per-file
+/// incremental mutation cache planner, and ephemeral temp-root guard (`SPEC_WT72`).
+pub mod policy_graduation;
 
 /// Pure zero-I/O lifecycle state machines, cryptographic proof models, and fail-closed gate evaluators.
 pub mod domain {

@@ -1,0 +1,88 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-72",
+  "reviewed_head_sha": "1f079bb6ae56ba9cdfe627701de833ff90cc5526",
+  "reviewed_tree_sha": "1b941ef718221d2914d2a25906cdaf122556881c",
+  "maker_model": "gemini",
+  "maker_conversation_id": "5171acc0-495a-408f-b128-420761611c5d",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2ab23-b0c7-7a60-964e-68ce944a8cbf",
+  "reviewer_transcript_sha256": "a8856bc0d3f5da4abebcb56f670d41d89e8828482d2706e3a1fa91602d48d5bc",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:657",
+        "crates/harness-core-pure/src/lib.rs:13"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:190",
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:192"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:1472",
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:77"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:21",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:617",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:2128"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/learning_release.rs:3390",
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs:4740"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:1",
+        ".github/workflows/harness_flow_ci.yml:40"
+      ]
+    }
+  },
+  "paths_checked": [
+    ".github/workflows/harness_flow_ci.yml",
+    "configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml",
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/harness-core-pure/src/policy_graduation.rs",
+    "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+    "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/ast_policy_gate.rs:190",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "Matched text preview falls back to an empty string when the AST tool returns no text. This affects the displayed snippet only; the violation remains recorded.",
+      "remediation": "Represent a missing snippet explicitly (for example, with an Option) or emit a diagnostic when the AST tool omits match text."
+    }
+  ],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798167613",
+  "harness_hmac_sha256": "60ce4b17dc10f7cf43bf46ec062e6ceee8699647d0d5c50d576652f4d8577a33"
+}

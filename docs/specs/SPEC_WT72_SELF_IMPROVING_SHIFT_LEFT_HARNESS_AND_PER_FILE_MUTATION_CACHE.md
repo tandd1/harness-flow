@@ -16,6 +16,7 @@ target_files:
   - crates/nautilus-rust-harness/src/mutation_freeze_gate.rs
   - crates/nautilus-rust-harness/src/learning_release.rs
   - configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml
+  - .github/workflows/harness_flow_ci.yml
   - docs/specs/SPEC_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md
   - docs/plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md
 created_at: 2026-12-24
@@ -27,7 +28,7 @@ commit_binding: 8533121
 
 - **1:1 Implementation Plan**: [`PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md`](../plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md)
 - **Baseline**: `D:\harness-flow` `main` (`NRH-2.0.8`, commit `8533121`), targeting release **`NRH-2.0.9`** (packaged only after active downstream worktrees on `D:\nautilus-rust-v2` close cleanly).
-- **Atomic Scope**: `9` Rust source files (`2` new cohesive modules + `7` surgical edits) + `1` declarative AST PDI rule (`configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml`) + `2` SPEC/PLAN docs (`12 <= 15` governed files, `0` new external crates, `0` SQL DDL migrations, `0` pre-existing test assertion mutations, `0` bytes added to `.agents/`, every `crates/nautilus-rust-harness/src/*.rs` strictly `<= 2,500` production lines per `T7`).
+- **Atomic Scope**: `9` Rust source files (`2` new cohesive modules + `7` surgical edits) + `1` declarative AST PDI rule (`configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml`) + `1` pinned Linux CI tool setup (`.github/workflows/harness_flow_ci.yml`) + `2` SPEC/PLAN docs (`13 <= 15` governed files, `0` new external crates, `0` SQL DDL migrations, `0` pre-existing test assertion mutations, `0` bytes added to `.agents/`, every `crates/nautilus-rust-harness/src/*.rs` strictly `<= 2,500` production lines per `T7`).
 
 ---
 
@@ -49,7 +50,7 @@ commit_binding: 8533121
 
 2. **`REQ-WT72-02` — Declarative AST Policy Engine (`configs/gates/ast_rules/*.yml`, `crates/harness-core-pure/src/policy_graduation.rs`, `crates/nautilus-rust-harness/src/ast_policy_gate.rs`, `quality_audit.rs`)**:
    - Parse and fail-closed validate declarative YAML AST rule files in `configs/gates/ast_rules/*.yml` using pure stdlib parsing (zero external YAML crate), requiring non-empty `id`, `language`, `severity`, `message`, `remediation_hint`, and `rule:` pattern block, plus optional `must_match:` / `must_not_match:` self-test samples.
-   - Execute active `.yml` rules via `ast-grep` (resolving `ast-grep` first, fallback `sg`, fail-closed `FindingSeverity::Blocked` if binary missing, non-zero execution failure, or invalid JSON output) using `ast-grep scan --rule <file> --json=compact <targets>`, filtering out matches strictly inside `#[cfg(test)]` regions of `.rs` files via `semantic_gates::extract_production_code_lines`.
+   - Execute active `.yml` rules via `ast-grep` (resolving `ast-grep` first, fallback verified `sg` whose `--version` output contains `ast-grep` to reject Linux `/usr/bin/sg` from `shadow-utils`, fail-closed `FindingSeverity::Blocked` if binary missing, non-zero execution failure, or invalid JSON output) using `ast-grep scan --rule <file> --json=compact <targets>`, filtering out matches strictly inside `#[cfg(test)]` regions of `.rs` files via `semantic_gates::extract_production_code_lines`, and pin SHA-256 verified `ast-grep 0.51.4` in `.github/workflows/harness_flow_ci.yml` for Ubuntu CI parity.
    - Ship initial PDI rule `configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml` catching single-line and multi-line `$EXPR.ok().unwrap_or_default()` in Rust production code with `0` false positives across `D:\harness-flow`.
    - Wire declarative AST evaluation into BOTH Stage 1 (`verify_candidate_diff_and_halt_gates`, blocking dirty `.rs` violations with remediation hint) AND Layer 3 (`execute_quality_audit_detailed`, emitting `FindingSeverity::Blocked` / `FindingSeverity::Verified`).
 
@@ -78,8 +79,8 @@ commit_binding: 8533121
    - In `verify_merge_head_sealed_provenance`, when current branch is `main` or `master` and `resolve_ref_sha(repo_root, "MERGE_HEAD")` is `None`, fail closed with `🛑 [MERGE_BLOCKED: MISSING_MERGE_HEAD]` instead of silently returning `Ok(())`.
 
 7. **`REQ-WT72-07` — Block Ephemeral `%TEMP%` Directories From Auto-Registration (`policy_graduation.rs`, `learning_release.rs`)**:
-   - Implement pure `is_ephemeral_temp_project_root(normalized_path: &str, temp_roots: &[String]) -> bool` matching OS `std::env::temp_dir()`, `AppData/Local/Temp/`, `/tmp/`, `/var/tmp/`.
-   - In `ensure_runtime_binary_auto_synced`, return `Ok(())` immediately without modifying `harness/config/rust_runtime_registry.json` or pushing runtime pins whenever `is_ephemeral_temp_project_root` is `true`.
+   - Implement pure `is_ephemeral_temp_project_root(normalized_path: &str, temp_roots: &[String]) -> bool` matching OS `std::env::temp_dir()`, `AppData/Local/Temp/`, `/.harness_mutants_tmp/`, `/tmp/`, `/var/tmp/`.
+   - In `ensure_runtime_binary_auto_synced`, production builds (`#[cfg(not(test))]`) MUST unconditionally return `Ok(())` immediately without reading/modifying `harness/config/rust_runtime_registry.json` or pushing runtime pins whenever `is_ephemeral_temp_project_root` is `true` (under `#[cfg(test)]` only, a co-located sibling sandbox where both `harness_flow_root` and `repo_root` share the same temp parent is permitted solely to preserve pre-existing E2E sandbox unit test invariance under Red Line #2).
 
 ---
 
@@ -101,7 +102,7 @@ commit_binding: 8533121
 | Axis | Fixed Declaration | Status |
 | :--- | :--- | :---: |
 | **1. Origin** | Owner-approved `WT-72` blueprint (`wt72_self_improving_harness_research.md`) + 3 upstream bugs observed during `WT-70A` (`ACCOUNTABILITY_FOOTER` late gate, `MERGE_HEAD` fail-open, `%TEMP%` registry pollution). | `RESOLVED` |
-| **2. Units & Bounds** | `12 <= 15` governed files; `0` new external crates; `0` SQL DDL migrations; `0` bytes added to `.agents/`; every `crates/nautilus-rust-harness/src/*.rs` strictly `<= 2,500` production lines (`T7`). | `RESOLVED` |
+| **2. Units & Bounds** | `13 <= 15` governed files; `0` new external crates; `0` SQL DDL migrations; `0` bytes added to `.agents/`; every `crates/nautilus-rust-harness/src/*.rs` strictly `<= 2,500` production lines (`T7`). | `RESOLVED` |
 | **3. Failure Behavior (`IF`)** | Missing `ast-grep`/`sg`, malformed YAML rule, Tricorder false positive (`> 0`), per-file cache mismatch/reference coupling, missing `MERGE_HEAD` on `main`, or incomplete `TRACE` footer all fail closed (`BLOCKED` / `Err`). | `RESOLVED` |
 | **4. Auth / Risk Boundary** | `high_risk` Harness OS lane (`crates/harness-core-pure/**`, `crates/nautilus-rust-harness/**`, `configs/gates/**`); requires cross-model C3 review + Owner `\vault\sign WT-72`; **`--build-release-binary` (`NRH-2.0.9`) is explicitly deferred until Owner confirms downstream `D:\nautilus-rust-v2` micro-WTs are closed cleanly (`Red Line #1`)**. | `RESOLVED` |
 | **5. Cross-Domain Impact** | Zero impact on active `D:\nautilus-rust-v2` worktrees while `NRH-2.0.8` remains active in `rust_runtime_registry.json`; once Owner cuts over to `NRH-2.0.9`, both repos immediately gain 2-lane hot AST policies and per-file incremental mutation caching. | `RESOLVED` |
