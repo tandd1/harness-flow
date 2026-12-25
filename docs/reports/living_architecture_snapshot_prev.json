@@ -151,9 +151,9 @@
       "file": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1264,
+      "executable_code_lines": 1283,
       "safety_guard_count": 42,
-      "test_assertion_count": 53
+      "test_assertion_count": 56
     },
     "crates/nautilus-rust-harness/src/pg_store.rs": {
       "file": "crates/nautilus-rust-harness/src/pg_store.rs",

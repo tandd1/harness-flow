@@ -9,6 +9,7 @@
 ## [DEFECTS_AND_BUGS_FIXED]
 - `[TEST_CRLF_DOUBLE_CR]` (`learning_release.rs::test_wt73_sync_governance_propagates_validated_ast_rules_fail_closed`): Normalized `rule_raw` to LF before synthesizing CRLF fixture so Windows checkout CRLF did not double into `\r\r\n`, and hardened production LF normalization in `sync_governance_to_all_projects`.
 - `[SHIFT_LEFT_C3_PRE_AUDIT_HARDENING]` (`mutation_offload_gate.rs` + `learning_release.rs`): Proactively closed 4 fail-open edge cases before C3 review: (1) rejected empty `headSha` in `gh run list` matching, (2) enforced strict numeric/non-zero `GITHUB_RUN_ID`/`GITHUB_RUN_ATTEMPT` and `GITHUB_SHA == HEAD` verification in CI receipt emission, (3) required valid merge-base `base_sha` when `applicable == true`, and (4) rejected non-directory or empty `configs/gates/ast_rules/` during governance sync.
+- `[GHA_ENV_LEAK_IN_UNIT_TEST]` (`mutation_offload_gate.rs`): Scoped ambient `GITHUB_*` metadata binding via `ci_env_applies_to_repo(repo_root, GITHUB_WORKSPACE)` so `--emit-mutation-ci-receipt` enforces full fail-closed `GITHUB_*` metadata when running on `GITHUB_WORKSPACE` while isolating synthetic `/tmp/...` unit-test repos from the outer GitHub Actions runner `GITHUB_SHA`, and removed `|| true` from `origin/main` fetch in `.github/workflows/harness_flow_mutation_offload.yml`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Batched parallel reads/edits and capped local CPU concurrency (`CARGO_BUILD_JOBS=4`, `NEXTEST_TEST_THREADS=4`).

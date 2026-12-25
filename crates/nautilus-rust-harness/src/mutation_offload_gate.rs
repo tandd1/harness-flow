@@ -819,6 +819,16 @@ fn resolve_github_ci_metadata(
     Ok((repository, workflow_name, run_id, run_attempt))
 }
 
+fn ci_env_applies_to_repo(repo_root: &Path, github_workspace: Option<&str>) -> bool {
+    let Some(ws_raw) = github_workspace.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let ws_path = Path::new(ws_raw);
+    let norm_repo = fs::canonicalize(repo_root).unwrap_or_else(|_| repo_root.to_path_buf());
+    let norm_ws = fs::canonicalize(ws_path).unwrap_or_else(|_| ws_path.to_path_buf());
+    norm_repo == norm_ws
+}
+
 fn emit_mutation_ci_receipt(
     repo_root: &Path,
     control_plane_root: &Path,
@@ -834,16 +844,20 @@ fn emit_mutation_ci_receipt(
     let required_threshold = required_threshold_for_touched_rs(&touched_rs);
 
     let env_opt = |k: &str| std::env::var(k).ok();
-    let is_gha = parse_env_truthy(env_opt("GITHUB_ACTIONS").as_deref());
+    let use_ci_env = ci_env_applies_to_repo(repo_root, env_opt("GITHUB_WORKSPACE").as_deref());
+    let ci_var = |k: &str| {
+        if use_ci_env { env_opt(k) } else { None }
+    };
+    let is_gha = parse_env_truthy(ci_var("GITHUB_ACTIONS").as_deref());
     let (repository, workflow_name, run_id, run_attempt) = resolve_github_ci_metadata(
         repo_root,
         &head_sha,
         is_gha,
-        env_opt("GITHUB_REPOSITORY").as_deref(),
-        env_opt("GITHUB_WORKFLOW").as_deref(),
-        env_opt("GITHUB_RUN_ID").as_deref(),
-        env_opt("GITHUB_RUN_ATTEMPT").as_deref(),
-        env_opt("GITHUB_SHA").as_deref(),
+        ci_var("GITHUB_REPOSITORY").as_deref(),
+        ci_var("GITHUB_WORKFLOW").as_deref(),
+        ci_var("GITHUB_RUN_ID").as_deref(),
+        ci_var("GITHUB_RUN_ATTEMPT").as_deref(),
+        ci_var("GITHUB_SHA").as_deref(),
     )?;
 
     let applicable = !diff_patch.trim().is_empty() && !touched_rs.is_empty();
@@ -1262,6 +1276,12 @@ mod tests {
         assert_eq!(saved_cache.caught, 9);
 
         // 13. CLI dispatch (`--emit-mutation-ci-receipt`) for non-applicable clean main repo
+        assert!(ci_env_applies_to_repo(&dir, None));
+        assert!(ci_env_applies_to_repo(&dir, Some(&dir.to_string_lossy())));
+        assert!(!ci_env_applies_to_repo(
+            &dir,
+            Some(&std::env::temp_dir().to_string_lossy())
+        ));
         let mut repo_ctx = RepoContext::from_repo_root(dir.clone());
         repo_ctx.harness_flow_root = dir.clone();
         assert!(!try_handle_mutation_offload_cli(&repo_ctx, &[])?);

@@ -3286,12 +3286,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1364,
-      "executable_code_lines": 1264,
+      "total_lines": 1384,
+      "executable_code_lines": 1283,
       "safety_guard_count": 42,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs::test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-      "test_assertion_count": 53,
+      "test_assertion_count": 56,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
