@@ -1353,5 +1353,16 @@
     "lesson_candidate": "Request workflowName in gh run list --json and validate the returned workflow name against the expected mutation offload workflow before downloading or accepting its artifact.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-73",
+    "failure_signature_hash": "ab3cf387bdae9c00",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The pull_request workflow checks out GitHub's default synthetic merge ref. The receipt emitter runs against that checkout, while the local verifier binds the receipt to the local HEAD SHA. For pull requests, these SHAs can differ, so the specified local offload verification rejects the workflow receipt even when mutation testing succeeds. (.github/workflows/harness_flow_mutation_offload.yml:29)",
+    "root_cause": "C3 Round #3 P1 on `.github/workflows/harness_flow_mutation_offload.yml:29`: The pull_request workflow checks out GitHub's default synthetic merge ref. The receipt emitter runs against that checkout, while the local verifier binds the receipt to the local HEAD SHA. For pull requests, these SHAs can differ, so the specified local offload verification rejects the workflow receipt even when mutation testing succeeds.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Make the workflow checkout and receipt SHA binding use the same commit identity that the local verifier queries. For pull_request runs, explicitly check out the PR head SHA and ensure the workflow run remains discoverable by that SHA; otherwise define and implement a consistent merge-SHA binding in both verifier and SPEC.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]
