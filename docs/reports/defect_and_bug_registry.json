@@ -1371,7 +1371,7 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_PASS2_BUDGET_EXCEEDED] [MUTATION_PASS2_BUDGET_EXCEEDED] Fail-Fast: Pass #1 missed 35 mutant(s) (> cap 30); skipped expensive Pass #2. Add local module unit tests (full list: `.harness/mutants_out/missed.txt`). Top missed: crates/nautilus-rust-harness/src/mutation_offload_gate.rs:486: replace `collect_crates_prod_rust_diff_at_rev` -> `||` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:485: replace `collect_crates_prod_rust_diff_at_rev` -> `||` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:644: replace `try_run_github_actions_mutation_offload_with_runner` -> `&&` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::new()` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::from_iter([(String::new(), Default::default())])` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::from_iter([(\"xyzzy\".into(), Default::default())])` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1107: replace `count_viable_mutants_from_list_json` -> `Ok(0)` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1107: replace `count_viable_mutants_from_list_json` -> `Ok(1)` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1119: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1128: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1143: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1201: replace `assemble_incremental_diff` -> `Some(String::new())` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1201: replace `assemble_incremental_diff` -> `Some(\"xyzzy\".into())` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1238: replace `plan_mutation_shards_with_counter` -> `==` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1238: replace `plan_mutation_shards_with_counter` -> `>=`",
     "root_cause": "Quality gate `MUTATION_PASS2_BUDGET_EXCEEDED` failed at `.harness/mutants_out/missed.txt`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
     "lesson_candidate": "Resolve `MUTATION_PASS2_BUDGET_EXCEEDED` (`.harness/mutants_out/missed.txt`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1380,7 +1380,7 @@
     "attempt_count": 1,
     "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `40c126ce`, HEAD is `36e2652`; run `graphify update .` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1389,7 +1389,7 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT74A.md` documents 7 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT74A.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT74A.md`) and document in `TRACE` before `--close-prepare`."
   },
   {

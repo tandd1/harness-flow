@@ -504,12 +504,12 @@
     {
       "rel_path": "crates/harness-core-pure/src/mutation_offload.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1495,
-      "executable_code_lines": 1274,
+      "total_lines": 1527,
+      "executable_code_lines": 1305,
       "safety_guard_count": 58,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/harness-core-pure/src/mutation_offload.rs::test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-      "test_assertion_count": 102,
+      "test_assertion_count": 106,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3374,12 +3374,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3200,
-      "executable_code_lines": 2961,
-      "safety_guard_count": 63,
+      "total_lines": 3337,
+      "executable_code_lines": 3091,
+      "safety_guard_count": 64,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs::test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-      "test_assertion_count": 145,
+      "test_assertion_count": 157,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
