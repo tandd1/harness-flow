@@ -1044,6 +1044,59 @@ fn merge_pass1_and_pass2_per_file_counts(
     merged
 }
 
+fn build_exact_missed_mutants_regex(
+    missed_lines: &[String],
+    expected_missed: usize,
+    max_regex_len: usize,
+) -> Option<String> {
+    if expected_missed == 0 || missed_lines.len() != expected_missed {
+        return None;
+    }
+    let mut terms = Vec::with_capacity(missed_lines.len());
+    for raw in missed_lines {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let mut escaped = String::with_capacity(trimmed.len() + 16);
+        escaped.push('^');
+        for ch in trimmed.chars() {
+            if matches!(
+                ch,
+                '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
+            ) {
+                escaped.push('\\');
+            }
+            escaped.push(ch);
+        }
+        escaped.push('$');
+        terms.push(escaped);
+    }
+    let joined = terms.join("|");
+    (joined.len() <= max_regex_len).then_some(joined)
+}
+
+fn read_exact_missed_mutants_regex_from_out_dir(
+    out_dir: &Path,
+    expected_missed: usize,
+    max_regex_len: usize,
+) -> Option<String> {
+    let nested = out_dir.join("mutants.out").join("missed.txt");
+    let path = if nested.is_file() {
+        nested
+    } else {
+        out_dir.join("missed.txt")
+    };
+    let raw = fs::read_to_string(path).ok()?;
+    let lines: Vec<String> = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(ToString::to_string)
+        .collect();
+    build_exact_missed_mutants_regex(&lines, expected_missed, max_regex_len)
+}
+
 fn count_viable_mutants_from_list_json(
     repo_root: &Path,
     mutants_program: &str,
@@ -1449,42 +1502,78 @@ fn run_ci_diff_mutation_eval(
 
     let final_attempt = if active_scoped.is_some() {
         match first_attempt {
-            Ok(Ok(pass1_eval)) => match decide_pass2_fallback(
-                is_mutation_eval_passing(&pass1_eval),
-                pass1_eval.timeout_saturated,
-                pass1_eval.baseline_ok,
-                pass1_eval.caught.saturating_add(pass1_eval.timeout),
-                pass1_eval.missed,
-                &pass1_eval.missed_details,
-                touched_rs,
-                policy,
-            ) {
-                Pass2Decision::SkipAlreadyPassing
-                | Pass2Decision::SkipTimeoutSaturated
-                | Pass2Decision::FailFastBudgetExceeded { .. } => Ok(Ok(pass1_eval)),
-                Pass2Decision::RunTargetedCrateScoped {
-                    target_re,
-                    crate_filter,
-                    skip_baseline,
-                } => match run_once(
-                    crate_filter.as_deref(),
-                    Some(&target_re),
-                    skip_baseline,
-                    None,
+            Ok(Ok(pass1_eval)) => {
+                // Capture exact per-mutant Pass-1 lines before Pass-2 overwrites `out_dir`,
+                // ensuring sharded Pass-2 re-tests ONLY this shard's missed mutants (zero overlap).
+                let pass1_exact_re = if shard_tuple.is_some() {
+                    read_exact_missed_mutants_regex_from_out_dir(&out_dir, pass1_eval.missed, 8192)
+                } else {
+                    None
+                };
+                match decide_pass2_fallback(
+                    is_mutation_eval_passing(&pass1_eval),
+                    pass1_eval.timeout_saturated,
+                    pass1_eval.baseline_ok,
+                    pass1_eval.caught.saturating_add(pass1_eval.timeout),
+                    pass1_eval.missed,
+                    &pass1_eval.missed_details,
+                    touched_rs,
+                    policy,
                 ) {
-                    Ok(Ok(pass2_eval)) => {
-                        let pass2_per_file = raw_counts_to_shard_map(
-                            extract_per_file_counts_from_mutants_out(&out_dir).unwrap_or_default(),
-                        );
-                        match merge_scoped_and_targeted_fallback_eval(&pass1_eval, &pass2_eval) {
-                            Ok(merged) => {
-                                final_per_file = merge_pass1_and_pass2_per_file_counts(
-                                    &final_per_file,
-                                    &pass2_per_file,
+                    Pass2Decision::SkipAlreadyPassing
+                    | Pass2Decision::SkipTimeoutSaturated
+                    | Pass2Decision::FailFastBudgetExceeded { .. } => Ok(Ok(pass1_eval)),
+                    Pass2Decision::RunTargetedCrateScoped {
+                        target_re,
+                        crate_filter,
+                        skip_baseline,
+                    } => {
+                        let pass2_attempt = match (shard_tuple.is_some(), pass1_exact_re.as_deref())
+                        {
+                            (true, Some(exact_re)) => run_once(
+                                crate_filter.as_deref(),
+                                Some(exact_re),
+                                skip_baseline,
+                                None,
+                            ),
+                            (true, None) => Err(anyhow::anyhow!(
+                                "[MUTATION_SHARD_EXACT_RE_UNAVAILABLE] Falling back to shard-scoped unfiltered run."
+                            )),
+                            (false, _) => run_once(
+                                crate_filter.as_deref(),
+                                Some(&target_re),
+                                skip_baseline,
+                                None,
+                            ),
+                        };
+                        match pass2_attempt {
+                            Ok(Ok(pass2_eval)) => {
+                                let pass2_per_file = raw_counts_to_shard_map(
+                                    extract_per_file_counts_from_mutants_out(&out_dir)
+                                        .unwrap_or_default(),
                                 );
-                                Ok(Ok(merged))
+                                match merge_scoped_and_targeted_fallback_eval(
+                                    &pass1_eval,
+                                    &pass2_eval,
+                                ) {
+                                    Ok(merged) => {
+                                        final_per_file = merge_pass1_and_pass2_per_file_counts(
+                                            &final_per_file,
+                                            &pass2_per_file,
+                                        );
+                                        Ok(Ok(merged))
+                                    }
+                                    Err(_) => {
+                                        let res = run_once(None, None, false, shard_tuple);
+                                        final_per_file = raw_counts_to_shard_map(
+                                            extract_per_file_counts_from_mutants_out(&out_dir)
+                                                .unwrap_or_default(),
+                                        );
+                                        res
+                                    }
+                                }
                             }
-                            Err(_) => {
+                            _ => {
                                 let res = run_once(None, None, false, shard_tuple);
                                 final_per_file = raw_counts_to_shard_map(
                                     extract_per_file_counts_from_mutants_out(&out_dir)
@@ -1494,22 +1583,15 @@ fn run_ci_diff_mutation_eval(
                             }
                         }
                     }
-                    _ => {
+                    Pass2Decision::RunUnfilteredFallback => {
                         let res = run_once(None, None, false, shard_tuple);
                         final_per_file = raw_counts_to_shard_map(
                             extract_per_file_counts_from_mutants_out(&out_dir).unwrap_or_default(),
                         );
                         res
                     }
-                },
-                Pass2Decision::RunUnfilteredFallback => {
-                    let res = run_once(None, None, false, shard_tuple);
-                    final_per_file = raw_counts_to_shard_map(
-                        extract_per_file_counts_from_mutants_out(&out_dir).unwrap_or_default(),
-                    );
-                    res
                 }
-            },
+            }
             Ok(Err(_)) | Err(_) => {
                 let res = run_once(None, None, false, shard_tuple);
                 final_per_file = raw_counts_to_shard_map(
@@ -3191,7 +3273,62 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(&cli_plan_out)?)?;
         assert_eq!(cli_plan.shard_total, 1);
 
-        // 10. Clean up temporary .harness artifacts created by test.
+        // 10. Exact Pass-2 shard-isolated missed-mutant regex builder & disk reader invariants.
+        assert_eq!(build_exact_missed_mutants_regex(&[], 0, 128), None);
+        assert_eq!(build_exact_missed_mutants_regex(&[], 1, 128), None);
+        assert_eq!(
+            build_exact_missed_mutants_regex(&["a".to_string(), "b".to_string()], 1, 128),
+            None
+        );
+        assert_eq!(
+            build_exact_missed_mutants_regex(&["   ".to_string()], 1, 128),
+            None
+        );
+        let tricky = "crates/a.rs:1:2: replace || with && + * ? (x) [0] {1} ^ $ \\ in f";
+        let expected_esc =
+            r"^crates/a\.rs:1:2: replace \|\| with && \+ \* \? \(x\) \[0\] \{1\} \^ \$ \\ in f$";
+        assert_eq!(
+            build_exact_missed_mutants_regex(&[tricky.to_string()], 1, expected_esc.len()),
+            Some(expected_esc.to_string())
+        );
+        assert_eq!(
+            build_exact_missed_mutants_regex(&[tricky.to_string()], 1, expected_esc.len() - 1),
+            None
+        );
+        assert_eq!(
+            build_exact_missed_mutants_regex(&[tricky.to_string()], 1, expected_esc.len() + 1),
+            Some(expected_esc.to_string())
+        );
+        let multi = build_exact_missed_mutants_regex(&["m1".to_string(), "m2".to_string()], 2, 64)
+            .expect("two exact lines");
+        assert_eq!(multi, "^m1$|^m2$");
+
+        let exact_out = dir.join(".harness/test_exact_missed_out");
+        assert_eq!(
+            read_exact_missed_mutants_regex_from_out_dir(&exact_out, 1, 256),
+            None
+        );
+        fs::create_dir_all(&exact_out)?;
+        fs::write(exact_out.join("missed.txt"), "m_flat\n\n")?;
+        assert_eq!(
+            read_exact_missed_mutants_regex_from_out_dir(&exact_out, 1, 256),
+            Some("^m_flat$".to_string())
+        );
+        fs::create_dir_all(exact_out.join("mutants.out"))?;
+        fs::write(
+            exact_out.join("mutants.out").join("missed.txt"),
+            "m_nested_1\nm_nested_2\n",
+        )?;
+        assert_eq!(
+            read_exact_missed_mutants_regex_from_out_dir(&exact_out, 2, 256),
+            Some("^m_nested_1$|^m_nested_2$".to_string())
+        );
+        assert_eq!(
+            read_exact_missed_mutants_regex_from_out_dir(&exact_out, 1, 256),
+            None
+        );
+
+        // 11. Clean up temporary .harness artifacts created by test.
         assert!(list_recent_ancestor_commits(&dir, 5).len() >= 2);
         assert!(parse_matching_gh_run("invalid json", &code_sha).is_err());
 

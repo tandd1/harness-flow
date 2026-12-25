@@ -1382,6 +1382,38 @@ mod tests {
         assert!(
             merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &[], 1.1, "t".into()).is_err()
         );
+        // Line 387 shard_total boundary killers: 0 (invalid), MAX+1 (invalid), exact MAX (valid).
+        let mut zero_total = s0.clone();
+        zero_total.shard_total = 0;
+        assert!(
+            merge_mutation_shard_receipts(&[zero_total], &[], 0.85, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_INVALID_SHARD_TOTAL")
+        );
+        let mut over_max_total = s0.clone();
+        over_max_total.shard_total = MAX_MUTATION_SHARDS + 1;
+        assert!(
+            merge_mutation_shard_receipts(&[over_max_total], &[], 0.85, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_INVALID_SHARD_TOTAL")
+        );
+        let exact_max_shards: Vec<MutationShardReceipt> = (0..MAX_MUTATION_SHARDS)
+            .map(|idx| {
+                let mut sr = sample_shard(idx, MAX_MUTATION_SHARDS);
+                sr.missed = 0;
+                sr.total_viable = sr.caught;
+                sr.missed_details.clear();
+                sr.per_file_counts.clear();
+                sr
+            })
+            .collect();
+        let merged_max = merge_mutation_shard_receipts(&exact_max_shards, &[], 0.85, "t".into())
+            .expect("exact MAX_MUTATION_SHARDS must pass");
+        assert!(merged_max.passed);
+        assert_eq!(
+            merged_max.telemetry.as_ref().map(|t| t.shard_total),
+            u32::try_from(MAX_MUTATION_SHARDS).ok()
+        );
 
         // Every single provenance field mismatch on shard 1 must fail closed individually.
         let provenance_mutators: [(&str, fn(&mut MutationShardReceipt)); 11] = [
