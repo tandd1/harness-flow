@@ -40,6 +40,14 @@ impl UpgradeLane {
     }
 }
 
+fn is_hot_policy_gate_type(gate: &str) -> bool {
+    gate.starts_with("harness_invariants.json::")
+        || gate.starts_with("ast_rules::")
+        || gate.starts_with("config_policy::")
+        || gate.starts_with("regex_policy::")
+        || matches!(gate, "config_policy" | "regex_policy" | "ast_rule")
+}
+
 /// Classifies a recurring defect candidate into `HOT_POLICY_NOW` (PDI) vs `COMPILED_ENGINE_NEXT` (EOC)
 /// and synthesizes an actionable fail-closed remediation hint (`REQ-WT72-01`).
 pub fn classify_upgrade_lane(
@@ -52,19 +60,15 @@ pub fn classify_upgrade_lane(
     let stage = target_left_stage.trim();
     let combined = format!("{symptom} {root_cause}").to_ascii_lowercase();
 
-    if gate.starts_with("harness_invariants.json::") || gate.starts_with("ast_rules::") {
-        let hint = if gate == "harness_invariants.json::forbidden_patterns"
-            || gate.starts_with("ast_rules::")
-        {
-            if combined.contains("unwrap") || combined.contains("fallback") {
-                "Promote a declarative AST/forbidden-pattern PDI rule (`--promote-policy <GRAD-ID>`) and replace silent fallback/unwrap with explicit fail-closed `Result` propagation (`?`).".to_string()
-            } else if combined.contains("hardcod") {
-                "Promote a forbidden-pattern PDI rule (`--promote-policy <GRAD-ID>`) and load the value from verified SSOT config/env instead of hardcoding literals.".to_string()
-            } else {
-                "Promote a declarative PDI rule via `--promote-policy <GRAD-ID>` (Tricorder dry-run gated) to block this anti-pattern at Stage 1 without rebuilding NRH.".to_string()
-            }
-        } else {
+    if is_hot_policy_gate_type(gate) {
+        let hint = if gate == "harness_invariants.json::required_call_edges" {
             "Promote a `required_call_edges` PDI entry via `--promote-policy <GRAD-ID>` so Stage 1 verifies the canonical helper is wired into production execution.".to_string()
+        } else if combined.contains("unwrap") || combined.contains("fallback") {
+            "Promote a declarative AST/config/regex PDI rule (`--promote-policy <GRAD-ID>`) and replace silent fallback/unwrap with explicit fail-closed `Result` propagation (`?`).".to_string()
+        } else if combined.contains("hardcod") {
+            "Promote a forbidden-pattern PDI rule (`--promote-policy <GRAD-ID>`) and load the value from verified SSOT config/env instead of hardcoding literals.".to_string()
+        } else {
+            "Promote a declarative PDI rule via `--promote-policy <GRAD-ID>` (Tricorder dry-run gated) to block this anti-pattern at Stage 1 without rebuilding NRH.".to_string()
         };
         return (UpgradeLane::HotPolicyNow, hint);
     }
@@ -796,6 +800,37 @@ mod tests {
         );
         assert_eq!(lane_hot_generic, UpgradeLane::HotPolicyNow);
         assert!(hint_generic.contains("Stage 1"));
+
+        for hot_gate in [
+            "config_policy::allowlist",
+            "regex_policy::forbidden_literal",
+            "config_policy",
+            "regex_policy",
+            "ast_rule",
+        ] {
+            let (lane, hint) = classify_upgrade_lane(
+                hot_gate,
+                "STAGE_1_PRE_COMMIT",
+                "declarative pattern",
+                "policy rule",
+            );
+            assert_eq!(
+                lane,
+                UpgradeLane::HotPolicyNow,
+                "Expected `{hot_gate}` to classify as HOT_POLICY_NOW"
+            );
+            assert!(hint.contains("--promote-policy"));
+        }
+        assert_eq!(
+            classify_upgrade_lane(
+                "unknown_custom_gate",
+                "STAGE_2_LOCAL_AUDIT",
+                "engine defect",
+                "needs binary"
+            )
+            .0,
+            UpgradeLane::CompiledEngineNext
+        );
 
         let (lane_mut, hint_mut) = classify_upgrade_lane(
             "mutation_policy_or_test_fixture",
