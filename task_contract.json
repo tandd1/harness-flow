@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT73",
-      "description": "Maintain DO-178C 6-section execution trace for WT-73",
-      "evidence_path": "docs/traces/TRACE_WT73.md",
+      "ac_id": "AC-TRACE-WT74A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-74A",
+      "evidence_path": "docs/traces/TRACE_WT74A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT73.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-73"
+      "target_file": "docs/traces/TRACE_WT74A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-74A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT73",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-73",
+      "ac_id": "AC-DOCT-SSOT-WT74A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-74A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -32,60 +32,58 @@
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT73",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-73",
-      "evidence_path": "docs/reports/ac_behavior_wt73.log",
+      "ac_id": "AC-BEHAVIOR-WT74A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-74A",
+      "evidence_path": "docs/reports/ac_behavior_wt74a.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt73-gha-mutation-offload-and-ast-rules-sync",
-  "created_epoch_secs": 1798174902,
+  "branch_name": "feat/wt74A-task",
+  "created_epoch_secs": 1798202229,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-73 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-74A SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "sync_lessons_and_handover_from_trace"
-      ],
-      "lesson_id": "HL-007",
-      "rule_summary": "Cấm đóng `WT-6` nếu còn bug (`Defects > 0`); tự động xuất `docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md` bàn giao cho `OWNER_FINAL_ACCEPTANCE & PHASE_NEXT_AGENT`.",
-      "title": "Emit Post-Release Maintenance Backlog on Terminal Milestone"
-    },
-    {
-      "anchors": [
-        "run_preflight_wt",
-        "crates/nautilus-rust-harness/src/lifecycle.rs"
-      ],
-      "lesson_id": "HL-009",
-      "rule_summary": "Gắn chốt chặn Station 1 Pre-Flight Lock trong `run_preflight_wt` và pre-commit hook; bắt buộc có `SPEC_<WT>` và `PLAN_<WT>` hợp lệ trước khi viết code.",
-      "title": "Enforce Station 1 Pre-Flight Lock Before Coding"
-    },
-    {
-      "anchors": [
         "crates/nautilus-rust-harness/src/c3_evaluator.rs"
       ],
-      "lesson_id": "HL-010",
-      "rule_summary": "Luôn parse JSONL theo từng dòng từ cuối về đầu trong `c3_evaluator.rs` và tách `thread_id` để kiểm chứng ngữ cảnh độc lập (`fresh-context check`).",
-      "title": "Parse Codex JSONL Stream Line-by-Line in Reverse"
+      "lesson_id": "HL-059",
+      "rule_summary": "Luôn chia nhỏ worktree lớn thành các chặng atomic `<= 95 KB` diff (mỗi chặng biên dịch và kiểm chứng độc lập) trước khi chạy `--run-c3-review --provider codex`.",
+      "title": "Cap Single-Worktree Governed Diff Below 95 KB for 0% C3 Bundle Truncatio"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
+        "lesson_id"
       ],
-      "lesson_id": "HL-011",
-      "rule_summary": "Luôn truyền `-- --lib` và `CARGO_TARGET_DIR` tách biệt trong `mutation_freeze_gate.rs`, sau đó dọn sạch thư mục tạm ngay khi đọc xong `outcomes.json`.",
-      "title": "Isolate cargo-mutants Target Dir and Scope Unit Tests"
+      "lesson_id": "HL-060",
+      "rule_summary": "Luôn bọc `DROP VIEW IF EXISTS ...` -> `ALTER TABLE ...` -> `CREATE OR REPLACE VIEW ...` trong cùng một transaction `BEGIN; ... COMMIT;` cho mọi file di trú `sql/*.sql`.",
+      "title": "Drop and Recreate Dependent PostgreSQL Views Atomically Around ALTER COL"
+    },
+    {
+      "anchors": [
+        "crates/nautilus-rust-harness/src/lifecycle.rs",
+        "crates/nautilus-rust-harness/src/main.rs"
+      ],
+      "lesson_id": "HL-061",
+      "rule_summary": "Luôn tách bước di chuyển hợp nhất từng module (R1a `<= 80 KB` diff, `0%` truncation) thành WT nguyên tử riêng trước khi refactor CLI hoặc thêm tính năng mới.",
+      "title": "Isolate Single-Module Ownership Moves Under 80 KB Before Adding New Feat"
+    },
+    {
+      "anchors": [],
+      "lesson_id": "HL-062",
+      "rule_summary": "Luôn viết `>>\"log\" echo %*` (đặt toán tử chuyển hướng trước `echo`) trong mọi batch/cmd test script trên Windows.",
+      "title": "Place Redirection Before `echo %*` in Windows `.cmd` Test Stubs (`>>\"log"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT73_GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC.md",
+  "plan_path": "docs/plans/PLAN_WT74A_GHA_MUTATION_SPEEDUP_AND_TELEMETRY.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -93,19 +91,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798174902,
+    "epoch_secs": 1798202229,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT73_GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC.md",
+  "spec_path": "docs/specs/SPEC_WT74A_GHA_MUTATION_SPEEDUP_AND_TELEMETRY.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-73",
-  "work_package_id": "WT-73",
-  "worktree": "wt73-gha-mutation-offload-and-ast-rules-sync",
+  "task_id": "WT-74A",
+  "work_package_id": "WT-74A",
+  "worktree": "wt74A-task",
   "worktree_binding": {
-    "base_commit_sha": "27483aabc9a5fd6d328949383b06fece6a810fb4",
-    "branch_name": "feat/wt73-gha-mutation-offload-and-ast-rules-sync",
-    "worktree_root": "D:/harness-flow/.worktrees/wt73-gha-mutation-offload-and-ast-rules-sync"
+    "base_commit_sha": "b46f8118a77b86003e49c5d9b5ee36757ca396e8",
+    "branch_name": "feat/wt74A-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt74A-task"
   },
   "wt_kind": "feature"
 }

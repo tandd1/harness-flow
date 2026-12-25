@@ -1,0 +1,28 @@
+# TRACE_WT74A — Worktree Execution Trace & Verification Receipt
+
+## [DECISIONS]
+- Scoped `WT-74A` exclusively to GHA Mutation Matrix Sharding, Per-File CI Cache, Docs/Attestation Fast-Skip, and Learning Loop Telemetry (`3` Rust files + `harness/tools.toml` + `.github/workflows/harness_flow_mutation_offload.yml`), preserving `WT-74` (`WP-74.1..74.5`) untouched for `SPEC_PLAN_UNIFIED_LIVING_SSOT.md`.
+- Verified `cargo-mutants 27.1.0` uses 0-indexed `--shard k/N` (`0 <= k < N`) with `--sharding round-robin`, and pinned verified 40-hex commit SHAs (`> 14` days cooldown) for `actions/download-artifact@v4` and `actions/cache@v4`.
+
+## [DEFECTS_AND_BUGS_FIXED]
+- Fixed `MutationInvocationOptions` missing `shard: None` at `mutation_freeze_gate.rs:2186` and 6 `clippy -D warnings` pedantic lints (`redundant_clone`, `manual_let_else`, `type_complexity`, `if_same_then_else`).
+- Local pre-push mutation sanity check on `harness-core-pure` caught 10 provenance `||`-chain survivors in `merge_mutation_shard_receipts` (`lines 429..446`); added per-field single-tamper killers covering all 12 provenance invariants before pushing to GitHub Actions.
+- Caught real-boundary `is_shared_crate_root_module` fail-closed invalidation in `test_wt74a_matrix_sharding_cache_fast_skip_and_telemetry` (modifying `lib.rs` conservatively invalidates sibling modules); updated the new test to use independent non-root modules `alpha.rs`/`beta.rs`.
+
+## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
+- Reused existing `ast_policy_gate` (`compute_workspace_env_fingerprint_sha256`, `load_per_file_mutation_cache`, `save_per_file_mutation_cache`, `extract_per_file_counts_from_mutants_out`) and `harness_core_pure::policy_graduation` (`select_reusable_per_file_entries`, `split_unified_diff_by_file`) with zero duplicate structs (Ponytail Ladder Rung 2).
+- Preserved T7 headroom cleanly: `universal_gates.rs` untouched (`2,500/2,500`), `learning_loop_engine.rs` untouched (`2,490/2,500`), `mutation_freeze_gate.rs` `2,477/2,500`, `mutation_offload_gate.rs` `2,086/2,500` prod lines.
+- Local verification: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo doc --no-deps --workspace` (`RUSTDOCFLAGS=-D warnings`), `cargo nextest` (`206/206` PASS), `--verify-supply-chain --offline` (`0` new crates, `30` GHA refs pinned), `--sync --verify` (`239/239` links), `--verify-halt-gates` PASS.
+
+## [FRICTION_TAGS]
+- `MUTATION_PROVENANCE_OR_CHAIN_SURVIVORS`: Caught early via local `harness-core-pure` mutation pre-check before GHA push.
+
+## [LESSON_CANDIDATES]
+- Running a 5-minute local `cargo mutants` check strictly on pure zero-I/O `harness-core-pure` before pushing heavy multi-crate diffs catches `||`-chain provenance survivors on Round #1 without waiting for a full workspace CI cycle.
+
+## [ACCOUNTABILITY_FOOTER]
+- Worktree: WT-74A
+- Lifecycle: IMPLEMENTED_VERIFYING_GHA_E2E
+- SKIPPED: `--build-release-binary` deferred to Owner terminal after `WT-74A` seals (`Red Line #1`).
+- UNCHECKED: Pending live GitHub Actions 6-shard matrix E2E run, `--audit-quality WT-74A` with `HARNESS_MUTATION_OFFLOAD=github_actions`, C3 cross-model review, and live attestation fast-skip proof.
+- RISKS: First live run of the 3-job matrix workflow (`plan -> mutate-shard -> merge-receipt`) requires verifying artifact download/merge parity and wall-clock speedup on `ubuntu-latest`.

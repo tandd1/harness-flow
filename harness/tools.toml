@@ -18,3 +18,5 @@ gha_cooldown_days = 14
 "taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814" = "2026-12-04T23:01:13Z"
 "EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa" = "2026-11-27T15:47:30Z"
 "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" = "2025-03-19T17:34:59Z"
+"actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" = "2025-04-24T16:25:03Z"
+"actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830" = "2025-09-24T13:47:33Z"
