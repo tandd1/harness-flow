@@ -23,9 +23,10 @@ use crate::universal_gates::{AuditFinding, FindingSeverity, resolve_git_branch_b
 use anyhow::{Context, Result};
 use harness_core_pure::mutation_offload::{
     MUTATION_CI_RECEIPT_FILENAME, MUTATION_CI_RECEIPT_SCHEMA_VERSION,
-    MUTATION_OFFLOAD_WORKFLOW_FILE, MutationCiReceipt, MutationOffloadExpectations,
-    MutationOffloadMode, canonical_mutation_policy_payload, mutation_ci_artifact_name,
-    normalize_github_repo_slug, parse_mutation_offload_mode, validate_mutation_ci_receipt,
+    MUTATION_OFFLOAD_WORKFLOW_FILE, MUTATION_OFFLOAD_WORKFLOW_NAME, MutationCiReceipt,
+    MutationOffloadExpectations, MutationOffloadMode, canonical_mutation_policy_payload,
+    is_expected_mutation_offload_workflow, mutation_ci_artifact_name, normalize_github_repo_slug,
+    parse_mutation_offload_mode, validate_mutation_ci_receipt,
 };
 use harness_core_pure::mutation_policy::{
     MutationPolicySsot, Pass2Decision, decide_pass2_fallback, parse_opt_in_copy_target_env,
@@ -98,6 +99,8 @@ struct GhRunListItem {
     status: String,
     #[serde(default)]
     conclusion: String,
+    #[serde(rename = "workflowName", default)]
+    workflow_name: String,
     #[serde(rename = "headSha", default)]
     head_sha: String,
     #[serde(default)]
@@ -286,7 +289,7 @@ fn query_gh_runs_for_commit(repo_root: &Path, head_sha: &str) -> Result<String> 
             "--commit",
             head_sha,
             "--json",
-            "databaseId,status,conclusion,headSha,url",
+            "databaseId,status,conclusion,workflowName,headSha,url",
         ])
         .output()
         .context("Failed executing `gh run list` for mutation offload workflow")?;
@@ -451,6 +454,19 @@ fn try_run_github_actions_mutation_offload_with_runner(
         );
         return Ok(true);
     };
+    if !is_expected_mutation_offload_workflow(&run.workflow_name) {
+        push_blocked_and_clear(
+            ctx,
+            findings,
+            "MUTATION_OFFLOAD_WORKFLOW_MISMATCH",
+            MUTATION_OFFLOAD_WORKFLOW_FILE,
+            format!(
+                "[MUTATION_OFFLOAD_WORKFLOW_MISMATCH] GitHub Actions run {} for `{head_sha}` belongs to workflow `{}` (expected `{MUTATION_OFFLOAD_WORKFLOW_NAME}`).",
+                run.database_id, run.workflow_name
+            ),
+        );
+        return Ok(true);
+    }
     if run.status != "completed" {
         push_blocked_and_clear(
             ctx,
@@ -524,6 +540,20 @@ fn try_run_github_actions_mutation_offload_with_runner(
             return Ok(true);
         }
     };
+
+    if !is_expected_mutation_offload_workflow(&receipt.workflow_name) {
+        push_blocked_and_clear(
+            ctx,
+            findings,
+            "MUTATION_OFFLOAD_WORKFLOW_MISMATCH",
+            MUTATION_CI_RECEIPT_FILENAME,
+            format!(
+                "[MUTATION_OFFLOAD_WORKFLOW_MISMATCH] Receipt workflow_name `{}` != expected `{MUTATION_OFFLOAD_WORKFLOW_NAME}`.",
+                receipt.workflow_name
+            ),
+        );
+        return Ok(true);
+    }
 
     let expectations = MutationOffloadExpectations {
         expected_repository: expected_repo,
@@ -1148,7 +1178,7 @@ mod tests {
 
         // 7. Pending run -> MUTATION_OFFLOAD_RUN_PENDING
         let pending_json = format!(
-            r#"[{{"databaseId":101,"status":"in_progress","conclusion":"","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/101"}}]"#
+            r#"[{{"databaseId":101,"status":"in_progress","conclusion":"","workflowName":"{MUTATION_OFFLOAD_WORKFLOW_NAME}","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/101"}}]"#
         );
         let pending_query = move |_: &Path, _: &str| -> Result<String> { Ok(pending_json.clone()) };
         findings.clear();
@@ -1163,7 +1193,7 @@ mod tests {
 
         // 8. Failed run -> MUTATION_OFFLOAD_RUN_FAILED
         let failed_json = format!(
-            r#"[{{"databaseId":102,"status":"completed","conclusion":"failure","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/102"}}]"#
+            r#"[{{"databaseId":102,"status":"completed","conclusion":"failure","workflowName":"{MUTATION_OFFLOAD_WORKFLOW_NAME}","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/102"}}]"#
         );
         let failed_query = move |_: &Path, _: &str| -> Result<String> { Ok(failed_json.clone()) };
         findings.clear();
@@ -1178,7 +1208,7 @@ mod tests {
 
         // 9. Artifact download failure -> MUTATION_OFFLOAD_ARTIFACT_DOWNLOAD_FAILED
         let ok_json = format!(
-            r#"[{{"databaseId":555,"status":"completed","conclusion":"success","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/555"}}]"#
+            r#"[{{"databaseId":555,"status":"completed","conclusion":"success","workflowName":"{MUTATION_OFFLOAD_WORKFLOW_NAME}","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/555"}}]"#
         );
         let ok_query = move |_: &Path, _: &str| -> Result<String> { Ok(ok_json.clone()) };
         let err_dl = |_: &Path, _: u64, _: &str, _: &Path| -> Result<()> {
@@ -1490,6 +1520,67 @@ mod tests {
         assert!(!wf.is_empty());
         assert_eq!(run_id, 0);
         assert_eq!(att, 1);
+
+        // 6. Workflow-name parity fail-closed checks (both GHA run metadata and receipt JSON).
+        let wrong_wf_json = format!(
+            r#"[{{"databaseId":888,"status":"completed","conclusion":"success","workflowName":"Other CI Workflow","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/888"}}]"#
+        );
+        let wrong_wf_query =
+            move |_: &Path, _: &str| -> Result<String> { Ok(wrong_wf_json.clone()) };
+        findings.clear();
+        assert!(try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            Some("github_actions"),
+            &wrong_wf_query,
+            &noop_dl,
+            &mut findings,
+        )?);
+        assert_eq!(findings[0].rule_id, "MUTATION_OFFLOAD_WORKFLOW_MISMATCH");
+
+        let ok_wf_json = format!(
+            r#"[{{"databaseId":889,"status":"completed","conclusion":"success","workflowName":"{MUTATION_OFFLOAD_WORKFLOW_NAME}","headSha":"{head_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/889"}}]"#
+        );
+        let ok_wf_query = move |_: &Path, _: &str| -> Result<String> { Ok(ok_wf_json.clone()) };
+        let forged_wf_receipt = MutationCiReceipt {
+            schema_version: MUTATION_CI_RECEIPT_SCHEMA_VERSION.to_string(),
+            repository: "tandd1/harness-flow".to_string(),
+            workflow_name: "Forged Workflow".to_string(),
+            run_id: 889,
+            run_attempt: 1,
+            head_sha: head_sha.clone(),
+            base_sha: head_sha,
+            diff_patch_sha256: sha256_lf_hex(diff_patch),
+            policy_sha256: compute_policy_sha256_hex(&policy)?,
+            touched_rs: touched.clone(),
+            applicable: true,
+            baseline_ok: true,
+            total_viable: 10,
+            caught: 9,
+            timeout: 0,
+            missed: 1,
+            unviable: 0,
+            kill_rate: 0.9,
+            required_threshold: 0.75,
+            timeout_saturated: false,
+            missed_details: vec!["crates/demo/src/lib.rs:1:v".into()],
+            safety_branch_missed: Vec::new(),
+            passed: true,
+            emitted_at: "epoch-1766640000Z".to_string(),
+        };
+        let forged_wf_raw = serde_json::to_string(&forged_wf_receipt)?;
+        let forged_wf_dl = move |_: &Path, _: u64, _: &str, dest: &Path| -> Result<()> {
+            fs::write(dest.join(MUTATION_CI_RECEIPT_FILENAME), &forged_wf_raw)?;
+            Ok(())
+        };
+        findings.clear();
+        assert!(try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            Some("github_actions"),
+            &ok_wf_query,
+            &forged_wf_dl,
+            &mut findings,
+        )?);
+        assert_eq!(findings[0].rule_id, "MUTATION_OFFLOAD_WORKFLOW_MISMATCH");
 
         Ok(())
     }

@@ -490,12 +490,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/mutation_offload.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 823,
-    "executable_code_lines": 691,
+    "total_lines": 840,
+    "executable_code_lines": 705,
     "safety_guard_count": 34,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_offload.rs::test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-    "test_assertion_count": 62,
+    "test_assertion_count": 66,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -525,99 +525,113 @@
       },
       {
         "kind": "const",
-        "name": "MUTATION_CI_RECEIPT_ARTIFACT_PREFIX",
+        "name": "MUTATION_OFFLOAD_WORKFLOW_NAME",
         "line": 19,
+        "doc_summary": "Canonical workflow display name declared in `.github/workflows/harness_flow_mutation_offload.yml`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "MUTATION_CI_RECEIPT_ARTIFACT_PREFIX",
+        "line": 21,
         "doc_summary": "Canonical GitHub Actions artifact name prefix (`<prefix><head_sha>`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MUTATION_CI_RECEIPT_FILENAME",
-        "line": 21,
+        "line": 23,
         "doc_summary": "Canonical receipt filename uploaded inside the GitHub Actions artifact.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_OFFLOAD_TIMEOUT_RATIO",
-        "line": 23,
+        "line": 25,
         "doc_summary": "Maximum permissible timeout fraction of viable mutants before fail-closed saturation triggers.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_OFFLOAD_TIMEOUT_SATURATION_SAMPLES",
-        "line": 25,
+        "line": 27,
         "doc_summary": "Minimum timeout sample count required before timeout saturation triggers.",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "MutationOffloadMode",
-        "line": 31,
+        "line": 33,
         "doc_summary": "Execution mode for Layer 3B diff mutation testing (`HARNESS_MUTATION_OFFLOAD`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_mutation_offload_mode",
-        "line": 39,
+        "line": 41,
         "doc_summary": "Parses `HARNESS_MUTATION_OFFLOAD` fail-closed (`L5_FAIL_CLOSED`, `SPEC_WT73` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "is_timeout_saturated_pure",
+        "name": "is_expected_mutation_offload_workflow",
         "line": 55,
+        "doc_summary": "Returns true iff `workflow_name` matches the canonical mutation offload workflow name or filename.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "is_timeout_saturated_pure",
+        "line": 64,
         "doc_summary": "Pure zero-I/O timeout saturation check (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_valid_64_lower_hex",
-        "line": 66,
+        "line": 75,
         "doc_summary": "Returns true iff `s` is exactly 64 lowercase hexadecimal ASCII characters (SHA-256 hex).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "canonical_mutation_policy_payload",
-        "line": 73,
+        "line": 82,
         "doc_summary": "Canonical deterministic JSON payload for hashing [`MutationPolicySsot`] across OSes (`SPEC_WT73` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mutation_ci_artifact_name",
-        "line": 79,
+        "line": 88,
         "doc_summary": "Computes the deterministic GitHub Actions artifact name bound to `head_sha`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "normalize_github_repo_slug",
-        "line": 86,
+        "line": 95,
         "doc_summary": "Normalizes a GitHub `origin` remote URL into lowercase `owner/repo` slug (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationCiReceipt",
-        "line": 133,
+        "line": 142,
         "doc_summary": "Fail-closed GitHub Actions diff mutation receipt emitted by `--emit-mutation-ci-receipt` (`SPEC_WT73`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationOffloadExpectations",
-        "line": 186,
+        "line": 195,
         "doc_summary": "Local expectations cross-checked against a downloaded [`MutationCiReceipt`] (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_mutation_ci_receipt",
-        "line": 205,
+        "line": 214,
         "doc_summary": "Independently verifies provenance, digest bindings, count conservation, and kill-rate thresholds",
         "is_associated_item": false
       }
@@ -3275,12 +3289,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1496,
-    "executable_code_lines": 1382,
-    "safety_guard_count": 45,
+    "total_lines": 1587,
+    "executable_code_lines": 1469,
+    "safety_guard_count": 48,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs::test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-    "test_assertion_count": 70,
+    "test_assertion_count": 74,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3297,14 +3311,14 @@
       {
         "kind": "fn",
         "name": "resolve_mutants_scratch_tmp_dir",
-        "line": 43,
+        "line": 44,
         "doc_summary": "Resolves a per-run scratch temp directory STRICTLY outside `repo_root` (preventing recursive tree-copy panics",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_mutation_offload_cli",
-        "line": 601,
+        "line": 631,
         "doc_summary": "Dispatches `--emit-mutation-ci-receipt` for GitHub Actions diff mutation offload (`SPEC_WT73` R2).",
         "is_associated_item": false
       }

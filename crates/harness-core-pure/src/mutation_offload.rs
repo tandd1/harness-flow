@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 pub const MUTATION_CI_RECEIPT_SCHEMA_VERSION: &str = "1.0.0";
 /// Canonical workflow filename executed on GitHub Actions for mutation offload (`SPEC_WT73` R3).
 pub const MUTATION_OFFLOAD_WORKFLOW_FILE: &str = "harness_flow_mutation_offload.yml";
+/// Canonical workflow display name declared in `.github/workflows/harness_flow_mutation_offload.yml`.
+pub const MUTATION_OFFLOAD_WORKFLOW_NAME: &str = "Harness OS Diff Mutation Offload";
 /// Canonical GitHub Actions artifact name prefix (`<prefix><head_sha>`).
 pub const MUTATION_CI_RECEIPT_ARTIFACT_PREFIX: &str = "harness-mutation-ci-receipt-";
 /// Canonical receipt filename uploaded inside the GitHub Actions artifact.
@@ -47,6 +49,13 @@ pub fn parse_mutation_offload_mode(raw: Option<&str>) -> Result<MutationOffloadM
             "[MUTATION_OFFLOAD_INVALID_MODE] Unsupported HARNESS_MUTATION_OFFLOAD=`{other}`. Expected `local`, `github_actions`, or `gha`."
         )),
     }
+}
+
+/// Returns true iff `workflow_name` matches the canonical mutation offload workflow name or filename.
+pub fn is_expected_mutation_offload_workflow(workflow_name: &str) -> bool {
+    let trimmed = workflow_name.trim();
+    trimmed.eq_ignore_ascii_case(MUTATION_OFFLOAD_WORKFLOW_NAME)
+        || trimmed.eq_ignore_ascii_case(MUTATION_OFFLOAD_WORKFLOW_FILE)
 }
 
 /// Pure zero-I/O timeout saturation check (`L5_FAIL_CLOSED`).
@@ -819,5 +828,13 @@ mod tests {
         );
         assert!(normalize_github_repo_slug("https://github.com//harness-flow.git").is_err());
         assert!(normalize_github_repo_slug("https://github.com/tandd1/.git").is_err());
+        assert!(is_expected_mutation_offload_workflow(
+            MUTATION_OFFLOAD_WORKFLOW_NAME
+        ));
+        assert!(is_expected_mutation_offload_workflow(
+            "  harness_flow_mutation_offload.yml  "
+        ));
+        assert!(!is_expected_mutation_offload_workflow(""));
+        assert!(!is_expected_mutation_offload_workflow("Other CI Workflow"));
     }
 }
