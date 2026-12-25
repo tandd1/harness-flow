@@ -254,24 +254,21 @@ fn filter_production_matches(
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("rs"))
         {
-            let prod_lines = if let Some(cached) = prod_line_cache.get(&canon_file) {
-                cached
-            } else {
-                let src = fs::read_to_string(&canon_file).with_context(|| {
-                    format!(
-                        "[AST_POLICY_SOURCE_UNREADABLE] Failed reading `{}`",
-                        canon_file.display()
-                    )
-                })?;
-                let lines: BTreeSet<usize> =
-                    crate::semantic_gates::extract_production_code_lines(&src)
-                        .into_iter()
-                        .map(|(ln, _, _)| ln)
-                        .collect();
-                prod_line_cache.insert(canon_file.clone(), lines);
-                match prod_line_cache.get(&canon_file) {
-                    Some(v) => v,
-                    None => continue,
+            let prod_lines = match prod_line_cache.entry(canon_file.clone()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let src = fs::read_to_string(&canon_file).with_context(|| {
+                        format!(
+                            "[AST_POLICY_SOURCE_UNREADABLE] Failed reading `{}`",
+                            canon_file.display()
+                        )
+                    })?;
+                    let lines: BTreeSet<usize> =
+                        crate::semantic_gates::extract_production_code_lines(&src)
+                            .into_iter()
+                            .map(|(ln, _, _)| ln)
+                            .collect();
+                    entry.insert(lines)
                 }
             };
             if !prod_lines.contains(&line_1based) {
