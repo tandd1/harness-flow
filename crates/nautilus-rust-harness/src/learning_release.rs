@@ -860,18 +860,15 @@ Immediately **HALT** with Friction Log on:
             let src_ast_rules_dir = repo
                 .harness_flow_root
                 .join(crate::ast_policy_gate::AST_RULES_REL_DIR);
-            if let Ok(meta) = src_ast_rules_dir.symlink_metadata() {
-                if !meta.is_dir() {
-                    anyhow::bail!(
-                        "[SYNC_GOVERNANCE_AST_RULES_NOT_DIR] `{}` must be a directory.",
-                        src_ast_rules_dir.display()
-                    );
-                }
+            if classify_ast_rules_dir_stat(
+                src_ast_rules_dir.symlink_metadata().map(|m| m.is_dir()),
+                &src_ast_rules_dir,
+            )? {
                 let mut rule_files: Vec<(String, PathBuf)> = Vec::new();
                 for entry in fs::read_dir(&src_ast_rules_dir)? {
                     let entry = entry?;
                     let path = entry.path();
-                    if !path.is_file() {
+                    if !entry.file_type()?.is_file() {
                         continue;
                     }
                     let ext_ok = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
@@ -2000,6 +1997,27 @@ pub fn print_mandatory_post_milestone_chat_directive(wt_id: &str) {
         "   4. [HANDOVER TABLE & MCP SYNC]   : Cập nhật Bảng Chuyển Giao trong NEXT_AGENT_HANDOVER_BRIEF.md, ENGINEERING_LESSONS_LEDGER.md và gọi `memories_write` (`{wt_slug}-*-sealed-ledger`) trên `cloud-harness` MCP."
     );
     println!("================================================================================");
+}
+
+/// Classifies `symlink_metadata().map(|m| m.is_dir())` for `configs/gates/ast_rules/`:
+/// returns `Ok(true)` for a real directory, `Ok(false)` only for `ErrorKind::NotFound`,
+/// and fails closed on non-directory paths or any other I/O / permission error.
+fn classify_ast_rules_dir_stat(
+    meta_res: std::io::Result<bool>,
+    src_ast_rules_dir: &Path,
+) -> Result<bool> {
+    match meta_res {
+        Ok(true) => Ok(true),
+        Ok(false) => anyhow::bail!(
+            "[SYNC_GOVERNANCE_AST_RULES_NOT_DIR] `{}` must be a directory.",
+            src_ast_rules_dir.display()
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => anyhow::bail!(
+            "[SYNC_GOVERNANCE_AST_RULES_STAT_ERR] Failed inspecting `{}`: {e}",
+            src_ast_rules_dir.display()
+        ),
+    }
 }
 
 #[cfg(test)]
@@ -3730,5 +3748,46 @@ mod tests {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt73_classify_ast_rules_dir_stat_fail_closed() {
+        let p = Path::new("configs/gates/ast_rules");
+        assert!(classify_ast_rules_dir_stat(Ok(true), p).unwrap());
+        assert!(
+            !classify_ast_rules_dir_stat(
+                Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing")),
+                p,
+            )
+            .unwrap()
+        );
+        let not_dir = classify_ast_rules_dir_stat(Ok(false), p).unwrap_err();
+        assert!(
+            not_dir
+                .to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_NOT_DIR"),
+            "unexpected error: {not_dir}"
+        );
+        let perm = classify_ast_rules_dir_stat(
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "denied",
+            )),
+            p,
+        )
+        .unwrap_err();
+        assert!(
+            perm.to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_STAT_ERR"),
+            "unexpected error: {perm}"
+        );
+        let other =
+            classify_ast_rules_dir_stat(Err(std::io::Error::other("io failure")), p).unwrap_err();
+        assert!(
+            other
+                .to_string()
+                .contains("SYNC_GOVERNANCE_AST_RULES_STAT_ERR"),
+            "unexpected error: {other}"
+        );
     }
 }

@@ -2581,12 +2581,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3734,
-      "executable_code_lines": 3328,
-      "safety_guard_count": 74,
+      "total_lines": 3793,
+      "executable_code_lines": 3382,
+      "safety_guard_count": 81,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-      "test_assertion_count": 168,
+      "test_assertion_count": 173,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2694,98 +2694,98 @@
         {
           "kind": "fn",
           "name": "verify_lint_ssot_for_repo",
-          "line": 953,
+          "line": 950,
           "doc_summary": "Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_verify_lint_ssot_cli",
-          "line": 1027,
+          "line": 1024,
           "doc_summary": "Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_staged_git_blobs",
-          "line": 1083,
+          "line": 1080,
           "doc_summary": "Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_verify_staged_cli",
-          "line": 1182,
+          "line": 1179,
           "doc_summary": "Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ReleaseProvenanceVerdict",
-          "line": 1277,
+          "line": 1274,
           "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_release_seal_and_ed25519_provenance",
-          "line": 1293,
+          "line": 1290,
           "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_merge_commit_against_sealed_cards",
-          "line": 1468,
+          "line": 1465,
           "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_merge_head_sealed_provenance",
-          "line": 1511,
+          "line": 1508,
           "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_cargo_artifact_executable",
-          "line": 1548,
+          "line": 1545,
           "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_harness_source_fnv1a64",
-          "line": 1619,
+          "line": 1616,
           "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_build_release_binary",
-          "line": 1654,
+          "line": 1651,
           "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RulesEntropyReport",
-          "line": 1912,
+          "line": 1909,
           "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_always_on_rules_entropy",
-          "line": 1928,
+          "line": 1925,
           "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_mandatory_post_milestone_chat_directive",
-          "line": 1983,
+          "line": 1980,
           "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
           "is_associated_item": false
         }
@@ -2810,7 +2810,8 @@
         "test_wt67_r2_find_session_transcript_env_resolution_and_fail_closed",
         "test_wt68_zero_copy_control_plane_cross_gate_e2e",
         "test_wt72_merge_head_missing_fail_closed_and_temp_registry_guard",
-        "test_wt73_sync_governance_propagates_validated_ast_rules_fail_closed"
+        "test_wt73_sync_governance_propagates_validated_ast_rules_fail_closed",
+        "test_wt73_classify_ast_rules_dir_stat_fail_closed"
       ]
     },
     {

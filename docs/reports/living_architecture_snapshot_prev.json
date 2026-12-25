@@ -111,9 +111,9 @@
       "file": "crates/nautilus-rust-harness/src/learning_release.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 3328,
-      "safety_guard_count": 74,
-      "test_assertion_count": 168
+      "executable_code_lines": 3382,
+      "safety_guard_count": 81,
+      "test_assertion_count": 173
     },
     "crates/nautilus-rust-harness/src/lib.rs": {
       "file": "crates/nautilus-rust-harness/src/lib.rs",
