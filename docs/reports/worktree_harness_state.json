@@ -1871,6 +1871,37 @@
     "sealed_head_sha": "467ceb2028d81791e9dc02d354afc702d68deb84"
   },
   {
+    "wt_id": "WT-73",
+    "worktree_dir_name": "wt73-gha-mutation-offload-and-ast-rules-sync",
+    "branch_name": "feat/wt73-gha-mutation-offload-and-ast-rules-sync",
+    "allowed_crate_prefix": "task_contract.json,crates/harness-core-pure/**,crates/nautilus-rust-harness/**,harness/tools.toml,.github/workflows/harness_flow_mutation_offload.yml,docs/**",
+    "requires_db_test": false,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": false,
+    "cicd_verified": true,
+    "defects_logged": 8,
+    "owner_signature_hash": "33748023428252900911b0d50bfe28229d737a6cc9e3f173099ad2edc97c4133b29a75ad1437f91eae8c9b69f36c954477a7a1c736d85ed3ec380d2830209b0f",
+    "merged_main_sha": "22bcfa1be533aac39bdd83f411968190a6b11291",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC",
+    "spec_path": "docs/specs/SPEC_WT73_GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC.md",
+    "plan_path": "docs/plans/PLAN_WT73_GHA_MUTATION_OFFLOAD_AND_AST_RULES_SYNC.md",
+    "trace_path": "docs/traces/TRACE_WT73.md",
+    "rubric_score": 35,
+    "decisions_count": 4,
+    "ci_proof": {
+      "tree_digest": "3e92daaeb7b155c8d675921fc7ba8868a9dc1270",
+      "head_sha": "0ff76f3891493c883b018edbd4ba2a2df9a29596",
+      "verified_at": "timestamp-1798197326"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "3e92daaeb7b155c8d675921fc7ba8868a9dc1270",
+    "preflight_spec_hash": "45e74e3dfa832645",
+    "owner_signed_tree_hash": "3e92daaeb7b155c8d675921fc7ba8868a9dc1270",
+    "sealed_head_sha": "0ff76f3891493c883b018edbd4ba2a2df9a29596"
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
