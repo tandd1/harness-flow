@@ -7,6 +7,8 @@
 //! @q3_bounds: Zero I/O, zero syn/crypto deps; TreeDigest/CommitSha 40 lower-hex; max_chars >= 1; targeted regex <= max_regex_len; release commit exemption restricted strictly to main/master with verified SLSA_LEVEL_3_VERIFIED FNV-1a64 parity
 //! @q4_test: crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants
 
+/// Pure zero-I/O GitHub Actions mutation offload mode parser, canonical receipt schema, and fail-closed validator (`SPEC_WT73`).
+pub mod mutation_offload;
 /// Pure zero-I/O Aerospace DAL-A protection, Google Arid-Node exclusions, Pass-2 decision engine,
 /// sccache wrapper resolver, and Windows `rust-lld` Cargo config merger (`SPEC_WT65`).
 pub mod mutation_policy;

@@ -40,6 +40,8 @@ pub mod learning_release;
 pub mod lifecycle;
 /// Frozen acceptance tests (`--freeze-tests`), incremental diff mutation gate (`cargo-mutants` + `nextest`), and atomic scope cap.
 pub mod mutation_freeze_gate;
+/// Fail-closed GitHub Actions diff mutation offload verifier (`HARNESS_MUTATION_OFFLOAD`) and CI receipt emitter (`--emit-mutation-ci-receipt`).
+pub mod mutation_offload_gate;
 /// Single-authority PostgreSQL/FileOnly StateStore, unified PgExecutor, and card provisioning.
 pub mod pg_store;
 /// Quality audit, execution contract binding, cognitive watchdog, and C3 reviewer attestation gates.
