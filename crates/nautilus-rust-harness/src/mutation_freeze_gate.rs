@@ -2014,15 +2014,17 @@ fn run_diff_mutation_gate_with_control_plane(
         crate::ast_policy_gate::clear_per_file_mutation_cache(per_file_cache_path.as_deref());
     }
 
-    if crate::mutation_offload_gate::try_run_github_actions_mutation_offload(
-        repo_root,
-        wt_id,
-        &touched_rs,
-        &diff_patch,
-        &policy,
-        &cache_key_sha256,
-        findings,
-    )? {
+    if mutants_program == "cargo"
+        && crate::mutation_offload_gate::try_run_github_actions_mutation_offload(
+            repo_root,
+            wt_id,
+            &touched_rs,
+            &diff_patch,
+            &policy,
+            &cache_key_sha256,
+            findings,
+        )?
+    {
         return Ok(());
     }
 

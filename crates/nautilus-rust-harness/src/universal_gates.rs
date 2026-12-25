@@ -2411,7 +2411,10 @@ pub fn execute_local_rust_verification_suite(
     let test_threads = resolve_workspace_test_threads(repo_root);
     let test_args = build_cargo_test_args(manifest_str, test_threads);
     let mut test_cmd = Command::new("cargo");
-    test_cmd.current_dir(repo_root).args(&test_args);
+    test_cmd
+        .current_dir(repo_root)
+        .args(&test_args)
+        .env_remove("HARNESS_MUTATION_OFFLOAD");
     if let Some(threads) = test_threads {
         test_cmd.env("RUST_TEST_THREADS", threads.to_string());
     }

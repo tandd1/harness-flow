@@ -2999,8 +2999,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4459,
-      "executable_code_lines": 4052,
+      "total_lines": 4461,
+      "executable_code_lines": 4054,
       "safety_guard_count": 63,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
@@ -3266,7 +3266,7 @@
         {
           "kind": "fn",
           "name": "evaluate_atomic_scope_cap",
-          "line": 2392,
+          "line": 2394,
           "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
           "is_associated_item": false
         }
@@ -3330,8 +3330,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2701,
-      "executable_code_lines": 2475,
+      "total_lines": 2702,
+      "executable_code_lines": 2476,
       "safety_guard_count": 59,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
@@ -3667,14 +3667,14 @@
         {
           "kind": "fn",
           "name": "execute_behavioral_ac_to_evidence",
-          "line": 2309,
+          "line": 2310,
           "doc_summary": "Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_worktree_binding",
-          "line": 2339,
+          "line": 2340,
           "doc_summary": "Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.",
           "is_associated_item": false
         }
@@ -4905,8 +4905,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3570,
-      "executable_code_lines": 3225,
+      "total_lines": 3573,
+      "executable_code_lines": 3228,
       "safety_guard_count": 22,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",

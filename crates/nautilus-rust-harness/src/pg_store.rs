@@ -2236,6 +2236,7 @@ pub fn run_command_with_timeout(
     let mut cmd = Command::new(&tokens[0]);
     cmd.current_dir(repo_root)
         .args(&tokens[1..])
+        .env_remove("HARNESS_MUTATION_OFFLOAD")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if should_apply_workspace_test_threads(&tokens)
