@@ -66,19 +66,32 @@ pub struct AstPolicyViolation {
     pub snippet: String,
 }
 
-/// Resolves `ast-grep` (preferred) or `sg` (fallback) executable on `PATH` (`L5_FAIL_CLOSED`).
+/// Verifies that `--version` output belongs to `ast-grep` (rejecting Linux `/usr/bin/sg` from `shadow-utils`).
+fn is_verified_ast_grep_version_output(success: bool, stdout: &[u8], stderr: &[u8]) -> bool {
+    if !success {
+        return false;
+    }
+    let stdout_str = String::from_utf8_lossy(stdout);
+    let stderr_str = String::from_utf8_lossy(stderr);
+    stdout_str.to_ascii_lowercase().contains("ast-grep")
+        || stderr_str.to_ascii_lowercase().contains("ast-grep")
+}
+
+/// Resolves `ast-grep` (preferred) or verified `sg` (fallback) executable on `PATH` (`L5_FAIL_CLOSED`).
 pub fn resolve_ast_grep_program() -> Result<&'static str> {
     for candidate in ["ast-grep", "sg"] {
         if Command::new(candidate)
             .arg("--version")
             .output()
-            .is_ok_and(|o| o.status.success())
+            .is_ok_and(|o| {
+                is_verified_ast_grep_version_output(o.status.success(), &o.stdout, &o.stderr)
+            })
         {
             return Ok(candidate);
         }
     }
     anyhow::bail!(
-        "[AST_GREP_MISSING] Neither `ast-grep` nor `sg` executable is available on PATH; cannot evaluate declarative AST policy rules fail-closed."
+        "[AST_GREP_MISSING] Neither `ast-grep` nor a verified `sg` (ast-grep) executable is available on PATH; cannot evaluate declarative AST policy rules fail-closed."
     )
 }
 
@@ -1966,6 +1979,41 @@ mod tests {
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt72_ast_grep_version_probe_rejects_shadow_utils_sg() -> Result<()> {
+        assert!(is_verified_ast_grep_version_output(
+            true,
+            b"ast-grep 0.51.4\n",
+            b""
+        ));
+        assert!(is_verified_ast_grep_version_output(
+            true,
+            b"",
+            b"AST-GREP 0.51.4\n"
+        ));
+        assert!(!is_verified_ast_grep_version_output(
+            false,
+            b"ast-grep 0.51.4\n",
+            b""
+        ));
+        assert!(!is_verified_ast_grep_version_output(
+            true,
+            b"sg (shadow-utils) 4.13\n",
+            b""
+        ));
+        assert!(!is_verified_ast_grep_version_output(
+            true,
+            b"",
+            b"sg: unrecognized option '--rule'\n"
+        ));
+        let resolved = resolve_ast_grep_program()?;
+        assert!(
+            resolved == "ast-grep" || resolved == "sg",
+            "unexpected resolved ast-grep program: {resolved}"
+        );
         Ok(())
     }
 }

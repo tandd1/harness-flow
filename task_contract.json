@@ -22,6 +22,7 @@
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
     "configs/**",
+    ".github/workflows/harness_flow_ci.yml",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -41,7 +42,7 @@
     }
   ],
   "branch_name": "feat/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache",
-  "created_epoch_secs": 1798107248,
+  "created_epoch_secs": 1798157351,
   "forbidden_paths": [
     "bin/releases/**"
   ],
@@ -49,15 +50,6 @@
     "nautilus-rust-harness": "Primary workspace binary updated per WT-72 SPEC"
   },
   "jit_lessons": [
-    {
-      "anchors": [
-        "crates/harness-core-pure/src/mutation_policy.rs",
-        "select_mutation_cargo_target_filter"
-      ],
-      "lesson_id": "HL-068",
-      "rule_summary": "Luôn tuân thủ quy tắc từ `WT-71`: Never Pass `--lib` (Even Combined With `--bins`) to Cargo/Nextest on Bin-Only Crates -> Nguyên nhân: `cargo nextest run --package <bin-only> --lib",
-      "title": "Never Pass `--lib` (Even Combined With `--bins`) to Cargo/Nextest on Bin"
-    },
     {
       "anchors": [
         "sync_lessons_and_handover_from_trace"
@@ -74,10 +66,26 @@
       "lesson_id": "HL-009",
       "rule_summary": "Gắn chốt chặn Station 1 Pre-Flight Lock trong `run_preflight_wt` và pre-commit hook; bắt buộc có `SPEC_<WT>` và `PLAN_<WT>` hợp lệ trước khi viết code.",
       "title": "Enforce Station 1 Pre-Flight Lock Before Coding"
+    },
+    {
+      "anchors": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs"
+      ],
+      "lesson_id": "HL-010",
+      "rule_summary": "Luôn parse JSONL theo từng dòng từ cuối về đầu trong `c3_evaluator.rs` và tách `thread_id` để kiểm chứng ngữ cảnh độc lập (`fresh-context check`).",
+      "title": "Parse Codex JSONL Stream Line-by-Line in Reverse"
+    },
+    {
+      "anchors": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
+      ],
+      "lesson_id": "HL-011",
+      "rule_summary": "Luôn truyền `-- --lib` và `CARGO_TARGET_DIR` tách biệt trong `mutation_freeze_gate.rs`, sau đó dọn sạch thư mục tạm ngay khi đọc xong `outcomes.json`.",
+      "title": "Isolate cargo-mutants Target Dir and Scope Unit Tests"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
+  "plan_path": ".worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache/docs/plans/PLAN_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -85,11 +93,11 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1798107248,
+    "epoch_secs": 1798157351,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
+  "spec_path": ".worktrees/wt72-self-improving-shift-left-harness-and-per-file-mutation-cache/docs/specs/SPEC_WT72_SELF_IMPROVING_SHIFT_LEFT_HARNESS_AND_PER_FILE_MUTATION_CACHE.md",
   "status": "PREPARED_AUTO_CONTRACT",
   "task_id": "WT-72",
   "work_package_id": "WT-72",
