@@ -1727,8 +1727,11 @@ fn emit_mutation_shard_receipt(
             emitted_at: current_utc_rfc3339_stamp(),
         }
     } else {
-        let (eval, per_file_counts) =
+        let (eval, mut per_file_counts) =
             run_ci_diff_mutation_eval(repo_root, &policy, &active_diff, &active_files, Some(spec))?;
+        for rel in &active_files {
+            per_file_counts.entry(rel.clone()).or_default();
+        }
         MutationShardReceipt {
             schema_version: MUTATION_SHARD_RECEIPT_SCHEMA_VERSION.to_string(),
             repository,

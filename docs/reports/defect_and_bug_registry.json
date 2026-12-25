@@ -1429,5 +1429,27 @@
     "lesson_candidate": "Propagate the base-resolution error as a blocked finding and stop ancestor lookup; do not substitute `main`.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "68f68cd928d5bc54",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The merger uses per_file_counts keys only to detect cache overlap. It does not validate per-file count conservation or require the live-file and cached-file sets to cover touched_rs. A shard receipt can omit a live file from per_file_counts, allowing a cached summary for that file to be added to the global totals without detecting the overlap or missing coverage. (crates/harness-core-pure/src/mutation_offload.rs:486)",
+    "root_cause": "C3 Round #2 P1 on `crates/harness-core-pure/src/mutation_offload.rs:486`: The merger uses per_file_counts keys only to detect cache overlap. It does not validate per-file count conservation or require the live-file and cached-file sets to cover touched_rs. A shard receipt can omit a live file from per_file_counts, allowing a cached summary for that file to be added to the global totals without detecting the overlap or missing coverage.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Validate each per_file_counts entry against shard totals, reject file paths outside touched_rs, and require the disjoint union of live and cached files to equal touched_rs before computing global totals.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "f57e16ddb4cb21f4",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The merger tests cover cached/live overlap only when the live shard explicitly lists that file. They do not exercise omitted per_file_counts, per-file count tampering, or incomplete live-plus-cache coverage, leaving the merger defect untested. (crates/harness-core-pure/src/mutation_offload.rs:1380)",
+    "root_cause": "C3 Round #2 P1 on `crates/harness-core-pure/src/mutation_offload.rs:1380`: The merger tests cover cached/live overlap only when the live shard explicitly lists that file. They do not exercise omitted per_file_counts, per-file count tampering, or incomplete live-plus-cache coverage, leaving the merger defect untested.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add adversarial tests that omit a live file from per_file_counts, tamper per-file totals, include an out-of-scope live file, and leave a touched file uncovered; each case must fail closed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

@@ -414,6 +414,7 @@ pub fn merge_mutation_shard_receipts(
         );
     }
 
+    let touched_set: BTreeSet<&str> = first.touched_rs.iter().map(String::as_str).collect();
     let mut seen_indices: BTreeSet<usize> = BTreeSet::new();
     let mut live_files: BTreeSet<String> = BTreeSet::new();
     let mut baseline_ok = true;
@@ -480,6 +481,41 @@ pub fn merge_mutation_shard_receipts(
                 shard.missed_details.len()
             ));
         }
+        let mut pf_caught = 0usize;
+        let mut pf_timeout = 0usize;
+        let mut pf_missed = 0usize;
+        let mut pf_unviable = 0usize;
+        for (file_rel, counts) in &shard.per_file_counts {
+            if !touched_set.contains(file_rel.as_str()) {
+                return Err(format!(
+                    "[MUTATION_MERGE_PER_FILE_OUT_OF_SCOPE] Shard {} per_file_counts contains untracked file `{file_rel}`.",
+                    shard.shard_index
+                ));
+            }
+            pf_caught = pf_caught
+                .checked_add(counts.caught)
+                .ok_or_else(|| "[MUTATION_MERGE_OVERFLOW] per_file caught overflow".to_string())?;
+            pf_timeout = pf_timeout
+                .checked_add(counts.timeout)
+                .ok_or_else(|| "[MUTATION_MERGE_OVERFLOW] per_file timeout overflow".to_string())?;
+            pf_missed = pf_missed
+                .checked_add(counts.missed)
+                .ok_or_else(|| "[MUTATION_MERGE_OVERFLOW] per_file missed overflow".to_string())?;
+            pf_unviable = pf_unviable.checked_add(counts.unviable).ok_or_else(|| {
+                "[MUTATION_MERGE_OVERFLOW] per_file unviable overflow".to_string()
+            })?;
+            live_files.insert(file_rel.clone());
+        }
+        if pf_caught != shard.caught
+            || pf_timeout != shard.timeout
+            || pf_missed != shard.missed
+            || pf_unviable != shard.unviable
+        {
+            return Err(format!(
+                "[MUTATION_MERGE_PER_FILE_CONSERVATION_MISMATCH] Shard {} per_file_counts totals ({pf_caught},{pf_timeout},{pf_missed},{pf_unviable}) != shard totals ({},{},{},{}).",
+                shard.shard_index, shard.caught, shard.timeout, shard.missed, shard.unviable
+            ));
+        }
         baseline_ok &= shard.baseline_ok;
         caught = caught
             .checked_add(shard.caught)
@@ -496,12 +532,8 @@ pub fn merge_mutation_shard_receipts(
         max_elapsed_secs = max_elapsed_secs.max(shard.elapsed_secs);
         missed_details.extend(shard.missed_details.iter().cloned());
         safety_branch_missed.extend(shard.safety_branch_missed.iter().cloned());
-        for file_rel in shard.per_file_counts.keys() {
-            live_files.insert(file_rel.clone());
-        }
     }
 
-    let touched_set: BTreeSet<&str> = first.touched_rs.iter().map(String::as_str).collect();
     let mut seen_cached: BTreeSet<&str> = BTreeSet::new();
     for entry in cached_reusable {
         if !touched_set.contains(entry.relative_path.as_str()) {
@@ -537,6 +569,14 @@ pub fn merge_mutation_shard_receipts(
         unviable = unviable
             .checked_add(entry.unviable)
             .ok_or_else(|| "[MUTATION_MERGE_OVERFLOW] cached unviable overflow".to_string())?;
+    }
+
+    for touched in &touched_set {
+        if !live_files.contains(*touched) && !seen_cached.contains(*touched) {
+            return Err(format!(
+                "[MUTATION_MERGE_INCOMPLETE_COVERAGE] Touched file `{touched}` is missing from both live shard per_file_counts and cached_reusable."
+            ));
+        }
     }
 
     let total_viable = caught
@@ -1403,12 +1443,18 @@ mod tests {
                 sr.missed = 0;
                 sr.total_viable = sr.caught;
                 sr.missed_details.clear();
-                sr.per_file_counts.clear();
+                if let Some(c) = sr
+                    .per_file_counts
+                    .get_mut("crates/harness-core-pure/src/mutation_offload.rs")
+                {
+                    c.missed = 0;
+                }
                 sr
             })
             .collect();
-        let merged_max = merge_mutation_shard_receipts(&exact_max_shards, &[], 0.85, "t".into())
-            .expect("exact MAX_MUTATION_SHARDS must pass");
+        let merged_max =
+            merge_mutation_shard_receipts(&exact_max_shards, &cached, 0.85, "t".into())
+                .expect("exact MAX_MUTATION_SHARDS must pass");
         assert!(merged_max.passed);
         assert_eq!(
             merged_max.telemetry.as_ref().map(|t| t.shard_total),
@@ -1506,6 +1552,62 @@ mod tests {
                 "t".into()
             )
             .is_err()
+        );
+
+        // Adversarial per_file_counts conservation, out-of-scope file, omitted live file,
+        // and incomplete live+cache coverage checks (C3 Round #2 P1).
+        // (a) Omitted per_file_counts on a live shard (even with cache trying to cover that file).
+        let mut omitted_pf = s1.clone();
+        omitted_pf.per_file_counts.clear();
+        assert!(
+            merge_mutation_shard_receipts(&[s0.clone(), omitted_pf], &cached, 0.85, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_PER_FILE_CONSERVATION_MISMATCH")
+        );
+        // (b) Single-field per_file_counts count tampering (caught, timeout, missed, unviable).
+        let pf_mutators: [(&str, fn(&mut ShardFileCounts)); 4] = [
+            ("caught", |c| c.caught += 1),
+            ("timeout", |c| c.timeout += 1),
+            ("missed", |c| c.missed += 1),
+            ("unviable", |c| c.unviable += 1),
+        ];
+        for (field, mutate) in pf_mutators {
+            let mut bad_pf = s1.clone();
+            mutate(
+                bad_pf
+                    .per_file_counts
+                    .get_mut("crates/harness-core-pure/src/mutation_offload.rs")
+                    .expect("live entry"),
+            );
+            let err =
+                merge_mutation_shard_receipts(&[s0.clone(), bad_pf], &cached, 0.85, "t".into())
+                    .expect_err(&format!("expected per-file conservation error for {field}"));
+            assert!(
+                err.contains("MUTATION_MERGE_PER_FILE_CONSERVATION_MISMATCH"),
+                "per-file tamper {field} gave unexpected err: {err}"
+            );
+        }
+        // (c) Out-of-scope live file path in per_file_counts.
+        let mut out_of_scope_pf = s1.clone();
+        out_of_scope_pf.per_file_counts.insert(
+            "crates/rogue/src/lib.rs".to_string(),
+            ShardFileCounts::default(),
+        );
+        assert!(
+            merge_mutation_shard_receipts(
+                &[s0.clone(), out_of_scope_pf],
+                &cached,
+                0.85,
+                "t".into()
+            )
+            .unwrap_err()
+            .contains("MUTATION_MERGE_PER_FILE_OUT_OF_SCOPE")
+        );
+        // (d) Incomplete coverage: touched_rs has 2 files, live covers 1, cached covers 0.
+        assert!(
+            merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &[], 0.85, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_INCOMPLETE_COVERAGE")
         );
 
         // Global safety-branch or baseline failure marks passed=false

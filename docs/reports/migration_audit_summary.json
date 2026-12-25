@@ -504,12 +504,12 @@
     {
       "rel_path": "crates/harness-core-pure/src/mutation_offload.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1527,
-      "executable_code_lines": 1305,
-      "safety_guard_count": 58,
+      "total_lines": 1629,
+      "executable_code_lines": 1399,
+      "safety_guard_count": 61,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/harness-core-pure/src/mutation_offload.rs::test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-      "test_assertion_count": 106,
+      "test_assertion_count": 110,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -708,14 +708,14 @@
         {
           "kind": "struct",
           "name": "MutationOffloadExpectations",
-          "line": 598,
+          "line": 638,
           "doc_summary": "Local expectations cross-checked against a downloaded [`MutationCiReceipt`] (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_mutation_ci_receipt",
-          "line": 617,
+          "line": 657,
           "doc_summary": "Independently verifies provenance, digest bindings, count conservation, and kill-rate thresholds",
           "is_associated_item": false
         }
@@ -3374,12 +3374,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3337,
-      "executable_code_lines": 3091,
-      "safety_guard_count": 64,
+      "total_lines": 3720,
+      "executable_code_lines": 3446,
+      "safety_guard_count": 69,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs::test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-      "test_assertion_count": 157,
+      "test_assertion_count": 186,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3417,7 +3417,7 @@
         {
           "kind": "fn",
           "name": "try_handle_mutation_offload_cli",
-          "line": 887,
+          "line": 895,
           "doc_summary": "Dispatches `--plan-mutation-shards`, `--emit-mutation-ci-receipt`, and `--merge-mutation-ci-receipts`",
           "is_associated_item": false
         }
@@ -3425,7 +3425,8 @@
       "unit_tests": [
         "test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
         "test_wt73_offload_gate_boundary_and_safety_branch_killers",
-        "test_wt74a_matrix_sharding_cache_fast_skip_and_telemetry"
+        "test_wt74a_matrix_sharding_cache_fast_skip_and_telemetry",
+        "test_wt74a_pass1_local_mutation_killers"
       ]
     },
     {
