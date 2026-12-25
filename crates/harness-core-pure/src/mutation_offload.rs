@@ -810,4 +810,14 @@ mod tests {
         r_exact.required_threshold = 0.8;
         assert!(validate_mutation_ci_receipt(&r_exact, &exp_exact).is_ok());
     }
+
+    #[test]
+    fn test_wt73_normalize_github_repo_slug_empty_segment_killers() {
+        // Kills `||` -> `&&` on `segments.len() != 2 || segments[0].is_empty() || segments[1].is_empty()`.
+        assert!(
+            normalize_github_repo_slug("https://github.com/tandd1/harness-flow/extra.git").is_err()
+        );
+        assert!(normalize_github_repo_slug("https://github.com//harness-flow.git").is_err());
+        assert!(normalize_github_repo_slug("https://github.com/tandd1/.git").is_err());
+    }
 }
