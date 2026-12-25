@@ -14,19 +14,27 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_BUILD_JOBS: "2"
   HARNESS_MUTANTS_JOBS: "2"
   NEXTEST_TEST_THREADS: "2"
+  RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
 
 jobs:
   diff-mutation-offload:
     name: "Diff Mutation Testing (cargo-mutants + nextest, L5_FAIL_CLOSED)"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
         with:
           fetch-depth: 0
+
+      - name: Install Fast LLD Linker (Ubuntu)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lld
 
       - name: Ensure origin/main ref is available for branch base resolution
         run: |

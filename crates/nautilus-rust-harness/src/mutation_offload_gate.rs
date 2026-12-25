@@ -1381,4 +1381,116 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn test_wt73_offload_gate_boundary_and_safety_branch_killers() -> Result<()> {
+        let (dir, head_sha) = make_temp_git_repo("killers")?;
+        let _cleanup = TempDirCleanupGuard(dir.clone());
+
+        // 1. Kill `TempDirCleanupGuard::drop` mutant (`()`): verify directory is deleted on drop.
+        let ephem = make_temp_download_dir("WT-73-DROP");
+        assert!(ephem.starts_with(std::env::temp_dir()));
+        assert!(
+            ephem
+                .file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.contains("nrh_gha_mutation_offload_WT_73_DROP_"))
+        );
+        fs::create_dir_all(&ephem)?;
+        assert!(ephem.exists());
+        {
+            let _guard = TempDirCleanupGuard(ephem.clone());
+            assert!(ephem.exists());
+        }
+        assert!(!ephem.exists());
+
+        // 2. Kill `resolve_mutants_scratch_tmp_dir` boundary check: must be outside repo_root.
+        let scratch = resolve_mutants_scratch_tmp_dir(&dir, "WT-73");
+        assert!(!scratch.starts_with(&dir));
+
+        // 3. Kill `list_uncommitted_mutation_inputs` `||` -> `&&` mutants for every watched path.
+        let watched_paths = [
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+            ".config/nextest.toml",
+            "harness/config/lint_ssot_baseline.toml",
+            ".cargo/config.toml",
+        ];
+        for rel in watched_paths {
+            let full = dir.join(rel);
+            let backup = fs::read(&full).ok();
+            if let Some(parent) = full.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&full, "# dirty-test\n")?;
+            let dirty = list_uncommitted_mutation_inputs(&dir)?;
+            assert!(
+                dirty.iter().any(|p| p == rel),
+                "expected `{rel}` in dirty mutation inputs, got {dirty:?}"
+            );
+            if let Some(prev) = backup {
+                fs::write(&full, prev)?;
+            } else {
+                fs::remove_file(&full)?;
+            }
+        }
+        assert!(list_uncommitted_mutation_inputs(&dir)?.is_empty());
+
+        // 4. Kill safety-branch mutant on `try_run_github_actions_mutation_offload_with_runner`:
+        //    non-empty DIFFERENT headSha MUST NOT match (`&&` -> `||` would wrongly accept it!).
+        let policy = MutationPolicySsot::default();
+        let diff_patch = "diff --git a/crates/demo/src/lib.rs b/crates/demo/src/lib.rs\n+pub fn v() -> i32 { 2 }\n";
+        let touched = vec!["crates/demo/src/lib.rs".to_string()];
+        let cache_key = "2".repeat(64);
+        let ctx = MutationOffloadCheckContext {
+            repo_root: &dir,
+            wt_id: "WT-73",
+            touched_rs: &touched,
+            diff_patch,
+            policy: &policy,
+            required_threshold: 0.75,
+            cache_key_sha256: &cache_key,
+            cache_path: None,
+            per_file_cache_path: None,
+        };
+        let wrong_sha = if head_sha.starts_with('0') {
+            "f".repeat(40)
+        } else {
+            "0".repeat(40)
+        };
+        let wrong_sha_json = format!(
+            r#"[{{"databaseId":777,"status":"completed","conclusion":"success","headSha":"{wrong_sha}","url":"https://github.com/tandd1/harness-flow/actions/runs/777"}}]"#
+        );
+        let wrong_sha_query =
+            move |_: &Path, _: &str| -> Result<String> { Ok(wrong_sha_json.clone()) };
+        let noop_dl = |_: &Path, _: u64, _: &str, _: &Path| -> Result<()> { Ok(()) };
+        let mut findings = Vec::new();
+        assert!(try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            Some("github_actions"),
+            &wrong_sha_query,
+            &noop_dl,
+            &mut findings,
+        )?);
+        assert_eq!(findings[0].rule_id, "MUTATION_OFFLOAD_RUN_MISSING");
+
+        // 5. Kill `resolve_github_ci_metadata` whitespace-only `GITHUB_SHA` filter branch.
+        let (repo_slug, wf, run_id, att) = resolve_github_ci_metadata(
+            &dir,
+            &head_sha,
+            false,
+            None,
+            None,
+            None,
+            None,
+            Some("   "),
+        )?;
+        assert_eq!(repo_slug, "tandd1/harness-flow");
+        assert!(!wf.is_empty());
+        assert_eq!(run_id, 0);
+        assert_eq!(att, 1);
+
+        Ok(())
+    }
 }

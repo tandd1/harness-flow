@@ -742,4 +742,72 @@ mod tests {
                 .contains("RECEIPT_FAILED")
         );
     }
+
+    #[test]
+    fn test_wt73_mutation_offload_boundary_and_safety_branch_killers() {
+        // Exact timeout ratio boundary 3/15 == 0.20 must NOT be saturated (kills `>` -> `>=`).
+        assert!(!is_timeout_saturated_pure(12, 3, 15));
+        assert!(is_timeout_saturated_pure(11, 4, 15));
+
+        // One valid segment + one invalid segment in repo slug (kills `||` -> `&&`).
+        assert!(normalize_github_repo_slug("https://github.com/tandd1/bad$repo.git").is_err());
+        assert!(
+            normalize_github_repo_slug("https://github.com/bad$owner/harness-flow.git").is_err()
+        );
+
+        // Finite out-of-range expected threshold and receipt kill_rate (kills `||` -> `&&`).
+        let mut exp_oob = sample_expectations();
+        exp_oob.required_threshold = 1.25;
+        assert!(
+            validate_mutation_ci_receipt(&sample_receipt(), &exp_oob)
+                .unwrap_err()
+                .contains("INVALID_THRESHOLD")
+        );
+        let mut r_oob = sample_receipt();
+        r_oob.kill_rate = 1.25;
+        assert!(
+            validate_mutation_ci_receipt(&r_oob, &sample_expectations())
+                .unwrap_err()
+                .contains("INVALID_KILL_RATE")
+        );
+
+        // Exact KILL_RATE_EPSILON tolerance boundary (kills `>` -> `>=` on kill_rate tamper check).
+        let mut exp_eps = sample_expectations();
+        exp_eps.required_threshold = 0.0;
+        let mut r_eps = sample_receipt();
+        r_eps.total_viable = 10;
+        r_eps.caught = 0;
+        r_eps.timeout = 0;
+        r_eps.missed = 10;
+        r_eps.missed_details = (0..10).map(|i| format!("m{i}")).collect();
+        r_eps.required_threshold = 0.0;
+        r_eps.kill_rate = KILL_RATE_EPSILON;
+        assert!(validate_mutation_ci_receipt(&r_eps, &exp_eps).is_ok());
+
+        // Exact threshold epsilon boundary (kills `<` -> `<=` on threshold check).
+        let mut exp_th_eps = sample_expectations();
+        exp_th_eps.required_threshold = KILL_RATE_EPSILON;
+        let mut r_th_eps = sample_receipt();
+        r_th_eps.total_viable = 10;
+        r_th_eps.caught = 10;
+        r_th_eps.timeout = 0;
+        r_th_eps.missed = 0;
+        r_th_eps.missed_details.clear();
+        r_th_eps.kill_rate = 1.0;
+        r_th_eps.required_threshold = 0.0;
+        assert!(validate_mutation_ci_receipt(&r_th_eps, &exp_th_eps).is_ok());
+
+        // Exact recomputed_kill_rate == required_threshold boundary (kills `<` -> `<=`).
+        let mut exp_exact = sample_expectations();
+        exp_exact.required_threshold = 0.8;
+        let mut r_exact = sample_receipt();
+        r_exact.total_viable = 10;
+        r_exact.caught = 8;
+        r_exact.timeout = 0;
+        r_exact.missed = 2;
+        r_exact.missed_details = vec!["a".into(), "b".into()];
+        r_exact.kill_rate = 0.8;
+        r_exact.required_threshold = 0.8;
+        assert!(validate_mutation_ci_receipt(&r_exact, &exp_exact).is_ok());
+    }
 }

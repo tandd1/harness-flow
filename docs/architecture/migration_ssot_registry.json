@@ -490,12 +490,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/mutation_offload.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 745,
-    "executable_code_lines": 627,
+    "total_lines": 813,
+    "executable_code_lines": 683,
     "safety_guard_count": 34,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_offload.rs::test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-    "test_assertion_count": 50,
+    "test_assertion_count": 59,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -624,7 +624,8 @@
     ],
     "unit_tests": [
       "test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-      "test_wt73_validate_receipt_rejects_every_tamper_and_mismatch"
+      "test_wt73_validate_receipt_rejects_every_tamper_and_mismatch",
+      "test_wt73_mutation_offload_boundary_and_safety_branch_killers"
     ]
   },
   {
@@ -3272,12 +3273,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1384,
-    "executable_code_lines": 1283,
-    "safety_guard_count": 42,
+    "total_lines": 1496,
+    "executable_code_lines": 1382,
+    "safety_guard_count": 45,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs::test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-    "test_assertion_count": 56,
+    "test_assertion_count": 70,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3307,7 +3308,8 @@
       }
     ],
     "unit_tests": [
-      "test_wt73_mutation_offload_gate_fail_closed_and_pass_flow"
+      "test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
+      "test_wt73_offload_gate_boundary_and_safety_branch_killers"
     ]
   },
   {
