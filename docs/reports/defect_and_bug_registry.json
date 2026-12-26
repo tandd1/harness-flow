@@ -1504,5 +1504,14 @@
     "lesson_candidate": "Add verifiable evidence for the required live matrix run and its successful canonical receipt before approving.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74C",
+    "failure_signature_hash": "c6a64fdb19d75490",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT74C.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT74C.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74C`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT74C.md`) and document in `TRACE` before `--close-prepare`."
   }
 ]
