@@ -681,14 +681,8 @@ fn find_clippy_disallowed_methods_span(
             ));
         }
         let mut depth = 0i32;
-        let mut saw_open = false;
         for (end, scan_line) in lines.iter().enumerate().skip(idx) {
-            let scan = strip_toml_comment_quote_aware(scan_line);
-            let scan_slice = if end == idx {
-                scan.split_once('=').map_or(scan, |(_, rhs)| rhs)
-            } else {
-                scan
-            };
+            let scan_slice = strip_toml_comment_quote_aware(scan_line);
             let mut in_dq = false;
             let mut in_sq = false;
             let mut escaped = false;
@@ -711,18 +705,12 @@ fn find_clippy_disallowed_methods_span(
                 } else if ch == '\'' {
                     in_sq = true;
                 } else if ch == '[' {
-                    saw_open = true;
                     depth += 1;
                 } else if ch == ']' {
                     depth -= 1;
-                    if saw_open && depth == 0 {
+                    if depth == 0 {
                         closed_at = Some(pos);
                         break;
-                    }
-                    if depth < 0 {
-                        return Err(format!(
-                            "[{err_tag}] Unbalanced `]` in `disallowed-methods` array."
-                        ));
                     }
                 }
             }
@@ -1448,6 +1436,12 @@ mod tests {
         assert!(
             merged.contains("Forbid subprocesses; justify #[allow(clippy::disallowed_methods)].")
         );
+        assert!(merged.contains("},\n    { path = \"std::process::Command::new\""));
+        assert!(!merged.contains("},\n]"));
+        // Merged output must itself round-trip cleanly as valid clippy.toml
+        let round_trip =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(&merged)).unwrap();
+        assert_eq!(round_trip, merged);
         assert_eq!(merged.matches("std::thread::sleep").count(), 1);
         assert_eq!(merged.matches("std::process::Command::new").count(), 1);
 
@@ -1527,5 +1521,81 @@ mod tests {
         )
         .unwrap_err();
         assert!(err_unclosed_brace.contains("CLIPPY_MERGE_INVALID_ENTRY"));
+        assert!(err_unclosed_brace.contains("Unclosed delimiter"));
+
+        // 6. Quote-escape + `#`/`,`/`]`/`}` preservation, nested `{}` & `[]` before `path`, and delimiter failure modes
+        assert_eq!(
+            strip_toml_comment_quote_aware("x = \"escaped \\\"quote\\\" #keep\" #strip"),
+            "x = \"escaped \\\"quote\\\" #keep\" "
+        );
+        assert_eq!(
+            strip_toml_comment_quote_aware("x = 'single #keep' #strip"),
+            "x = 'single #keep' "
+        );
+        let complex_target = concat!(
+            "disallowed-methods = [\n",
+            "    { reason = \"escaped \\\"quote\\\", ] } #keep\", meta = { a = 1, b = 2 }, tags = [\"x\", \"y\"], path = \"std::env::var\" },\n",
+            "    { reason = 'single #keep ]', path = \"std::env::remove_var\" }\n",
+            "]\n"
+        );
+        let merged_complex =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(complex_target)).unwrap();
+        assert!(merged_complex.contains("std::env::var"));
+        assert!(merged_complex.contains("std::env::remove_var"));
+        assert!(merged_complex.contains("escaped \\\"quote\\\", ] } #keep"));
+        assert!(merged_complex.contains("single #keep ]"));
+        // Verify complex output also parses back without losing entries
+        let merged_complex_rt =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(&merged_complex)).unwrap();
+        assert_eq!(merged_complex_rt, merged_complex);
+
+        // String entry fail-closed: trailing tokens vs empty string independently
+        assert!(
+            extract_disallowed_method_path("\"std::env::var\" trailing")
+                .unwrap_err()
+                .contains("CLIPPY_MERGE_INVALID_ENTRY")
+        );
+        assert!(
+            extract_disallowed_method_path("\"   \"")
+                .unwrap_err()
+                .contains("CLIPPY_MERGE_INVALID_ENTRY")
+        );
+        // Inline-table missing closing brace or opening brace
+        assert!(
+            extract_disallowed_method_path("{ path = \"std::env::var\" } trailing")
+                .unwrap_err()
+                .contains("CLIPPY_MERGE_INVALID_ENTRY")
+        );
+        assert!(
+            extract_disallowed_method_path("path = \"std::env::var\" }")
+                .unwrap_err()
+                .contains("CLIPPY_MERGE_INVALID_ENTRY")
+        );
+        // Individual unclosed/unbalanced delimiter checks inside extract_clippy_disallowed_method_entries
+        assert!(
+            extract_clippy_disallowed_method_entries(&["disallowed-methods = [\"unclosed]"])
+                .unwrap_err()
+                .contains("Unclosed delimiter")
+        );
+        assert!(
+            extract_clippy_disallowed_method_entries(&["disallowed-methods = ['unclosed]"])
+                .unwrap_err()
+                .contains("Unclosed delimiter")
+        );
+        assert!(
+            extract_clippy_disallowed_method_entries(&["disallowed-methods = [}]"])
+                .unwrap_err()
+                .contains("Unbalanced `}`")
+        );
+        assert!(
+            extract_clippy_disallowed_method_entries(&["disallowed-methods = [\"a\"]]"])
+                .unwrap_err()
+                .contains("Unbalanced `]`")
+        );
+        assert!(
+            extract_clippy_disallowed_method_entries(&["disallowed-methods = [[\"a\"]"])
+                .unwrap_err()
+                .contains("Unclosed delimiter")
+        );
     }
 }
