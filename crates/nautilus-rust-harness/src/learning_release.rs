@@ -808,12 +808,29 @@ Immediately **HALT** with Friction Log on:
         // Under DO-330 Zero-Copy Control Plane, `harness/tools.toml` and `harness/config/lint_ssot_baseline.toml`
         // live exclusively inside `harness_flow_root` and are never duplicated into downstream repositories.
         if proj_path != repo.harness_flow_root {
-            for rel_cfg in ["clippy.toml", "rustfmt.toml", "rust-toolchain.toml"] {
+            for rel_cfg in ["rustfmt.toml", "rust-toolchain.toml"] {
                 let src_cfg = repo.harness_flow_root.join(rel_cfg);
                 if src_cfg.is_file() {
                     let src_lf = fs::read_to_string(&src_cfg)?.replace("\r\n", "\n");
                     planned_writes.push((proj_path.join(rel_cfg), src_lf));
                 }
+            }
+            let src_clippy = repo.harness_flow_root.join("clippy.toml");
+            if src_clippy.is_file() {
+                let ssot_clippy_raw = fs::read_to_string(&src_clippy)?;
+                let target_clippy_path = proj_path.join("clippy.toml");
+                let existing_target_raw = if target_clippy_path.is_file() {
+                    Some(fs::read_to_string(&target_clippy_path)?)
+                } else {
+                    None
+                };
+                let merged_clippy =
+                    harness_core_pure::mutation_policy::merge_clippy_toml_preserving_disallowed_methods(
+                        &ssot_clippy_raw,
+                        existing_target_raw.as_deref(),
+                    )
+                    .map_err(|e| anyhow::anyhow!(e))?;
+                planned_writes.push((target_clippy_path, merged_clippy));
             }
             let src_baseline = repo
                 .harness_flow_root
@@ -856,7 +873,7 @@ Immediately **HALT** with Friction Log on:
                     .map_err(|e| anyhow::anyhow!(e))?;
                 planned_writes.push((target_deny_path, merged_deny));
             }
-            // Sync validated declarative AST rules (`configs/gates/ast_rules/*.yml`, `SPEC_WT73` R4).
+            // Sync validated declarative AST rules (`.agents/ast_rules/*.yml`, `SPEC_WT73` R4 / `SPEC_WT74B` R1).
             let src_ast_rules_dir = repo
                 .harness_flow_root
                 .join(crate::ast_policy_gate::AST_RULES_REL_DIR);
@@ -1999,7 +2016,7 @@ pub fn print_mandatory_post_milestone_chat_directive(wt_id: &str) {
     println!("================================================================================");
 }
 
-/// Classifies `symlink_metadata().map(|m| m.is_dir())` for `configs/gates/ast_rules/`:
+/// Classifies `symlink_metadata().map(|m| m.is_dir())` for `.agents/ast_rules/`:
 /// returns `Ok(true)` for a real directory, `Ok(false)` only for `ErrorKind::NotFound`,
 /// and fails closed on non-directory paths or any other I/O / permission error.
 fn classify_ast_rules_dir_stat(
@@ -3632,7 +3649,7 @@ mod tests {
         let legacy = root.join("nautilus-v2");
         fs::create_dir_all(hf_root.join("harness/config"))?;
         fs::create_dir_all(hf_root.join(".git/harness_state"))?;
-        fs::create_dir_all(hf_root.join("configs/gates/ast_rules/nested.yml"))?;
+        fs::create_dir_all(hf_root.join(".agents/ast_rules/nested.yml"))?;
         fs::create_dir_all(&downstream)?;
         fs::create_dir_all(&legacy)?;
 
@@ -3641,16 +3658,16 @@ mod tests {
             .and_then(Path::parent)
             .expect("workspace root")
             .to_path_buf();
-        let src_rule = real_root.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml");
+        let src_rule = real_root.join(".agents/ast_rules/no_silent_ok_unwrap_or_default.yml");
         let rule_lf_expected = fs::read_to_string(&src_rule)?
             .replace("\r\n", "\n")
             .replace('\r', "\n");
         fs::write(
-            hf_root.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+            hf_root.join(".agents/ast_rules/no_silent_ok_unwrap_or_default.yml"),
             rule_lf_expected.replace('\n', "\r\n"),
         )?;
         fs::write(
-            hf_root.join("configs/gates/ast_rules/README.txt"),
+            hf_root.join(".agents/ast_rules/README.txt"),
             "non-yaml ignored\n",
         )?;
 
@@ -3676,8 +3693,7 @@ mod tests {
         // 1. Valid AST rule syncs to downstream normalized to LF; ignores README.txt, nested dir, and legacy nautilus-v2
         let hf_ctx = make_test_repo_context(&root, true);
         sync_governance_to_all_projects(&hf_ctx)?;
-        let synced_rule =
-            downstream.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml");
+        let synced_rule = downstream.join(".agents/ast_rules/no_silent_ok_unwrap_or_default.yml");
         assert!(
             synced_rule.is_file(),
             "downstream must receive validated AST rule"
@@ -3689,23 +3705,25 @@ mod tests {
         );
         assert_eq!(synced_text, rule_lf_expected);
         assert!(
-            !downstream
-                .join("configs/gates/ast_rules/README.txt")
-                .exists()
+            !downstream.join(".agents/ast_rules/README.txt").exists(),
+            "non-yaml README.txt must not sync downstream"
         );
         assert!(
-            !downstream
-                .join("configs/gates/ast_rules/nested.yml")
-                .exists()
+            !downstream.join(".agents/ast_rules/nested.yml").exists(),
+            "nested .yml directory must not sync downstream"
         );
         assert!(
-            !legacy.join("configs/gates/ast_rules").exists(),
+            !legacy.join(".agents/ast_rules").exists(),
             "Zero-Touch legacy nautilus-v2 must never be mutated"
+        );
+        assert!(
+            !downstream.join("configs/gates/ast_rules").exists(),
+            "downstream configs/ directory must remain untouched by AST rules sync"
         );
 
         // 2. Malformed source AST rule YAML must fail closed BEFORE modifying downstream
         fs::write(
-            hf_root.join("configs/gates/ast_rules/broken.yaml"),
+            hf_root.join(".agents/ast_rules/broken.yaml"),
             "id: broken_without_pattern\n",
         )?;
         let err = sync_governance_to_all_projects(&hf_ctx).unwrap_err();
@@ -3714,17 +3732,13 @@ mod tests {
             "unexpected error: {err}"
         );
         assert!(
-            !downstream
-                .join("configs/gates/ast_rules/broken.yaml")
-                .exists(),
+            !downstream.join(".agents/ast_rules/broken.yaml").exists(),
             "malformed rule must never be written downstream"
         );
 
         // 3. Empty ast_rules directory must fail closed (`SYNC_GOVERNANCE_AST_RULES_EMPTY`)
-        fs::remove_file(hf_root.join("configs/gates/ast_rules/broken.yaml"))?;
-        fs::remove_file(
-            hf_root.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
-        )?;
+        fs::remove_file(hf_root.join(".agents/ast_rules/broken.yaml"))?;
+        fs::remove_file(hf_root.join(".agents/ast_rules/no_silent_ok_unwrap_or_default.yml"))?;
         let empty_err = sync_governance_to_all_projects(&hf_ctx).unwrap_err();
         assert!(
             empty_err
@@ -3734,8 +3748,8 @@ mod tests {
         );
 
         // 4. Non-directory ast_rules path must fail closed (`SYNC_GOVERNANCE_AST_RULES_NOT_DIR`)
-        fs::remove_dir_all(hf_root.join("configs/gates/ast_rules"))?;
-        fs::write(hf_root.join("configs/gates/ast_rules"), "not a directory\n")?;
+        fs::remove_dir_all(hf_root.join(".agents/ast_rules"))?;
+        fs::write(hf_root.join(".agents/ast_rules"), "not a directory\n")?;
         let not_dir_err = sync_governance_to_all_projects(&hf_ctx).unwrap_err();
         assert!(
             not_dir_err
@@ -3743,6 +3757,36 @@ mod tests {
                 .contains("SYNC_GOVERNANCE_AST_RULES_NOT_DIR"),
             "unexpected error: {not_dir_err}"
         );
+
+        // 5. WT-74B R3: Downstream clippy.toml preserves WT-70B std::process::Command::new during sync
+        fs::remove_file(hf_root.join(".agents/ast_rules"))?;
+        fs::write(
+            hf_root.join("clippy.toml"),
+            concat!(
+                "allow-unwrap-in-tests = true\n",
+                "cognitive-complexity-threshold = 25\n",
+                "disallowed-methods = [\n",
+                "    { path = \"std::thread::sleep\", reason = \"Forbid sleep; justify #[allow(clippy::disallowed_methods)].\" }\n",
+                "]\n"
+            ),
+        )?;
+        fs::write(
+            downstream.join("clippy.toml"),
+            concat!(
+                "allow-unwrap-in-tests = true\n",
+                "cognitive-complexity-threshold = 99\n",
+                "disallowed-methods = [\n",
+                "    { path = \"std::thread::sleep\", reason = \"stale\" },\n",
+                "    { path = \"std::process::Command::new\", reason = \"Forbid subprocesses in live async trading runtime; justify #[allow(clippy::disallowed_methods)].\" }\n",
+                "]\n"
+            ),
+        )?;
+        sync_governance_to_all_projects(&hf_ctx)?;
+        let merged_clippy = fs::read_to_string(downstream.join("clippy.toml"))?;
+        assert!(merged_clippy.contains("cognitive-complexity-threshold = 25"));
+        assert!(merged_clippy.contains("std::thread::sleep"));
+        assert!(merged_clippy.contains("std::process::Command::new"));
+        assert!(!merged_clippy.contains("stale"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

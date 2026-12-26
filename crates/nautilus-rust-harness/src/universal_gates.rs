@@ -933,7 +933,7 @@ pub(crate) fn is_permitted_system_artifact(
         return true;
     }
 
-    false
+    crate::ast_policy_gate::is_valid_runtime_auto_synced_ast_rule(repo_root, rel)
 }
 
 /// Pure-Rust Scope Containment & 7-File Surgical Blast Radius Guard (`WP-02`: 0 Python).

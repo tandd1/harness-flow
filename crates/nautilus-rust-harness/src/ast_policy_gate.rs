@@ -2,7 +2,7 @@
 //! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
 //! @icd_layers: L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
-//! @q1_owner: Declarative ast-grep AST policy engine (`configs/gates/ast_rules/*.yml`), `--promote-policy` with Google Tricorder dry-run, and per-file incremental mutation cache persistence
+//! @q1_owner: Declarative ast-grep AST policy engine (`.agents/ast_rules/*.yml`), `--promote-policy` with Google Tricorder dry-run, and per-file incremental mutation cache persistence
 //! @q2_coupling: Upstream(quality_audit.rs, learning_loop_engine.rs, mutation_freeze_gate.rs) -> Downstream(harness_core_pure::policy_graduation, semantic_gates.rs, config.rs, ast-grep CLI)
 //! @q3_bounds: Fail-closed on missing ast-grep/sg binary, malformed YAML rules, non-zero Tricorder dry-run false positives, or corrupt/mismatched per-file mutation cache entries; skips #[cfg(test)] regions
 //! @q4_test: crates/nautilus-rust-harness/src/ast_policy_gate.rs::test_wt72_ast_policy_gate_tricorder_and_per_file_cache
@@ -24,8 +24,45 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Relative directory holding declarative `ast-grep` YAML PDI rules (`REQ-WT72-02`).
-pub const AST_RULES_REL_DIR: &str = "configs/gates/ast_rules";
+/// Relative directory holding declarative `ast-grep` YAML PDI rules (`REQ-WT72-02`, relocated in `SPEC_WT74B` R1).
+pub const AST_RULES_REL_DIR: &str = ".agents/ast_rules";
+
+/// Returns `true` strictly for flat `.yml`/`.yaml` rule files directly under `.agents/ast_rules/`
+/// (rejecting nested paths, `..` traversal, and non-YAML files) (`SPEC_WT74B` R2).
+pub(crate) fn is_runtime_auto_synced_ast_rule_path(raw_path: &str) -> bool {
+    let norm = raw_path.trim().replace('\\', "/");
+    let prefix = format!("{AST_RULES_REL_DIR}/");
+    let Some(file_name) = norm.strip_prefix(&prefix) else {
+        return false;
+    };
+    if file_name.is_empty() || file_name.contains('/') || file_name.contains("..") {
+        return false;
+    }
+    let lower = file_name.to_ascii_lowercase();
+    (lower.ends_with(".yml") && lower.len() > 4) || (lower.ends_with(".yaml") && lower.len() > 5)
+}
+
+/// Returns `true` strictly for Harness runtime auto-synced governance artifacts
+/// (`.agents/harness_runtime_lock.json` or flat `.agents/ast_rules/*.yml|.yaml`) (`SPEC_WT74B` R2).
+pub(crate) fn is_runtime_auto_synced_governance_path(raw_path: &str) -> bool {
+    let norm = raw_path.trim().replace('\\', "/");
+    norm == ".agents/harness_runtime_lock.json" || is_runtime_auto_synced_ast_rule_path(&norm)
+}
+
+/// Fail-closed check verifying that a repo-relative path is a regular (non-symlink) flat `.agents/ast_rules/*.yml|.yaml`
+/// file whose contents parse cleanly as a declarative `ast-grep` rule (`SPEC_WT74B` R2).
+pub(crate) fn is_valid_runtime_auto_synced_ast_rule(repo_root: &Path, raw_path: &str) -> bool {
+    if !is_runtime_auto_synced_ast_rule_path(raw_path) {
+        return false;
+    }
+    let full = repo_root.join(raw_path.trim().replace('\\', "/"));
+    if !full.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    fs::read_to_string(&full)
+        .ok()
+        .is_some_and(|raw| parse_ast_rule_yaml(&raw).is_ok())
+}
 
 #[derive(Debug, Clone, Deserialize)]
 struct AstGrepRangePos {
@@ -95,7 +132,7 @@ pub fn resolve_ast_grep_program() -> Result<&'static str> {
     )
 }
 
-/// Discovers sorted `.yml` / `.yaml` files under `configs/gates/ast_rules/` (`REQ-WT72-02`).
+/// Discovers sorted `.yml` / `.yaml` files under `.agents/ast_rules/` (`REQ-WT72-02`, `SPEC_WT74B` R1).
 pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
     let dir = repo_root.join(AST_RULES_REL_DIR);
     if !dir.exists() {
@@ -302,7 +339,7 @@ fn filter_production_matches(
     Ok(out)
 }
 
-/// Evaluates all declarative AST rules under `configs/gates/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`).
+/// Evaluates all declarative AST rules under `.agents/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`, `SPEC_WT74B` R1).
 pub fn evaluate_ast_policy_rules(repo_root: &Path, findings: &mut Vec<AuditFinding>) -> Result<()> {
     let rule_files = match discover_ast_rule_files(repo_root) {
         Ok(files) => files,
@@ -1312,7 +1349,7 @@ mod tests {
     fn test_wt72_ast_policy_gate_tricorder_and_per_file_cache() -> Result<()> {
         // 1. Live ast-grep declarative rule evaluation (production caught, #[cfg(test)] ignored)
         let dir = mk_tmp("live_ast")?;
-        fs::create_dir_all(dir.join("configs/gates/ast_rules"))?;
+        fs::create_dir_all(dir.join(AST_RULES_REL_DIR))?;
         fs::create_dir_all(dir.join("crates/demo/src"))?;
 
         let rule_yaml = [
@@ -1333,12 +1370,13 @@ mod tests {
         ]
         .join("\n");
         fs::write(
-            dir.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+            dir.join(AST_RULES_REL_DIR)
+                .join("no_silent_ok_unwrap_or_default.yml"),
             &rule_yaml,
         )?;
         // Non-yaml file & directory ending in .yml must be ignored by discover_ast_rule_files
-        fs::write(dir.join("configs/gates/ast_rules/README.txt"), "ignore me")?;
-        fs::create_dir_all(dir.join("configs/gates/ast_rules/nested_dir.yml"))?;
+        fs::write(dir.join(AST_RULES_REL_DIR).join("README.txt"), "ignore me")?;
+        fs::create_dir_all(dir.join(AST_RULES_REL_DIR).join("nested_dir.yml"))?;
         let discovered = discover_ast_rule_files(&dir)?;
         assert_eq!(discovered.len(), 1);
         assert!(discovered[0].ends_with("no_silent_ok_unwrap_or_default.yml"));
@@ -1654,7 +1692,7 @@ mod tests {
 
         // Invalid YAML triggers Stage 1 gate error banner
         fs::write(
-            dir.join("configs/gates/ast_rules/broken.yml"),
+            dir.join(AST_RULES_REL_DIR).join("broken.yml"),
             "not valid yaml line",
         )?;
         let halt_err =
@@ -1691,9 +1729,11 @@ mod tests {
                 .err()
                 .is_some_and(|e| e.to_string().contains("AST_POLICY_CRATES_DIR_INVALID"))
         );
-        fs::create_dir_all(no_crates_dir.join("configs/gates/ast_rules"))?;
+        fs::create_dir_all(no_crates_dir.join(AST_RULES_REL_DIR))?;
         fs::write(
-            no_crates_dir.join("configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml"),
+            no_crates_dir
+                .join(AST_RULES_REL_DIR)
+                .join("no_silent_ok_unwrap_or_default.yml"),
             &rule_yaml,
         )?;
         let mut missing_crates_findings = Vec::new();
@@ -2011,6 +2051,103 @@ mod tests {
             resolved == "ast-grep" || resolved == "sg",
             "unexpected resolved ast-grep program: {resolved}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt74b_downstream_governance_sync_parity() -> Result<()> {
+        assert_eq!(AST_RULES_REL_DIR, ".agents/ast_rules");
+        for ok in [
+            ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml",
+            ".agents/ast_rules/custom_rule.yaml",
+            r".agents\ast_rules\UPPER_RULE.YML",
+            " .agents/ast_rules/trimmed.YAML ",
+        ] {
+            assert!(
+                is_runtime_auto_synced_ast_rule_path(ok),
+                "expected valid AST rule path: {ok}"
+            );
+            assert!(
+                is_runtime_auto_synced_governance_path(ok),
+                "expected valid governance path: {ok}"
+            );
+        }
+        assert!(is_runtime_auto_synced_governance_path(
+            ".agents/harness_runtime_lock.json"
+        ));
+        assert!(!is_runtime_auto_synced_ast_rule_path(
+            ".agents/harness_runtime_lock.json"
+        ));
+        for bad in [
+            "",
+            ".agents/ast_rules/",
+            ".agents/ast_rules/.yml",
+            ".agents/ast_rules/.yaml",
+            ".agents/ast_rules/nested/rule.yml",
+            ".agents/ast_rules/../rules/escape.yml",
+            ".agents/ast_rules/rule..bad.yml",
+            ".agents/ast_rules/evil.rs",
+            ".agents/rules/maker_checker_policy.md",
+            "configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml",
+        ] {
+            assert!(
+                !is_runtime_auto_synced_ast_rule_path(bad),
+                "must reject invalid AST rule path: {bad}"
+            );
+            assert!(
+                !is_runtime_auto_synced_governance_path(bad),
+                "must reject invalid governance path: {bad}"
+            );
+        }
+
+        let dir = mk_tmp("wt74b_perm_ast")?;
+        fs::create_dir_all(dir.join(".agents/ast_rules/dir_as_file.yml"))?;
+        let valid_yaml = concat!(
+            "id: sample-rule\n",
+            "language: Rust\n",
+            "severity: error\n",
+            "message: \"forbidden\"\n",
+            "note: \"fix it\"\n",
+            "rule:\n",
+            "  pattern: foo()\n"
+        );
+        fs::write(dir.join(".agents/ast_rules/valid.yml"), valid_yaml)?;
+        fs::write(dir.join(".agents/ast_rules/invalid.yml"), "id: broken\n")?;
+
+        assert!(is_valid_runtime_auto_synced_ast_rule(
+            &dir,
+            ".agents/ast_rules/valid.yml"
+        ));
+        assert!(crate::universal_gates::is_permitted_system_artifact(
+            &dir,
+            ".agents/ast_rules/valid.yml",
+            &["crates/**".to_string()]
+        ));
+        assert!(!is_valid_runtime_auto_synced_ast_rule(
+            &dir,
+            ".agents/ast_rules/invalid.yml"
+        ));
+        assert!(!crate::universal_gates::is_permitted_system_artifact(
+            &dir,
+            ".agents/ast_rules/invalid.yml",
+            &["crates/**".to_string()]
+        ));
+        assert!(!is_valid_runtime_auto_synced_ast_rule(
+            &dir,
+            ".agents/ast_rules/missing.yml"
+        ));
+        assert!(!is_valid_runtime_auto_synced_ast_rule(
+            &dir,
+            ".agents/ast_rules/dir_as_file.yml"
+        ));
+        assert!(!is_valid_runtime_auto_synced_ast_rule(
+            &dir,
+            "configs/gates/ast_rules/valid.yml"
+        ));
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
         Ok(())
     }
 }

@@ -1503,7 +1503,8 @@ pub fn validate_candidate_allowed_paths(
             .any(|allowed| matches_allowed_path_boundary(file, allowed));
         let is_ephemeral_report = ["docs/reports/", "docs/traces/", ".git/"]
             .iter()
-            .any(|p| file.starts_with(p));
+            .any(|p| file.starts_with(p))
+            || crate::ast_policy_gate::is_runtime_auto_synced_governance_path(file);
         if !is_allowed && !is_ephemeral_report {
             return Err(format!(
                 "File `{file}` is outside task_contract.json allowed_paths: {allowed_paths:?}"
@@ -3302,6 +3303,35 @@ mod tests {
                 .unwrap_or_default()
                 .contains("EMPTY_ALLOWED_PATHS_FORBIDDEN")
         );
+
+        // WT-74B R2: Exempt runtime auto-synced lockfile and flat .agents/ast_rules/*.yml|.yaml while blocking traversal/nested/non-YAML
+        let narrow_allowed = vec!["crates/foo/**".to_string()];
+        assert!(
+            validate_candidate_allowed_paths(
+                true,
+                &narrow_allowed,
+                &[
+                    ".agents/harness_runtime_lock.json".to_string(),
+                    ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml".to_string(),
+                    r".agents\ast_rules\custom_rule.YAML".to_string(),
+                ]
+            )
+            .is_ok()
+        );
+        for forbidden_rel in [
+            ".agents/ast_rules/nested/evil.yml",
+            ".agents/ast_rules/../rules/escape.yml",
+            ".agents/ast_rules/evil.rs",
+            ".agents/ast_rules/.yml",
+            ".agents/rules/maker_checker_policy.md",
+            "configs/gates/ast_rules/legacy.yml",
+        ] {
+            assert!(
+                validate_candidate_allowed_paths(true, &narrow_allowed, &[forbidden_rel.into()])
+                    .is_err(),
+                "must reject `{forbidden_rel}` outside allowed_paths"
+            );
+        }
 
         let valid_wb = serde_json::json!({
             "worktree_root": "D:/harness-flow/.worktrees/wt54-test",

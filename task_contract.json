@@ -1,27 +1,37 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT74A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-74A",
-      "evidence_path": "docs/traces/TRACE_WT74A.md",
+      "ac_id": "AC-TRACE-WT74B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-74B",
+      "evidence_path": "docs/traces/TRACE_WT74B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT74A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-74A"
+      "target_file": "docs/traces/TRACE_WT74B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-74B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT74A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-74A",
+      "ac_id": "AC-DOCT-SSOT-WT74B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-74B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT74B",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-74B",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt74b.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-74B"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
-    "harness/tools.toml",
+    ".agents/hooks/stop_verify_gate.ps1",
+    ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml",
+    "configs/**",
     ".github/workflows/harness_flow_mutation_offload.yml",
     "docs/**"
   ],
@@ -29,81 +39,90 @@
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [],
+  "approved_ssot_version_bumps": [
+    {
+      "from": "configs/gates/ast_rules",
+      "to": ".agents/ast_rules"
+    }
+  ],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT74A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-74A",
-      "evidence_path": "docs/reports/ac_behavior_wt74a.log",
+      "ac_id": "AC-BEHAVIOR-WT74B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-74B",
+      "evidence_path": "docs/reports/ac_behavior_wt74b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt74A-task",
-  "created_epoch_secs": 1798202229,
+  "branch_name": "feat/wt74B-task",
+  "created_epoch_secs": 1798261981,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-74A SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-74B SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs"
+        "crates/nautilus-rust-harness/src/learning_loop_engine.rs"
       ],
-      "lesson_id": "HL-059",
-      "rule_summary": "Luôn chia nhỏ worktree lớn thành các chặng atomic `<= 95 KB` diff (mỗi chặng biên dịch và kiểm chứng độc lập) trước khi chạy `--run-c3-review --provider codex`.",
-      "title": "Cap Single-Worktree Governed Diff Below 95 KB for 0% C3 Bundle Truncatio"
+      "lesson_id": "HL-063",
+      "rule_summary": "Luôn kiểm tra `\\d+` và `pg_constraint` trực tiếp trên PostgreSQL `:5442` trước khi chốt `SPEC_WT*` và struct `#[serde(deny_unknown_fields)]` trong Rust.",
+      "title": "Verify Live PostgreSQL CHECK Constraints & Column Enums Before Locking R"
     },
     {
       "anchors": [
-        "lesson_id"
+        ".cmd",
+        "GIT_DIFF",
+        "TIER_C_ADVISORY"
       ],
-      "lesson_id": "HL-060",
-      "rule_summary": "Luôn bọc `DROP VIEW IF EXISTS ...` -> `ALTER TABLE ...` -> `CREATE OR REPLACE VIEW ...` trong cùng một transaction `BEGIN; ... COMMIT;` cho mọi file di trú `sql/*.sql`.",
-      "title": "Drop and Recreate Dependent PostgreSQL Views Atomically Around ALTER COL"
+      "lesson_id": "HL-064",
+      "rule_summary": "Luôn yêu cầu stem tên tệp khác rỗng không chứa `*`/`?` và ít nhất 1 ký tự thường cho symbol trong `extract_anchors_from_text` (`crates/nautilus-rust-harness/src/learning_loop_engin",
+      "title": "Filter Bare Extensions, Globs, and ALL_CAPS Tokens in Lesson Anchor Extr"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs",
-        "crates/nautilus-rust-harness/src/main.rs"
+        "ensure_runtime_binary_auto_synced",
+        "learning_release.rs",
+        "normalize_and_validate_project_root"
       ],
-      "lesson_id": "HL-061",
-      "rule_summary": "Luôn tách bước di chuyển hợp nhất từng module (R1a `<= 80 KB` diff, `0%` truncation) thành WT nguyên tử riêng trước khi refactor CLI hoặc thêm tính năng mới.",
-      "title": "Isolate Single-Module Ownership Moves Under 80 KB Before Adding New Feat"
-    },
-    {
-      "anchors": [],
-      "lesson_id": "HL-062",
-      "rule_summary": "Luôn viết `>>\"log\" echo %*` (đặt toán tử chuyển hướng trước `echo`) trong mọi batch/cmd test script trên Windows.",
-      "title": "Place Redirection Before `echo %*` in Windows `.cmd` Test Stubs (`>>\"log"
+      "lesson_id": "HL-065",
+      "rule_summary": "Luôn dùng `MSYS_NO_PATHCONV=1 cmd.exe /c ... --repo-root \"$WIN_ROOT\"` (`cygpath -w`) trong `.githooks/*` và gọi `normalize_and_validate_project_root` kiểm tra `is_dir()` + so sánh",
+      "title": "Validate & Canonicalize Project Roots Before Writing `rust_runtime_regis"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT74A_GHA_MUTATION_SPEEDUP_AND_TELEMETRY.md",
+  "plan_path": ".worktrees/wt74B-task/docs/plans/PLAN_WT74B_DOWNSTREAM_GOVERNANCE_SYNC_PARITY.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
-    "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798202229,
+    "approved_by": "auto_escalated_by_prepare_wt",
+    "epoch_secs": 1798261981,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT74A_GHA_MUTATION_SPEEDUP_AND_TELEMETRY.md",
+  "spec_path": ".worktrees/wt74B-task/docs/specs/SPEC_WT74B_DOWNSTREAM_GOVERNANCE_SYNC_PARITY.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-74A",
-  "work_package_id": "WT-74A",
-  "worktree": "wt74A-task",
+  "task_id": "WT-74B",
+  "work_package_id": "WT-74B",
+  "worktree": "wt74B-task",
   "worktree_binding": {
-    "base_commit_sha": "b46f8118a77b86003e49c5d9b5ee36757ca396e8",
-    "branch_name": "feat/wt74A-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt74A-task"
+    "base_commit_sha": "40ee9ca4a646127b15f64450843f249e07045d5b",
+    "branch_name": "feat/wt74B-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt74B-task"
   },
   "wt_kind": "feature"
 }

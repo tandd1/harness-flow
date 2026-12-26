@@ -717,12 +717,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/mutation_policy.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1030,
-    "executable_code_lines": 884,
-    "safety_guard_count": 15,
+    "total_lines": 1531,
+    "executable_code_lines": 1346,
+    "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_policy.rs::test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
-    "test_assertion_count": 98,
+    "test_assertion_count": 122,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -938,12 +938,20 @@
         "line": 618,
         "doc_summary": "Selects deterministic Cargo/nextest target flags from touched crates' `[lib]` presence and bin entrypoints (`SPEC_WT71` R1).",
         "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "merge_clippy_toml_preserving_disallowed_methods",
+        "line": 951,
+        "doc_summary": "Synchronizes SSOT `clippy.toml` base settings and `disallowed-methods` while strictly preserving",
+        "is_associated_item": false
       }
     ],
     "unit_tests": [
       "test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
       "test_wt66_merge_cargo_config_rejects_quote_and_backslash",
-      "test_wt71_bin_only_and_mixed_mutation_target_filter"
+      "test_wt71_bin_only_and_mixed_mutation_target_filter",
+      "test_wt74b_merge_clippy_toml_preserving_disallowed_methods"
     ]
   },
   {
@@ -1223,12 +1231,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2016,
-    "executable_code_lines": 1830,
-    "safety_guard_count": 44,
+    "total_lines": 2153,
+    "executable_code_lines": 1954,
+    "safety_guard_count": 46,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/ast_policy_gate.rs::test_wt72_ast_policy_gate_tricorder_and_per_file_cache",
-    "test_assertion_count": 90,
+    "test_assertion_count": 104,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1236,7 +1244,7 @@
       "@module": "NAUTILUS_RUST_HARNESS",
       "@pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Declarative ast-grep AST policy engine (`configs/gates/ast_rules/*.yml`), `--promote-policy` with Google Tricorder dry-run, and per-file incremental mutation cache persistence",
+      "@q1_owner": "Declarative ast-grep AST policy engine (`.agents/ast_rules/*.yml`), `--promote-policy` with Google Tricorder dry-run, and per-file incremental mutation cache persistence",
       "@q2_coupling": "Upstream(quality_audit.rs, learning_loop_engine.rs, mutation_freeze_gate.rs) -> Downstream(harness_core_pure::policy_graduation, semantic_gates.rs, config.rs, ast-grep CLI)",
       "@q3_bounds": "Fail-closed on missing ast-grep/sg binary, malformed YAML rules, non-zero Tricorder dry-run false positives, or corrupt/mismatched per-file mutation cache entries; skips #[cfg(test)] regions",
       "@q4_test": "crates/nautilus-rust-harness/src/ast_policy_gate.rs::test_wt72_ast_policy_gate_tricorder_and_per_file_cache"
@@ -1246,188 +1254,188 @@
         "kind": "const",
         "name": "AST_RULES_REL_DIR",
         "line": 28,
-        "doc_summary": "Relative directory holding declarative `ast-grep` YAML PDI rules (`REQ-WT72-02`).",
+        "doc_summary": "Relative directory holding declarative `ast-grep` YAML PDI rules (`REQ-WT72-02`, relocated in `SPEC_WT74B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "AstPolicyViolation",
-        "line": 54,
+        "line": 91,
         "doc_summary": "Verified production-code violation emitted by a declarative AST rule (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_ast_grep_program",
-        "line": 81,
+        "line": 118,
         "doc_summary": "Resolves `ast-grep` (preferred) or verified `sg` (fallback) executable on `PATH` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "discover_ast_rule_files",
-        "line": 99,
-        "doc_summary": "Discovers sorted `.yml` / `.yaml` files under `configs/gates/ast_rules/` (`REQ-WT72-02`).",
+        "line": 136,
+        "doc_summary": "Discovers sorted `.yml` / `.yaml` files under `.agents/ast_rules/` (`REQ-WT72-02`, `SPEC_WT74B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_ast_policy_rules",
-        "line": 306,
-        "doc_summary": "Evaluates all declarative AST rules under `configs/gates/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`).",
+        "line": 343,
+        "doc_summary": "Evaluates all declarative AST rules under `.agents/ast_rules/*.yml` across `crates/` for Layer 3 `--audit-quality` (`REQ-WT72-02`, `SPEC_WT74B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_ast_rules_stage1",
-        "line": 458,
+        "line": 495,
         "doc_summary": "Fast Stage 1 (`--verify-halt-gates`) declarative AST check on modified `.rs` files (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "TricorderDryRunReport",
-        "line": 491,
+        "line": 528,
         "doc_summary": "Result of Google Tricorder fixture + full-repo dry-run verification (`REQ-WT72-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_tricorder_ast_rule_verification",
-        "line": 503,
+        "line": 540,
         "doc_summary": "Runs Google Tricorder verification on a candidate YAML AST rule without touching `configs/gates/` (`REQ-WT72-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_promote_policy_cli",
-        "line": 647,
+        "line": 684,
         "doc_summary": "Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing Tricorder verification (`REQ-WT72-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_per_file_mutation_cache_path",
-        "line": 746,
+        "line": 783,
         "doc_summary": "Resolves per-file mutation cache file under `<repo_root>/.harness/mutation_per_file_cache_<wt_slug>.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "clear_per_file_mutation_cache",
-        "line": 762,
+        "line": 799,
         "doc_summary": "Best-effort removal of per-file mutation cache file (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_sorted_regular_files_under",
-        "line": 775,
+        "line": 812,
         "doc_summary": "Collects sorted repo-relative paths of regular files under `dir`, optionally skipping `target/` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_workspace_env_fingerprint_sha256",
-        "line": 830,
+        "line": 867,
         "doc_summary": "Computes SHA-256 fingerprint over Cargo manifests, lockfile, toolchain, nextest/cargo config,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_per_file_mutation_cache",
-        "line": 885,
+        "line": 922,
         "doc_summary": "Loads persisted per-file mutation cache if schema and `wt_id` match (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "save_per_file_mutation_cache",
-        "line": 900,
+        "line": 937,
         "doc_summary": "Atomically persists per-file mutation cache (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "IncrementalMutationPlan",
-        "line": 910,
+        "line": 947,
         "doc_summary": "Incremental per-file mutation plan for `mutation_freeze_gate.rs` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "plan_incremental_per_file_mutation",
-        "line": 926,
+        "line": 963,
         "doc_summary": "Builds an incremental per-file mutation plan; falls back fail-closed to full `touched_rs` on any ambiguity (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "PerFileRawCounts",
-        "line": 1011,
+        "line": 1048,
         "doc_summary": "Per-file raw outcome counts extracted from `mutants.out/outcomes.json` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_per_file_counts_from_mutants_out",
-        "line": 1023,
+        "line": 1060,
         "doc_summary": "Extracts per-file outcome counts from `cargo-mutants` `outcomes.json` under `out_dir` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_per_file_counts_from_outcomes_str",
-        "line": 1040,
+        "line": 1077,
         "doc_summary": "Pure parser extracting per-file outcome counts from `outcomes.json` text (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_pass1_and_pass2_per_file_counts",
-        "line": 1075,
+        "line": 1112,
         "doc_summary": "Merges Pass 1 per-file counts with targeted Pass 2 fallback counts (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "persist_passing_per_file_mutation_cache",
-        "line": 1093,
+        "line": 1130,
         "doc_summary": "Builds and persists updated [`PerFileMutationCache`] after a passing mutation run (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_per_file_counts_safe",
-        "line": 1150,
+        "line": 1187,
         "doc_summary": "Extracts per-file mutation counts without silent `.unwrap_or_default()` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_pass2_per_file_counts_safe",
-        "line": 1164,
+        "line": 1201,
         "doc_summary": "Merges Pass 2 per-file counts from `out_dir` into `pass1_counts` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "apply_per_file_reusable_merge",
-        "line": 1173,
+        "line": 1210,
         "doc_summary": "Merges reusable cached per-file mutation counts into a fresh `MutationGateEvaluation` (`REQ-WT72-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_ast_rules_stage1_halt_details",
-        "line": 1203,
+        "line": 1240,
         "doc_summary": "Evaluates Stage 1 declarative `ast-grep` rules and returns halt banner `(title, details)` on violation/error (`REQ-WT72-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_stage2_trace_shift_left_findings",
-        "line": 1230,
+        "line": 1267,
         "doc_summary": "Shift-Left Stage 2 `TRACE_<WT>.md` accountability footer & honesty check (`REQ-WT72-05`).",
         "is_associated_item": false
       }
@@ -1435,7 +1443,8 @@
     "unit_tests": [
       "test_wt72_ast_policy_gate_tricorder_and_per_file_cache",
       "test_wt72_stage2_shift_left_trace_honesty_and_footer_gate",
-      "test_wt72_ast_grep_version_probe_rejects_shadow_utils_sg"
+      "test_wt72_ast_grep_version_probe_rejects_shadow_utils_sg",
+      "test_wt74b_downstream_governance_sync_parity"
     ]
   },
   {
@@ -2181,12 +2190,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 863,
-    "executable_code_lines": 743,
+    "total_lines": 873,
+    "executable_code_lines": 753,
     "safety_guard_count": 22,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
-    "test_assertion_count": 30,
+    "test_assertion_count": 33,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2652,12 +2661,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3793,
-    "executable_code_lines": 3382,
+    "total_lines": 3837,
+    "executable_code_lines": 3424,
     "safety_guard_count": 81,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-    "test_assertion_count": 173,
+    "test_assertion_count": 178,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2765,98 +2774,98 @@
       {
         "kind": "fn",
         "name": "verify_lint_ssot_for_repo",
-        "line": 950,
+        "line": 967,
         "doc_summary": "Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_lint_ssot_cli",
-        "line": 1024,
+        "line": 1041,
         "doc_summary": "Dispatches `--verify-lint-ssot [--all-projects]` CLI command (`SPEC_WT62B` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_staged_git_blobs",
-        "line": 1080,
+        "line": 1097,
         "doc_summary": "Inspects staged Git index blobs via `git show :<path>` to catch staged-vs-working-tree SSOT drift (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_verify_staged_cli",
-        "line": 1179,
+        "line": 1196,
         "doc_summary": "Fast-CLI dispatcher for `--verify-staged` (`SPEC_WT61B` R4.2).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ReleaseProvenanceVerdict",
-        "line": 1274,
+        "line": 1291,
         "doc_summary": "Verified Gate 3 release provenance proving `main` `HEAD` is backed by an Ed25519-signed sealed worktree.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_release_seal_and_ed25519_provenance",
-        "line": 1290,
+        "line": 1307,
         "doc_summary": "Pre-Release Gate 3 (`L5_FAIL_CLOSED`): Verifies that `harness_root` is clean on `main`/`master`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_commit_against_sealed_cards",
-        "line": 1465,
+        "line": 1482,
         "doc_summary": "Pure fail-closed verifier checking whether an incoming `MERGE_HEAD` commit & tree digest match",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_merge_head_sealed_provenance",
-        "line": 1508,
+        "line": 1525,
         "doc_summary": "Defense-in-depth Git `pre-merge-commit` verification (`--verify-merge-seal`):",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_cargo_artifact_executable",
-        "line": 1545,
+        "line": 1562,
         "doc_summary": "Parses `cargo build --message-format=json-render-diagnostics` stdout and extracts",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_harness_source_fnv1a64",
-        "line": 1616,
+        "line": 1633,
         "doc_summary": "Computes a deterministic 16-char FNV-1a-64 digest across all Rust sources in",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_build_release_binary",
-        "line": 1651,
+        "line": 1668,
         "doc_summary": "Builds release binary strictly from `config.repo.harness_flow_root`, packages into Central Releases Vault, and auto-pushes across projects.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1909,
+        "line": 1926,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1925,
+        "line": 1942,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 1980,
+        "line": 1997,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -3779,12 +3788,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3503,
-    "executable_code_lines": 3138,
+    "total_lines": 3533,
+    "executable_code_lines": 3166,
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
-    "test_assertion_count": 102,
+    "test_assertion_count": 104,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3976,42 +3985,42 @@
       {
         "kind": "fn",
         "name": "audit_execution_contract_and_evidence_executing",
-        "line": 1517,
+        "line": 1518,
         "doc_summary": "Audits execution contract and physical AC evidence, optionally executing behavioral AC commands (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit",
-        "line": 1827,
+        "line": 1828,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_options",
-        "line": 1832,
+        "line": 1833,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_scope",
-        "line": 1841,
+        "line": 1842,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_detailed",
-        "line": 1857,
+        "line": 1858,
         "doc_summary": "Executes the 5-Layer Quality Audit and returns the full `QualityAuditOutcome` (terminal verdict + `HEAD^{tree}` OID) for Stop Gate receipt emission (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2466,
+        "line": 2467,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -4707,12 +4716,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2681,
-    "executable_code_lines": 2474,
+    "total_lines": 2690,
+    "executable_code_lines": 2483,
     "safety_guard_count": 63,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 237,
+    "test_assertion_count": 240,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

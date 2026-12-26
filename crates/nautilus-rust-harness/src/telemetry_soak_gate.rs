@@ -1050,7 +1050,7 @@ fn is_stop_gate_code_config_sql_path(rel_path: &str) -> bool {
     if trimmed.is_empty() {
         return false;
     }
-    if trimmed == ".agents/harness_runtime_lock.json"
+    if crate::ast_policy_gate::is_runtime_auto_synced_governance_path(trimmed)
         || trimmed == "harness/config/rust_runtime_registry.json"
         || trimmed.starts_with("docs/")
         || trimmed.starts_with(".harness/")
@@ -1814,6 +1814,15 @@ fn test_wt57_rubric_budget_and_watchdog_invariants() -> Result<()> {
     ));
     assert!(!is_stop_gate_code_config_sql_path(
         ".agents/harness_runtime_lock.json"
+    ));
+    assert!(!is_stop_gate_code_config_sql_path(
+        ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml"
+    ));
+    assert!(is_stop_gate_code_config_sql_path(
+        ".agents/ast_rules/nested/evil.yml"
+    ));
+    assert!(is_stop_gate_code_config_sql_path(
+        ".agents/ast_rules/evil.rs"
     ));
     assert!(!is_stop_gate_code_config_sql_path(
         "harness/config/rust_runtime_registry.json"
