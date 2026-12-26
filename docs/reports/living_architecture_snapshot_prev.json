@@ -15,9 +15,9 @@
       "file": "crates/harness-core-pure/src/mutation_offload.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1399,
+      "executable_code_lines": 1438,
       "safety_guard_count": 61,
-      "test_assertion_count": 110
+      "test_assertion_count": 115
     },
     "crates/harness-core-pure/src/mutation_policy.rs": {
       "file": "crates/harness-core-pure/src/mutation_policy.rs",

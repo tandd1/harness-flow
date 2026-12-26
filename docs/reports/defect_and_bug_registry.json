@@ -1451,5 +1451,14 @@
     "lesson_candidate": "Add adversarial tests that omit a live file from per_file_counts, tamper per-file totals, include an out-of-scope live file, and leave a touched file uncovered; each case must fail closed.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "49de70a568605371",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/harness-core-pure/src/mutation_offload.rs:374: replace `merge_mutation_shard_receipts` -> `&&`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
   }
 ]

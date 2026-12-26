@@ -490,12 +490,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/mutation_offload.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1629,
-    "executable_code_lines": 1399,
+    "total_lines": 1670,
+    "executable_code_lines": 1438,
     "safety_guard_count": 61,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_offload.rs::test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-    "test_assertion_count": 110,
+    "test_assertion_count": 115,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

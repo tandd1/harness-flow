@@ -1422,6 +1422,23 @@ mod tests {
         assert!(
             merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &[], 1.1, "t".into()).is_err()
         );
+        // Exact rule-ID assertions with valid `&cached` so downstream coverage checks
+        // cannot mask upstream guard mutants (e.g. line 374 `|| -> &&` on `required_threshold`).
+        assert!(
+            merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &cached, f64::NAN, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_INVALID_THRESHOLD")
+        );
+        assert!(
+            merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &cached, 1.1, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_INVALID_THRESHOLD")
+        );
+        assert!(
+            merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &cached, -0.1, "t".into())
+                .unwrap_err()
+                .contains("MUTATION_MERGE_INVALID_THRESHOLD")
+        );
         // Line 387 shard_total boundary killers: 0 (invalid), MAX+1 (invalid), exact MAX (valid).
         let mut zero_total = s0.clone();
         zero_total.shard_total = 0;
@@ -1502,12 +1519,36 @@ mod tests {
         assert!(
             merge_mutation_shard_receipts(&[s0.clone(), bad_count], &[], 0.85, "t".into()).is_err()
         );
+        let mut bad_count_cached = s1.clone();
+        bad_count_cached.total_viable = 99;
+        assert!(
+            merge_mutation_shard_receipts(
+                &[s0.clone(), bad_count_cached],
+                &cached,
+                0.85,
+                "t".into()
+            )
+            .unwrap_err()
+            .contains("MUTATION_MERGE_SHARD_COUNT_TAMPER")
+        );
 
         let mut bad_details = s1.clone();
         bad_details.missed_details.clear();
         assert!(
             merge_mutation_shard_receipts(&[s0.clone(), bad_details], &[], 0.85, "t".into())
                 .is_err()
+        );
+        let mut bad_details_cached = s1.clone();
+        bad_details_cached.missed_details.clear();
+        assert!(
+            merge_mutation_shard_receipts(
+                &[s0.clone(), bad_details_cached],
+                &cached,
+                0.85,
+                "t".into()
+            )
+            .unwrap_err()
+            .contains("MUTATION_MERGE_MISSED_DETAILS_MISMATCH")
         );
 
         // Cached file fail-closed: untracked, duplicate, live overlap, missed > 0

@@ -16,6 +16,7 @@
 - Local Pass-1 mutation audit (`task-5868`) hit `MUTATION_PASS2_BUDGET_EXCEEDED` (35 missed > 30 cap in `mutation_offload_gate.rs`); added `test_wt74a_pass1_local_mutation_killers` covering `raw_counts_to_shard_map`, `assemble_incremental_diff`, `applicable == false`, and every per-field checkout/cache tamper guard so Pass-1 alone kills >95% without Pass-2, and logged all defects via `--log-defect WT-74A`.
 - C3 Arbiter V2 Round #1 (`codex-c3`) flagged 1 legitimate P1 (`mutation_offload_gate.rs:635`): ancestor fast-skip fell back to `"main"` when `resolve_git_branch_base` returned `None`. Fixed fail-closed by stopping ancestor lookup immediately (refusing `"main"` substitution) and reporting `git branch merge-base unresolved` on the blocked `MUTATION_OFFLOAD_RUN_MISSING` finding, with an orphan-branch regression test in `test_wt74a_pass1_local_mutation_killers`.
 - C3 Arbiter V2 Round #2 (`codex-c3`) flagged 2 linked P1 findings (`mutation_offload.rs:486` & `:1380`): `merge_mutation_shard_receipts` used `per_file_counts` keys only for overlap detection without verifying per-file count conservation, rejecting out-of-scope live paths, or requiring `live ∪ cached == touched_rs`. Enforced all three conservation/partition invariants fail-closed in `merge_mutation_shard_receipts`, seeded `active_files` entries in `emit_mutation_shard_receipt`, and added adversarial tests for omitted `per_file_counts`, single-field count tampering (`caught`/`timeout`/`missed`/`unviable`), out-of-scope live files, and incomplete coverage.
+- Local `--audit-quality WT-74A` (`task-6046`) after C3 Round #2 caught 1 surviving safety-branch mutant at `mutation_offload.rs:374` (`|| -> &&` on `required_threshold` check): pre-existing WT-74A test calls passed `&[]` with `.is_err()` so the new `MUTATION_MERGE_INCOMPLETE_COVERAGE` error masked the bypassed threshold guard. Hardened all fail-closed merge assertions in `test_wt74a_shard_planner_and_merger_invariants` to pass valid `&cached` and assert exact rule IDs (`MUTATION_MERGE_INVALID_THRESHOLD` on `NaN`, `1.1`, `-0.1`, plus every other error tag).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Reused existing `ast_policy_gate` (`compute_workspace_env_fingerprint_sha256`, `load_per_file_mutation_cache`, `save_per_file_mutation_cache`, `extract_per_file_counts_from_mutants_out`) and `harness_core_pure::policy_graduation` (`select_reusable_per_file_entries`, `split_unified_diff_by_file`) with zero duplicate structs (Ponytail Ladder Rung 2).
@@ -30,7 +31,7 @@
 
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-74A
-- Lifecycle: IMPLEMENTED_VERIFYING_GHA_E2E
-- SKIPPED: `--build-release-binary` deferred to Owner terminal after `WT-74A` seals (`Red Line #1`).
-- UNCHECKED: Pending live GitHub Actions 6-shard matrix E2E run, `--audit-quality WT-74A` with `HARNESS_MUTATION_OFFLOAD=github_actions`, C3 cross-model review, and live attestation fast-skip proof.
-- RISKS: First live run of the 3-job matrix workflow (`plan -> mutate-shard -> merge-receipt`) requires verifying artifact download/merge parity and wall-clock speedup on `ubuntu-latest`.
+- Lifecycle: LOCAL_AUDIT_AND_C3_R3_CLOSING
+- SKIPPED: `--build-release-binary` deferred to Owner terminal after `WT-74A` seals (`Red Line #1`); final GHA `merge-receipt` job deferred because private repo hit monthly GitHub Actions free-tier minutes quota (Owner selected local audit closure after 6/6 live GHA shards passed and merged locally at `96.3%` kill rate, `0` safety missed).
+- UNCHECKED: Pending final local `--audit-quality WT-74A` pass, C3 Arbiter Round #3 approval, `--close-prepare WT-74A`, and Owner 2PC `\vault\sign WT-74A`.
+- RISKS: GitHub Actions private-repo monthly billing quota resets next cycle; local closure preserves full fail-closed mutation and C3 attestation guarantees with `$0` spend.
