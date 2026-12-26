@@ -1458,7 +1458,7 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/harness-core-pure/src/mutation_offload.rs:374: replace `merge_mutation_shard_receipts` -> `&&`",
     "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
     "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
   }
 ]
