@@ -1571,6 +1571,16 @@ mod tests {
                 .unwrap_err()
                 .contains("CLIPPY_MERGE_INVALID_ENTRY")
         );
+        assert!(
+            extract_disallowed_method_path("{ path = \"std::env::var\",")
+                .unwrap_err()
+                .contains("Unsupported")
+        );
+        assert!(
+            extract_disallowed_method_path(", path = \"std::env::var\" }")
+                .unwrap_err()
+                .contains("Unsupported")
+        );
         // Individual unclosed/unbalanced delimiter checks inside extract_clippy_disallowed_method_entries
         assert!(
             extract_clippy_disallowed_method_entries(&["disallowed-methods = [\"unclosed]"])
