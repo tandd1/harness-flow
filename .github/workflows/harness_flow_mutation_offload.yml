@@ -173,6 +173,18 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152,cargo-mutants@27.1.0
 
+      - name: Install Pinned ast-grep (0.51.4, SHA-256 Verified)
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL -o /tmp/ast-grep.zip "https://github.com/ast-grep/ast-grep/releases/download/0.51.4/app-x86_64-unknown-linux-gnu.zip"
+          echo "d45e3e09868fe7feda84a8d3ea507529c651b5a251e4a39b628a4030180b02e1  /tmp/ast-grep.zip" | sha256sum -c -
+          unzip -o /tmp/ast-grep.zip ast-grep -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/ast-grep"
+          rm -f /tmp/ast-grep.zip
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/ast-grep" --version
+
       - name: Download Mutation Plan Artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (2025-04-24)
         with:

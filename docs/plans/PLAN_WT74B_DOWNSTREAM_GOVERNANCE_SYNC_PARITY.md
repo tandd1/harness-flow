@@ -11,7 +11,7 @@ updated_at: 2026-12-26
 # PLAN_WT74B — Downstream Governance Sync Parity: `.agents/ast_rules`, Halt-Gate Auto-Sync Exemptions & Clippy `disallowed-methods` Merge (`NRH-2.0.10`)
 
 - **1:1 Authoritative Specification**: [`SPEC_WT74B_DOWNSTREAM_GOVERNANCE_SYNC_PARITY.md`](../specs/SPEC_WT74B_DOWNSTREAM_GOVERNANCE_SYNC_PARITY.md)
-- **Allowed Paths**: `task_contract.json`, `crates/**`, `docs/**`, `.agents/ast_rules/**`, `.agents/hooks/stop_verify_gate.ps1`, `configs/gates/ast_rules/**`
+- **Allowed Paths**: `task_contract.json`, `crates/**`, `docs/**`, `.agents/ast_rules/**`, `.agents/hooks/stop_verify_gate.ps1`, `configs/gates/ast_rules/**`, `.github/workflows/harness_flow_mutation_offload.yml`
 
 ---
 

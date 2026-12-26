@@ -32,6 +32,7 @@
     ".agents/hooks/stop_verify_gate.ps1",
     ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml",
     "configs/**",
+    ".github/workflows/harness_flow_mutation_offload.yml",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -56,7 +57,7 @@
     }
   ],
   "branch_name": "feat/wt74B-task",
-  "created_epoch_secs": 1798261011,
+  "created_epoch_secs": 1798261981,
   "forbidden_paths": [
     "bin/releases/**"
   ],
@@ -109,7 +110,7 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "auto_escalated_by_prepare_wt",
-    "epoch_secs": 1798261011,
+    "epoch_secs": 1798261981,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",

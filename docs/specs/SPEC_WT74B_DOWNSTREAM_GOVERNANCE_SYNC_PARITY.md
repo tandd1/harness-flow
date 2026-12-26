@@ -19,6 +19,7 @@ target_files:
   - .agents/hooks/stop_verify_gate.ps1
   - .agents/ast_rules/no_silent_ok_unwrap_or_default.yml
   - configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml
+  - .github/workflows/harness_flow_mutation_offload.yml
   - docs/specs/SPEC_WT74B_DOWNSTREAM_GOVERNANCE_SYNC_PARITY.md
   - docs/plans/PLAN_WT74B_DOWNSTREAM_GOVERNANCE_SYNC_PARITY.md
 created_at: 2026-12-26
@@ -67,6 +68,9 @@ commit_binding: 40ee9ca
      - Fails closed with typed error tags (`[CLIPPY_MERGE_INVALID_SSOT]`, `[CLIPPY_MERGE_INVALID_TARGET]`, `[CLIPPY_MERGE_INVALID_ENTRY]`) on missing/unclosed `disallowed-methods = [...]` in SSOT, unclosed `disallowed-methods` in target, or entries missing a non-empty `path` string.
      - Normalizes output to LF with trailing newline.
    - Wire `merge_clippy_toml_preserving_disallowed_methods` in `learning_release::sync_governance_to_all_projects` when syncing `clippy.toml` to downstream projects (`proj_path != repo.harness_flow_root`).
+
+4. **`REQ-WT74B-04` — Mutation Offload Workflow `ast-grep 0.51.4` Parity (Owner-Approved Option A, `.github/workflows/harness_flow_mutation_offload.yml`)**:
+   - Add the exact pinned SHA-256 verified `ast-grep 0.51.4` installation step (matching `.github/workflows/harness_flow_ci.yml:40-50`) to the `mutate-shard` job so mutation baselines touching `ast_policy_gate.rs` execute identically to `Canary CI` on `ubuntu-latest`.
 
 ---
 

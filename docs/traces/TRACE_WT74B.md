@@ -9,6 +9,7 @@
 - Fixed `configs/gates/ast_rules/` downstream sync collision with `D:\nautilus-rust-v2`'s `configs/` SSOT cardinality invariant (`test_wt61_p5_config_ssot_completeness_and_unified_gate_invariants`).
 - Fixed `--verify-halt-gates` (`quality_audit::validate_candidate_allowed_paths`) self-blocking on runtime-synced `.agents/harness_runtime_lock.json` and `.agents/ast_rules/*.yml|.yaml`.
 - Fixed destructive `clippy.toml` overwrite during `sync_governance_to_all_projects` that erased downstream-stricter `disallowed-methods` entries (`std::process::Command::new`).
+- Fixed `MUTATION_BASELINE_FAILED` in `.github/workflows/harness_flow_mutation_offload.yml` (`mutate-shard`) by adding the exact pinned SHA-256 `ast-grep 0.51.4` install step from `harness_flow_ci.yml` (Owner-approved Option A) so `ast_policy_gate` baseline unit tests pass on `ubuntu-latest`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Atomic scope: `7` Rust source files (`<= 7` surgical cap, `<= 15` atomic cap), `1` PowerShell Stop Gate hook, `1` relocated YAML rule, `0` new external crates, `0` SQL migrations, `universal_gates.rs` maintained at `2,500 / 2,500` prod lines (`0` net delta).
