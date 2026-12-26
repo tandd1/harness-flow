@@ -1661,6 +1661,49 @@ mod tests {
                 .expect("merge");
         assert!(!failed_safety.passed);
 
+        // Global kill-rate below valid `required_threshold` independently marks passed=false
+        // (baseline_ok=true, timeout=0, safety_branch_missed=[]).
+        let failed_threshold =
+            merge_mutation_shard_receipts(&[s0.clone(), s1.clone()], &cached, 0.95, "t".into())
+                .expect("merge below valid threshold");
+        assert!(failed_threshold.baseline_ok);
+        assert!(failed_threshold.safety_branch_missed.is_empty());
+        assert!(failed_threshold.kill_rate < 0.95);
+        assert!(!failed_threshold.passed);
+        let mut exp_95 = exp.clone();
+        exp_95.required_threshold = 0.95;
+        assert!(validate_mutation_ci_receipt(&failed_threshold, &exp_95).is_err());
+
+        // Timeout saturation independently marks passed=false even when kill_rate >= required_threshold
+        // (caught=21, timeout=8, missed=1, total_viable=30 -> kill_rate=29/30>=0.85, timeout_ratio=8/30>0.20).
+        let mut timeout_s1 = s1.clone();
+        timeout_s1.caught = 2;
+        timeout_s1.timeout = 8;
+        timeout_s1.missed = 0;
+        timeout_s1.total_viable = 10;
+        timeout_s1.missed_details.clear();
+        if let Some(c) = timeout_s1
+            .per_file_counts
+            .get_mut("crates/harness-core-pure/src/mutation_offload.rs")
+        {
+            c.caught = 2;
+            c.timeout = 8;
+            c.missed = 0;
+        }
+        let failed_timeout_sat =
+            merge_mutation_shard_receipts(&[s0.clone(), timeout_s1], &cached, 0.85, "t".into())
+                .expect("merge timeout-saturated shards");
+        assert!(failed_timeout_sat.baseline_ok);
+        assert!(failed_timeout_sat.safety_branch_missed.is_empty());
+        assert!(failed_timeout_sat.kill_rate >= 0.85);
+        assert!(is_timeout_saturated_pure(
+            failed_timeout_sat.caught,
+            failed_timeout_sat.timeout,
+            failed_timeout_sat.total_viable
+        ));
+        assert!(!failed_timeout_sat.passed);
+        assert!(validate_mutation_ci_receipt(&failed_timeout_sat, &exp).is_err());
+
         let mut base_s1 = s1;
         base_s1.baseline_ok = false;
         let failed_base = merge_mutation_shard_receipts(&[s0, base_s1], &cached, 0.85, "t".into())

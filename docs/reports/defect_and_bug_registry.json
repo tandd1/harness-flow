@@ -1460,5 +1460,16 @@
     "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
     "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "fe9430ddba0f4dac",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The merger tests do not cover the required timeout-saturation and global kill-rate threshold-failure cases. Invalid threshold input checks do not exercise a valid threshold that the merged result fails to meet, and the shown tests do not construct a timeout-saturated merge. These are explicit AC-WT74A-01 cases for the global pass decision. (crates/harness-core-pure/src/mutation_offload.rs:1281)",
+    "root_cause": "C3 Round #3 P1 on `crates/harness-core-pure/src/mutation_offload.rs:1281`: The merger tests do not cover the required timeout-saturation and global kill-rate threshold-failure cases. Invalid threshold input checks do not exercise a valid threshold that the merged result fails to meet, and the shown tests do not construct a timeout-saturated merge. These are explicit AC-WT74A-01 cases for the global pass decision.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add merger tests with valid provenance and conserved counts that independently trigger timeout saturation and a kill rate below required_threshold; assert the corresponding merged receipt has passed=false.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "ASYNC_IO"
   }
 ]
