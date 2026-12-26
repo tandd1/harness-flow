@@ -633,6 +633,390 @@ pub fn select_mutation_cargo_target_filter(
     }
 }
 
+/// Strips a `# ...` TOML comment while respecting double-quoted (`"..."`) and single-quoted (`'...'`) strings.
+fn strip_toml_comment_quote_aware(line: &str) -> &str {
+    let mut in_dq = false;
+    let mut in_sq = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if in_dq {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_dq = false;
+            }
+        } else if in_sq {
+            if ch == '\'' {
+                in_sq = false;
+            }
+        } else if ch == '"' {
+            in_dq = true;
+        } else if ch == '\'' {
+            in_sq = true;
+        } else if ch == '#' {
+            return &line[..idx];
+        }
+    }
+    line
+}
+
+/// Locates the inclusive line span `(start, end)` of a top-level `disallowed-methods = [...]` array in `clippy.toml`.
+fn find_clippy_disallowed_methods_span(
+    lines: &[&str],
+    err_tag: &str,
+) -> Result<Option<(usize, usize)>, String> {
+    for (idx, line) in lines.iter().enumerate() {
+        let cleaned = strip_toml_comment_quote_aware(line).trim();
+        let Some((key, val)) = cleaned.split_once('=') else {
+            continue;
+        };
+        if key.trim() != "disallowed-methods" {
+            continue;
+        }
+        if !val.trim().starts_with('[') {
+            return Err(format!(
+                "[{err_tag}] `disallowed-methods` must be an array `[...]`."
+            ));
+        }
+        let mut depth = 0i32;
+        let mut saw_open = false;
+        for (end, scan_line) in lines.iter().enumerate().skip(idx) {
+            let scan = strip_toml_comment_quote_aware(scan_line);
+            let scan_slice = if end == idx {
+                scan.split_once('=').map_or(scan, |(_, rhs)| rhs)
+            } else {
+                scan
+            };
+            let mut in_dq = false;
+            let mut in_sq = false;
+            let mut escaped = false;
+            let mut closed_at: Option<usize> = None;
+            for (pos, ch) in scan_slice.char_indices() {
+                if in_dq {
+                    if escaped {
+                        escaped = false;
+                    } else if ch == '\\' {
+                        escaped = true;
+                    } else if ch == '"' {
+                        in_dq = false;
+                    }
+                } else if in_sq {
+                    if ch == '\'' {
+                        in_sq = false;
+                    }
+                } else if ch == '"' {
+                    in_dq = true;
+                } else if ch == '\'' {
+                    in_sq = true;
+                } else if ch == '[' {
+                    saw_open = true;
+                    depth += 1;
+                } else if ch == ']' {
+                    depth -= 1;
+                    if saw_open && depth == 0 {
+                        closed_at = Some(pos);
+                        break;
+                    }
+                    if depth < 0 {
+                        return Err(format!(
+                            "[{err_tag}] Unbalanced `]` in `disallowed-methods` array."
+                        ));
+                    }
+                }
+            }
+            if let Some(close_pos) = closed_at {
+                let trailing = scan_slice[close_pos + 1..].trim();
+                if !trailing.is_empty() {
+                    return Err(format!(
+                        "[{err_tag}] Unexpected trailing token `{trailing}` after `disallowed-methods` array."
+                    ));
+                }
+                return Ok(Some((idx, end)));
+            }
+        }
+        return Err(format!(
+            "[{err_tag}] Unclosed `disallowed-methods = [...]` array."
+        ));
+    }
+    Ok(None)
+}
+
+/// Parses a single TOML quoted string (`"..."` or `'...'`) at the start of `raw` and returns its unquoted contents.
+fn parse_leading_toml_string(raw: &str) -> Option<(String, &str)> {
+    let trimmed = raw.trim_start();
+    let mut chars = trimmed.char_indices();
+    let (_, quote) = chars.next()?;
+    if quote == '"' {
+        let mut out = String::new();
+        let mut escaped = false;
+        for (idx, ch) in chars {
+            if escaped {
+                out.push(ch);
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                return Some((out, &trimmed[idx + 1..]));
+            } else {
+                out.push(ch);
+            }
+        }
+        None
+    } else if quote == '\'' {
+        for (idx, ch) in chars {
+            if ch == '\'' {
+                return Some((trimmed[1..idx].to_string(), &trimmed[idx + 1..]));
+            }
+        }
+        None
+    } else {
+        None
+    }
+}
+
+/// Extracts the canonical `path` identifier from a single `disallowed-methods` entry (either `"path"` or `{ path = "...", ... }`).
+fn extract_disallowed_method_path(entry: &str) -> Result<String, String> {
+    let trimmed = entry.trim();
+    if trimmed.starts_with('"') || trimmed.starts_with('\'') {
+        let Some((path, rest)) = parse_leading_toml_string(trimmed) else {
+            return Err(format!(
+                "[CLIPPY_MERGE_INVALID_ENTRY] Unterminated string entry `{trimmed}`."
+            ));
+        };
+        if !rest.trim().is_empty() || path.trim().is_empty() {
+            return Err(format!(
+                "[CLIPPY_MERGE_INVALID_ENTRY] Invalid string entry `{trimmed}`."
+            ));
+        }
+        return Ok(path);
+    }
+    if !(trimmed.starts_with('{') && trimmed.ends_with('}')) {
+        return Err(format!(
+            "[CLIPPY_MERGE_INVALID_ENTRY] Unsupported `disallowed-methods` entry `{trimmed}`."
+        ));
+    }
+    let inner = &trimmed[1..trimmed.len() - 1];
+    // Split inline-table key=value pairs at top-level commas (quote-aware).
+    let mut fields = Vec::new();
+    let mut start = 0usize;
+    let mut in_dq = false;
+    let mut in_sq = false;
+    let mut escaped = false;
+    let mut depth = 0i32;
+    for (idx, ch) in inner.char_indices() {
+        if in_dq {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_dq = false;
+            }
+        } else if in_sq {
+            if ch == '\'' {
+                in_sq = false;
+            }
+        } else if ch == '"' {
+            in_dq = true;
+        } else if ch == '\'' {
+            in_sq = true;
+        } else if ch == '{' || ch == '[' {
+            depth += 1;
+        } else if ch == '}' || ch == ']' {
+            depth -= 1;
+        } else if ch == ',' && depth == 0 {
+            fields.push(&inner[start..idx]);
+            start = idx + 1;
+        }
+    }
+    fields.push(&inner[start..]);
+    for field in fields {
+        let f = field.trim();
+        if f.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = f.split_once('=')
+            && k.trim() == "path"
+        {
+            let Some((path, rest)) = parse_leading_toml_string(v) else {
+                return Err(format!(
+                    "[CLIPPY_MERGE_INVALID_ENTRY] Non-string `path` in `{trimmed}`."
+                ));
+            };
+            if !rest.trim().is_empty() || path.trim().is_empty() {
+                return Err(format!(
+                    "[CLIPPY_MERGE_INVALID_ENTRY] Invalid `path` in `{trimmed}`."
+                ));
+            }
+            return Ok(path);
+        }
+    }
+    Err(format!(
+        "[CLIPPY_MERGE_INVALID_ENTRY] Inline table entry missing `path = \"...\"`: `{trimmed}`."
+    ))
+}
+
+/// Parses individual `(path, raw_entry)` elements from a `disallowed-methods = [...]` span.
+fn extract_clippy_disallowed_method_entries(
+    span_lines: &[&str],
+) -> Result<Vec<(String, String)>, String> {
+    let joined = span_lines
+        .iter()
+        .map(|l| strip_toml_comment_quote_aware(l))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (_, rhs) = joined.split_once('=').ok_or_else(|| {
+        "[CLIPPY_MERGE_INVALID_ENTRY] Missing `=` in `disallowed-methods` block.".to_string()
+    })?;
+    let open = rhs.find('[').ok_or_else(|| {
+        "[CLIPPY_MERGE_INVALID_ENTRY] Missing `[` in `disallowed-methods` block.".to_string()
+    })?;
+    let close = rhs.rfind(']').ok_or_else(|| {
+        "[CLIPPY_MERGE_INVALID_ENTRY] Missing `]` in `disallowed-methods` block.".to_string()
+    })?;
+    let inner = &rhs[open + 1..close];
+    let mut raw_elems = Vec::new();
+    let mut start = 0usize;
+    let mut in_dq = false;
+    let mut in_sq = false;
+    let mut escaped = false;
+    let mut brace_depth = 0i32;
+    let mut bracket_depth = 0i32;
+    for (idx, ch) in inner.char_indices() {
+        if in_dq {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_dq = false;
+            }
+        } else if in_sq {
+            if ch == '\'' {
+                in_sq = false;
+            }
+        } else if ch == '"' {
+            in_dq = true;
+        } else if ch == '\'' {
+            in_sq = true;
+        } else if ch == '{' {
+            brace_depth += 1;
+        } else if ch == '}' {
+            brace_depth -= 1;
+            if brace_depth < 0 {
+                return Err(
+                    "[CLIPPY_MERGE_INVALID_ENTRY] Unbalanced `}` in `disallowed-methods`."
+                        .to_string(),
+                );
+            }
+        } else if ch == '[' {
+            bracket_depth += 1;
+        } else if ch == ']' {
+            bracket_depth -= 1;
+            if bracket_depth < 0 {
+                return Err(
+                    "[CLIPPY_MERGE_INVALID_ENTRY] Unbalanced `]` in `disallowed-methods`."
+                        .to_string(),
+                );
+            }
+        } else if ch == ',' && brace_depth == 0 && bracket_depth == 0 {
+            raw_elems.push(&inner[start..idx]);
+            start = idx + 1;
+        }
+    }
+    if in_dq || in_sq || brace_depth != 0 || bracket_depth != 0 {
+        return Err(
+            "[CLIPPY_MERGE_INVALID_ENTRY] Unclosed delimiter in `disallowed-methods`.".to_string(),
+        );
+    }
+    raw_elems.push(&inner[start..]);
+
+    let mut out = Vec::new();
+    for raw in raw_elems {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = extract_disallowed_method_path(trimmed)?;
+        out.push((path, trimmed.to_string()));
+    }
+    Ok(out)
+}
+
+/// Synchronizes SSOT `clippy.toml` base settings and `disallowed-methods` while strictly preserving
+/// any additional downstream-stricter `disallowed-methods` entries already declared in the target
+/// repository (e.g., `WT-70B`'s `std::process::Command::new` in `D:\nautilus-rust-v2`) (`SPEC_WT74B` R3).
+pub fn merge_clippy_toml_preserving_disallowed_methods(
+    ssot_clippy_raw: &str,
+    existing_target_raw: Option<&str>,
+) -> Result<String, String> {
+    let ssot_lf = ssot_clippy_raw.replace("\r\n", "\n").replace('\r', "\n");
+    let ssot_lines: Vec<&str> = ssot_lf.lines().collect();
+    let Some((ssot_start, ssot_end)) =
+        find_clippy_disallowed_methods_span(&ssot_lines, "CLIPPY_MERGE_INVALID_SSOT")?
+    else {
+        return Err(
+            "[CLIPPY_MERGE_INVALID_SSOT] SSOT clippy.toml missing `disallowed-methods = [...]` block."
+                .to_string(),
+        );
+    };
+
+    let ssot_entries =
+        extract_clippy_disallowed_method_entries(&ssot_lines[ssot_start..=ssot_end])?;
+    let mut merged_entries: Vec<(String, String)> = Vec::with_capacity(ssot_entries.len());
+    let mut seen_paths: BTreeSet<String> = BTreeSet::new();
+    for (path, raw) in ssot_entries {
+        if seen_paths.insert(path.clone()) {
+            merged_entries.push((path, raw));
+        }
+    }
+
+    if let Some(existing_raw) = existing_target_raw {
+        let existing_lf = existing_raw.replace("\r\n", "\n").replace('\r', "\n");
+        let existing_lines: Vec<&str> = existing_lf.lines().collect();
+        if let Some((t_start, t_end)) =
+            find_clippy_disallowed_methods_span(&existing_lines, "CLIPPY_MERGE_INVALID_TARGET")?
+        {
+            let target_entries =
+                extract_clippy_disallowed_method_entries(&existing_lines[t_start..=t_end])?;
+            for (path, raw) in target_entries {
+                if seen_paths.insert(path.clone()) {
+                    merged_entries.push((path, raw));
+                }
+            }
+        }
+    }
+
+    let mut merged: Vec<String> = Vec::with_capacity(ssot_lines.len() + merged_entries.len());
+    for line in &ssot_lines[..ssot_start] {
+        merged.push((*line).to_string());
+    }
+    if merged_entries.is_empty() {
+        merged.push("disallowed-methods = []".to_string());
+    } else {
+        merged.push("disallowed-methods = [".to_string());
+        for (idx, (_, raw)) in merged_entries.iter().enumerate() {
+            let comma = if idx + 1 < merged_entries.len() {
+                ","
+            } else {
+                ""
+            };
+            merged.push(format!("    {raw}{comma}"));
+        }
+        merged.push("]".to_string());
+    }
+    for line in &ssot_lines[(ssot_end + 1)..] {
+        merged.push((*line).to_string());
+    }
+    let mut out = merged.join("\n");
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1026,5 +1410,122 @@ mod tests {
             select_mutation_cargo_target_filter(&[true], true),
             MutationCargoTargetFilter::DefaultTargets
         );
+    }
+
+    #[test]
+    fn test_wt74b_merge_clippy_toml_preserving_disallowed_methods() {
+        let ssot = concat!(
+            "# Official Harness Flow Clippy Configuration\n",
+            "allow-unwrap-in-tests = true\n",
+            "cognitive-complexity-threshold = 25\n",
+            "disallowed-methods = [\n",
+            "    { path = \"std::thread::sleep\", reason = \"Forbid sleep; justify #[allow(clippy::disallowed_methods)].\" }\n",
+            "]\n"
+        );
+        let downstream = concat!(
+            "# Downstream stale header\r\n",
+            "allow-unwrap-in-tests = true\r\n",
+            "cognitive-complexity-threshold = 99\r\n",
+            "disallowed-methods = [\r\n",
+            "    { path = \"std::thread::sleep\", reason = \"old reason\" },\r\n",
+            "    { path = \"std::process::Command::new\", reason = \"Forbid subprocesses; justify #[allow(clippy::disallowed_methods)].\" }\r\n",
+            "]\r\n"
+        );
+
+        // 1. Fresh repo receives exact SSOT normalized to LF
+        let fresh = merge_clippy_toml_preserving_disallowed_methods(ssot, None).unwrap();
+        assert_eq!(fresh, ssot);
+
+        // 2. Existing downstream preserves Command::new while updating SSOT threshold & sleep reason
+        let merged =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(downstream)).unwrap();
+        assert!(!merged.contains('\r'));
+        assert!(merged.contains("cognitive-complexity-threshold = 25"));
+        assert!(!merged.contains("cognitive-complexity-threshold = 99"));
+        assert!(merged.contains("Forbid sleep; justify #[allow(clippy::disallowed_methods)]."));
+        assert!(!merged.contains("old reason"));
+        assert!(merged.contains("std::process::Command::new"));
+        assert!(
+            merged.contains("Forbid subprocesses; justify #[allow(clippy::disallowed_methods)].")
+        );
+        assert_eq!(merged.matches("std::thread::sleep").count(), 1);
+        assert_eq!(merged.matches("std::process::Command::new").count(), 1);
+
+        // 3. Target with string-form entry & legacy target without disallowed-methods
+        let string_target = "disallowed-methods = [\"std::fs::remove_dir_all\"]\n";
+        let merged_str =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(string_target)).unwrap();
+        assert!(merged_str.contains("\"std::fs::remove_dir_all\""));
+        assert!(merged_str.contains("std::thread::sleep"));
+
+        let legacy_target = "allow-unwrap-in-tests = true\n";
+        let merged_legacy =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(legacy_target)).unwrap();
+        assert_eq!(merged_legacy, ssot);
+
+        // 4. Fail-closed on missing/unclosed/malformed SSOT or target arrays
+        let err_missing_ssot =
+            merge_clippy_toml_preserving_disallowed_methods("allow-unwrap-in-tests = true\n", None)
+                .unwrap_err();
+        assert!(err_missing_ssot.contains("CLIPPY_MERGE_INVALID_SSOT"));
+
+        let err_unclosed_target = merge_clippy_toml_preserving_disallowed_methods(
+            ssot,
+            Some("disallowed-methods = [\n    { path = \"std::process::Command::new\" }\n"),
+        )
+        .unwrap_err();
+        assert!(err_unclosed_target.contains("CLIPPY_MERGE_INVALID_TARGET"));
+
+        let err_missing_path = merge_clippy_toml_preserving_disallowed_methods(
+            ssot,
+            Some("disallowed-methods = [{ reason = \"no path\" }]\n"),
+        )
+        .unwrap_err();
+        assert!(err_missing_path.contains("CLIPPY_MERGE_INVALID_ENTRY"));
+
+        let err_trailing = merge_clippy_toml_preserving_disallowed_methods(
+            ssot,
+            Some("disallowed-methods = [\"foo\"] garbage\n"),
+        )
+        .unwrap_err();
+        assert!(err_trailing.contains("CLIPPY_MERGE_INVALID_TARGET"));
+
+        // 5. Additional edge cases: single-quoted paths, escaped quotes, comments, empty SSOT array, non-array, empty path, malformed elements
+        let single_quoted = "disallowed-methods = [\n    # comment\n    { path = 'std::env::set_var', reason = \"avoid \\\"unsafe\\\" [mut]\" },\n    'std::process::exit'\n]\n";
+        let merged_sq =
+            merge_clippy_toml_preserving_disallowed_methods(ssot, Some(single_quoted)).unwrap();
+        assert!(merged_sq.contains("std::env::set_var"));
+        assert!(merged_sq.contains("std::process::exit"));
+
+        let empty_ssot = "allow-unwrap-in-tests = true\ndisallowed-methods = []\n";
+        let merged_empty =
+            merge_clippy_toml_preserving_disallowed_methods(empty_ssot, None).unwrap();
+        assert!(merged_empty.contains("disallowed-methods = []"));
+
+        let err_non_array =
+            merge_clippy_toml_preserving_disallowed_methods("disallowed-methods = \"bad\"\n", None)
+                .unwrap_err();
+        assert!(err_non_array.contains("CLIPPY_MERGE_INVALID_SSOT"));
+
+        let err_empty_path = merge_clippy_toml_preserving_disallowed_methods(
+            ssot,
+            Some("disallowed-methods = [{ path = \"   \" }]\n"),
+        )
+        .unwrap_err();
+        assert!(err_empty_path.contains("CLIPPY_MERGE_INVALID_ENTRY"));
+
+        let err_unsupported = merge_clippy_toml_preserving_disallowed_methods(
+            ssot,
+            Some("disallowed-methods = [123]\n"),
+        )
+        .unwrap_err();
+        assert!(err_unsupported.contains("CLIPPY_MERGE_INVALID_ENTRY"));
+
+        let err_unclosed_brace = merge_clippy_toml_preserving_disallowed_methods(
+            ssot,
+            Some("disallowed-methods = [{ path = \"a\"]\n"),
+        )
+        .unwrap_err();
+        assert!(err_unclosed_brace.contains("CLIPPY_MERGE_INVALID_ENTRY"));
     }
 }

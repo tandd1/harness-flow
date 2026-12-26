@@ -48,6 +48,7 @@ function Test-IsCodeConfigSqlPath {
     $norm = $RelPath.Replace('\', '/').Trim()
     if ([string]::IsNullOrWhiteSpace($norm)) { return $false }
     if ($norm -eq '.agents/harness_runtime_lock.json') { return $false }
+    if ($norm -match '^(?i)\.agents/ast_rules/[^/\\]+\.(yml|yaml)$' -and $norm -notmatch '\.\.') { return $false }
     if ($norm -eq 'harness/config/rust_runtime_registry.json') { return $false }
     if ($norm -match '^(docs/|\.harness/|\.cloud-harness/|graphify-out/|\.codegraph/|bin/releases/)') { return $false }
     return ($norm -match '(?i)\.(rs|sql|json|toml|ps1|yml|yaml)$')

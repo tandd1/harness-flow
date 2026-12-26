@@ -426,12 +426,13 @@ fn run_git_stdout(git_dir: &Path, args: &[&str]) -> Result<String> {
 
 fn is_ephemeral_harness_receipt_path(raw_path: &str) -> bool {
     let p = raw_path.replace('\\', "/");
-    if matches!(
-        p.as_str(),
-        ".agents/harness_runtime_lock.json"
-            | "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
-            | "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
-    ) {
+    if crate::ast_policy_gate::is_runtime_auto_synced_governance_path(&p)
+        || matches!(
+            p.as_str(),
+            "docs/traces/ENGINEERING_LESSONS_LEDGER.md"
+                | "docs/traces/NEXT_AGENT_HANDOVER_BRIEF.md"
+        )
+    {
         return true;
     }
     let Some(file_name) = p.strip_prefix("docs/reports/") else {
@@ -559,6 +560,15 @@ mod tests {
         // 4. Dirty file rejected, while Harness auto-synced metadata files remain exempt
         assert!(is_ephemeral_harness_receipt_path(
             ".agents/harness_runtime_lock.json"
+        ));
+        assert!(is_ephemeral_harness_receipt_path(
+            ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml"
+        ));
+        assert!(!is_ephemeral_harness_receipt_path(
+            ".agents/ast_rules/nested/evil.yml"
+        ));
+        assert!(!is_ephemeral_harness_receipt_path(
+            ".agents/ast_rules/evil.rs"
         ));
         assert!(is_ephemeral_harness_receipt_path(
             "docs/reports/rust_binary_release_manifest.json"

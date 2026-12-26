@@ -1,0 +1,13 @@
+id: no-silent-ok-unwrap-or-default
+language: Rust
+severity: error
+message: "Forbidden silent `.ok().unwrap_or_default()` error swallowing in production Rust code (`L5_FAIL_CLOSED`)."
+note: "Replace `.ok().unwrap_or_default()` with explicit `Result` propagation (`?`), `tracing::warn!` + fail-closed `Err`, or typed domain validation."
+metadata:
+  remediation_hint: "Replace `.ok().unwrap_or_default()` with explicit `Result` propagation (`?`) or fail-closed error handling."
+  must_match:
+    - "fn bad_single(x: Result<i32, ()>) -> i32 { x.ok().unwrap_or_default() }"
+  must_not_match:
+    - "fn good(x: Result<i32, ()>) -> Result<i32, ()> { x }"
+rule:
+  pattern: $EXPR.ok().unwrap_or_default()
