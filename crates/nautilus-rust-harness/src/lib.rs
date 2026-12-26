@@ -18,6 +18,8 @@
 
 /// Archify interactive HTML architecture atlas compiler.
 pub mod archify_html_compiler;
+/// Dual-mode Living Architecture SSOT persistence (`PostgreSQL :5442` & `FileOnly` tombstones) and graph freshness reader.
+pub mod architecture_db_sync;
 /// Declarative `ast-grep` AST policy engine, `--promote-policy` Tricorder dry-run, and per-file mutation cache I/O.
 pub mod ast_policy_gate;
 /// Tamper-proof cross-model adversarial C3 Evaluator runner and `ReviewerAttestationReceiptV2` gate.

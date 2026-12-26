@@ -1513,5 +1513,286 @@
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT74C.md`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74C`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT74C.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "a8be39d788c8f2de",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_PASS2_BUDGET_EXCEEDED] [MUTATION_PASS2_BUDGET_EXCEEDED] Fail-Fast: Pass #1 missed 131 mutant(s) (> cap 30); skipped expensive Pass #2. Add local module unit tests (full list: `.harness/mutants_out/missed.txt`). Top missed: crates/harness-core-pure/src/architecture_ssot.rs:67: replace `NodeKind::as_sql_str` -> `\"\"` ; crates/harness-core-pure/src/architecture_ssot.rs:140: replace `StorageEngine::as_sql_str` -> `\"\"` ; crates/harness-core-pure/src/architecture_ssot.rs:97: replace `NodeStatus::as_sql_str` -> `\"\"` ; crates/harness-core-pure/src/architecture_ssot.rs:97: replace `NodeStatus::as_sql_str` -> `\"xyzzy\"` ; crates/harness-core-pure/src/architecture_ssot.rs:67: replace `NodeKind::as_sql_str` -> `\"xyzzy\"` ; crates/harness-core-pure/src/architecture_ssot.rs:140: replace `StorageEngine::as_sql_str` -> `\"xyzzy\"` ; crates/harness-core-pure/src/architecture_ssot.rs:186: replace `EdgeKind::as_sql_str` -> `\"\"` ; crates/harness-core-pure/src/architecture_ssot.rs:186: replace `EdgeKind::as_sql_str` -> `\"xyzzy\"` ; crates/harness-core-pure/src/architecture_ssot.rs:240: replace `ArchitectureNode::validate` -> `Ok(())` ; crates/harness-core-pure/src/architecture_ssot.rs:430: replace `validate_project_id` -> `<=` ; crates/harness-core-pure/src/architecture_ssot.rs:430: replace `validate_project_id` -> `>=` ; crates/harness-core-pure/src/architecture_ssot.rs:439: replace `validate_project_id` -> `!=` ; crates/harness-core-pure/src/architecture_ssot.rs:454: replace `validate_safe_rel_path` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:454: replace `validate_safe_rel_path` -> `==` ; crates/harness-core-pure/src/architecture_ssot.rs:454: replace `validate_safe_rel_path` -> `<=`",
+    "root_cause": "Quality gate `MUTATION_PASS2_BUDGET_EXCEEDED` failed at `.harness/mutants_out/missed.txt`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `MUTATION_PASS2_BUDGET_EXCEEDED` (`.harness/mutants_out/missed.txt`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "1fc50fc614e25446",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `ade09ca7`, HEAD is `4ac9cd2`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "d28153a731e4f3f0",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-e-risk-recon` was removed in diff but survives in sibling production file `crates/harness-core-pure/src/mutation_policy.rs:27`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/harness-core-pure/src/mutation_policy.rs:27`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/harness-core-pure/src/mutation_policy.rs:27`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "463fd9fde2d80e17",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-d-telemetry` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/archify_html_compiler.rs:909`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/archify_html_compiler.rs:909`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/archify_html_compiler.rs:909`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "1dabdea9f6e60757",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `NRH-1.2.6-ARCHIFY-V3` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1261`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1261`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/archify_html_compiler.rs:1261`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "1dabdfa9f6e6090a",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `NRH-1.2.6` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1262`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1262`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/archify_html_compiler.rs:1262`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "f2528da9de55dedd",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `NRH-1.2.6-ARCHIFY-V3` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1519`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1519`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/archify_html_compiler.rs:1519`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "f24efea9de52b609",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `NRH-1.2.6` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1520`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1520`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/archify_html_compiler.rs:1520`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "f84f44a319771600",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-d-telemetry` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/doct_scanner.rs:1810`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:1810`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/doct_scanner.rs:1810`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "f84f4ba3197721e5",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-e-risk-recon` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/doct_scanner.rs:1817`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:1817`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/doct_scanner.rs:1817`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "68ab76abe5d7f446",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-d-telemetry` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/doct_scanner.rs:2040`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:2040`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/doct_scanner.rs:2040`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "68ab77abe5d7f5f9",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-e-risk-recon` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/doct_scanner.rs:2041`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/doct_scanner.rs:2041`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/doct_scanner.rs:2041`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "90eba9f7f159c752",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-e-risk-recon` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/pg_store.rs:1492`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/pg_store.rs:1492`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/pg_store.rs:1492`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "90ebaaf7f159c905",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-d-telemetry` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/pg_store.rs:1493`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/pg_store.rs:1493`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/pg_store.rs:1493`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "c56c9f3e984d5d20",
+    "attempt_count": 1,
+    "symptom": "[PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] [PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE] Retired literal `module-e-risk-recon` was removed in diff but survives in sibling production file `crates/nautilus-rust-harness/src/quality_audit.rs:1188`. Update all sibling sites or add explicit waiver in `task_contract.json::sibling_literal_waivers`.",
+    "root_cause": "Quality gate `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` failed at `crates/nautilus-rust-harness/src/quality_audit.rs:1188`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `PARTIAL_SITE_FIX_SURVIVING_OCCURRENCE` (`crates/nautilus-rust-harness/src/quality_audit.rs:1188`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "51b0f7b804ebcf7c",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT75A.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT75A.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT75A.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "65266a36a8b7e0b8",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test runtime_soak_gate::tests::test_soak_child_guard_drop_kills_and_reaps_process ... FAILED | thread 'runtime_soak_gate::tests::test_soak_child_guard_drop_kills_and_reaps_process' panicked at crates\\nautilus-rust-harness\\src\\runtime_soak_gate.rs:1796:9: | test result: FAILED. 177 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 96.16s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "71bce4fd91bf5f42",
+    "attempt_count": 2,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/doct_scanner.rs:354: replace `run_doct_sync_and_verify` -> `||`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "aeecb2544f6efcba",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT75A` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-75A/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-75A/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "c28c9fdc6878e6d3",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A missing Master Atlas file returns Ok(false), so --sync can succeed without any of the four mandatory markers. The SPEC requires missing markers to fail closed. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:76)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:76`: A missing Master Atlas file returns Ok(false), so --sync can succeed without any of the four mandatory markers. The SPEC requires missing markers to fail closed.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return an error when the Atlas file is absent during sync, and add a test that exercises the absent-file case.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "574ebc8083bba31e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] A failed project dataflow graph build is replaced with an empty graph via unwrap_or_else, masking invalid input or graph-construction errors as a successful empty rendering. (crates/nautilus-rust-harness/src/archify_html_compiler.rs:1580)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1580`: A failed project dataflow graph build is replaced with an empty graph via unwrap_or_else, masking invalid input or graph-construction errors as a successful empty rendering.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Make graph construction errors observable to the caller and propagate them through the rendering path instead of emitting an empty graph.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "d4b5f6c35bc18d2b",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The empty-graph fallback prevents rendered Archify output from reflecting the supplied Rust, config, and SQL inventory when graph construction fails. (crates/nautilus-rust-harness/src/archify_html_compiler.rs:1580)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1580`: The empty-graph fallback prevents rendered Archify output from reflecting the supplied Rust, config, and SQL inventory when graph construction fails.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate graph construction errors and ensure the HTML render path reports failure rather than presenting incomplete SSOT data.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "90c36b9ee2c40e9a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The shown DB sync test checks generated SQL strings and an unreachable PostgreSQL port, but does not verify that the migration applies twice or that the required schema objects and legacy constraints match the acceptance criteria. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:752)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:752`: The shown DB sync test checks generated SQL strings and an unreachable PostgreSQL port, but does not verify that the migration applies twice or that the required schema objects and legacy constraints match the acceptance criteria.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add or provide an executable DB canary that applies the migration twice and asserts the required tables, views, foreign keys, and unchanged legacy views.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "1c5bc532d174a63a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The SPEC declares architecture_nodes has 14 columns, but the SQL table defines 15 by adding updated_at to the listed fields. This breaks the required 1:1 schema parity. (sql/08_unified_living_architecture_ssot.sql:93)",
+    "root_cause": "C3 Round #2 P1 on `sql/08_unified_living_architecture_ssot.sql:93`: The SPEC declares architecture_nodes has 14 columns, but the SQL table defines 15 by adding updated_at to the listed fields. This breaks the required 1:1 schema parity.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Resolve the column-count mismatch in the SPEC and SQL together, preserving the approved schema and migration bounds.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "fbbf33857af63acf",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Git command failure, unsuccessful exit, or malformed output is converted to the synthetic SHA \"unknown\" instead of returning an error. Snapshot preparation can therefore continue without the required commit identity. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:115)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:115`: Git command failure, unsuccessful exit, or malformed output is converted to the synthetic SHA \"unknown\" instead of returning an error. Snapshot preparation can therefore continue without the required commit identity.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return Result from read_head_commit_info and propagate command, exit-status, and output-validation failures through prepare_architecture_ssot.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "75a2546a813be671",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] A failed Graphify report read or parse is silently converted to None, masking unavailable or malformed freshness evidence in the generated status. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:151)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:151`: A failed Graphify report read or parse is silently converted to None, masking unavailable or malformed freshness evidence in the generated status.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate report read and parse failures when the report is present, and represent an absent report explicitly with a documented fail-closed status.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "57523e8083beb5db",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Out-of-range graph lane or column values silently receive hardcoded coordinates, allowing malformed graph data to render as a plausible node. (crates/nautilus-rust-harness/src/archify_html_compiler.rs:1594)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1594`: Out-of-range graph lane or column values silently receive hardcoded coordinates, allowing malformed graph data to render as a plausible node.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Validate lane and column bounds and return an error instead of substituting default coordinates.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "d49bbc61b965702e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The new Atlas test uses unwrap_or(750) to synthesize a timestamp if system time fails, contrary to the fail-closed and no-synthetic-fallback requirement. (crates/nautilus-rust-harness/src/doct_scanner.rs:3161)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/doct_scanner.rs:3161`: The new Atlas test uses unwrap_or(750) to synthesize a timestamp if system time fails, contrary to the fail-closed and no-synthetic-fallback requirement.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the clock error from the test or use a deterministic unique fixture name that does not depend on a fallible clock call.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "fc0062f61c175f44",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The project-scoped dataflow renderer uses fixed coordinates for only 3 lanes and 5 columns. Its node loop propagates an error for any node outside those bounds, so repositories with more than five config, Rust, or SQL nodes in a lane cannot render the required graph. The added test supplies only one node per lane and does not exercise the overflow case through the renderer. (crates/nautilus-rust-harness/src/archify_html_compiler.rs:1544)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1544`: The project-scoped dataflow renderer uses fixed coordinates for only 3 lanes and 5 columns. Its node loop propagates an error for any node outside those bounds, so repositories with more than five config, Rust, or SQL nodes in a lane cannot render the required graph. The added test supplies only one node per lane and does not exercise the overflow case through the renderer.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Assign nodes to an unbounded or explicitly bounded layout that supports all scanned files, or render a documented pagination/grouping scheme. Add a renderer-level test with more than five nodes in one lane and assert all nodes render successfully.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

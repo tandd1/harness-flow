@@ -1258,8 +1258,8 @@ pub fn render_archify_interactive_html(
         verified: true,
         repository: SourceEvidenceRepo {
             label: repository_id.to_string(),
-            revision: "NRH-1.2.6-ARCHIFY-V3".to_string(),
-            short_revision: "NRH-1.2.6".to_string(),
+            revision: "NRH-2.0.10-LIVING-SSOT".to_string(),
+            short_revision: "NRH-2.0.10".to_string(),
             href: format!(
                 "file:///{repo_prefix}/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
             ),
@@ -1516,8 +1516,8 @@ pub fn render_archify_6pillars_html(
         verified: true,
         repository: SourceEvidenceRepo {
             label: repository_id.to_string(),
-            revision: "NRH-1.2.6-ARCHIFY-V3".to_string(),
-            short_revision: "NRH-1.2.6".to_string(),
+            revision: "NRH-2.0.10-LIVING-SSOT".to_string(),
+            short_revision: "NRH-2.0.10".to_string(),
             href: format!(
                 "file:///{repo_prefix}/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
             ),
@@ -1541,15 +1541,36 @@ pub fn render_archify_6pillars_html(
     )
 }
 
-/// Renders the `Data-Flow (14 Configs × 5 SQL Schemas) & Phase Delta` (`living_architecture_dataflow.html`).
+fn resolve_dataflow_node_coords(lane: usize, col: usize, node_id: &str) -> Result<(f64, f64)> {
+    const LANE_Y: [f64; 3] = [56.0_f64, 198.0, 340.0];
+    let y = LANE_Y.get(lane).copied().ok_or_else(|| {
+        anyhow::anyhow!(
+            "[ARCHIFY_DATAFLOW_OUT_OF_BOUNDS] node `{node_id}` lane {lane} exceeds max {}",
+            LANE_Y.len() - 1
+        )
+    })? + 28.0;
+    let x = 56.0_f64 + (col as f64) * 216.0_f64;
+    Ok((x, y))
+}
+
+fn compute_dataflow_canvas_width(max_col: usize) -> (usize, usize) {
+    let cols = max_col.max(4) + 1;
+    let svg_w = cols * 216 + 88;
+    let lane_w = svg_w - 72;
+    (svg_w, lane_w)
+}
+
+/// Renders the project-scoped `Data-Flow (Configs × Crates × SQL Schemas) & Phase Delta` (`living_architecture_dataflow.html`).
 pub fn render_archify_dataflow_html(
     repo_root: &Path,
     repository_id: &str,
     rust_records: &[RustFileDoctRecord],
+    cfg_files: &[std::path::PathBuf],
+    sql_files: &[std::path::PathBuf],
     delta: &ArchitectureDeltaSummary,
     ledger_entries: &[LedgerTimelineEntry],
     links_verified: usize,
-) -> String {
+) -> Result<String> {
     let canonical_root = crate::resolve_project_main_root(repo_root);
     let repo_prefix_raw = canonical_root.to_string_lossy().replace('\\', "/");
     let repo_prefix = repo_prefix_raw.trim_end_matches('/');
@@ -1558,176 +1579,28 @@ pub fn render_archify_dataflow_html(
         .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
         .count();
 
-    let df_nodes = [
-        (
-            "cfg_symbols",
-            0usize,
-            0usize,
-            "frontend",
-            "configs/symbols/",
-            "3 JSON symbol specs",
-            "L4_JSON_WIRE",
-            0usize,
-            "configs/symbols/v7_symbols.json",
-        ),
-        (
-            "cfg_gates",
-            0,
-            1,
-            "frontend",
-            "configs/gates/",
-            "3 JSON/YAML gate bounds",
-            "L4_JSON_WIRE",
-            0,
-            "configs/gates/v7_8gate_Thresholds.json",
-        ),
-        (
-            "cfg_calib",
-            0,
-            2,
-            "frontend",
-            "configs/calibration/",
-            "3 calibration tables",
-            "L4_JSON_WIRE",
-            1,
-            "configs/calibration/kelly_lookup_table.json",
-        ),
-        (
-            "cfg_univ",
-            0,
-            3,
-            "security",
-            "configs/universe/",
-            "3 risk & cost limits",
-            "L5_FAIL_CLOSED",
-            1,
-            "configs/universe/risk_guard_limits.json",
-        ),
-        (
-            "cfg_telem",
-            0,
-            4,
-            "messagebus",
-            "configs/telemetry/",
-            "2 Redis & Telegram",
-            "L4_JSON_WIRE",
-            2,
-            "configs/telemetry/redis_stream_topics.json",
-        ),
-        (
-            "crate_a",
-            1,
-            0,
-            "database",
-            "module-a-data-plane",
-            "Parquet + WAL + SQL",
-            "WT-2 TIER_3",
-            1,
-            "crates/module-a-data-plane/src/lib.rs",
-        ),
-        (
-            "crate_b",
-            1,
-            1,
-            "backend",
-            "module-b-strategy",
-            "7-Step Alpha + Exit",
-            "WT-3 TIER_3",
-            2,
-            "crates/module-b-strategy-core/src/lib.rs",
-        ),
-        (
-            "crate_c",
-            1,
-            2,
-            "cloud",
-            "module-c-learning",
-            "Walk-Forward + HSM8",
-            "WT-4 TIER_3",
-            2,
-            "crates/module-c-learning-loop/src/lib.rs",
-        ),
-        (
-            "crate_e",
-            1,
-            3,
-            "security",
-            "module-e-risk-recon",
-            "4 Shields + Reconcile",
-            "WT-6 ACTIVE",
-            3,
-            "crates/module-e-risk-recon/src/lib.rs",
-        ),
-        (
-            "crate_d",
-            1,
-            4,
-            "messagebus",
-            "module-d-telemetry",
-            "Redis XADD + OBI",
-            "WT-5 TIER_3",
-            3,
-            "crates/module-d-telemetry/src/lib.rs",
-        ),
-        (
-            "sql_01",
-            2,
-            0,
-            "database",
-            "01_core_trading.sql",
-            "Postgres :5442 orders",
-            "L3_DB_SCHEMA",
-            3,
-            "sql/postgres_trading/01_core_trading_schema.sql",
-        ),
-        (
-            "sql_02",
-            2,
-            1,
-            "database",
-            "02_reconciliation.sql",
-            "Postgres :5442 audit",
-            "L3_DB_SCHEMA",
-            4,
-            "sql/postgres_trading/02_reconciliation_and_audit.sql",
-        ),
-        (
-            "sql_03",
-            2,
-            2,
-            "database",
-            "03_hsm8_learning.sql",
-            "Postgres :5442 regret",
-            "L3_DB_SCHEMA",
-            4,
-            "sql/postgres_trading/03_hsm8_learning_loop.sql",
-        ),
-        (
-            "sql_ts1",
-            2,
-            3,
-            "database",
-            "01_ticks_hyper.sql",
-            "Timescale :5443 L1/L2",
-            "L3_DB_SCHEMA",
-            4,
-            "sql/timescale_ticks/01_market_ticks_hypertable.sql",
-        ),
-        (
-            "sql_ts2",
-            2,
-            4,
-            "database",
-            "02_obi_micro.sql",
-            "Timescale :5443 OBI",
-            "L3_DB_SCHEMA",
-            5,
-            "sql/timescale_ticks/02_microstructure_obi_features.sql",
-        ),
-    ];
+    let rel_from_root = |paths: &[std::path::PathBuf]| -> Vec<String> {
+        paths
+            .iter()
+            .map(|p| {
+                p.strip_prefix(repo_root)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect()
+    };
+    let rust_rels: Vec<String> = rust_records.iter().map(|r| r.rel_path.clone()).collect();
+    let cfg_rels = rel_from_root(cfg_files);
+    let sql_rels = rel_from_root(sql_files);
+    let df_model = harness_core_pure::architecture_ssot::build_project_dataflow_graph(
+        repository_id,
+        &rust_rels,
+        &cfg_rels,
+        &sql_rels,
+    )
+    .map_err(|e| anyhow::anyhow!("[ARCHIFY_DATAFLOW_BUILD_FAILED] {e}"))?;
 
-    let lane_y = [56.0_f64, 198.0, 340.0];
-    let col_x = [56.0_f64, 272.0, 488.0, 704.0, 920.0];
     let node_w = 184.0_f64;
     let node_h = 66.0_f64;
 
@@ -1735,18 +1608,17 @@ pub fn render_archify_dataflow_html(
     let mut nodes_svg = String::new();
     let mut evidence_nodes: BTreeMap<String, Vec<SourceEvidenceEntry>> = BTreeMap::new();
 
-    for (id, lane, col, kind, label, sub, tag, step, rel_path) in &df_nodes {
-        let x = col_x[*col];
-        let y = lane_y[*lane] + 28.0;
-        node_rects.insert(*id, (x, y, node_w, node_h));
+    for node in &df_model.nodes {
+        let (x, y) = resolve_dataflow_node_coords(node.lane, node.col, &node.id)?;
+        node_rects.insert(node.id.as_str(), (x, y, node_w, node_h));
         nodes_svg.push_str(&render_svg_node(
-            id,
-            label,
-            sub,
-            tag,
+            &node.id,
+            &node.label,
+            &node.sub,
+            &node.tag,
             "Data-Flow Contract",
-            kind,
-            *step,
+            &node.kind,
+            node.step,
             x,
             y,
             node_w,
@@ -1754,35 +1626,36 @@ pub fn render_archify_dataflow_html(
         ));
         nodes_svg.push('\n');
         evidence_nodes.insert(
-            (*id).to_string(),
+            node.id.clone(),
             vec![SourceEvidenceEntry {
-                label: (*label).to_string(),
-                path: (*rel_path).to_string(),
+                label: node.label.clone(),
+                path: node.rel_path.clone(),
                 line: 1,
                 end_line: 100,
-                href: format!("file:///{repo_prefix}/{rel_path}#L1"),
+                href: format!("file:///{repo_prefix}/{}#L1", node.rel_path),
             }],
         );
     }
 
-    let df_edges = [
-        ("e1", "cfg_symbols", "crate_a", "symbols", "default", 0usize),
-        ("e2", "cfg_gates", "crate_b", "8-gate bounds", "emphasis", 1),
-        ("e3", "cfg_calib", "crate_c", "kelly lookup", "emphasis", 1),
-        ("e4", "cfg_univ", "crate_e", "risk caps", "security", 2),
-        ("e5", "cfg_telem", "crate_d", "stream topics", "default", 2),
-        ("e6", "crate_a", "sql_01", "orders/fills", "emphasis", 3),
-        ("e7", "crate_e", "sql_02", "drift logs", "security", 3),
-        ("e8", "crate_c", "sql_03", "regret vectors", "dashed", 3),
-        ("e9", "crate_a", "sql_ts1", "ticks ingest", "emphasis", 3),
-        ("e10", "crate_d", "sql_ts2", "OBI snapshots", "emphasis", 4),
-    ];
-
     let mut edges_svg = String::new();
     let mut labels_svg = String::new();
-    for (idx, (eid, f, t, lbl, var, step)) in df_edges.iter().enumerate() {
-        if let (Some(&fr), Some(&tr)) = (node_rects.get(f), node_rects.get(t)) {
-            let (ps, ls) = build_orthogonal_edge_svg(idx, eid, f, t, fr, tr, lbl, var, "", *step);
+    for (idx, edge) in df_model.edges.iter().enumerate() {
+        if let (Some(&fr), Some(&tr)) = (
+            node_rects.get(edge.from.as_str()),
+            node_rects.get(edge.to.as_str()),
+        ) {
+            let (ps, ls) = build_orthogonal_edge_svg(
+                idx,
+                &edge.id,
+                &edge.from,
+                &edge.to,
+                fr,
+                tr,
+                &edge.label,
+                &edge.variant,
+                "",
+                edge.step,
+            );
             edges_svg.push_str(&ps);
             edges_svg.push('\n');
             if !ls.is_empty() {
@@ -1792,10 +1665,12 @@ pub fn render_archify_dataflow_html(
         }
     }
 
+    let max_col = df_model.nodes.iter().fold(0usize, |acc, n| acc.max(n.col));
+    let (svg_w, lane_w) = compute_dataflow_canvas_width(max_col);
     let svg_markup = format!(
-        r#"      <svg viewBox="0 0 1168 500" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-motion-choreography="stream" data-preset="signal-flow" data-quality-profile="showcase" data-node-ui="">
-        <title id="archify-diagram-title">{repo} — Data-Flow (14 Configs × 7 Crates × 5 SQL Schemas)</title>
-        <desc id="archify-diagram-description">Data-flow topology generated by arch_doc_sync.</desc>
+        r#"      <svg viewBox="0 0 {svg_w} 500" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-motion-choreography="stream" data-preset="signal-flow" data-quality-profile="showcase" data-node-ui="">
+        <title id="archify-diagram-title">{repo} — Data-Flow ({cfg_n} Configs × {rs_n} Modules × {sql_n} SQL Schemas)</title>
+        <desc id="archify-diagram-description">Project-scoped data-flow topology generated by arch_doc_sync.</desc>
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" class="m-default" /></marker>
           <marker id="arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" /></marker>
@@ -1804,25 +1679,33 @@ pub fn render_archify_dataflow_html(
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/></pattern>
         </defs>
         <rect width="100%" height="100%" fill="url(#grid)" />
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="36" y="56" width="1096" height="112" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="50" y="74" class="t-muted" font-size="10" font-weight="600">01 / Declarative Configs SSOT (14 JSON/YAML in configs/*)</text>
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="36" y="198" width="1096" height="112" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="50" y="216" class="t-muted" font-size="10" font-weight="600">02 / Pure-Rust Crate Consumers (crates/*)</text>
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="36" y="340" width="1096" height="112" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="50" y="358" class="t-muted" font-size="10" font-weight="600">03 / PostgreSQL (:5442) &amp; TimescaleDB (:5443) Schemas (sql/*)</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="36" y="56" width="{lane_w}" height="112" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="50" y="74" class="t-muted" font-size="10" font-weight="600">{lane0}</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="36" y="198" width="{lane_w}" height="112" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="50" y="216" class="t-muted" font-size="10" font-weight="600">{lane1}</text>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="36" y="340" width="{lane_w}" height="112" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="50" y="358" class="t-muted" font-size="10" font-weight="600">{lane2}</text>
 {edges_svg}
 {nodes_svg}
 {labels_svg}
       </svg>"#,
+        svg_w = svg_w,
+        lane_w = lane_w,
         repo = escape_html(repository_id),
+        cfg_n = cfg_files.len(),
+        rs_n = rust_records.len(),
+        sql_n = sql_files.len(),
+        lane0 = escape_html(&df_model.lane0_title),
+        lane1 = escape_html(&df_model.lane1_title),
+        lane2 = escape_html(&df_model.lane2_title),
     );
 
     let evidence_payload = SourceEvidencePayload {
         verified: true,
         repository: SourceEvidenceRepo {
             label: repository_id.to_string(),
-            revision: "NRH-1.2.6-ARCHIFY-V3".to_string(),
-            short_revision: "NRH-1.2.6".to_string(),
+            revision: "NRH-2.1.0-LIVING-SSOT".to_string(),
+            short_revision: "NRH-2.1.0".to_string(),
             href: format!(
                 "file:///{repo_prefix}/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
             ),
@@ -1831,8 +1714,13 @@ pub fn render_archify_dataflow_html(
     };
 
     let cards_markup = build_side_cards_html(repository_id, delta, ledger_entries, links_verified);
-    assemble_archify_document(
-        &format!("{repository_id} — Data-Flow (14 Configs × 7 Crates × 5 SQL)"),
+    Ok(assemble_archify_document(
+        &format!(
+            "{repository_id} — Data-Flow ({} Configs × {} Modules × {} SQL)",
+            cfg_files.len(),
+            rust_records.len(),
+            sql_files.len()
+        ),
         "living_architecture_dataflow.html",
         &svg_markup,
         &cards_markup,
@@ -1840,7 +1728,7 @@ pub fn render_archify_dataflow_html(
         delta,
         tier3_count,
         rust_records.len(),
-    )
+    ))
 }
 
 /// Synchronizes the Archify v3.2.0 Interactive HTML suite (`living_architecture_interactive.html`,
@@ -1850,16 +1738,14 @@ pub fn render_archify_dataflow_html(
 pub fn sync_archify_interactive_atlas(
     repo_root: &Path,
     rust_records: &[RustFileDoctRecord],
-    _cfg_files: &[std::path::PathBuf],
-    _sql_files: &[std::path::PathBuf],
+    cfg_files: &[std::path::PathBuf],
+    sql_files: &[std::path::PathBuf],
     _always_on_tokens: usize,
     links_verified: usize,
 ) -> Result<ArchitectureDeltaSummary> {
     let canonical_root = crate::resolve_project_main_root(repo_root);
-    let repository_id = canonical_root
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("nautilus-rust-v2");
+    let repository_id_owned = crate::config::detect_project_slug(&canonical_root);
+    let repository_id = repository_id_owned.as_str();
     let reports_dir = repo_root.join("docs/reports");
     fs::create_dir_all(&reports_dir)
         .with_context(|| format!("Failed to create {}", reports_dir.display()))?;
@@ -1906,10 +1792,12 @@ pub fn sync_archify_interactive_atlas(
         repo_root,
         repository_id,
         rust_records,
+        cfg_files,
+        sql_files,
         &delta,
         &ledger_entries,
         links_verified,
-    );
+    )?;
     fs::write(
         reports_dir.join("living_architecture_dataflow.html"),
         df_html,
@@ -2050,5 +1938,125 @@ mod tests {
         assert!(wt_html.contains(
             "file:///D:/nautilus-rust-v2/docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
         ));
+    }
+
+    #[test]
+    fn test_wt75a_dataflow_html_project_scoped_zero_cross_repo_leaks() {
+        let hf_root = PathBuf::from("D:/harness-flow");
+        let hf_rec = RustFileDoctRecord {
+            rel_path: "crates/harness-core-pure/src/architecture_ssot.rs".to_string(),
+            taxonomy_scope: "NODE_AUDITOR".to_string(),
+            total_lines: 120,
+            executable_code_lines: 95,
+            safety_guard_count: 8,
+            stub_violation_count: 0,
+            protecting_test_target: "crates/harness-core-pure/src/architecture_ssot.rs::tests::test_wt75a_architecture_ssot_fm1_to_fm6_invariants".to_string(),
+            test_assertion_count: 25,
+            maturity_tier: "TIER_3_PRODUCTION_VERIFIED".to_string(),
+            legacy_origins_evidence: Vec::new(),
+            tags: BTreeMap::new(),
+            symbols: Vec::new(),
+            unit_tests: Vec::new(),
+        };
+        let cfg_files = vec![hf_root.join("configs/gates/harness_invariants.json")];
+        let sql_files = vec![hf_root.join("sql/08_unified_living_architecture_ssot.sql")];
+        let delta = compute_architecture_delta(None, std::slice::from_ref(&hf_rec));
+        let html = render_archify_dataflow_html(
+            &hf_root,
+            "harness-flow",
+            std::slice::from_ref(&hf_rec),
+            &cfg_files,
+            &sql_files,
+            &delta,
+            &[],
+            42,
+        )
+        .expect("valid project_id must render project-scoped dataflow HTML");
+        assert!(html.contains("harness-core-pure"));
+        assert!(html.contains("08_unified_living_architecture_ssot.sql"));
+        assert!(html.contains("y=\"84.0\""));
+        assert!(html.contains("y=\"226.0\""));
+        assert!(html.contains("y=\"368.0\""));
+        assert!(html.contains("viewBox=\"0 0 1168 500\""));
+        assert!(html.contains("width=\"1096\""));
+        assert!(!html.contains("03_hsm8_learning.sql"));
+        assert!(!html.contains("module-c-learning"));
+        assert!(!html.contains("module-a-data-plane"));
+
+        // Fail-closed: invalid or empty project_id must propagate error instead of rendering synthetic empty graph
+        for bad_id in ["", "INVALID/PROJECT", "../escape"] {
+            let err = render_archify_dataflow_html(
+                &hf_root,
+                bad_id,
+                std::slice::from_ref(&hf_rec),
+                &cfg_files,
+                &sql_files,
+                &delta,
+                &[],
+                42,
+            )
+            .expect_err("invalid project_id must fail closed");
+            assert!(
+                err.to_string().contains("[ARCHIFY_DATAFLOW_BUILD_FAILED]"),
+                "unexpected error for `{bad_id}`: {err}"
+            );
+        }
+
+        // Unbounded column layout (>5 nodes per lane): all 7 configs, 7 crates, and 8 SQL schemas render cleanly
+        let wide_recs: Vec<RustFileDoctRecord> = (0..7)
+            .map(|i| RustFileDoctRecord {
+                rel_path: format!("crates/crate-{i}/src/lib.rs"),
+                ..hf_rec.clone()
+            })
+            .collect();
+        let wide_cfgs: Vec<PathBuf> = (0..7)
+            .map(|i| hf_root.join(format!("configs/b{i}/rules.json")))
+            .collect();
+        let wide_sqls: Vec<PathBuf> = (1..=8)
+            .map(|i| hf_root.join(format!("sql/{i:02}_schema.sql")))
+            .collect();
+        let wide_html = render_archify_dataflow_html(
+            &hf_root,
+            "harness-flow",
+            &wide_recs,
+            &wide_cfgs,
+            &wide_sqls,
+            &delta,
+            &[],
+            42,
+        )
+        .expect("renderer must support >5 nodes per lane without error or truncation");
+        for i in 0..7 {
+            assert!(wide_html.contains(&format!("configs/b{i}")));
+            assert!(wide_html.contains(&format!("crate-{i}")));
+        }
+        for i in 1..=8 {
+            assert!(wide_html.contains(&format!("{i:02}_schema.sql")));
+        }
+        assert!(wide_html.contains("x=\"1352.0\""));
+        assert!(wide_html.contains("x=\"1568.0\""));
+        assert!(wide_html.contains("viewBox=\"0 0 1816 500\""));
+        assert!(wide_html.contains("width=\"1744\""));
+
+        // Coordinate math & fail-closed lane bounds
+        assert_eq!(
+            resolve_dataflow_node_coords(0, 0, "n0").expect("origin valid"),
+            (56.0, 84.0)
+        );
+        assert_eq!(
+            resolve_dataflow_node_coords(2, 4, "n_max").expect("col 4 valid"),
+            (920.0, 368.0)
+        );
+        assert_eq!(
+            resolve_dataflow_node_coords(0, 6, "n_col6").expect("unbounded col valid"),
+            (1352.0, 84.0)
+        );
+        assert_eq!(compute_dataflow_canvas_width(0), (1168, 1096));
+        assert_eq!(compute_dataflow_canvas_width(7), (1816, 1744));
+        let lane_err =
+            resolve_dataflow_node_coords(3, 0, "n_bad_lane").expect_err("lane 3 must fail closed");
+        let lane_msg = lane_err.to_string();
+        assert!(lane_msg.contains("[ARCHIFY_DATAFLOW_OUT_OF_BOUNDS]"));
+        assert!(lane_msg.contains("max 2"));
     }
 }

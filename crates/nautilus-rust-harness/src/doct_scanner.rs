@@ -7,10 +7,14 @@
 //! @q3_bounds: Zero hardcoded repo paths; 8/8 @doct tags required; Atlas <= 48,000 B; Dossiers <= 45,000 B; c_h_score finite in [0.0, 100.0]
 //! @q4_test: crates/nautilus-rust-harness/src/doct_scanner.rs::test_run_doct_sync_and_verify_outcome_metrics
 
-use crate::config::{RepoContext, detect_project_id};
+use crate::architecture_db_sync::{self, PreparedArchitectureSsot};
+use crate::config::{HarnessRuntimeConfig, RepoContext, detect_project_id};
 use crate::git_worktree::resolve_main_root;
 use crate::vault_crypto::compute_fnv1a64_hex;
 use anyhow::{Context, Result};
+use harness_core_pure::architecture_ssot::{
+    ArchitectureEdge, ArchitectureNode, render_topology_mermaid_td,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -148,6 +152,21 @@ pub struct LivingAtlasStatusReport {
     pub tier2_ported_files_count: usize,
     /// Count of files at `TIER_1_SKELETON_BASELINE`.
     pub tier1_skeleton_files_count: usize,
+    /// Observed Git `HEAD` commit SHA bound to the Living Atlas metadata block (`SPEC_WT75A`).
+    #[serde(default)]
+    pub atlas_commit_sha: Option<String>,
+    /// Whether `.codegraph/codegraph.db` was observed fresh relative to `HEAD` (`SPEC_WT75A`).
+    #[serde(default)]
+    pub codegraph_fresh: Option<bool>,
+    /// Commit SHA recorded in `graphify-out/GRAPH_REPORT.md` (`SPEC_WT75A`).
+    #[serde(default)]
+    pub graphify_commit_sha: Option<String>,
+    /// Count of active database tables, views, and materialized views indexed (`SPEC_WT75A`).
+    #[serde(default)]
+    pub active_db_objects_count: usize,
+    /// Count of archived, superseded, or dropped tombstone nodes (`SPEC_WT75A`).
+    #[serde(default)]
+    pub archived_tombstones_count: usize,
     /// Actionable directives emitted for the AI Agent if any rule is violated.
     pub agent_directives: Vec<String>,
     /// Overall gate verdict (`PASS`, `FAIL_AGENT_ACTION_REQUIRED`, or `UNVERIFIED_RUN_WITH_VERIFY`).
@@ -286,12 +305,33 @@ pub fn run_doct_sync_and_verify(
         .filter(|r| r.maturity_tier == "TIER_1_SKELETON_BASELINE")
         .count();
 
+    let ssot = if do_sync || repo_ctx.repo_root.join(".git").exists() {
+        Some(architecture_db_sync::prepare_architecture_ssot(
+            repo_ctx, args, &records, &cfg_files, &sql_files,
+        )?)
+    } else {
+        None
+    };
+
     if do_sync {
+        let ssot_ref = ssot.as_ref().ok_or_else(|| {
+            anyhow::anyhow!(
+                "[ARCHITECTURE_SSOT_UNINITIALIZED] Architecture SSOT missing during --sync"
+            )
+        })?;
         sync_architecture_markdown_and_ssot(
             repo_ctx,
             &arch_docs_dir,
             &records,
             &context_budget_md,
+            ssot_ref,
+        )?;
+        let runtime_cfg = HarnessRuntimeConfig::for_repo_root(repo_ctx.repo_root.clone());
+        architecture_db_sync::sync_architecture_ssot_snapshot(
+            repo_ctx,
+            runtime_cfg.state_backend,
+            &runtime_cfg.pg,
+            &ssot_ref.snapshot,
         )?;
     }
 
@@ -310,22 +350,32 @@ pub fn run_doct_sync_and_verify(
             tier3_verified_files_count: tier3_count,
             tier2_ported_files_count: tier2_count,
             tier1_skeleton_files_count: tier1_count,
+            atlas_commit_sha: ssot
+                .as_ref()
+                .and_then(|s| s.atlas_meta.freshness.head_commit_sha.clone()),
+            codegraph_fresh: ssot
+                .as_ref()
+                .and_then(|s| s.atlas_meta.freshness.codegraph_fresh),
+            graphify_commit_sha: ssot
+                .as_ref()
+                .and_then(|s| s.atlas_meta.freshness.graphify_commit_sha.clone()),
+            active_db_objects_count: ssot.as_ref().map_or(0, |s| s.active_db_objects_count),
+            archived_tombstones_count: ssot.as_ref().map_or(0, |s| s.archived_tombstones_count),
             agent_directives: Vec::new(),
             overall_status: "PASS".to_string(),
             files: records.clone(),
         };
         write_doct_status_reports(&arch_docs_dir, &reports_dir, &pre_report)?;
-        if do_sync && reports_dir.exists() {
-            if let Err(err) = crate::archify_html_compiler::sync_archify_interactive_atlas(
+        if do_sync {
+            crate::archify_html_compiler::sync_archify_interactive_atlas(
                 &repo_ctx.repo_root,
                 &records,
                 &cfg_files,
                 &sql_files,
                 always_on_tokens,
                 0,
-            ) {
-                eprintln!("[WARN] Archify HTML pre-sync failed: {err}");
-            }
+            )
+            .context("Archify HTML pre-sync failed")?;
         }
     }
 
@@ -378,6 +428,17 @@ pub fn run_doct_sync_and_verify(
         tier3_verified_files_count: tier3_count,
         tier2_ported_files_count: tier2_count,
         tier1_skeleton_files_count: tier1_count,
+        atlas_commit_sha: ssot
+            .as_ref()
+            .and_then(|s| s.atlas_meta.freshness.head_commit_sha.clone()),
+        codegraph_fresh: ssot
+            .as_ref()
+            .and_then(|s| s.atlas_meta.freshness.codegraph_fresh),
+        graphify_commit_sha: ssot
+            .as_ref()
+            .and_then(|s| s.atlas_meta.freshness.graphify_commit_sha.clone()),
+        active_db_objects_count: ssot.as_ref().map_or(0, |s| s.active_db_objects_count),
+        archived_tombstones_count: ssot.as_ref().map_or(0, |s| s.archived_tombstones_count),
         agent_directives: directives.clone(),
         overall_status,
         files: records.clone(),
@@ -388,16 +449,15 @@ pub fn run_doct_sync_and_verify(
     }
 
     if do_sync {
-        if let Err(err) = crate::archify_html_compiler::sync_archify_interactive_atlas(
+        crate::archify_html_compiler::sync_archify_interactive_atlas(
             &repo_ctx.repo_root,
             &report.files,
             &cfg_files,
             &sql_files,
             always_on_tokens,
             links_verified,
-        ) {
-            eprintln!("[WARN] Archify HTML sync failed: {err}");
-        }
+        )
+        .context("Archify HTML sync failed")?;
     }
 
     let c_h_score = resolve_effective_ch_score(repo_ctx, args, &records, &directives);
@@ -481,6 +541,7 @@ fn sync_architecture_markdown_and_ssot(
     arch_docs_dir: &Path,
     records: &[RustFileDoctRecord],
     context_budget_md: &str,
+    ssot: &PreparedArchitectureSsot,
 ) -> Result<()> {
     let master_atlas = arch_docs_dir.join("00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
     let parity_map = arch_docs_dir.join("01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md");
@@ -488,29 +549,33 @@ fn sync_architecture_markdown_and_ssot(
     let context_doc = arch_docs_dir.join("04_CONTEXT_ROUTING_AND_SKILL_TAXONOMY_SSOT.md");
     let taxonomy_guide = arch_docs_dir.join("05_SHARED_V7_V11_TAXONOMY_AND_NAMING_GUIDE.md");
 
-    let top_mermaid = build_master_topology_mermaid(repo_ctx);
-    let sitemap_md = build_master_atlas_sitemap_markdown(repo_ctx, records);
+    let top_mermaid =
+        build_master_topology_mermaid(repo_ctx, &ssot.snapshot.nodes, &ssot.snapshot.edges);
+    let inventory_md = if repo_ctx.is_harness_flow {
+        let base_url = format!(
+            "file:///{}",
+            repo_ctx.display_root_uri().trim_end_matches('/')
+        );
+        build_auto_inventory_markdown_with_root(records, &base_url)
+    } else {
+        build_master_atlas_sitemap_markdown(repo_ctx, records)
+    };
     let mindmap_md = build_auto_mindmap_mermaid(repo_ctx, records);
     let par_md = build_auto_parity_markdown(repo_ctx, records);
     let ssot_md = build_auto_migration_ssot_markdown(repo_ctx, records);
 
-    replace_auto_block_in_file(
+    architecture_db_sync::sync_master_atlas_4_markers(
         &master_atlas,
-        "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:START -->",
-        "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->",
+        &ssot.snapshot,
+        &ssot.atlas_meta,
         &top_mermaid,
+        &inventory_md,
     )?;
     replace_auto_block_in_file(
         &taxonomy_guide,
         "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:START -->",
         "<!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->",
         &mindmap_md,
-    )?;
-    replace_auto_block_in_file(
-        &master_atlas,
-        "<!-- AUTO-GENERATED-DOCT-INVENTORY:START -->",
-        "<!-- AUTO-GENERATED-DOCT-INVENTORY:END -->",
-        &sitemap_md,
     )?;
     replace_auto_block_in_file(
         &parity_map,
@@ -1709,57 +1774,13 @@ fn build_auto_inventory_markdown_with_root(
     out
 }
 
-/// Generates the concise high-level architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (`<= 5 KB`).
-fn build_master_topology_mermaid(repo_ctx: &RepoContext) -> String {
-    if repo_ctx.is_harness_flow {
-        return format!(
-            "```mermaid\nflowchart LR\n\
-             \x20   ROOT[\"{}<br/>(Pure-Rust Harness OS Factory Engine)\"]\n\
-             \x20   subgraph SG_CONTAINERS[\"A. FACTORY ENGINE & HOOKS\"]\n        direction TB\n\
-             \x20       C_CLI[\"nautilus-rust-harness (Pre-Flight / Audit / Seal / Learn)\"]\n\
-             \x20       C_HOOKS[\"PreToolUse + PostToolLint + Stop + Pure-Rust pre-commit\"]\n\
-             \x20       C_VAULT[\"AK Vault (ChaCha20 + Ed25519 Owner Signoff)\"]\n\
-             \x20   end\n\
-             \x20   subgraph SG_MODULES[\"B. DECOMPOSED HARNESS MODULES (<= 2,500 PROD LINES)\"]\n        direction TB\n\
-             \x20       M_CORE[\"domain.rs + lifecycle.rs + pg_store.rs + git_worktree.rs\"]\n\
-             \x20       M_GATES[\"quality_audit.rs + universal_gates.rs + semantic_gates.rs + runtime_gates.rs\"]\n\
-             \x20       M_DOCT[\"doct_scanner.rs + archify_html_compiler.rs + learning_release.rs\"]\n\
-             \x20   end\n\
-             \x20   subgraph SG_INFRA[\"C. AUTHORITATIVE SSOT BACKEND\"]\n        direction TB\n\
-             \x20       DB_PG[\"PostgreSQL :5442 (harness.worktree_cards, lessons_learned, defect_registry)\"]\n\
-             \x20   end\n\
-             \x20   ROOT --> SG_CONTAINERS\n    ROOT --> SG_MODULES\n    ROOT --> SG_INFRA\n\
-             \x20   SG_CONTAINERS --> SG_MODULES\n    SG_MODULES --> SG_INFRA\n```\n",
-            repo_ctx.project_id
-        );
-    }
-    format!(
-        "```mermaid\nflowchart LR\n\
-         \x20   ROOT[\"{}<br/>(Hệ Thống 4+1 Pure-Rust SSOT)\"]\n\
-         \x20   subgraph SG_CONTAINERS[\"A. 2 CONTAINER ỨNG DỤNG PURE-RUST\"]\n        direction TB\n\
-         \x20       C_LIVE[\"Container 1: nautilus-rust-live-node (:8089 Axum UI + Live Engine)\"]\n\
-         \x20       C_RES[\"Container 2: nautilus-rust-research-worker (WFO + HMM + HSM8)\"]\n\
-         \x20   end\n\
-         \x20   subgraph SG_CRATES[\"B. 7 CRATES PHÂN HỆ NỘI BỘ\"]\n        direction TB\n\
-         \x20       CR_ICD[\"common-icd (L1..L5 Shared ICD Types)\"]\n\
-         \x20       CR_A[\"module-a-data-plane (Bar Aggregator, WAL, TimescaleDB)\"]\n\
-         \x20       CR_B[\"module-b-strategy-core (25-Gate Engine, Indicators, Stops)\"]\n\
-         \x20       CR_C[\"module-c-learning-loop (Regret Matching, Online Calibration)\"]\n\
-         \x20       CR_D[\"module-d-telemetry (Axum Dashboard :8089, Telegram Hub)\"]\n\
-         \x20       CR_E[\"module-e-risk-recon (Portfolio Risk, Circuit Breakers)\"]\n\
-         \x20       CR_NODE[\"nautilus-rust-node (System Assembly & Main Runner)\"]\n\
-         \x20   end\n\
-         \x20   subgraph SG_INFRA[\"C. 3 CONTAINER HẠ TẦNG & CƠ SỞ DỮ LIỆU\"]\n        direction TB\n\
-         \x20       DB_PG[\"Container 3: nautilus-rust-v2-postgres (:5442)\"]\n\
-         \x20       DB_TS[\"Container 4: nautilus-rust-v2-timescale (:5443)\"]\n\
-         \x20       DB_RD[\"Container 5: nautilus-rust-v2-redis (:6389)\"]\n\
-         \x20       UI_DASH[\"Embedded Axum Dashboard (:8089)\"]\n\
-         \x20       UI_TELE[\"Telegram Alerts Router\"]\n\
-         \x20   end\n\
-         \x20   ROOT --> SG_CONTAINERS\n    ROOT --> SG_CRATES\n    ROOT --> SG_INFRA\n\
-         \x20   SG_CONTAINERS --> SG_CRATES\n    SG_CRATES --> SG_INFRA\n```\n",
-        repo_ctx.project_id
-    )
+/// Generates the dynamic `flowchart TD` architecture topology diagram for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` (`<= 5 KB`).
+fn build_master_topology_mermaid(
+    repo_ctx: &RepoContext,
+    nodes: &[ArchitectureNode],
+    edges: &[ArchitectureEdge],
+) -> String {
+    render_topology_mermaid_td(&repo_ctx.project_id, nodes, edges)
 }
 
 /// Generates the auto-synced 7-Crate Micro-Dossier Sitemap table for `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
@@ -2530,7 +2551,7 @@ mod tests {
         assert!(sitemap.contains("COMMON_ICD_DOSSIER.md"));
         assert!(sitemap.contains("common-icd"));
 
-        let top_mermaid = build_master_topology_mermaid(&repo_ctx);
+        let top_mermaid = build_master_topology_mermaid(&repo_ctx, &[], &[]);
         assert!(top_mermaid.contains("SG_CONTAINERS"));
         assert!(top_mermaid.contains("SG_CRATES"));
         assert!(top_mermaid.len() < 5000, "Master topology must be <= 5 KB");
@@ -3135,6 +3156,11 @@ mod tests {
             tier3_verified_files_count: 1,
             tier2_ported_files_count: 0,
             tier1_skeleton_files_count: 0,
+            atlas_commit_sha: None,
+            codegraph_fresh: None,
+            graphify_commit_sha: None,
+            active_db_objects_count: 0,
+            archived_tombstones_count: 0,
             agent_directives: Vec::new(),
             overall_status: "PASS".to_string(),
             files: Vec::new(),
@@ -3151,6 +3177,132 @@ mod tests {
             assert_eq!(parsed.elapsed_ms, 0);
             assert_eq!(parsed.overall_status, "PASS");
         }
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("[WARN] temp cleanup skipped: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75a_master_atlas_4_markers_fail_closed_and_sync_roundtrip() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75a_atlas_markers_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .context("System clock before UNIX_EPOCH")?
+                .as_nanos()
+        ));
+        let crate_dir = tmp.join("crates").join("nautilus-rust-harness").join("src");
+        let arch_dir = tmp.join("docs").join("architecture");
+        let reports_dir = tmp.join("docs").join("reports");
+        fs::create_dir_all(&crate_dir)?;
+        fs::create_dir_all(&arch_dir)?;
+        fs::create_dir_all(&reports_dir)?;
+        fs::write(
+            tmp.join("crates")
+                .join("nautilus-rust-harness")
+                .join("Cargo.toml"),
+            "[package]\nname = \"nautilus-rust-harness\"\n",
+        )?;
+        fs::write(
+            crate_dir.join("sample.rs"),
+            "//! @module: NAUTILUS_RUST_NODE\n\
+             //! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES\n\
+             //! @icd_layers: L1_AST, L5_FAIL_CLOSED\n\
+             //! @python_origin: (Pure-Rust)\n\
+             //! @q1_owner: Sample\n\
+             //! @q2_coupling: None\n\
+             //! @q3_bounds: Finite\n\
+             //! @q4_test: crates/nautilus-rust-harness/src/sample.rs::test_s\n\
+             pub fn s() -> bool { true }\n\
+             #[cfg(test)] mod tests { #[test] fn test_s() { assert!(super::s()); } }\n",
+        )?;
+
+        let atlas_path = arch_dir.join("00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
+        let repo_ctx = RepoContext::from_repo_root(tmp.clone());
+        let verify_args = vec!["bin".to_string(), "--verify".to_string()];
+        let sync_args = vec!["bin".to_string(), "--sync".to_string()];
+
+        // --sync without a valid Git repository must fail closed (zero synthetic "unknown" SHA)
+        let no_git_sync_err = run_doct_sync_and_verify(&repo_ctx, &sync_args, true, false)
+            .expect_err("--sync outside git repo must fail closed");
+        assert!(
+            no_git_sync_err
+                .to_string()
+                .contains("[GIT_HEAD_UNAVAILABLE]")
+        );
+
+        // Initialize ephemeral git repository so HEAD commit identity is real and verifiable
+        for args in [
+            vec!["init"],
+            vec!["config", "user.email", "test@example.com"],
+            vec!["config", "user.name", "Test User"],
+            vec!["add", "crates/nautilus-rust-harness/Cargo.toml"],
+            vec!["-c", "commit.gpgsign=false", "commit", "-m", "init"],
+        ] {
+            let status = std::process::Command::new("git")
+                .current_dir(&tmp)
+                .args(&args)
+                .status()?;
+            assert!(status.success(), "git {args:?} failed in atlas test repo");
+        }
+
+        // Read-only --verify (do_sync=false) must NOT write Archify HTML, but still resolves Git commit SHA
+        let verify_res = run_doct_sync_and_verify(&repo_ctx, &verify_args, true, false)?;
+        assert!(
+            verify_res.report.atlas_commit_sha.is_some(),
+            "--verify inside git repo must populate real atlas_commit_sha"
+        );
+        assert!(
+            !reports_dir
+                .join("living_architecture_dataflow.html")
+                .exists(),
+            "--verify (do_sync=false) must not pre-sync Archify HTML"
+        );
+
+        // Absent Master Atlas file must fail closed during --sync (zero silent skip)
+        let absent_err = run_doct_sync_and_verify(&repo_ctx, &sync_args, true, false)
+            .expect_err("Absent Master Atlas file must fail closed during --sync");
+        assert!(absent_err.to_string().contains("[MISSING_ATLAS_MARKER]"));
+
+        // Missing ARCHIVE-TOMBSTONE marker must fail closed during --sync
+        fs::write(
+            &atlas_path,
+            "# Atlas\n\
+             <!-- AUTO-GENERATED-META:START --><!-- AUTO-GENERATED-META:END -->\n\
+             <!-- AUTO-GENERATED-MINDMAP-AS-CODE:START --><!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->\n\
+             <!-- AUTO-GENERATED-DOCT-INVENTORY:START --><!-- AUTO-GENERATED-DOCT-INVENTORY:END -->\n",
+        )?;
+
+        let err = run_doct_sync_and_verify(&repo_ctx, &sync_args, true, false)
+            .expect_err("Missing 4th mandatory Atlas marker must fail closed");
+        assert!(err.to_string().contains("[MISSING_ATLAS_MARKER]"));
+
+        // With all 4 mandatory markers present, --sync populates all 4 blocks and tombstones JSON
+        fs::write(
+            &atlas_path,
+            "# Atlas\n\
+             <!-- AUTO-GENERATED-META:START --><!-- AUTO-GENERATED-META:END -->\n\
+             <!-- AUTO-GENERATED-MINDMAP-AS-CODE:START --><!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->\n\
+             <!-- AUTO-GENERATED-DOCT-INVENTORY:START --><!-- AUTO-GENERATED-DOCT-INVENTORY:END -->\n\
+             <!-- AUTO-GENERATED-ARCHIVE-TOMBSTONE:START --><!-- AUTO-GENERATED-ARCHIVE-TOMBSTONE:END -->\n",
+        )?;
+        let ok = run_doct_sync_and_verify(&repo_ctx, &sync_args, true, false)?;
+        let synced_md = fs::read_to_string(&atlas_path)?;
+        assert!(synced_md.contains("`harness-flow`"));
+        assert!(synced_md.contains("flowchart TD"));
+        assert!(synced_md.contains("sample.rs"));
+        assert!(synced_md.contains("ZERO_ACTIVE_TOMBSTONES"));
+        assert!(
+            arch_dir
+                .join("living_architecture_tombstones.json")
+                .is_file()
+        );
+        let df_html = fs::read_to_string(reports_dir.join("living_architecture_dataflow.html"))?;
+        assert!(df_html.contains("harness-flow"));
+        assert!(df_html.contains("nautilus-rust-harness"));
+        assert_eq!(ok.report.archived_tombstones_count, 0);
+
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("[WARN] temp cleanup skipped: {err}");
         }
