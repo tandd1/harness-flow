@@ -1,59 +1,68 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT74C",
-      "description": "Maintain DO-178C 6-section execution trace for WT-74C",
-      "evidence_path": "docs/traces/TRACE_WT74C.md",
+      "ac_id": "AC-TRACE-WT75A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-75A",
+      "evidence_path": "docs/traces/TRACE_WT75A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT74C.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-74C"
+      "target_file": "docs/traces/TRACE_WT75A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-75A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT74C",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-74C",
+      "ac_id": "AC-DOCT-SSOT-WT75A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-75A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT75A",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-75A",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt75a.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-75A"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "README.md",
-    "docs/**"
+    "sql/**",
+    "crates/harness-core-pure/**",
+    "crates/nautilus-rust-harness/**",
+    "docs/**",
+    "configs/**"
   ],
-  "allowed_source_files": [],
-  "approved_ssot_version_bumps": [],
-  "behavioral_acs": [],
-  "branch_name": "feat/wt74C-task",
-  "created_epoch_secs": 1798267262,
+  "allowed_source_files": [
+    "crates/harness-core-pure/**",
+    "crates/nautilus-rust-harness/**"
+  ],
+  "approved_ssot_version_bumps": [
+    {
+      "from": "configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml",
+      "to": ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml"
+    }
+  ],
+  "behavioral_acs": [
+    {
+      "ac_id": "AC-BEHAVIOR-WT75A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-75A",
+      "evidence_path": "docs/reports/ac_behavior_wt75a.log",
+      "evidence_sha256": null,
+      "expected_exit_code": 0,
+      "target_file": "crates/harness-core-pure/**",
+      "verification_command": "cargo test --workspace"
+    }
+  ],
+  "branch_name": "feat/wt75A-task",
+  "created_epoch_secs": 1798270229,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": ""
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-75A SPEC"
   },
   "jit_lessons": [
-    {
-      "anchors": [
-        "compute_handover_brief_sha256_short",
-        "crates/nautilus-rust-harness/src/lifecycle.rs",
-        "dbtest_proof"
-      ],
-      "lesson_id": "HL-066",
-      "rule_summary": "Luôn phân biệt tường minh `SKIPPED` vs `PASS`/`FAIL`, yêu cầu `dbtest_proof` khớp tree và có `head_sha` thực mới in `PASS`, đồng thời tính SHA-256 thực từ đĩa qua `compute_handover",
-      "title": "Inline Machine Proof Without Synthetic Fallbacks in Monitor Summaries"
-    },
-    {
-      "anchors": [
-        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
-        "defect_and_bug_registry.json",
-        "escaped_defects_10wt"
-      ],
-      "lesson_id": "HL-067",
-      "rule_summary": "Luôn tuân thủ quy tắc từ `WT-70`: Always Validate CLI Defect Stage & Bucket Tokens Against `sql/06` CHECK Constraints Before Writing -> Nguyên nhân: `handle_log_defect` bỏ qua `--s",
-      "title": "Always Validate CLI Defect Stage & Bucket Tokens Against `sql/06` CHECK"
-    },
     {
       "anchors": [
         "sync_lessons_and_handover_from_trace"
@@ -61,30 +70,62 @@
       "lesson_id": "HL-007",
       "rule_summary": "Cấm đóng `WT-6` nếu còn bug (`Defects > 0`); tự động xuất `docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md` bàn giao cho `OWNER_FINAL_ACCEPTANCE & PHASE_NEXT_AGENT`.",
       "title": "Emit Post-Release Maintenance Backlog on Terminal Milestone"
+    },
+    {
+      "anchors": [
+        "run_preflight_wt",
+        "crates/nautilus-rust-harness/src/lifecycle.rs"
+      ],
+      "lesson_id": "HL-009",
+      "rule_summary": "Gắn chốt chặn Station 1 Pre-Flight Lock trong `run_preflight_wt` và pre-commit hook; bắt buộc có `SPEC_<WT>` và `PLAN_<WT>` hợp lệ trước khi viết code.",
+      "title": "Enforce Station 1 Pre-Flight Lock Before Coding"
+    },
+    {
+      "anchors": [
+        "crates/nautilus-rust-harness/src/c3_evaluator.rs"
+      ],
+      "lesson_id": "HL-010",
+      "rule_summary": "Luôn parse JSONL theo từng dòng từ cuối về đầu trong `c3_evaluator.rs` và tách `thread_id` để kiểm chứng ngữ cảnh độc lập (`fresh-context check`).",
+      "title": "Parse Codex JSONL Stream Line-by-Line in Reverse"
+    },
+    {
+      "anchors": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
+      ],
+      "lesson_id": "HL-011",
+      "rule_summary": "Luôn truyền `-- --lib` và `CARGO_TARGET_DIR` tách biệt trong `mutation_freeze_gate.rs`, sau đó dọn sạch thư mục tạm ngay khi đọc xong `outcomes.json`.",
+      "title": "Isolate cargo-mutants Target Dir and Scope Unit Tests"
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt74C-task/docs/plans/PLAN_WT74C_README_PRIVACY_SIGNING.md",
+  "plan_path": ".worktrees/wt75A-task/docs/plans/PLAN_WT75A_UNIFIED_LIVING_ARCHITECTURE_SSOT_CORE.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
-  "requires_independent_reviewer": false,
-  "risk_lane": "standard",
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
+  "requires_independent_reviewer": true,
+  "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798267262,
-    "selected_lane": "standard"
+    "epoch_secs": 1798270229,
+    "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt74C-task/docs/specs/SPEC_WT74C_README_PRIVACY_SIGNING.md",
+  "spec_path": ".worktrees/wt75A-task/docs/specs/SPEC_WT75A_UNIFIED_LIVING_ARCHITECTURE_SSOT_CORE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-74C",
-  "work_package_id": "WT-74C",
-  "worktree": "wt74C-task",
+  "task_id": "WT-75A",
+  "work_package_id": "WT-75A",
+  "worktree": "wt75A-task",
   "worktree_binding": {
-    "base_commit_sha": "ddbdf6b0d3dca652c87fce5e8173d17e347e756b",
-    "branch_name": "feat/wt74C-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt74C-task"
+    "base_commit_sha": "ade09ca76d0fab0be876723be0fbbcec21049c18",
+    "branch_name": "feat/wt75A-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt75A-task"
   },
   "wt_kind": "feature"
 }
