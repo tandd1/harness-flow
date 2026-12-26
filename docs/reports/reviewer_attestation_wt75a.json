@@ -2,36 +2,39 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-75A",
-  "reviewed_head_sha": "b178566353b16446ddf491c0542f72d00b9f3f35",
-  "reviewed_tree_sha": "11b1e73b2e4bfdae18ff85975270a0e075c9e552",
+  "reviewed_head_sha": "3bdd8bf7437aa2c54fce06295d6217f6cf14f6a1",
+  "reviewed_tree_sha": "0c122d5469555aa81ce6599d165eb86242a4e40e",
   "maker_model": "gemini",
   "maker_conversation_id": "598d42d9-5022-4d77-9b14-1ddda964feaf",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2b291-957f-7df3-8330-c70fea9c05f6",
-  "reviewer_transcript_sha256": "0f3003d52f92eaef5b645d66c94981f495c7d78ac563354477303d3875acbc33",
+  "reviewer_session_id": "01a2b2af-65d6-7681-9edc-1d565ccb8508",
+  "reviewer_transcript_sha256": "0447f61e934b00a5b0d101e39c1e7ec4de972686fe537765b2bb10999242f213",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "sql/08_unified_living_architecture_ssot.sql:15",
-        "sql/08_unified_living_architecture_ssot.sql:92",
-        "crates/harness-core-pure/src/architecture_ssot.rs:34"
+        "sql/08_unified_living_architecture_ssot.sql:76",
+        "crates/harness-core-pure/src/architecture_ssot.rs:40",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:152"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1584"
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:305",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:449",
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:94"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:70",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:3178"
+        "sql/08_unified_living_architecture_ssot.sql:97",
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:68",
+        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1559"
       ]
     },
     "wiring_and_reachability": {
@@ -39,21 +42,23 @@
       "citations": [
         "crates/harness-core-pure/src/lib.rs:10",
         "crates/nautilus-rust-harness/src/lib.rs:21",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:315"
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:305"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1950",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:3182"
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3182",
+        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1943",
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:1"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
         "task_contract.json:1",
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1563"
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:1",
+        "sql/08_unified_living_architecture_ssot.sql:1"
       ]
     }
   },
@@ -70,18 +75,10 @@
     "sql/08_unified_living_architecture_ssot.sql",
     "task_contract.json"
   ],
-  "p0_p1_findings": [
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1584",
-      "axis": "zero_synthetic_and_fallback_audit",
-      "summary": "The new dataflow path conversion silently falls back to the original path when it is outside repo_root. An absolute or external input can therefore enter the project-scoped graph as a path instead of failing closed, contrary to the relative-path boundary and cross-repository isolation requirement.",
-      "remediation": "Replace unwrap_or(p) with an error when strip_prefix(repo_root) fails, then pass only validated repository-relative paths to build_project_dataflow_graph."
-    }
-  ],
+  "p0_p1_findings": [],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
-  "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798292263",
-  "harness_hmac_sha256": "dafa4d921a1b1854ea46e558177c26854d34c92aa6994681dafb50602a453631"
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798294220",
+  "harness_hmac_sha256": "7f7353d41d5fe235812124c19aeb7669b923593219e34cd742797d25592f2924"
 }
