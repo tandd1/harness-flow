@@ -4,9 +4,29 @@ on:
   push:
     branches:
       - 'feat/*'
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.config/nextest.toml'
+      - '.cargo/**'
+      - 'harness/config/lint_ssot_baseline.toml'
+      - 'harness/tools.toml'
+      - '.github/workflows/harness_flow_mutation_offload.yml'
   pull_request:
     branches:
       - main
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.config/nextest.toml'
+      - '.cargo/**'
+      - 'harness/config/lint_ssot_baseline.toml'
+      - 'harness/tools.toml'
+      - '.github/workflows/harness_flow_mutation_offload.yml'
   workflow_dispatch:
 
 permissions:
@@ -20,10 +40,16 @@ env:
   RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
 
 jobs:
-  diff-mutation-offload:
-    name: "Diff Mutation Testing (cargo-mutants + nextest, L5_FAIL_CLOSED)"
+  plan:
+    name: "Plan Mutation Matrix Shards & Verify Per-File Cache (L5_FAIL_CLOSED)"
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      shard_total: ${{ steps.plan.outputs.shard_total }}
+      applicable: ${{ steps.plan.outputs.applicable }}
+      head_sha: ${{ steps.plan.outputs.head_sha }}
+      workspace_env_sha256: ${{ steps.plan.outputs.workspace_env_sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
@@ -55,33 +81,215 @@ jobs:
         with:
           tool: cargo-nextest@0.9.152,cargo-mutants@27.1.0
 
-      - name: Install Pinned ast-grep (0.51.4, SHA-256 Verified)
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL -o /tmp/ast-grep.zip "https://github.com/ast-grep/ast-grep/releases/download/0.51.4/app-x86_64-unknown-linux-gnu.zip"
-          echo "d45e3e09868fe7feda84a8d3ea507529c651b5a251e4a39b628a4030180b02e1  /tmp/ast-grep.zip" | sha256sum -c -
-          unzip -o /tmp/ast-grep.zip ast-grep -d "$HOME/.local/bin"
-          chmod +x "$HOME/.local/bin/ast-grep"
-          rm -f /tmp/ast-grep.zip
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          "$HOME/.local/bin/ast-grep" --version
+      - name: Restore Per-File Mutation Cache (Read-Only Lookup)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4 (2025-09-24)
+        with:
+          path: .harness/ci_per_file_cache.json
+          key: mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-
 
-      - name: Run Pure-Rust Diff Mutation Gate & Emit Canonical CI Receipt
+      - name: Plan Shards & Cryptographic Per-File Reuse
+        id: plan
         env:
           GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
+          HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          # Note: actions/cache above is a read-only prefix lookup; `--plan-mutation-shards`
+          # computes canonical `workspace_env_sha256` and rejects any restored cache entry
+          # whose stored `workspace_env_sha256` or 4-tuple hash does not match (L5_FAIL_CLOSED).
+          cargo run --bin nautilus-rust-harness -- \
+            --plan-mutation-shards \
+            --repo-root "${{ github.workspace }}" \
+            --max-shards 6 \
+            --per-file-cache ".harness/ci_per_file_cache.json" \
+            --output ".harness/mutation_plan.json"
+          # Remove restored cache file in plan job so post-cache does not save an unverified snapshot.
+          rm -f ".harness/ci_per_file_cache.json"
+          # Fail-closed workflow-level verification of canonical plan provenance & workspace_env_sha256 binding.
+          WORKSPACE_ENV_SHA="$(jq -r '.workspace_env_sha256' .harness/mutation_plan.json)"
+          jq -e \
+            --arg head "${HEAD_SHA}" \
+            --arg env_sha "${WORKSPACE_ENV_SHA}" \
+            '
+              (.head_sha == $head)
+              and ($env_sha | test("^[0-9a-f]{64}$"))
+              and (.files_to_mutate | type == "array")
+              and (.reusable_entries | type == "array")
+              and ([.reusable_entries[] | select(.workspace_env_sha256 != $env_sha)] | length == 0)
+            ' .harness/mutation_plan.json >/dev/null
+          echo "shards=$(jq -c '.shard_indices' .harness/mutation_plan.json)" >> "$GITHUB_OUTPUT"
+          echo "shard_total=$(jq -r '.shard_total' .harness/mutation_plan.json)" >> "$GITHUB_OUTPUT"
+          echo "applicable=$(jq -r '.applicable' .harness/mutation_plan.json)" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "workspace_env_sha256=${WORKSPACE_ENV_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Mutation Plan Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (2025-03-19)
+        with:
+          name: harness-mutation-plan-${{ steps.plan.outputs.head_sha }}
+          path: .harness/mutation_plan.json
+          retention-days: 3
+          if-no-files-found: error
+
+  mutate-shard:
+    name: "Mutate Shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total }} (L5_FAIL_CLOSED)"
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.shards) }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
+        with:
+          ref: ${{ needs.plan.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Install Fast LLD Linker (Ubuntu)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lld
+
+      - name: Ensure origin/main ref is available for branch base resolution
+        run: |
+          set -euo pipefail
+          git rev-parse --verify refs/remotes/origin/main >/dev/null 2>&1 || git fetch --no-tags --depth=0 origin main:refs/remotes/origin/main
+
+      - name: Install Rust 1.88.0 Toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
+        with:
+          toolchain: "1.88.0"
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (2026-10-20)
+
+      - name: Install Pinned cargo-nextest (0.9.152) and cargo-mutants (27.1.0)
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2 (2026-12-04)
+        with:
+          tool: cargo-nextest@0.9.152,cargo-mutants@27.1.0
+
+      - name: Download Mutation Plan Artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (2025-04-24)
+        with:
+          name: harness-mutation-plan-${{ needs.plan.outputs.head_sha }}
+          path: .harness
+
+      - name: Execute Mutation Shard & Emit Shard Receipt
+        env:
+          GITHUB_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          # Fail-closed verification that the downloaded plan matches planned provenance,
+          # workspace_env_sha256, and disjoint live/reusable partition before shard execution.
+          # `--emit-mutation-ci-receipt --plan` consumes `plan.files_to_mutate` (excluding verified
+          # `plan.reusable_entries`) and re-validates plan hashes against the local checkout.
+          jq -e \
+            --arg head "${{ needs.plan.outputs.head_sha }}" \
+            --arg env_sha "${{ needs.plan.outputs.workspace_env_sha256 }}" \
+            --argjson total "${{ needs.plan.outputs.shard_total }}" \
+            '
+              (.head_sha == $head)
+              and (.workspace_env_sha256 == $env_sha)
+              and (.shard_total == $total)
+              and (.files_to_mutate | type == "array")
+              and (.reusable_entries | type == "array")
+              and ([.reusable_entries[] | select(.workspace_env_sha256 != $env_sha)] | length == 0)
+              and (([.files_to_mutate[]] - ([.files_to_mutate[]] - [.reusable_entries[].relative_path])) | length == 0)
+            ' .harness/mutation_plan.json >/dev/null
           cargo run --bin nautilus-rust-harness -- \
             --emit-mutation-ci-receipt \
             --repo-root "${{ github.workspace }}" \
+            --shard "${{ matrix.shard }}/${{ needs.plan.outputs.shard_total }}" \
+            --plan ".harness/mutation_plan.json" \
+            --output ".harness/shard_receipt_${{ matrix.shard }}.json"
+
+      - name: Upload Shard Receipt Artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (2025-03-19)
+        with:
+          name: harness-mutation-shard-${{ matrix.shard }}-${{ needs.plan.outputs.head_sha }}
+          path: .harness/shard_receipt_${{ matrix.shard }}.json
+          retention-days: 3
+          if-no-files-found: error
+
+  merge-receipt:
+    name: "Merge & Verify Canonical Mutation Receipt (L5_FAIL_CLOSED)"
+    needs: [plan, mutate-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
+        with:
+          ref: ${{ needs.plan.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Install Fast LLD Linker (Ubuntu)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lld
+
+      - name: Ensure origin/main ref is available for branch base resolution
+        run: |
+          set -euo pipefail
+          git rev-parse --verify refs/remotes/origin/main >/dev/null 2>&1 || git fetch --no-tags --depth=0 origin main:refs/remotes/origin/main
+
+      - name: Install Rust 1.88.0 Toolchain
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master (2026-11-15)
+        with:
+          toolchain: "1.88.0"
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2 (2026-10-20)
+
+      - name: Restore Per-File Mutation Cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4 (2025-09-24)
+        with:
+          path: .harness/ci_per_file_cache.json
+          key: mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-${{ needs.plan.outputs.workspace_env_sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-${{ needs.plan.outputs.workspace_env_sha256 }}-
+
+      - name: Download Plan & All Shard Receipt Artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (2025-04-24)
+        with:
+          pattern: harness-mutation-*
+          path: .harness/downloaded
+          merge-multiple: true
+
+      - name: Merge Shards, Validate Fail-Closed & Persist Per-File Cache on PASS
+        env:
+          GITHUB_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          rm -f ".harness/ci_per_file_cache.json"
+          jq -e \
+            --arg head "${{ needs.plan.outputs.head_sha }}" \
+            --arg env_sha "${{ needs.plan.outputs.workspace_env_sha256 }}" \
+            '
+              (.head_sha == $head)
+              and (.workspace_env_sha256 == $env_sha)
+              and ([.reusable_entries[] | select(.workspace_env_sha256 != $env_sha)] | length == 0)
+            ' .harness/downloaded/mutation_plan.json >/dev/null
+          cargo run --bin nautilus-rust-harness -- \
+            --merge-mutation-ci-receipts \
+            --repo-root "${{ github.workspace }}" \
+            --shards-dir ".harness/downloaded" \
+            --plan ".harness/downloaded/mutation_plan.json" \
+            --per-file-cache-out ".harness/ci_per_file_cache.json" \
             --output ".harness/mutation_ci_receipt.json"
 
       - name: Upload Fail-Closed Mutation CI Receipt Artifact
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (2025-03-19)
         with:
-          name: harness-mutation-ci-receipt-${{ github.event.pull_request.head.sha || github.sha }}
+          name: harness-mutation-ci-receipt-${{ needs.plan.outputs.head_sha }}
           path: .harness/mutation_ci_receipt.json
           retention-days: 14
           if-no-files-found: error

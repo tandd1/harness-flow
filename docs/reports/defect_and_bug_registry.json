@@ -1364,5 +1364,145 @@
     "lesson_candidate": "Make the workflow checkout and receipt SHA binding use the same commit identity that the local verifier queries. For pull_request runs, explicitly check out the PR head SHA and ensure the workflow run remains discoverable by that SHA; otherwise define and implement a consistent merge-SHA binding in both verifier and SPEC.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "9910f594b427e7a7",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_PASS2_BUDGET_EXCEEDED] [MUTATION_PASS2_BUDGET_EXCEEDED] Fail-Fast: Pass #1 missed 35 mutant(s) (> cap 30); skipped expensive Pass #2. Add local module unit tests (full list: `.harness/mutants_out/missed.txt`). Top missed: crates/nautilus-rust-harness/src/mutation_offload_gate.rs:486: replace `collect_crates_prod_rust_diff_at_rev` -> `||` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:485: replace `collect_crates_prod_rust_diff_at_rev` -> `||` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:644: replace `try_run_github_actions_mutation_offload_with_runner` -> `&&` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::new()` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::from_iter([(String::new(), Default::default())])` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1003: replace `raw_counts_to_shard_map` -> `BTreeMap::from_iter([(\"xyzzy\".into(), Default::default())])` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1107: replace `count_viable_mutants_from_list_json` -> `Ok(0)` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1107: replace `count_viable_mutants_from_list_json` -> `Ok(1)` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1119: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1128: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1143: replace `count_viable_mutants_from_list_json` -> `` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1201: replace `assemble_incremental_diff` -> `Some(String::new())` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1201: replace `assemble_incremental_diff` -> `Some(\"xyzzy\".into())` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1238: replace `plan_mutation_shards_with_counter` -> `==` ; crates/nautilus-rust-harness/src/mutation_offload_gate.rs:1238: replace `plan_mutation_shards_with_counter` -> `>=`",
+    "root_cause": "Quality gate `MUTATION_PASS2_BUDGET_EXCEEDED` failed at `.harness/mutants_out/missed.txt`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
+    "lesson_candidate": "Resolve `MUTATION_PASS2_BUDGET_EXCEEDED` (`.harness/mutants_out/missed.txt`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "d205bf56c7a6574f",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `40c126ce`, HEAD is `36e2652`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "2925d54ac34782c0",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT74A.md` documents 7 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT74A.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT74A.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "4b2c3face9713f06",
+    "attempt_count": 1,
+    "symptom": "merge-receipt job failed with missing ld under RUSTFLAGS=-fuse-ld=lld",
+    "root_cause": "harness_flow_mutation_offload.yml omitted Install Fast LLD Linker step in merge-receipt job",
+    "fix_applied": "Added apt-get install lld step to merge-receipt job in harness_flow_mutation_offload.yml",
+    "lesson_candidate": "Every GHA job inheriting global RUSTFLAGS=-fuse-ld=lld must install lld before cargo run"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "580422aa3db663b6",
+    "attempt_count": 1,
+    "symptom": "Sharded Pass-2 re-tested mutants from other shards, duplicating line 387 and bloating shard 3 to 19m23s",
+    "root_cause": "run_ci_diff_mutation_eval passed coarse file:line regex with shard=None during sharded Pass-2",
+    "fix_applied": "Added build_exact_missed_mutants_regex reading Pass-1 mutants.out/missed.txt verbatim anchors for 1-to-1 shard isolation",
+    "lesson_candidate": "Sharded mutation Pass-2 must anchor exact missed.txt lines rather than coarse file:line prefixes"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "47aefd9c515cc6d1",
+    "attempt_count": 1,
+    "symptom": "Local Pass-1 mutation missed 35 mutants (>30 cap) in mutation_offload_gate.rs",
+    "root_cause": "New WT-74A shard planner/merger/filter helpers lacked direct single-field tamper killers in mutation_offload_gate::tests",
+    "fix_applied": "Added test_wt74a_pass1_local_mutation_killers covering raw_counts_to_shard_map, assemble_incremental_diff, applicable=false, and per-field checkout/cache tamper checks",
+    "lesson_candidate": "Add direct module unit killers for every new ||/&& tamper guard before running local diff mutation"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "126ffe164c4a7632",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Ancestor fast-skip falls back to `main` when `resolve_git_branch_base` fails. That can compute a different diff scope and accept an ancestor receipt against an unintended base instead of failing closed. (crates/nautilus-rust-harness/src/mutation_offload_gate.rs:635)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/mutation_offload_gate.rs:635`: Ancestor fast-skip falls back to `main` when `resolve_git_branch_base` fails. That can compute a different diff scope and accept an ancestor receipt against an unintended base instead of failing closed.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the base-resolution error as a blocked finding and stop ancestor lookup; do not substitute `main`.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "68f68cd928d5bc54",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The merger uses per_file_counts keys only to detect cache overlap. It does not validate per-file count conservation or require the live-file and cached-file sets to cover touched_rs. A shard receipt can omit a live file from per_file_counts, allowing a cached summary for that file to be added to the global totals without detecting the overlap or missing coverage. (crates/harness-core-pure/src/mutation_offload.rs:486)",
+    "root_cause": "C3 Round #2 P1 on `crates/harness-core-pure/src/mutation_offload.rs:486`: The merger uses per_file_counts keys only to detect cache overlap. It does not validate per-file count conservation or require the live-file and cached-file sets to cover touched_rs. A shard receipt can omit a live file from per_file_counts, allowing a cached summary for that file to be added to the global totals without detecting the overlap or missing coverage.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Validate each per_file_counts entry against shard totals, reject file paths outside touched_rs, and require the disjoint union of live and cached files to equal touched_rs before computing global totals.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "f57e16ddb4cb21f4",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The merger tests cover cached/live overlap only when the live shard explicitly lists that file. They do not exercise omitted per_file_counts, per-file count tampering, or incomplete live-plus-cache coverage, leaving the merger defect untested. (crates/harness-core-pure/src/mutation_offload.rs:1380)",
+    "root_cause": "C3 Round #2 P1 on `crates/harness-core-pure/src/mutation_offload.rs:1380`: The merger tests cover cached/live overlap only when the live shard explicitly lists that file. They do not exercise omitted per_file_counts, per-file count tampering, or incomplete live-plus-cache coverage, leaving the merger defect untested.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add adversarial tests that omit a live file from per_file_counts, tamper per-file totals, include an out-of-scope live file, and leave a touched file uncovered; each case must fail closed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "49de70a568605371",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/harness-core-pure/src/mutation_offload.rs:374: replace `merge_mutation_shard_receipts` -> `&&`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-74A`)",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "fe9430ddba0f4dac",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The merger tests do not cover the required timeout-saturation and global kill-rate threshold-failure cases. Invalid threshold input checks do not exercise a valid threshold that the merged result fails to meet, and the shown tests do not construct a timeout-saturated merge. These are explicit AC-WT74A-01 cases for the global pass decision. (crates/harness-core-pure/src/mutation_offload.rs:1281)",
+    "root_cause": "C3 Round #3 P1 on `crates/harness-core-pure/src/mutation_offload.rs:1281`: The merger tests do not cover the required timeout-saturation and global kill-rate threshold-failure cases. Invalid threshold input checks do not exercise a valid threshold that the merged result fails to meet, and the shown tests do not construct a timeout-saturated merge. These are explicit AC-WT74A-01 cases for the global pass decision.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add merger tests with valid provenance and conserved counts that independently trigger timeout saturation and a kill rate below required_threshold; assert the corresponding merged receipt has passed=false.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "ASYNC_IO"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "5399558882e5c6a6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The workflow’s restore key binds the cache to Cargo.lock, rust-toolchain.toml, and the lint baseline, but the SPEC requires reuse to bind workspace_env_sha256 as well. The workflow passes the restored cache to planning without showing a workflow-side check of that fingerprint; the bundle does not establish that the CLI rejects a mismatch before reuse. (.github/workflows/harness_flow_mutation_offload.yml:87)",
+    "root_cause": "C3 Round #4 P1 on `.github/workflows/harness_flow_mutation_offload.yml:87`: The workflow’s restore key binds the cache to Cargo.lock, rust-toolchain.toml, and the lint baseline, but the SPEC requires reuse to bind workspace_env_sha256 as well. The workflow passes the restored cache to planning without showing a workflow-side check of that fingerprint; the bundle does not establish that the CLI rejects a mismatch before reuse.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Make the cache restore key include the canonical workspace_env_sha256, and have planning reject any restored cache whose stored fingerprint differs from the current plan fingerprint.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "648dccdf109b0be2",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The shard job invokes the receipt command with a shard and plan, but does not pass the restored per-file cache path shown in the plan job. The shard execution path therefore cannot be shown to consume the planned reusable entries; the workflow does not demonstrate the required cache-aware incremental shard invocation. (.github/workflows/harness_flow_mutation_offload.yml:119)",
+    "root_cause": "C3 Round #4 P1 on `.github/workflows/harness_flow_mutation_offload.yml:119`: The shard job invokes the receipt command with a shard and plan, but does not pass the restored per-file cache path shown in the plan job. The shard execution path therefore cannot be shown to consume the planned reusable entries; the workflow does not demonstrate the required cache-aware incremental shard invocation.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Pass the plan’s verified reusable entries into shard execution through an explicit plan-backed input and reject any shard execution whose inputs do not match the plan.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "9f8c507d3953278f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] AC-WT74A-03 requires a clean live GitHub Actions matrix-sharded E2E on feat/wt74A-task. The supplied MACHINE_REPORT records local checks and mutation-gate results but contains no live GHA matrix E2E evidence. (task_contract.json:1)",
+    "root_cause": "C3 Round #4 P1 on `task_contract.json:1`: AC-WT74A-03 requires a clean live GitHub Actions matrix-sharded E2E on feat/wt74A-task. The supplied MACHINE_REPORT records local checks and mutation-gate results but contains no live GHA matrix E2E evidence.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add verifiable evidence for the required live matrix run and its successful canonical receipt before approving.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

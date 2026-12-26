@@ -490,12 +490,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/mutation_offload.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 840,
-    "executable_code_lines": 705,
-    "safety_guard_count": 34,
+    "total_lines": 1713,
+    "executable_code_lines": 1475,
+    "safety_guard_count": 61,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_offload.rs::test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
-    "test_assertion_count": 66,
+    "test_assertion_count": 126,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -512,126 +512,196 @@
       {
         "kind": "const",
         "name": "MUTATION_CI_RECEIPT_SCHEMA_VERSION",
-        "line": 15,
+        "line": 16,
         "doc_summary": "Canonical schema version for GitHub Actions diff-mutation offload receipts (`SPEC_WT73` R1).",
         "is_associated_item": false
       },
       {
         "kind": "const",
+        "name": "MUTATION_SHARD_RECEIPT_SCHEMA_VERSION",
+        "line": 18,
+        "doc_summary": "Canonical schema version for per-shard GitHub Actions diff-mutation receipts (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
+        "name": "MAX_MUTATION_SHARDS",
+        "line": 20,
+        "doc_summary": "Maximum permitted parallel GitHub Actions mutation shards (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "const",
         "name": "MUTATION_OFFLOAD_WORKFLOW_FILE",
-        "line": 17,
+        "line": 22,
         "doc_summary": "Canonical workflow filename executed on GitHub Actions for mutation offload (`SPEC_WT73` R3).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MUTATION_OFFLOAD_WORKFLOW_NAME",
-        "line": 19,
+        "line": 24,
         "doc_summary": "Canonical workflow display name declared in `.github/workflows/harness_flow_mutation_offload.yml`.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MUTATION_CI_RECEIPT_ARTIFACT_PREFIX",
-        "line": 21,
+        "line": 26,
         "doc_summary": "Canonical GitHub Actions artifact name prefix (`<prefix><head_sha>`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MUTATION_CI_RECEIPT_FILENAME",
-        "line": 23,
+        "line": 28,
         "doc_summary": "Canonical receipt filename uploaded inside the GitHub Actions artifact.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_OFFLOAD_TIMEOUT_RATIO",
-        "line": 25,
+        "line": 30,
         "doc_summary": "Maximum permissible timeout fraction of viable mutants before fail-closed saturation triggers.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_OFFLOAD_TIMEOUT_SATURATION_SAMPLES",
-        "line": 27,
+        "line": 32,
         "doc_summary": "Minimum timeout sample count required before timeout saturation triggers.",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "MutationOffloadMode",
-        "line": 33,
+        "line": 38,
         "doc_summary": "Execution mode for Layer 3B diff mutation testing (`HARNESS_MUTATION_OFFLOAD`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_mutation_offload_mode",
-        "line": 41,
+        "line": 46,
         "doc_summary": "Parses `HARNESS_MUTATION_OFFLOAD` fail-closed (`L5_FAIL_CLOSED`, `SPEC_WT73` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_expected_mutation_offload_workflow",
-        "line": 55,
+        "line": 60,
         "doc_summary": "Returns true iff `workflow_name` matches the canonical mutation offload workflow name or filename.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_timeout_saturated_pure",
-        "line": 64,
+        "line": 69,
         "doc_summary": "Pure zero-I/O timeout saturation check (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_valid_64_lower_hex",
-        "line": 75,
+        "line": 80,
         "doc_summary": "Returns true iff `s` is exactly 64 lowercase hexadecimal ASCII characters (SHA-256 hex).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "canonical_mutation_policy_payload",
-        "line": 82,
+        "line": 87,
         "doc_summary": "Canonical deterministic JSON payload for hashing [`MutationPolicySsot`] across OSes (`SPEC_WT73` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mutation_ci_artifact_name",
-        "line": 88,
+        "line": 93,
         "doc_summary": "Computes the deterministic GitHub Actions artifact name bound to `head_sha`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "normalize_github_repo_slug",
-        "line": 95,
+        "line": 100,
         "doc_summary": "Normalizes a GitHub `origin` remote URL into lowercase `owner/repo` slug (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationCiReceipt",
-        "line": 142,
+        "line": 147,
         "doc_summary": "Fail-closed GitHub Actions diff mutation receipt emitted by `--emit-mutation-ci-receipt` (`SPEC_WT73`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
+        "name": "MutationOffloadTelemetry",
+        "line": 204,
+        "doc_summary": "Additive speedup & caching telemetry embedded in [`MutationCiReceipt`] (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "MutationShardSpec",
+        "line": 220,
+        "doc_summary": "Parsed 0-indexed `cargo-mutants` shard coordinate (`0 <= shard_index < shard_total <= 16`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "ShardFileCounts",
+        "line": 230,
+        "doc_summary": "Per-file raw outcome counts emitted by a shard for fail-closed per-file cache synthesis (`SPEC_WT74A`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "CachedFileMutationSummary",
+        "line": 244,
+        "doc_summary": "Verified per-file cached mutation summary merged with live shards (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "MutationShardReceipt",
+        "line": 260,
+        "doc_summary": "Per-shard mutation execution receipt uploaded by each GitHub Actions matrix job (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "parse_shard_spec",
+        "line": 312,
+        "doc_summary": "Parses a 0-indexed `cargo-mutants` shard coordinate `<k>/<N>` fail-closed (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "plan_mutation_shard_count",
+        "line": 349,
+        "doc_summary": "Deterministically chooses parallel GitHub Actions shard count from viable mutant count (`SPEC_WT74A` R1).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "merge_mutation_shard_receipts",
+        "line": 365,
+        "doc_summary": "Pure fail-closed merger combining `0..N-1` [`MutationShardReceipt`]s and verified cached per-file",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
         "name": "MutationOffloadExpectations",
-        "line": 195,
+        "line": 638,
         "doc_summary": "Local expectations cross-checked against a downloaded [`MutationCiReceipt`] (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_mutation_ci_receipt",
-        "line": 214,
+        "line": 657,
         "doc_summary": "Independently verifies provenance, digest bindings, count conservation, and kill-rate thresholds",
         "is_associated_item": false
       }
@@ -640,7 +710,8 @@
       "test_wt73_mutation_offload_mode_slug_and_receipt_invariants",
       "test_wt73_validate_receipt_rejects_every_tamper_and_mismatch",
       "test_wt73_mutation_offload_boundary_and_safety_branch_killers",
-      "test_wt73_normalize_github_repo_slug_empty_segment_killers"
+      "test_wt73_normalize_github_repo_slug_empty_segment_killers",
+      "test_wt74a_shard_planner_and_merger_invariants"
     ]
   },
   {
@@ -3000,12 +3071,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4461,
-    "executable_code_lines": 4054,
+    "total_lines": 4484,
+    "executable_code_lines": 4075,
     "safety_guard_count": 63,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-    "test_assertion_count": 251,
+    "test_assertion_count": 254,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3176,98 +3247,98 @@
       {
         "kind": "fn",
         "name": "build_cargo_mutants_invocation",
-        "line": 880,
+        "line": 882,
         "doc_summary": "Builds deterministic `cargo mutants` CLI arguments (`--timeout-multiplier 3.0`, `--minimum-test-timeout 60`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_mutation_cache_key_sha256",
-        "line": 975,
+        "line": 983,
         "doc_summary": "Computes deterministic SHA-256 mutation cache digest over thresholds, diff, manifests, and `crates/` (`SPEC_WT59` R4.1, `SPEC_WT68` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_load_verified_mutation_cache",
-        "line": 1142,
+        "line": 1150,
         "doc_summary": "Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutants_jobs",
-        "line": 1168,
+        "line": 1176,
         "doc_summary": "Resolves bounded `cargo mutants --jobs <N>` worker concurrency (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_nextest_test_threads",
-        "line": 1192,
+        "line": 1200,
         "doc_summary": "Resolves bounded per-worker `cargo nextest --test-threads <N>` (`1..=16`, fail-closed `[MUTATION_INVALID_TEST_THREADS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_mutant_files_from_list_json",
-        "line": 1214,
+        "line": 1222,
         "doc_summary": "Parses deduplicated repository-relative `.rs` file paths emitted by `cargo mutants --list --json` (`SPEC_WT60B` R5.3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "derive_scoped_nextest_filter",
-        "line": 1295,
+        "line": 1303,
         "doc_summary": "Derives a mathematically monotonic leaf-module nextest filterset (`test(<stem>::) | ...`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reset_mutation_progress_snapshot",
-        "line": 1340,
+        "line": 1348,
         "doc_summary": "Immediately zeroes `<git-dir>/harness_state/mutation_progress_<wt>.json` before spawning a fresh `cargo-mutants` run (`SPEC_WT65` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutation_progress_path",
-        "line": 1410,
+        "line": 1418,
         "doc_summary": "Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "read_mutants_out_progress",
-        "line": 1421,
+        "line": 1429,
         "doc_summary": "Reads incremental `cargo-mutants` `mutants.out/` progress files (`mutants.json`, `caught.txt`, `missed.txt`, `timeout.txt`, `unviable.txt`) (`SPEC_WT61A` R1.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "emit_mutation_progress_update",
-        "line": 1453,
+        "line": 1461,
         "doc_summary": "Emits mutation progress in TTY (`\\r` in-place) or Piped/Agent mode (0 stderr bytes + atomic JSON file) (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_scoped_and_targeted_fallback_eval",
-        "line": 1591,
+        "line": 1599,
         "doc_summary": "Fail-closed conservation-preserving merge of Pass-1 scoped evaluation with Pass-2 targeted missed-only evaluation (`SPEC_WT62A` R2, `SPEC_WT65` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate_using_programs",
-        "line": 1878,
+        "line": 1886,
         "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_atomic_scope_cap",
-        "line": 2394,
+        "line": 2403,
         "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
         "is_associated_item": false
       }
@@ -3289,12 +3360,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1587,
-    "executable_code_lines": 1469,
-    "safety_guard_count": 48,
+    "total_lines": 3720,
+    "executable_code_lines": 3446,
+    "safety_guard_count": 69,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_offload_gate.rs::test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-    "test_assertion_count": 74,
+    "test_assertion_count": 186,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3309,23 +3380,39 @@
     },
     "symbols": [
       {
+        "kind": "struct",
+        "name": "MutationShardPlan",
+        "line": 66,
+        "doc_summary": "Deterministic matrix shard plan emitted by `--plan-mutation-shards` (`SPEC_WT74A` R2).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "struct",
+        "name": "MutationOffloadTelemetryRecord",
+        "line": 106,
+        "doc_summary": "Learning-loop ROI telemetry persisted locally on verified GHA offload PASS (`SPEC_WT74A` R4).",
+        "is_associated_item": false
+      },
+      {
         "kind": "fn",
         "name": "resolve_mutants_scratch_tmp_dir",
-        "line": 44,
+        "line": 143,
         "doc_summary": "Resolves a per-run scratch temp directory STRICTLY outside `repo_root` (preventing recursive tree-copy panics",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_mutation_offload_cli",
-        "line": 631,
-        "doc_summary": "Dispatches `--emit-mutation-ci-receipt` for GitHub Actions diff mutation offload (`SPEC_WT73` R2).",
+        "line": 895,
+        "doc_summary": "Dispatches `--plan-mutation-shards`, `--emit-mutation-ci-receipt`, and `--merge-mutation-ci-receipts`",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
       "test_wt73_mutation_offload_gate_fail_closed_and_pass_flow",
-      "test_wt73_offload_gate_boundary_and_safety_branch_killers"
+      "test_wt73_offload_gate_boundary_and_safety_branch_killers",
+      "test_wt74a_matrix_sharding_cache_fast_skip_and_telemetry",
+      "test_wt74a_pass1_local_mutation_killers"
     ]
   },
   {

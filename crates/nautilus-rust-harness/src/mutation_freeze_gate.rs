@@ -867,6 +867,8 @@ pub struct MutationInvocationOptions<'a> {
     pub copy_target: bool,
     /// Dynamic Cargo target flag (`--lib`, `--bins`, or unfiltered) resolved from touched crates (`SPEC_WT71` R1).
     pub target_filter: MutationCargoTargetFilter,
+    /// Optional 0-indexed `cargo-mutants` matrix shard `(shard_index, shard_total)` (`SPEC_WT74A` R2).
+    pub shard: Option<(usize, usize)>,
 }
 
 /// Re-exported dynamic Cargo target resolver (`SPEC_WT71` R1).
@@ -939,6 +941,12 @@ pub fn build_cargo_mutants_invocation(
     if let Some(re) = options.examine_re.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--re".to_string());
         args.push(re.to_string());
+    }
+    if let Some((shard_index, shard_total)) = options.shard {
+        args.push("--shard".to_string());
+        args.push(format!("{shard_index}/{shard_total}"));
+        args.push("--sharding".to_string());
+        args.push("round-robin".to_string());
     }
     args.push("--".to_string());
     for flag in options.target_filter.nextest_target_args() {
@@ -2182,6 +2190,7 @@ fn run_diff_mutation_gate_with_control_plane(
             skip_baseline,
             copy_target,
             target_filter,
+            shard: None,
         };
         execute_cargo_mutants_once(
             repo_root,
@@ -3951,6 +3960,20 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--baseline", "skip"]));
         assert!(args.windows(2).any(|w| w == ["--copy-target", "true"]));
         assert!(args.windows(2).any(|w| w == ["-E", "package(a)"]));
+        assert!(!args.iter().any(|a| a == "--shard"));
+
+        let shard_opts = MutationInvocationOptions {
+            shard: Some((1, 4)),
+            ..MutationInvocationOptions::default()
+        };
+        let (shard_args, _) =
+            build_cargo_mutants_invocation(patch, out_dir, true, true, 2, 2, None, &shard_opts);
+        assert!(shard_args.windows(2).any(|w| w == ["--shard", "1/4"]));
+        assert!(
+            shard_args
+                .windows(2)
+                .any(|w| w == ["--sharding", "round-robin"])
+        );
 
         // 2. parse_opt_in_copy_target_env default false + fail-closed invalid value
         assert_eq!(parse_opt_in_copy_target_env(None), Ok(false));
