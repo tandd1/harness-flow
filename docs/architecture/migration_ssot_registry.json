@@ -1391,12 +1391,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2062,
-    "executable_code_lines": 1899,
-    "safety_guard_count": 3,
+    "total_lines": 2102,
+    "executable_code_lines": 1937,
+    "safety_guard_count": 4,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/archify_html_compiler.rs::test_archify_delta_and_html_compiler",
-    "test_assertion_count": 40,
+    "test_assertion_count": 42,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [
       {
@@ -1521,7 +1521,7 @@
       {
         "kind": "fn",
         "name": "sync_archify_interactive_atlas",
-        "line": 1738,
+        "line": 1742,
         "doc_summary": "Synchronizes the Archify v3.2.0 Interactive HTML suite (`living_architecture_interactive.html`,",
         "is_associated_item": false
       }
@@ -1534,12 +1534,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/architecture_db_sync.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1056,
-    "executable_code_lines": 955,
+    "total_lines": 1100,
+    "executable_code_lines": 997,
     "safety_guard_count": 11,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/architecture_db_sync.rs::test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness",
-    "test_assertion_count": 47,
+    "test_assertion_count": 49,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -1612,14 +1612,14 @@
       {
         "kind": "fn",
         "name": "build_architecture_ssot_upsert_sql",
-        "line": 460,
+        "line": 472,
         "doc_summary": "Builds an idempotent, transactional PostgreSQL `:5442` upsert script for `project_registry`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_architecture_ssot_snapshot",
-        "line": 555,
+        "line": 567,
         "doc_summary": "Persists `ArchitectureSnapshot` deterministically to `living_architecture_tombstones.json`",
         "is_associated_item": false
       }

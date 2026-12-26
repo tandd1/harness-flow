@@ -2,57 +2,58 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-75A",
-  "reviewed_head_sha": "39a400c51846902fcac5462f635b734b218bf55b",
-  "reviewed_tree_sha": "a6bff314861dc75e0b585e420fb9abcaf89a4985",
+  "reviewed_head_sha": "b178566353b16446ddf491c0542f72d00b9f3f35",
+  "reviewed_tree_sha": "11b1e73b2e4bfdae18ff85975270a0e075c9e552",
   "maker_model": "gemini",
   "maker_conversation_id": "598d42d9-5022-4d77-9b14-1ddda964feaf",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2b25b-e526-7cc2-b79d-0f661eb0b48a",
-  "reviewer_transcript_sha256": "7d221da98c4a9f06864ce46034a45dfe9d0cf79388ea0a82622d0f2212f8d9c3",
+  "reviewer_session_id": "01a2b291-957f-7df3-8330-c70fea9c05f6",
+  "reviewer_transcript_sha256": "0f3003d52f92eaef5b645d66c94981f495c7d78ac563354477303d3875acbc33",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "sql/08_unified_living_architecture_ssot.sql:88",
-        "crates/harness-core-pure/src/architecture_ssot.rs:1"
+        "sql/08_unified_living_architecture_ssot.sql:15",
+        "sql/08_unified_living_architecture_ssot.sql:92",
+        "crates/harness-core-pure/src/architecture_ssot.rs:34"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:449",
-        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:1"
+        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1584"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:1",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:3182"
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:70",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3178"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lib.rs:20",
-        "crates/nautilus-rust-harness/src/doct_scanner.rs:305"
+        "crates/harness-core-pure/src/lib.rs:10",
+        "crates/nautilus-rust-harness/src/lib.rs:21",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:315"
       ]
     },
     "test_non_tautology_and_edge_cases": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1544",
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1607"
+        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1950",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:3182"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1544",
-        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1934"
+        "task_contract.json:1",
+        "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1563"
       ]
     }
   },
@@ -72,15 +73,15 @@
   "p0_p1_findings": [
     {
       "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1544",
-      "axis": "spec_and_scope_fidelity",
-      "summary": "The project-scoped dataflow renderer uses fixed coordinates for only 3 lanes and 5 columns. Its node loop propagates an error for any node outside those bounds, so repositories with more than five config, Rust, or SQL nodes in a lane cannot render the required graph. The added test supplies only one node per lane and does not exercise the overflow case through the renderer.",
-      "remediation": "Assign nodes to an unbounded or explicitly bounded layout that supports all scanned files, or render a documented pagination/grouping scheme. Add a renderer-level test with more than five nodes in one lane and assert all nodes render successfully."
+      "file_line": "crates/nautilus-rust-harness/src/archify_html_compiler.rs:1584",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "The new dataflow path conversion silently falls back to the original path when it is outside repo_root. An absolute or external input can therefore enter the project-scoped graph as a path instead of failing closed, contrary to the relative-path boundary and cross-repository isolation requirement.",
+      "remediation": "Replace unwrap_or(p) with an error when strip_prefix(repo_root) fails, then pass only validated repository-relative paths to build_project_dataflow_graph."
     }
   ],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798288748",
-  "harness_hmac_sha256": "693132d92065ca2c12f51a80072737ad046df208f471332fb08b612d5a90a73e"
+  "issued_at_utc": "epoch:1798292263",
+  "harness_hmac_sha256": "dafa4d921a1b1854ea46e558177c26854d34c92aa6994681dafb50602a453631"
 }

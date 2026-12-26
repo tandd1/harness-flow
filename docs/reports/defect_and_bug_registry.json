@@ -1679,8 +1679,8 @@
   {
     "wt_id": "WT-75A",
     "failure_signature_hash": "aeecb2544f6efcba",
-    "attempt_count": 1,
-    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT75A` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
+    "attempt_count": 2,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT75A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-75A/execution_contract.json`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75A`)",
     "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-75A/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
@@ -1794,5 +1794,16 @@
     "lesson_candidate": "Assign nodes to an unbounded or explicitly bounded layout that supports all scanned files, or render a documented pagination/grouping scheme. Add a renderer-level test with more than five nodes in one lane and assert all nodes render successfully.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75A",
+    "failure_signature_hash": "574ec08083bba9ea",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The new dataflow path conversion silently falls back to the original path when it is outside repo_root. An absolute or external input can therefore enter the project-scoped graph as a path instead of failing closed, contrary to the relative-path boundary and cross-repository isolation requirement. (crates/nautilus-rust-harness/src/archify_html_compiler.rs:1584)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/archify_html_compiler.rs:1584`: The new dataflow path conversion silently falls back to the original path when it is outside repo_root. An absolute or external input can therefore enter the project-scoped graph as a path instead of failing closed, contrary to the relative-path boundary and cross-repository isolation requirement.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Replace unwrap_or(p) with an error when strip_prefix(repo_root) fails, then pass only validated repository-relative paths to build_project_dataflow_graph.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

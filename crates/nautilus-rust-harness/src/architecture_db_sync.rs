@@ -352,7 +352,13 @@ pub fn build_live_architecture_snapshot(
     for cfg_path in cfg_files {
         let rel_raw = cfg_path
             .strip_prefix(&repo_ctx.repo_root)
-            .unwrap_or(cfg_path)
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "[ARCH_SSOT_PATH_OUTSIDE_REPO] config path `{}` is outside repo_root `{}`",
+                    cfg_path.display(),
+                    repo_ctx.repo_root.display()
+                )
+            })?
             .to_string_lossy()
             .replace('\\', "/");
         let rel = validate_safe_rel_path(&rel_raw).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -386,7 +392,13 @@ pub fn build_live_architecture_snapshot(
     for sql_path in sql_files {
         let rel_raw = sql_path
             .strip_prefix(&repo_ctx.repo_root)
-            .unwrap_or(sql_path)
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "[ARCH_SSOT_PATH_OUTSIDE_REPO] SQL path `{}` is outside repo_root `{}`",
+                    sql_path.display(),
+                    repo_ctx.repo_root.display()
+                )
+            })?
             .to_string_lossy()
             .replace('\\', "/");
         let rel = validate_safe_rel_path(&rel_raw).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -735,6 +747,38 @@ mod tests {
         assert!(snap2.tombstones.iter().any(|t| t.node_key
             == "rust:crates/nautilus-rust-harness/src/lib.rs"
             && t.status == NodeStatus::Dropped));
+
+        // Fail-closed: cfg/sql paths outside repo_root must error with [ARCH_SSOT_PATH_OUTSIDE_REPO]
+        let ext_cfg_err = build_live_architecture_snapshot(
+            &repo_ctx,
+            std::slice::from_ref(&rec),
+            &[PathBuf::from("D:/nautilus-rust-v2/configs/risk.json")],
+            &[sql_dir.join("08_ssot.sql")],
+            "ade09cb",
+            "WT-75A",
+        )
+        .expect_err("external cfg_path outside repo_root must fail closed");
+        assert!(
+            ext_cfg_err
+                .to_string()
+                .contains("[ARCH_SSOT_PATH_OUTSIDE_REPO]")
+        );
+        let ext_sql_err = build_live_architecture_snapshot(
+            &repo_ctx,
+            std::slice::from_ref(&rec),
+            &[cfg_dir.join("invariants.json")],
+            &[PathBuf::from(
+                "D:/nautilus-rust-v2/sql/03_hsm8_learning.sql",
+            )],
+            "ade09cb",
+            "WT-75A",
+        )
+        .expect_err("external sql_path outside repo_root must fail closed");
+        assert!(
+            ext_sql_err
+                .to_string()
+                .contains("[ARCH_SSOT_PATH_OUTSIDE_REPO]")
+        );
 
         let wt = resolve_sync_wt_label(&[
             "bin".to_string(),

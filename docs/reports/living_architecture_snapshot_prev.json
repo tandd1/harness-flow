@@ -47,17 +47,17 @@
       "file": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
       "pillar": "P6_RUNTIME_CONTAINERS_AND_WORKERS",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1899,
-      "safety_guard_count": 3,
-      "test_assertion_count": 40
+      "executable_code_lines": 1937,
+      "safety_guard_count": 4,
+      "test_assertion_count": 42
     },
     "crates/nautilus-rust-harness/src/architecture_db_sync.rs": {
       "file": "crates/nautilus-rust-harness/src/architecture_db_sync.rs",
       "pillar": "P3_PERSISTENCE_AND_STATE_STORAGE",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 955,
+      "executable_code_lines": 997,
       "safety_guard_count": 11,
-      "test_assertion_count": 47
+      "test_assertion_count": 49
     },
     "crates/nautilus-rust-harness/src/ast_policy_gate.rs": {
       "file": "crates/nautilus-rust-harness/src/ast_policy_gate.rs",

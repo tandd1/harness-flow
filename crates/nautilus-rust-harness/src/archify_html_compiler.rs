@@ -1579,20 +1579,24 @@ pub fn render_archify_dataflow_html(
         .filter(|r| r.maturity_tier == "TIER_3_PRODUCTION_VERIFIED")
         .count();
 
-    let rel_from_root = |paths: &[std::path::PathBuf]| -> Vec<String> {
+    let rel_from_root = |paths: &[std::path::PathBuf]| -> Result<Vec<String>> {
         paths
             .iter()
             .map(|p| {
-                p.strip_prefix(repo_root)
-                    .unwrap_or(p)
-                    .to_string_lossy()
-                    .replace('\\', "/")
+                let rel = p.strip_prefix(repo_root).map_err(|_| {
+                    anyhow::anyhow!(
+                        "[ARCHIFY_DATAFLOW_OUTSIDE_REPO] path `{}` is outside repo_root `{}`",
+                        p.display(),
+                        repo_root.display()
+                    )
+                })?;
+                Ok(rel.to_string_lossy().replace('\\', "/"))
             })
             .collect()
     };
     let rust_rels: Vec<String> = rust_records.iter().map(|r| r.rel_path.clone()).collect();
-    let cfg_rels = rel_from_root(cfg_files);
-    let sql_rels = rel_from_root(sql_files);
+    let cfg_rels = rel_from_root(cfg_files)?;
+    let sql_rels = rel_from_root(sql_files)?;
     let df_model = harness_core_pure::architecture_ssot::build_project_dataflow_graph(
         repository_id,
         &rust_rels,
@@ -2058,5 +2062,41 @@ mod tests {
         let lane_msg = lane_err.to_string();
         assert!(lane_msg.contains("[ARCHIFY_DATAFLOW_OUT_OF_BOUNDS]"));
         assert!(lane_msg.contains("max 2"));
+
+        // Fail-closed: external cfg/sql paths outside repo_root must error instead of falling back
+        let ext_cfg_err = render_archify_dataflow_html(
+            &hf_root,
+            "harness-flow",
+            std::slice::from_ref(&hf_rec),
+            &[PathBuf::from("D:/nautilus-rust-v2/configs/risk.json")],
+            &sql_files,
+            &delta,
+            &[],
+            42,
+        )
+        .expect_err("external config path outside repo_root must fail closed");
+        assert!(
+            ext_cfg_err
+                .to_string()
+                .contains("[ARCHIFY_DATAFLOW_OUTSIDE_REPO]")
+        );
+        let ext_sql_err = render_archify_dataflow_html(
+            &hf_root,
+            "harness-flow",
+            std::slice::from_ref(&hf_rec),
+            &cfg_files,
+            &[PathBuf::from(
+                "D:/nautilus-rust-v2/sql/03_hsm8_learning.sql",
+            )],
+            &delta,
+            &[],
+            42,
+        )
+        .expect_err("external SQL path outside repo_root must fail closed");
+        assert!(
+            ext_sql_err
+                .to_string()
+                .contains("[ARCHIFY_DATAFLOW_OUTSIDE_REPO]")
+        );
     }
 }
