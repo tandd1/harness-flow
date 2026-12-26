@@ -5,7 +5,7 @@
 - Preserved `0` modifications to Rust crates, configs, hooks, and SQL schemas; narrowed `task_contract.json.allowed_paths` strictly to `README.md` and `docs/**`.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- Zero code defects introduced or fixed in `WT-74C` (docs-only Ed25519 provenance attestation worktree for `README.md`).
+- None recorded.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Atomic scope: `0` Rust source files, `0` config files, `0` SQL migrations, `3` governance docs (`SPEC_WT74C`, `PLAN_WT74C`, `TRACE_WT74C`), `README.md` retained unchanged at `0` bytes.
