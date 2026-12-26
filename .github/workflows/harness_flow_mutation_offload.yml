@@ -49,6 +49,7 @@ jobs:
       shard_total: ${{ steps.plan.outputs.shard_total }}
       applicable: ${{ steps.plan.outputs.applicable }}
       head_sha: ${{ steps.plan.outputs.head_sha }}
+      workspace_env_sha256: ${{ steps.plan.outputs.workspace_env_sha256 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (2026-07-16)
@@ -95,6 +96,9 @@ jobs:
         run: |
           set -euo pipefail
           HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
+          # Note: actions/cache above is a read-only prefix lookup; `--plan-mutation-shards`
+          # computes canonical `workspace_env_sha256` and rejects any restored cache entry
+          # whose stored `workspace_env_sha256` or 4-tuple hash does not match (L5_FAIL_CLOSED).
           cargo run --bin nautilus-rust-harness -- \
             --plan-mutation-shards \
             --repo-root "${{ github.workspace }}" \
@@ -103,10 +107,23 @@ jobs:
             --output ".harness/mutation_plan.json"
           # Remove restored cache file in plan job so post-cache does not save an unverified snapshot.
           rm -f ".harness/ci_per_file_cache.json"
+          # Fail-closed workflow-level verification of canonical plan provenance & workspace_env_sha256 binding.
+          WORKSPACE_ENV_SHA="$(jq -r '.workspace_env_sha256' .harness/mutation_plan.json)"
+          jq -e \
+            --arg head "${HEAD_SHA}" \
+            --arg env_sha "${WORKSPACE_ENV_SHA}" \
+            '
+              (.head_sha == $head)
+              and ($env_sha | test("^[0-9a-f]{64}$"))
+              and (.files_to_mutate | type == "array")
+              and (.reusable_entries | type == "array")
+              and ([.reusable_entries[] | select(.workspace_env_sha256 != $env_sha)] | length == 0)
+            ' .harness/mutation_plan.json >/dev/null
           echo "shards=$(jq -c '.shard_indices' .harness/mutation_plan.json)" >> "$GITHUB_OUTPUT"
           echo "shard_total=$(jq -r '.shard_total' .harness/mutation_plan.json)" >> "$GITHUB_OUTPUT"
           echo "applicable=$(jq -r '.applicable' .harness/mutation_plan.json)" >> "$GITHUB_OUTPUT"
           echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "workspace_env_sha256=${WORKSPACE_ENV_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Upload Mutation Plan Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4 (2025-03-19)
@@ -167,6 +184,23 @@ jobs:
           GITHUB_SHA: ${{ needs.plan.outputs.head_sha }}
         run: |
           set -euo pipefail
+          # Fail-closed verification that the downloaded plan matches planned provenance,
+          # workspace_env_sha256, and disjoint live/reusable partition before shard execution.
+          # `--emit-mutation-ci-receipt --plan` consumes `plan.files_to_mutate` (excluding verified
+          # `plan.reusable_entries`) and re-validates plan hashes against the local checkout.
+          jq -e \
+            --arg head "${{ needs.plan.outputs.head_sha }}" \
+            --arg env_sha "${{ needs.plan.outputs.workspace_env_sha256 }}" \
+            --argjson total "${{ needs.plan.outputs.shard_total }}" \
+            '
+              (.head_sha == $head)
+              and (.workspace_env_sha256 == $env_sha)
+              and (.shard_total == $total)
+              and (.files_to_mutate | type == "array")
+              and (.reusable_entries | type == "array")
+              and ([.reusable_entries[] | select(.workspace_env_sha256 != $env_sha)] | length == 0)
+              and (([.files_to_mutate[]] - ([.files_to_mutate[]] - [.reusable_entries[].relative_path])) | length == 0)
+            ' .harness/mutation_plan.json >/dev/null
           cargo run --bin nautilus-rust-harness -- \
             --emit-mutation-ci-receipt \
             --repo-root "${{ github.workspace }}" \
@@ -218,9 +252,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4 (2025-09-24)
         with:
           path: .harness/ci_per_file_cache.json
-          key: mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-${{ needs.plan.outputs.workspace_env_sha256 }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-
+            mutation-per-file-v1-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'harness/config/lint_ssot_baseline.toml') }}-${{ needs.plan.outputs.workspace_env_sha256 }}-
 
       - name: Download Plan & All Shard Receipt Artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4 (2025-04-24)
@@ -235,6 +269,14 @@ jobs:
         run: |
           set -euo pipefail
           rm -f ".harness/ci_per_file_cache.json"
+          jq -e \
+            --arg head "${{ needs.plan.outputs.head_sha }}" \
+            --arg env_sha "${{ needs.plan.outputs.workspace_env_sha256 }}" \
+            '
+              (.head_sha == $head)
+              and (.workspace_env_sha256 == $env_sha)
+              and ([.reusable_entries[] | select(.workspace_env_sha256 != $env_sha)] | length == 0)
+            ' .harness/downloaded/mutation_plan.json >/dev/null
           cargo run --bin nautilus-rust-harness -- \
             --merge-mutation-ci-receipts \
             --repo-root "${{ github.workspace }}" \

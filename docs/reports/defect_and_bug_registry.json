@@ -1471,5 +1471,38 @@
     "lesson_candidate": "Add merger tests with valid provenance and conserved counts that independently trigger timeout saturation and a kill rate below required_threshold; assert the corresponding merged receipt has passed=false.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "ASYNC_IO"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "5399558882e5c6a6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The workflow’s restore key binds the cache to Cargo.lock, rust-toolchain.toml, and the lint baseline, but the SPEC requires reuse to bind workspace_env_sha256 as well. The workflow passes the restored cache to planning without showing a workflow-side check of that fingerprint; the bundle does not establish that the CLI rejects a mismatch before reuse. (.github/workflows/harness_flow_mutation_offload.yml:87)",
+    "root_cause": "C3 Round #4 P1 on `.github/workflows/harness_flow_mutation_offload.yml:87`: The workflow’s restore key binds the cache to Cargo.lock, rust-toolchain.toml, and the lint baseline, but the SPEC requires reuse to bind workspace_env_sha256 as well. The workflow passes the restored cache to planning without showing a workflow-side check of that fingerprint; the bundle does not establish that the CLI rejects a mismatch before reuse.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Make the cache restore key include the canonical workspace_env_sha256, and have planning reject any restored cache whose stored fingerprint differs from the current plan fingerprint.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "648dccdf109b0be2",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The shard job invokes the receipt command with a shard and plan, but does not pass the restored per-file cache path shown in the plan job. The shard execution path therefore cannot be shown to consume the planned reusable entries; the workflow does not demonstrate the required cache-aware incremental shard invocation. (.github/workflows/harness_flow_mutation_offload.yml:119)",
+    "root_cause": "C3 Round #4 P1 on `.github/workflows/harness_flow_mutation_offload.yml:119`: The shard job invokes the receipt command with a shard and plan, but does not pass the restored per-file cache path shown in the plan job. The shard execution path therefore cannot be shown to consume the planned reusable entries; the workflow does not demonstrate the required cache-aware incremental shard invocation.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Pass the plan’s verified reusable entries into shard execution through an explicit plan-backed input and reject any shard execution whose inputs do not match the plan.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-74A",
+    "failure_signature_hash": "9f8c507d3953278f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] AC-WT74A-03 requires a clean live GitHub Actions matrix-sharded E2E on feat/wt74A-task. The supplied MACHINE_REPORT records local checks and mutation-gate results but contains no live GHA matrix E2E evidence. (task_contract.json:1)",
+    "root_cause": "C3 Round #4 P1 on `task_contract.json:1`: AC-WT74A-03 requires a clean live GitHub Actions matrix-sharded E2E on feat/wt74A-task. The supplied MACHINE_REPORT records local checks and mutation-gate results but contains no live GHA matrix E2E evidence.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add verifiable evidence for the required live matrix run and its successful canonical receipt before approving.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
