@@ -1908,5 +1908,49 @@
     "lesson_candidate": "Propagate the clock conversion error with context instead of substituting zero.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "40aed920fca42176",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] Capture filenames include PID and sequence but omit the required nanosecond component. A reused PID and sequence after process restart can collide in a shared scratch directory, and File::create truncates the prior capture. (crates/nautilus-rust-harness/src/process_io.rs:87)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/process_io.rs:87`: Capture filenames include PID and sequence but omit the required nanosecond component. A reused PID and sequence after process restart can collide in a shared scratch directory, and File::create truncates the prior capture.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Include the current nanosecond timestamp in each capture filename as required by SPEC_WT75C.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "195cf25994ab0a69",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] If child.kill() fails, the error is only logged and child.wait() still blocks without a bound. The timeout path can therefore hang indefinitely when termination fails. (crates/nautilus-rust-harness/src/process_io.rs:157)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/process_io.rs:157`: If child.kill() fails, the error is only logged and child.wait() still blocks without a bound. The timeout path can therefore hang indefinitely when termination fails.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate kill failure or return a bounded timeout error without entering an unbounded wait after an unsuccessful kill.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "ASYNC_IO"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "81d52b698023905c",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The diff adds capture_cmd as a second subprocess wrapper despite the SPEC requiring one canonical engine and zero parallel wrappers. (crates/nautilus-rust-harness/src/universal_gates.rs:18)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/universal_gates.rs:18`: The diff adds capture_cmd as a second subprocess wrapper despite the SPEC requiring one canonical engine and zero parallel wrappers.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Call process_io::run_command_file_captured directly at each universal_gates call site and remove capture_cmd.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "ecad2eb3e5a2f0a5",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The required concurrent capture isolation case is not exercised; the test runs two captures sequentially, so it cannot detect simultaneous filename collisions or interference. (crates/nautilus-rust-harness/src/process_io.rs:353)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/process_io.rs:353`: The required concurrent capture isolation case is not exercised; the test runs two captures sequentially, so it cannot detect simultaneous filename collisions or interference.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add a concurrent-run test using the same scratch directory and assert distinct captures and intact output for both children.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

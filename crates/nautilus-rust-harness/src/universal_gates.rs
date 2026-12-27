@@ -8,14 +8,9 @@
 //! @q4_test: crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed
 
 use crate::process_io::{
-    FileCaptureOptions as IoOpts, FileCapturedOutput, StreamCapture as IoCap,
-    run_command_file_captured,
+    FileCaptureOptions as IoOpts, StreamCapture as IoCap, run_command_file_captured,
 };
 use anyhow::{Context, Result};
-
-fn capture_cmd(cmd: &mut Command, out: IoCap, err: IoCap) -> Result<FileCapturedOutput> {
-    run_command_file_captured(cmd, IoOpts::simple(out, err), |_| {})
-}
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -804,10 +799,10 @@ pub fn run_pure_rust_clippy_dead_code_audit(
         "-D",
         "warnings",
     ];
-    let out = capture_cmd(
+    let out = run_command_file_captured(
         Command::new("cargo").args(clippy_args),
-        IoCap::File,
-        IoCap::Null,
+        IoOpts::simple(IoCap::File, IoCap::Null),
+        |_| {},
     );
 
     match out {
@@ -1791,7 +1786,11 @@ fn audit_multi_binary_impact_matrix_with_opts(
             if std::env::var_os("CARGO_TARGET_DIR").is_none() {
                 cmd.env("CARGO_TARGET_DIR", &isolated_target);
             }
-            match capture_cmd(&mut cmd, IoCap::Null, IoCap::File) {
+            match run_command_file_captured(
+                &mut cmd,
+                IoOpts::simple(IoCap::Null, IoCap::File),
+                |_| {},
+            ) {
                 Ok(out) if out.status.success() => {}
                 Ok(out) => {
                     let stderr_snippet = String::from_utf8_lossy(&out.stderr)
@@ -2319,6 +2318,7 @@ pub fn execute_local_rust_verification_suite(
     } else {
         ("Cargo.toml (default rustfmt)", None)
     };
+    let opts_both = IoOpts::simple(IoCap::File, IoCap::File);
     let mut fmt_cmd = Command::new("cargo");
     fmt_cmd.current_dir(repo_root).args([
         "fmt",
@@ -2331,7 +2331,7 @@ pub fn execute_local_rust_verification_suite(
     if let Some(ref cfg_path) = fmt_cfg {
         fmt_cmd.arg("--config-path").arg(cfg_path);
     }
-    match capture_cmd(&mut fmt_cmd, IoCap::File, IoCap::File) {
+    match run_command_file_captured(&mut fmt_cmd, opts_both, |_| {}) {
         Ok(o) if o.status.success() => record(
             Sev::Verified,
             "LOCAL_RUSTFMT_PASS",
@@ -2343,10 +2343,8 @@ pub fn execute_local_rust_verification_suite(
             },
         ),
         Ok(o) => {
-            let (out_s, err_s) = (
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr),
-            );
+            let out_s = String::from_utf8_lossy(&o.stdout);
+            let err_s = String::from_utf8_lossy(&o.stderr);
             let detail = out_s
                 .lines()
                 .chain(err_s.lines())
@@ -2379,12 +2377,12 @@ pub fn execute_local_rust_verification_suite(
         "-D",
         "warnings",
     ];
-    match capture_cmd(
+    match run_command_file_captured(
         Command::new("cargo")
             .current_dir(repo_root)
             .args(clippy_args),
-        IoCap::Null,
-        IoCap::File,
+        IoOpts::simple(IoCap::Null, IoCap::File),
+        |_| {},
     ) {
         Ok(o) if o.status.success() => record(
             Sev::Verified,
@@ -2423,7 +2421,7 @@ pub fn execute_local_rust_verification_suite(
     if let Some(threads) = test_threads {
         test_cmd.env("RUST_TEST_THREADS", threads.to_string());
     }
-    match capture_cmd(&mut test_cmd, IoCap::File, IoCap::File) {
+    match run_command_file_captured(&mut test_cmd, opts_both, |_| {}) {
         Ok(o) if o.status.success() => {
             let stdout = String::from_utf8_lossy(&o.stdout);
             let missing: Vec<String> = required_test_names
@@ -2456,10 +2454,8 @@ pub fn execute_local_rust_verification_suite(
             }
         }
         Ok(o) => {
-            let (out_s, err_s) = (
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr),
-            );
+            let out_s = String::from_utf8_lossy(&o.stdout);
+            let err_s = String::from_utf8_lossy(&o.stderr);
             let fails: Vec<&str> = out_s
                 .lines()
                 .chain(err_s.lines())

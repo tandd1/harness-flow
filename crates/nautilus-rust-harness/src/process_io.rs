@@ -92,16 +92,11 @@ pub struct FileCapturedOutput {
     pub timed_out: bool,
 }
 
-fn open_stream(
-    dir: &Path,
-    seq: u64,
-    tag: &str,
-    m: StreamCapture,
-) -> Result<(Stdio, Option<PathBuf>)> {
+fn open_stream(dir: &Path, name: &str, m: StreamCapture) -> Result<(Stdio, Option<PathBuf>)> {
     if m == StreamCapture::Null {
         return Ok((Stdio::null(), None));
     }
-    let p = dir.join(format!("proc_{}_{seq}_{tag}.log", std::process::id()));
+    let p = dir.join(name);
     let f = File::create(&p)
         .with_context(|| format!("[PROCESS_IO_LOG_CREATE_FAILED] `{}`", p.display()))?;
     Ok((Stdio::from(f), Some(p)))
@@ -122,23 +117,24 @@ pub fn run_command_file_captured(
     if opts.timeout.is_some_and(|d| d.is_zero()) {
         anyhow::bail!("[PROCESS_IO_INVALID_TIMEOUT] timeout must be > 0 (L5_FAIL_CLOSED).");
     }
+    let pid = std::process::id();
     let seq = NEXT_CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let ns = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .context("[PROCESS_IO_CLOCK_ERROR] system clock precedes UNIX_EPOCH")?
+        .as_nanos();
     let (_guard, dir) = match opts.scratch_dir {
         Some(d) => (None, d.to_path_buf()),
         None => {
-            let ns = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .context("[PROCESS_IO_CLOCK_ERROR] system clock precedes UNIX_EPOCH")?
-                .as_nanos();
-            let d = std::env::temp_dir()
-                .join(format!("harness_proc_io_{}_{seq}_{ns}", std::process::id()));
+            let d = std::env::temp_dir().join(format!("harness_proc_io_{pid}_{seq}_{ns}"));
             (Some(TempDirCleanupGuard::new(d.clone(), None)), d)
         }
     };
     fs::create_dir_all(&dir)
         .with_context(|| format!("[PROCESS_IO_SCRATCH_CREATE_FAILED] `{}`", dir.display()))?;
-    let (out_io, out_p) = open_stream(&dir, seq, "stdout", opts.stdout)?;
-    let (err_io, err_p) = open_stream(&dir, seq, "stderr", opts.stderr)?;
+    let stem = format!("proc_{pid}_{seq}_{ns}");
+    let (out_io, out_p) = open_stream(&dir, &format!("{stem}_stdout.log"), opts.stdout)?;
+    let (err_io, err_p) = open_stream(&dir, &format!("{stem}_stderr.log"), opts.stderr)?;
     cmd.stdout(out_io).stderr(err_io);
     let spawn_res = cmd.spawn();
     // Release parent's OwnedHandle copies immediately so Windows cleanup never self-locks.
@@ -158,9 +154,9 @@ pub fn run_command_file_captured(
                 break (st, false);
             }
             if deadline.is_some_and(|at| Instant::now() >= at) {
-                if let Err(e) = child.kill() {
-                    eprintln!("⚠️ [PROCESS_IO_TIMEOUT_KILL_WARN] `{prog}`: {e}");
-                }
+                child
+                    .kill()
+                    .with_context(|| format!("[PROCESS_IO_TIMEOUT_KILL_FAILED] `{prog}`"))?;
                 break (child.wait()?, true);
             }
             on_tick(started.elapsed());
@@ -481,6 +477,82 @@ mod tests {
             assert!(scratch.exists());
         }
         assert!(!scratch.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75c_process_io_concurrent_same_scratch_dir_isolation() -> Result<()> {
+        let scratch = unique_test_dir("concurrent_iso");
+        fs::create_dir_all(&scratch)?;
+        let _guard = TempDirCleanupGuard::new(scratch.clone(), Some("TEST_CONCURRENT_CLEANUP"));
+        let barrier = std::sync::Barrier::new(2);
+        let (out_a, out_b) = std::thread::scope(|s| {
+            let spawn_worker = |marker: &'static str| {
+                let scratch_ref = &scratch;
+                let barrier_ref = &barrier;
+                s.spawn(move || -> Result<FileCapturedOutput> {
+                    let mut c = if cfg!(windows) {
+                        let mut cmd = Command::new("cmd");
+                        cmd.args(["/C", "echo", marker]);
+                        cmd
+                    } else {
+                        let mut cmd = Command::new("sh");
+                        cmd.args(["-c", &format!("echo {marker}")]);
+                        cmd
+                    };
+                    barrier_ref.wait();
+                    run_command_file_captured(
+                        &mut c,
+                        FileCaptureOptions {
+                            scratch_dir: Some(scratch_ref),
+                            stdout: StreamCapture::File,
+                            stderr: StreamCapture::Null,
+                            timeout: None,
+                            poll_interval: Duration::ZERO,
+                        },
+                        |_| {},
+                    )
+                })
+            };
+            let handle_a = spawn_worker("CONCURRENT_RUN_A");
+            let handle_b = spawn_worker("CONCURRENT_RUN_B");
+            (
+                handle_a.join().expect("worker A panicked"),
+                handle_b.join().expect("worker B panicked"),
+            )
+        });
+        let (out_a, out_b) = (out_a?, out_b?);
+        assert!(out_a.status.success() && !out_a.timed_out);
+        assert!(out_b.status.success() && !out_b.timed_out);
+        let text_a = String::from_utf8_lossy(&out_a.stdout);
+        let text_b = String::from_utf8_lossy(&out_b.stdout);
+        assert!(text_a.contains("CONCURRENT_RUN_A") && !text_a.contains("CONCURRENT_RUN_B"));
+        assert!(text_b.contains("CONCURRENT_RUN_B") && !text_b.contains("CONCURRENT_RUN_A"));
+        let log_names: Vec<String> = fs::read_dir(&scratch)?
+            .map(|e| e.map(|de| de.file_name().to_string_lossy().into_owned()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(
+            log_names.len(),
+            2,
+            "expected 2 distinct concurrent logs: {log_names:?}"
+        );
+        assert_ne!(log_names[0], log_names[1]);
+        for name in &log_names {
+            let stem = name.strip_suffix("_stdout.log").unwrap_or("");
+            let parts: Vec<&str> = stem.split('_').collect();
+            assert_eq!(
+                parts.len(),
+                4,
+                "expected proc_<pid>_<seq>_<nanos>_stdout.log, got `{name}`"
+            );
+            assert_eq!(parts[0], "proc");
+            assert!(parts[1].parse::<u32>().is_ok(), "invalid pid in `{name}`");
+            assert!(parts[2].parse::<u64>().is_ok(), "invalid seq in `{name}`");
+            assert!(
+                parts[3].parse::<u128>().is_ok_and(|ns| ns > 0),
+                "missing positive nanosecond timestamp in `{name}`"
+            );
+        }
         Ok(())
     }
 }
