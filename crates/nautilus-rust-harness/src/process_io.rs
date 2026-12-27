@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 static NEXT_CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
-const MIN_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 /// Canonical RAII guard removing an ephemeral directory on drop (non-fatal warning on failure).
 #[derive(Debug)]
@@ -23,29 +22,23 @@ pub struct TempDirCleanupGuard {
     path: PathBuf,
     warn_tag: Option<&'static str>,
 }
-
 impl TempDirCleanupGuard {
     /// Creates a cleanup guard for `path`, emitting `⚠️ [<warn_tag>]` if removal fails on drop.
     pub fn new(path: PathBuf, warn_tag: Option<&'static str>) -> Self {
         Self { path, warn_tag }
     }
-
     /// Returns the guarded directory path.
     pub fn path(&self) -> &Path {
         &self.path
     }
 }
-
 impl Drop for TempDirCleanupGuard {
     fn drop(&mut self) {
         if self.path.exists()
-            && let Err(err) = fs::remove_dir_all(&self.path)
+            && let Err(e) = fs::remove_dir_all(&self.path)
             && let Some(tag) = self.warn_tag
         {
-            eprintln!(
-                "⚠️ [{tag}] Failed removing temporary dir `{}`: {err}",
-                self.path.display()
-            );
+            eprintln!("⚠️ [{tag}] Cleanup `{}`: {e}", self.path.display());
         }
     }
 }
@@ -53,29 +46,28 @@ impl Drop for TempDirCleanupGuard {
 /// Output stream disposition for file-backed subprocess capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamCapture {
-    /// Redirects the stream to `Stdio::null()` (0 disk I/O, 0 inheritable file handles).
+    /// Redirects to `Stdio::null()` (0 disk I/O, 0 inheritable handles).
     Null,
-    /// Redirects the stream to a unique per-invocation log file inside the run scratch directory.
+    /// Redirects to a unique log file in the scratch directory.
     File,
 }
 
 /// Configuration for [`run_command_file_captured`].
 #[derive(Debug, Clone, Copy)]
 pub struct FileCaptureOptions<'a> {
-    /// Optional caller-owned scratch directory; when `None`, an isolated OS temp dir is created and cleaned up.
+    /// Caller-owned scratch dir (`None` creates an ephemeral temp dir).
     pub scratch_dir: Option<&'a Path>,
     /// Disposition for child `stdout`.
     pub stdout: StreamCapture,
     /// Disposition for child `stderr`.
     pub stderr: StreamCapture,
-    /// Optional hard execution timeout; `Some(Duration::ZERO)` is rejected fail-closed.
+    /// Optional hard timeout; `Some(Duration::ZERO)` fails closed.
     pub timeout: Option<Duration>,
-    /// Poll interval for `try_wait()` when monitoring progress or enforcing a timeout (`Duration::ZERO` uses blocking `wait()`).
+    /// Poll interval (`Duration::ZERO` with `timeout=None` blocks on `wait()`).
     pub poll_interval: Duration,
 }
-
 impl FileCaptureOptions<'_> {
-    /// Blocking file-backed capture with no timeout, zero polling, and an isolated temp scratch dir.
+    /// Blocking file-backed capture with no timeout, zero polling, and an ephemeral temp dir.
     pub fn simple(stdout: StreamCapture, stderr: StreamCapture) -> Self {
         Self {
             scratch_dir: None,
@@ -100,155 +92,87 @@ pub struct FileCapturedOutput {
     pub timed_out: bool,
 }
 
-fn prepare_capture_stream(
+fn open_stream(
     dir: &Path,
     seq: u64,
-    label: &str,
-    mode: StreamCapture,
+    tag: &str,
+    m: StreamCapture,
 ) -> Result<(Stdio, Option<PathBuf>)> {
-    match mode {
-        StreamCapture::Null => Ok((Stdio::null(), None)),
-        StreamCapture::File => {
-            let path = dir.join(format!("proc_{}_{seq}_{label}.log", std::process::id()));
-            let file = File::create(&path).with_context(|| {
-                format!(
-                    "[PROCESS_IO_LOG_CREATE_FAILED] Failed creating subprocess {label} log `{}`",
-                    path.display()
-                )
-            })?;
-            Ok((Stdio::from(file), Some(path)))
-        }
+    if m == StreamCapture::Null {
+        return Ok((Stdio::null(), None));
     }
+    let p = dir.join(format!("proc_{}_{seq}_{tag}.log", std::process::id()));
+    let f = File::create(&p)
+        .with_context(|| format!("[PROCESS_IO_LOG_CREATE_FAILED] `{}`", p.display()))?;
+    Ok((Stdio::from(f), Some(p)))
+}
+
+fn read_stream(path: Option<PathBuf>) -> Result<Vec<u8>> {
+    path.map_or(Ok(Vec::new()), |p| {
+        fs::read(&p).with_context(|| format!("[PROCESS_IO_READ_FAILED] `{}`", p.display()))
+    })
 }
 
 /// Single canonical file-backed subprocess runner immune to Windows inherited-pipe EOF deadlocks.
-///
-/// Redirects configured streams to unique temporary files via `Stdio::from(File)`, releases parent
-/// `OwnedHandle` copies immediately after `spawn()`, waits on the direct child process, and reads
-/// captured bytes fail-closed without waiting for detached grandchildren to close inherited handles.
-pub fn run_command_file_captured<F>(
+pub fn run_command_file_captured(
     cmd: &mut Command,
     opts: FileCaptureOptions<'_>,
-    mut on_tick: F,
-) -> Result<FileCapturedOutput>
-where
-    F: FnMut(Duration),
-{
-    if let Some(limit) = opts.timeout
-        && limit.is_zero()
-    {
-        anyhow::bail!(
-            "[PROCESS_IO_INVALID_TIMEOUT] Subprocess timeout must be > 0 (L5_FAIL_CLOSED)."
-        );
+    mut on_tick: impl FnMut(Duration),
+) -> Result<FileCapturedOutput> {
+    if opts.timeout.is_some_and(|d| d.is_zero()) {
+        anyhow::bail!("[PROCESS_IO_INVALID_TIMEOUT] timeout must be > 0 (L5_FAIL_CLOSED).");
     }
-
     let seq = NEXT_CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
-    let (_owned_guard, capture_dir_buf) = match opts.scratch_dir {
-        Some(dir) => {
-            fs::create_dir_all(dir).with_context(|| {
-                format!(
-                    "[PROCESS_IO_SCRATCH_CREATE_FAILED] Failed creating scratch dir `{}`",
-                    dir.display()
-                )
-            })?;
-            (None, dir.to_path_buf())
-        }
+    let (_guard, dir) = match opts.scratch_dir {
+        Some(d) => (None, d.to_path_buf()),
         None => {
-            let nanos = SystemTime::now()
+            let ns = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            let dir = std::env::temp_dir().join(format!(
-                "harness_proc_io_{}_{seq}_{nanos}",
-                std::process::id()
-            ));
-            fs::create_dir_all(&dir).with_context(|| {
-                format!(
-                    "[PROCESS_IO_SCRATCH_CREATE_FAILED] Failed creating temp dir `{}`",
-                    dir.display()
-                )
-            })?;
-            let guard = TempDirCleanupGuard::new(dir, None);
-            let path = guard.path().to_path_buf();
-            (Some(guard), path)
+                .context("[PROCESS_IO_CLOCK_ERROR] system clock precedes UNIX_EPOCH")?
+                .as_nanos();
+            let d = std::env::temp_dir()
+                .join(format!("harness_proc_io_{}_{seq}_{ns}", std::process::id()));
+            (Some(TempDirCleanupGuard::new(d.clone(), None)), d)
         }
     };
-    let capture_dir = capture_dir_buf.as_path();
-
-    let (stdout_stdio, stdout_path) =
-        prepare_capture_stream(capture_dir, seq, "stdout", opts.stdout)?;
-    let (stderr_stdio, stderr_path) =
-        prepare_capture_stream(capture_dir, seq, "stderr", opts.stderr)?;
-    cmd.stdout(stdout_stdio).stderr(stderr_stdio);
-
+    fs::create_dir_all(&dir)
+        .with_context(|| format!("[PROCESS_IO_SCRATCH_CREATE_FAILED] `{}`", dir.display()))?;
+    let (out_io, out_p) = open_stream(&dir, seq, "stdout", opts.stdout)?;
+    let (err_io, err_p) = open_stream(&dir, seq, "stderr", opts.stderr)?;
+    cmd.stdout(out_io).stderr(err_io);
     let spawn_res = cmd.spawn();
-    // Immediately drop parent's OwnedHandle copies stored inside `Command` so Windows cleanup never self-locks.
+    // Release parent's OwnedHandle copies immediately so Windows cleanup never self-locks.
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
-    let mut child = spawn_res.with_context(|| {
-        format!(
-            "[PROCESS_IO_SPAWN_FAILED] Failed spawning `{}`",
-            cmd.get_program().to_string_lossy()
-        )
-    })?;
+    let prog = cmd.get_program().to_string_lossy().into_owned();
+    let mut child = spawn_res.with_context(|| format!("[PROCESS_IO_SPAWN_FAILED] `{prog}`"))?;
 
     let started = Instant::now();
     let (status, timed_out) = if opts.timeout.is_none() && opts.poll_interval.is_zero() {
-        let st = child.wait().with_context(|| {
-            format!(
-                "[PROCESS_IO_WAIT_FAILED] Failed waiting for `{}`",
-                cmd.get_program().to_string_lossy()
-            )
-        })?;
-        (st, false)
+        let ctx = || format!("[PROCESS_IO_WAIT_FAILED] `{prog}`");
+        (child.wait().with_context(ctx)?, false)
     } else {
         let deadline = opts.timeout.map(|d| started + d);
-        let sleep_step = opts.poll_interval.max(MIN_POLL_INTERVAL);
+        let step = opts.poll_interval.max(Duration::from_millis(10));
         loop {
             if let Some(st) = child.try_wait()? {
                 break (st, false);
             }
-            if let Some(limit_at) = deadline
-                && Instant::now() >= limit_at
-            {
-                if let Err(kill_err) = child.kill() {
-                    eprintln!(
-                        "⚠️ [PROCESS_IO_TIMEOUT_KILL_WARN] Failed killing timed-out process `{}`: {kill_err}",
-                        cmd.get_program().to_string_lossy()
-                    );
+            if deadline.is_some_and(|at| Instant::now() >= at) {
+                if let Err(e) = child.kill() {
+                    eprintln!("⚠️ [PROCESS_IO_TIMEOUT_KILL_WARN] `{prog}`: {e}");
                 }
-                let st = child.wait()?;
-                break (st, true);
+                break (child.wait()?, true);
             }
             on_tick(started.elapsed());
-            // Single canonical bounded sync child-process poll interval inside CLI runner (`SPEC_WT75C`).
+            // Single canonical bounded sync child-process poll interval (`SPEC_WT75C`).
             #[allow(clippy::disallowed_methods)]
-            std::thread::sleep(sleep_step);
+            std::thread::sleep(step);
         }
     };
-
-    let stdout = match stdout_path {
-        Some(ref path) => fs::read(path).with_context(|| {
-            format!(
-                "[PROCESS_IO_READ_FAILED] Failed reading captured stdout log `{}`",
-                path.display()
-            )
-        })?,
-        None => Vec::new(),
-    };
-    let stderr = match stderr_path {
-        Some(ref path) => fs::read(path).with_context(|| {
-            format!(
-                "[PROCESS_IO_READ_FAILED] Failed reading captured stderr log `{}`",
-                path.display()
-            )
-        })?,
-        None => Vec::new(),
-    };
-
     Ok(FileCapturedOutput {
         status,
-        stdout,
-        stderr,
+        stdout: read_stream(out_p)?,
+        stderr: read_stream(err_p)?,
         timed_out,
     })
 }

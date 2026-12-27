@@ -1886,5 +1886,27 @@
     "root_cause": "Quality gate `MUTATION_KILL_RATE_BELOW_THRESHOLD` failed at `crates/ (kill_rate=73.3%)`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `MUTATION_KILL_RATE_BELOW_THRESHOLD` (`crates/ (kill_rate=73.3%)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "89aaddf1c730bf38",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The new canonical process_io module exceeds REQ-WT75C-01's maximum of 180 production lines. The production implementation continues past this location before the test module, violating the SPEC's physical bound. (crates/nautilus-rust-harness/src/process_io.rs:240)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/process_io.rs:240`: The new canonical process_io module exceeds REQ-WT75C-01's maximum of 180 production lines. The production implementation continues past this location before the test module, violating the SPEC's physical bound.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Reduce the production portion of process_io.rs to 180 lines or fewer while retaining one canonical runner and the specified fail-closed behavior.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "9d826b645155be6c",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The new runner silently substitutes zero when the system clock is before UNIX_EPOCH via unwrap_or(0), introducing a synthetic fallback in capture-directory identity construction. (crates/nautilus-rust-harness/src/process_io.rs:145)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/process_io.rs:145`: The new runner silently substitutes zero when the system clock is before UNIX_EPOCH via unwrap_or(0), introducing a synthetic fallback in capture-directory identity construction.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the clock conversion error with context instead of substituting zero.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]
