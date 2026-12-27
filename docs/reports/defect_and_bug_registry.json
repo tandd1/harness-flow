@@ -1952,5 +1952,16 @@
     "lesson_candidate": "Add a concurrent-run test using the same scratch directory and assert distinct captures and intact output for both children.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "e38612b3e0504e54",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The grandchild inheritance regression test permits return times under 9 seconds, while AC-WT75C-01 requires proof of return in under 2.5 seconds with the grandchild holding handles for at least 7 seconds. The test can pass without enforcing the specified latency bound. (crates/nautilus-rust-harness/src/process_io.rs:220)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/process_io.rs:220`: The grandchild inheritance regression test permits return times under 9 seconds, while AC-WT75C-01 requires proof of return in under 2.5 seconds with the grandchild holding handles for at least 7 seconds. The test can pass without enforcing the specified latency bound.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Change the grandchild non-blocking assertion to require elapsed < Duration::from_millis(2500), and keep the grandchild alive for at least 7 seconds.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

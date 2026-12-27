@@ -219,30 +219,13 @@ mod tests {
         let pid_file = dir.join("grandchild.pid");
 
         let mut cmd = if cfg!(windows) {
-            let script = dir.join("spawn_grandchild.ps1");
-            fs::write(
-                &script,
-                format!(
-                    "Write-Output 'WT75C_STDOUT_OK'\r\n\
-                     [Console]::Error.WriteLine('WT75C_STDERR_OK')\r\n\
-                     $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
-                     $psi.FileName = 'ping.exe'\r\n\
-                     $psi.Arguments = '-n 16 127.0.0.1'\r\n\
-                     $psi.UseShellExecute = $false\r\n\
-                     $p = [System.Diagnostics.Process]::Start($psi)\r\n\
-                     Set-Content -Path '{}' -Value $p.Id\r\n",
-                    pid_file.display()
-                ),
-            )?;
-            let mut c = Command::new("powershell");
+            // Native `cmd` spawns detached `ping -n 9` (~8s >= 7s) inheriting stdout/stderr
+            // handles without PowerShell CLR startup overhead so return latency stays << 2.5s.
+            let mut c = Command::new("cmd");
             c.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(&script);
+                "/C",
+                "echo WT75C_STDOUT_OK & (echo WT75C_STDERR_OK 1>&2) & start /B ping -n 9 127.0.0.1",
+            ]);
             c
         } else {
             let mut c = Command::new("sh");
@@ -280,6 +263,10 @@ mod tests {
         assert!(
             elapsed < Duration::from_secs(9),
             "process_io blocked {elapsed:?} waiting on detached grandchild handles"
+        );
+        assert!(
+            elapsed < Duration::from_millis(2500),
+            "AC-WT75C-01 requires return in < 2.5s while detached grandchild holds handles >= 7s; got {elapsed:?}"
         );
         Ok(())
     }
