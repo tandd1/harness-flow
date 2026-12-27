@@ -2730,6 +2730,27 @@ mod tests {
             elapsed < std::time::Duration::from_secs(9),
             "run_command_with_timeout blocked {elapsed:?} waiting for detached grandchild handle EOF"
         );
+
+        // Verify timed-out command enforces exit_code == -1 and timed_out == true.
+        let sleep_script = std::env::temp_dir().join(format!(
+            "harness_wt75c_pg_sleep_{}_{nanos}.ps1",
+            std::process::id()
+        ));
+        fs::write(&sleep_script, "Start-Sleep -Seconds 5\r\n")?;
+        let sleep_cmd = format!(
+            "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"",
+            sleep_script.display()
+        );
+        let timeout_res = run_command_with_timeout(std::env::temp_dir().as_path(), &sleep_cmd, 1)?;
+        let _rm_sleep = fs::remove_file(&sleep_script);
+        assert!(
+            timeout_res.timed_out,
+            "expected powershell Start-Sleep to time out at 1s"
+        );
+        assert_eq!(
+            timeout_res.exit_code, -1,
+            "timed-out run_command_with_timeout must report exit_code == -1"
+        );
         Ok(())
     }
 }

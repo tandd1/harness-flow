@@ -3566,4 +3566,91 @@ mod tests {
             eprintln!("cleanup warn: {err}");
         }
     }
+
+    #[test]
+    fn test_wt75c_universal_gates_clippy_and_local_suite_invariants() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let base = std::env::temp_dir().join(format!(
+            "harness_wt75c_ug_suite_{}_{nanos}",
+            std::process::id()
+        ));
+        let empty_dir = base.join("empty");
+        let mini_dir = base.join("mini_crate");
+        fs::create_dir_all(&empty_dir).unwrap();
+        fs::create_dir_all(mini_dir.join("src")).unwrap();
+        let _cleanup_guard = crate::process_io::TempDirCleanupGuard::new(base, None);
+
+        // 1. Missing Cargo.toml fails closed for both Clippy AST audit and local verification suite.
+        let mut clippy_findings = Vec::new();
+        run_pure_rust_clippy_dead_code_audit(
+            &empty_dir,
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            &mut clippy_findings,
+        )
+        .unwrap();
+        assert!(
+            clippy_findings
+                .iter()
+                .any(|f| f.rule_id == "MISSING_CARGO_TOML_FOR_CLIPPY"),
+            "expected MISSING_CARGO_TOML_FOR_CLIPPY finding: {clippy_findings:?}"
+        );
+
+        let mut empty_suite_findings = Vec::new();
+        assert!(!execute_local_rust_verification_suite(
+            &empty_dir,
+            &[],
+            &mut empty_suite_findings,
+        ));
+        assert!(
+            empty_suite_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_CI_MISSING_CARGO_TOML")
+        );
+
+        // 2. Real mini Cargo crate verifies required test presence + blank-entry filtering + missing test failure.
+        fs::write(
+            mini_dir.join("Cargo.toml"),
+            "[package]\nname = \"wt75c_mini_crate\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            mini_dir.join("src/lib.rs"),
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_mini_ok() {\n        assert_eq!(1 + 1, 2);\n    }\n}\n",
+        )
+        .unwrap();
+
+        let mut pass_findings = Vec::new();
+        assert!(
+            execute_local_rust_verification_suite(
+                &mini_dir,
+                &["test_mini_ok".to_string(), "   ".to_string()],
+                &mut pass_findings,
+            ),
+            "expected mini crate suite to pass: {pass_findings:?}"
+        );
+        assert!(
+            pass_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_CARGO_TEST_PASS")
+        );
+
+        let mut missing_findings = Vec::new();
+        assert!(
+            !execute_local_rust_verification_suite(
+                &mini_dir,
+                &["nonexistent_required_test_wt75c".to_string()],
+                &mut missing_findings,
+            ),
+            "expected missing required test to fail closed: {missing_findings:?}"
+        );
+        assert!(
+            missing_findings
+                .iter()
+                .any(|f| f.rule_id == "REQUIRED_TESTS_NOT_EXECUTED")
+        );
+    }
 }

@@ -538,7 +538,38 @@ mod tests {
         assert!(String::from_utf8_lossy(&out_b.stdout).contains("RUN_B"));
         assert_eq!(fs::read_dir(&scratch)?.count(), 2);
 
-        // 5. TempDirCleanupGuard removes directory on drop.
+        // 5. Polling with timeout=None and non-zero poll_interval must invoke on_tick and finish cleanly.
+        let mut poll_ticks = 0usize;
+        let mut poll_cmd = if cfg!(windows) {
+            let mut c = Command::new("ping");
+            c.args(["-n", "2", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "sleep 0.15"]);
+            c
+        };
+        let poll_out = run_command_file_captured(
+            &mut poll_cmd,
+            FileCaptureOptions {
+                scratch_dir: Some(&scratch),
+                stdout: StreamCapture::Null,
+                stderr: StreamCapture::Null,
+                timeout: None,
+                poll_interval: Duration::from_millis(20),
+            },
+            |_| {
+                poll_ticks += 1;
+            },
+        )?;
+        assert!(poll_out.status.success());
+        assert!(!poll_out.timed_out);
+        assert!(
+            poll_ticks >= 1,
+            "expected on_tick to fire when timeout=None and poll_interval > 0"
+        );
+
+        // 6. TempDirCleanupGuard removes directory on drop.
         {
             let guard = TempDirCleanupGuard::new(scratch.clone(), Some("TEST_GUARD"));
             assert_eq!(guard.path(), scratch.as_path());
