@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 30,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "0bd9f6a613cf3866634ee09621bce508cc1a44ad",
+  "atlas_commit_sha": "0ee8a54694cb67c8299eba1e475005cf6c18d877",
   "codegraph_fresh": false,
-  "graphify_commit_sha": null,
+  "graphify_commit_sha": "0ee8a546",
   "active_db_objects_count": 78,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -3501,12 +3501,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4617,
-      "executable_code_lines": 4206,
-      "safety_guard_count": 63,
+      "total_lines": 4706,
+      "executable_code_lines": 4290,
+      "safety_guard_count": 64,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
-      "test_assertion_count": 259,
+      "test_assertion_count": 266,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3761,14 +3761,14 @@
         {
           "kind": "fn",
           "name": "run_diff_mutation_gate_using_programs",
-          "line": 1864,
+          "line": 1860,
           "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_atomic_scope_cap",
-          "line": 2381,
+          "line": 2377,
           "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
           "is_associated_item": false
         }
@@ -3785,7 +3785,8 @@
         "test_wt65_tiered_exclusions_skip_baseline_progress_reset_and_cache",
         "test_wt68_mutation_policy_fails_closed_when_baseline_missing_in_both_roots",
         "test_wt71_bin_only_and_mixed_target_filter_invocation_and_repo_detection",
-        "test_wt75c_execute_cargo_mutants_once_grandchild_and_missing_outcomes_tail"
+        "test_wt75c_execute_cargo_mutants_once_grandchild_and_missing_outcomes_tail",
+        "test_wt75c_verify_scoped_filter_covers_all_modules_cross_platform"
       ]
     },
     {
@@ -3849,12 +3850,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2735,
-      "executable_code_lines": 2509,
+      "total_lines": 2764,
+      "executable_code_lines": 2534,
       "safety_guard_count": 57,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
-      "test_assertion_count": 42,
+      "test_assertion_count": 44,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4211,12 +4212,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/process_io.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 550,
+      "total_lines": 545,
       "executable_code_lines": 478,
-      "safety_guard_count": 7,
+      "safety_guard_count": 10,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/process_io.rs::test_wt75c_process_io_grandchild_inherited_handles_do_not_hang",
-      "test_assertion_count": 21,
+      "test_assertion_count": 36,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4233,56 +4234,56 @@
         {
           "kind": "struct",
           "name": "TempDirCleanupGuard",
-          "line": 22,
+          "line": 21,
           "doc_summary": "Canonical RAII guard removing an ephemeral directory on drop (non-fatal warning on failure).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "new",
-          "line": 29,
+          "line": 27,
           "doc_summary": "Creates a cleanup guard for `path`, emitting `⚠️ [<warn_tag>]` if removal fails on drop.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "path",
-          "line": 34,
+          "line": 31,
           "doc_summary": "Returns the guarded directory path.",
           "is_associated_item": true
         },
         {
           "kind": "enum",
           "name": "StreamCapture",
-          "line": 55,
+          "line": 48,
           "doc_summary": "Output stream disposition for file-backed subprocess capture.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "FileCaptureOptions",
-          "line": 64,
+          "line": 57,
           "doc_summary": "Configuration for [`run_command_file_captured`].",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "simple",
-          "line": 79,
-          "doc_summary": "Blocking file-backed capture with no timeout, zero polling, and an isolated temp scratch dir.",
+          "line": 71,
+          "doc_summary": "Blocking file-backed capture with no timeout, zero polling, and an ephemeral temp dir.",
           "is_associated_item": true
         },
         {
           "kind": "struct",
           "name": "FileCapturedOutput",
-          "line": 92,
+          "line": 84,
           "doc_summary": "Captured output and terminal state from a file-backed subprocess execution.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_command_file_captured",
-          "line": 129,
+          "line": 112,
           "doc_summary": "Single canonical file-backed subprocess runner immune to Windows inherited-pipe EOF deadlocks.",
           "is_associated_item": false
         }
@@ -4290,7 +4291,8 @@
       "unit_tests": [
         "test_wt75c_process_io_grandchild_inherited_handles_do_not_hang",
         "test_wt75c_process_io_timeout_kills_child_even_with_grandchild_and_ticks",
-        "test_wt75c_process_io_fail_closed_bounds_null_capture_and_cleanup_guard"
+        "test_wt75c_process_io_fail_closed_bounds_null_capture_and_cleanup_guard",
+        "test_wt75c_process_io_concurrent_same_scratch_dir_isolation"
       ]
     },
     {
@@ -5510,12 +5512,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3583,
-      "executable_code_lines": 3237,
-      "safety_guard_count": 23,
+      "total_lines": 3652,
+      "executable_code_lines": 3300,
+      "safety_guard_count": 22,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
-      "test_assertion_count": 78,
+      "test_assertion_count": 86,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [
         {
@@ -5593,238 +5595,238 @@
         {
           "kind": "enum",
           "name": "FindingSeverity",
-          "line": 29,
+          "line": 24,
           "doc_summary": "Four deterministic per-check diagnostic severities (`U1`: never hide warnings or skips).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "AuditFinding",
-          "line": 42,
+          "line": 37,
           "doc_summary": "Machine-readable diagnostic entry emitted into `reports/<WT-X>/audit_findings.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "AuditFindingsReport",
-          "line": 58,
+          "line": 53,
           "doc_summary": "Aggregated audit findings report persisted per Worktree under `reports/<WT-X>/audit_findings.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "HarnessInvariantManifest",
-          "line": 79,
+          "line": 74,
           "doc_summary": "Optional repo-level architectural invariant manifest (`configs/gates/harness_invariants.json`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ForbiddenPatternRule",
-          "line": 111,
+          "line": 106,
           "doc_summary": "Generic forbidden token/pattern rule loaded from repo `harness_invariants.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RequiredCallEdgeRule",
-          "line": 146,
+          "line": 141,
           "doc_summary": "Required call-edge or symbol reference from a source file outside `#[cfg(test)]`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ConfigBoundRule",
-          "line": 166,
+          "line": 161,
           "doc_summary": "Numeric invariant across fields inside JSON config files (`lhs <op> rhs * factor`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ConfigKeySeparationRule",
-          "line": 204,
+          "line": 199,
           "doc_summary": "Ensures shared config files declare explicit per-strategy/per-consumer override keys.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ExecutionBinding",
-          "line": 220,
+          "line": 215,
           "doc_summary": "Pure-Rust representation of the 26-field `ExecutionBinding` provenance artifact.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ClippyDiagnosticItem",
-          "line": 251,
+          "line": 246,
           "doc_summary": "Result returned from running `cargo clippy` JSON AST + dead-code analysis.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_head_tree_oid",
-          "line": 265,
+          "line": 260,
           "doc_summary": "Computes `git rev-parse HEAD^{tree}` or returns `\"NON_GIT_WORKSPACE\"`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "finalize_and_write_findings_report",
-          "line": 286,
+          "line": 281,
           "doc_summary": "Evaluates findings into a deterministic terminal verdict (`BLOCKED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, or `ACCEPTED`) and writes `reports/<WT-X>/audit_findings.json`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_trace_honesty",
-          "line": 366,
+          "line": 361,
           "doc_summary": "Reconciles `TRACE_WT*.md` accountability fields against observed defects and findings (`U4`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_git_branch_base",
-          "line": 463,
+          "line": 458,
           "doc_summary": "Resolves `git merge-base HEAD <main|master|origin/main|origin/master>` when on a feature/worktree branch (`HEAD != base`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_git_diff_added_lines",
-          "line": 498,
+          "line": 493,
           "doc_summary": "Parses `git diff -U0 <branch_base|HEAD>` plus untracked `.rs` files into normalized repo-relative paths mapped to added 1-based line numbers.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "collect_git_dirty_paths",
-          "line": 571,
+          "line": 566,
           "doc_summary": "Collects modified/staged/untracked file paths from `git status --porcelain -uall`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "collect_git_changed_paths_since_base",
-          "line": 610,
+          "line": 605,
           "doc_summary": "Collects all paths changed on the current branch since `merge-base(main|master, HEAD)` plus working-tree dirty/untracked paths.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_clippy_json_messages",
-          "line": 644,
+          "line": 639,
           "doc_summary": "Parses `cargo clippy --message-format=json` lines into structured diagnostics.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_clippy_diagnostics_against_diff",
-          "line": 708,
+          "line": 703,
           "doc_summary": "Evaluates parsed Clippy diagnostics against git diff lines and untracked `.rs` files (`WP-02`: 0 Python).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pure_rust_clippy_dead_code_audit",
-          "line": 771,
+          "line": 766,
           "doc_summary": "Runs Pure-Rust `cargo clippy --workspace --all-targets --message-format=json` (`WP-02`: 0 Python).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "path_matches_glob",
-          "line": 855,
+          "line": 850,
           "doc_summary": "Checks whether `path` matches a simple wildcard pattern supporting `**` and `*`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pure_rust_scope_and_blast_guard",
-          "line": 952,
+          "line": 947,
           "doc_summary": "Pure-Rust Scope Containment & 7-File Surgical Blast Radius Guard (`WP-02`: 0 Python).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_repo_invariant_manifest",
-          "line": 1101,
+          "line": 1096,
           "doc_summary": "Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_invariant_manifest",
-          "line": 1333,
+          "line": 1328,
           "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "discover_workspace_binaries",
-          "line": 1619,
+          "line": 1614,
           "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_multi_binary_impact_matrix",
-          "line": 1685,
+          "line": 1680,
           "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_multi_binary_impact_matrix_with_cargo_check",
-          "line": 1701,
+          "line": 1696,
           "doc_summary": "Checks multi-binary impact matrix AND executes real `cargo check --bin <name>` verification for each declared binary (`WT-54` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "count_identifier_occurrences",
-          "line": 1845,
+          "line": 1844,
           "doc_summary": "Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "inspect_graph_index_freshness",
-          "line": 1868,
+          "line": 1867,
           "doc_summary": "Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_unwired_new_pub_symbols",
-          "line": 2021,
+          "line": 2020,
           "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_execution_binding",
-          "line": 2103,
+          "line": 2102,
           "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_workspace_test_threads",
-          "line": 2242,
+          "line": 2241,
           "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_cargo_test_args",
-          "line": 2263,
+          "line": 2262,
           "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_local_rust_verification_suite",
-          "line": 2279,
+          "line": 2278,
           "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`).",
           "is_associated_item": false
         }
@@ -5845,7 +5847,8 @@
         "test_midfile_cfg_test_helper_does_not_hide_production_code_below",
         "test_wt54_ac04_empty_allowed_paths_blocked_and_nested_rustfmt_executed",
         "test_wt58_six_auto_generated_receipt_jsons_fail_closed",
-        "test_wt64_r1_untracked_ephemeral_harness_excluded_tracked_blocked"
+        "test_wt64_r1_untracked_ephemeral_harness_excluded_tracked_blocked",
+        "test_wt75c_universal_gates_clippy_and_local_suite_invariants"
       ]
     },
     {

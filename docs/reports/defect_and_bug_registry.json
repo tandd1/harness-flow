@@ -1974,5 +1974,14 @@
     "lesson_candidate": "Change the cargo-mutants FileCaptureOptions poll_interval to Duration::from_millis(200).",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "e209157826aceb1d",
+    "attempt_count": 1,
+    "symptom": "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt=a6c6570897ae7d0c, current=dea26c1e4246990e); re-run `--preflight-wt WT-75C`.",
+    "root_cause": "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed at `close-prepare`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
+    "lesson_candidate": "Resolve `PREFLIGHT_SPEC_HASH_DRIFT` (`close-prepare`) and document in `TRACE` before `--close-prepare`."
   }
 ]

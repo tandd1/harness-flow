@@ -4626,4 +4626,81 @@ mod tests {
         let _cleanup = fs::remove_dir_all(&root);
         Ok(())
     }
+
+    #[test]
+    fn test_wt75c_verify_scoped_filter_covers_all_modules_cross_platform() -> Result<()> {
+        let root = make_temp_dir("wt75c_verify_scoped_filter");
+        #[cfg(windows)]
+        let (match_prog, empty_prog, fail_prog) = {
+            let match_cmd = root.join("fake_nextest_match.cmd");
+            fs::write(
+                &match_cmd,
+                "@echo off\r\necho {\"rust-suites\":{\"demo\":{\"testcases\":{\"alpha::tests::t1\":{\"ignored\":false,\"filter-match\":{\"status\":\"matches\"}}}}}}\r\nexit /b 0\r\n",
+            )?;
+            let empty_cmd = root.join("fake_nextest_empty.cmd");
+            fs::write(&empty_cmd, "@echo off\r\necho {}\r\nexit /b 0\r\n")?;
+            let fail_cmd = root.join("fake_nextest_fail.cmd");
+            fs::write(&fail_cmd, "@echo off\r\nexit /b 1\r\n")?;
+            (
+                match_cmd.to_string_lossy().into_owned(),
+                empty_cmd.to_string_lossy().into_owned(),
+                fail_cmd.to_string_lossy().into_owned(),
+            )
+        };
+        #[cfg(not(windows))]
+        let (match_prog, empty_prog, fail_prog) = {
+            use std::os::unix::fs::PermissionsExt;
+            let match_sh = root.join("fake_nextest_match.sh");
+            fs::write(
+                &match_sh,
+                "#!/bin/sh\nprintf '%s\\n' '{\"rust-suites\":{\"demo\":{\"testcases\":{\"alpha::tests::t1\":{\"ignored\":false,\"filter-match\":{\"status\":\"matches\"}}}}}}'\nexit 0\n",
+            )?;
+            fs::set_permissions(&match_sh, fs::Permissions::from_mode(0o755))?;
+            let empty_sh = root.join("fake_nextest_empty.sh");
+            fs::write(&empty_sh, "#!/bin/sh\nprintf '{}\\n'\nexit 0\n")?;
+            fs::set_permissions(&empty_sh, fs::Permissions::from_mode(0o755))?;
+            let fail_sh = root.join("fake_nextest_fail.sh");
+            fs::write(&fail_sh, "#!/bin/sh\nexit 1\n")?;
+            fs::set_permissions(&fail_sh, fs::Permissions::from_mode(0o755))?;
+            (
+                match_sh.to_string_lossy().into_owned(),
+                empty_sh.to_string_lossy().into_owned(),
+                fail_sh.to_string_lossy().into_owned(),
+            )
+        };
+
+        assert!(verify_scoped_filter_covers_all_modules(
+            &root,
+            &match_prog,
+            "test(alpha::) | test(beta::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            &match_prog,
+            "   ",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            &empty_prog,
+            "test(alpha::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            &fail_prog,
+            "test(alpha::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            "nonexistent_wt75c_nextest_binary_xyz",
+            "test(alpha::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+
+        let _cleanup = fs::remove_dir_all(&root);
+        Ok(())
+    }
 }
