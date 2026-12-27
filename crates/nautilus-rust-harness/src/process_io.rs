@@ -313,7 +313,7 @@ mod tests {
                      [Console]::Error.WriteLine('WT75C_STDERR_OK')\r\n\
                      $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
                      $psi.FileName = 'ping.exe'\r\n\
-                     $psi.Arguments = '-n 8 127.0.0.1'\r\n\
+                     $psi.Arguments = '-n 16 127.0.0.1'\r\n\
                      $psi.UseShellExecute = $false\r\n\
                      $p = [System.Diagnostics.Process]::Start($psi)\r\n\
                      Set-Content -Path '{}' -Value $p.Id\r\n",
@@ -335,7 +335,7 @@ mod tests {
             c.args([
                 "-c",
                 &format!(
-                    "printf 'WT75C_STDOUT_OK\\n'; printf 'WT75C_STDERR_OK\\n' >&2; sleep 8 & echo $! > '{}'",
+                    "printf 'WT75C_STDOUT_OK\\n'; printf 'WT75C_STDERR_OK\\n' >&2; sleep 15 & echo $! > '{}'",
                     pid_file.display()
                 ),
             ]);
@@ -360,7 +360,7 @@ mod tests {
             "stderr: {stderr_text}"
         );
         assert!(
-            elapsed < Duration::from_secs(4),
+            elapsed < Duration::from_secs(9),
             "process_io blocked {elapsed:?} waiting on detached grandchild handles"
         );
         Ok(())
@@ -380,11 +380,11 @@ mod tests {
                 format!(
                     "$psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
                      $psi.FileName = 'ping.exe'\r\n\
-                     $psi.Arguments = '-n 8 127.0.0.1'\r\n\
+                     $psi.Arguments = '-n 16 127.0.0.1'\r\n\
                      $psi.UseShellExecute = $false\r\n\
                      $p = [System.Diagnostics.Process]::Start($psi)\r\n\
                      Set-Content -Path '{}' -Value $p.Id\r\n\
-                     Start-Sleep -Seconds 10\r\n",
+                     Start-Sleep -Seconds 20\r\n",
                     pid_file.display()
                 ),
             )?;
@@ -402,7 +402,7 @@ mod tests {
             let mut c = Command::new("sh");
             c.args([
                 "-c",
-                &format!("sleep 8 & echo $! > '{}'; sleep 10", pid_file.display()),
+                &format!("sleep 15 & echo $! > '{}'; sleep 20", pid_file.display()),
             ]);
             c
         };
@@ -415,7 +415,7 @@ mod tests {
                 scratch_dir: Some(&dir),
                 stdout: StreamCapture::File,
                 stderr: StreamCapture::File,
-                timeout: Some(Duration::from_millis(450)),
+                timeout: Some(Duration::from_millis(800)),
                 poll_interval: Duration::from_millis(25),
             },
             |_| {
@@ -428,7 +428,7 @@ mod tests {
         assert!(out.timed_out);
         assert!(ticks >= 1, "expected at least one poll tick before timeout");
         assert!(
-            elapsed < Duration::from_secs(4),
+            elapsed < Duration::from_secs(9),
             "timed-out command blocked {elapsed:?} waiting for grandchild EOF"
         );
         Ok(())

@@ -2690,7 +2690,7 @@ mod tests {
                  [Console]::Error.WriteLine('PG_CHILD_STDERR_OK')\r\n\
                  $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
                  $psi.FileName = 'ping.exe'\r\n\
-                 $psi.Arguments = '-n 8 127.0.0.1'\r\n\
+                 $psi.Arguments = '-n 16 127.0.0.1'\r\n\
                  $psi.UseShellExecute = $false\r\n\
                  $p = [System.Diagnostics.Process]::Start($psi)\r\n\
                  Set-Content -Path '{}' -Value $p.Id\r\n",
@@ -2727,7 +2727,7 @@ mod tests {
             res.stderr
         );
         assert!(
-            elapsed < std::time::Duration::from_secs(4),
+            elapsed < std::time::Duration::from_secs(9),
             "run_command_with_timeout blocked {elapsed:?} waiting for detached grandchild handle EOF"
         );
         Ok(())

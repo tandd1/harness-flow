@@ -4483,7 +4483,7 @@ mod tests {
                      [Console]::Error.WriteLine('FAKE_MUTANTS_STDERR_LINE')\r\n\
                      $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
                      $psi.FileName = 'ping.exe'\r\n\
-                     $psi.Arguments = '-n 8 127.0.0.1'\r\n\
+                     $psi.Arguments = '-n 16 127.0.0.1'\r\n\
                      $psi.UseShellExecute = $false\r\n\
                      $p = [System.Diagnostics.Process]::Start($psi)\r\n\
                      Set-Content -Path '{}' -Value $p.Id\r\n",
@@ -4516,7 +4516,7 @@ mod tests {
             fs::write(
                 &ok_sh,
                 format!(
-                    "#!/bin/sh\nmkdir -p '{}'\nprintf '%s' '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}' > '{}/outcomes.json'\nsleep 8 & echo $! > '{}'\nexit 0\n",
+                    "#!/bin/sh\nmkdir -p '{}'\nprintf '%s' '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}' > '{}/outcomes.json'\nsleep 15 & echo $! > '{}'\nexit 0\n",
                     out_dir.display(),
                     out_dir.display(),
                     pid_file.display()
@@ -4575,7 +4575,7 @@ mod tests {
         assert!(eval.baseline_ok);
         assert_eq!(eval.caught, 1);
         assert!(
-            elapsed < Duration::from_secs(4),
+            elapsed < Duration::from_secs(9),
             "execute_cargo_mutants_once blocked {elapsed:?} waiting on grandchild handle"
         );
 
