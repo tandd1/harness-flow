@@ -231,6 +231,156 @@ pub struct C3RoundRecord {
     pub issued_at_utc: String,
 }
 
+/// Deterministic raw uncompacted observation provenance receipt persisted at `.harness/c3_observation_<wt_slug>.json` (`SPEC_WT75B` R4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct C3ObservationProvenance {
+    /// Schema version (`"c3-observation-v1"`).
+    pub schema_version: String,
+    /// Deterministic raw observation identifier (`obs-<wt_slug>-<sha16>`).
+    pub observation_id: String,
+    /// Target Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Repository-relative path to the raw uncompacted transcript log.
+    pub transcript_rel_path: String,
+    /// Full 64-hex SHA-256 digest of the raw uncompacted transcript log.
+    pub transcript_sha256: String,
+    /// Byte length of the raw uncompacted transcript log.
+    pub uncompacted_bytes: usize,
+    /// Whether any forbidden compaction summary markers were detected in the raw transcript.
+    pub compaction_markers_found: bool,
+    /// UTC timestamp string (`epoch:<secs>` or ISO-8601).
+    pub issued_at_utc: String,
+}
+
+/// Builds the canonical deterministic raw C3 `observation_id` (`obs-<wt_slug>-<sha16>`) (`SPEC_WT75B` R4).
+pub fn build_c3_raw_observation_id(wt_id: &str, transcript_sha256: &str) -> String {
+    let wt_slug = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let sha_prefix: String = transcript_sha256
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .take(16)
+        .collect();
+    format!("obs-{wt_slug}-{sha_prefix}")
+}
+
+/// Detects forbidden compacted-summary self-citation tokens (`FM-6` anti-hallucination guard, `SPEC_WT75B` R4).
+pub fn contains_compacted_summary_marker(text: &str) -> bool {
+    let upper = text.to_ascii_uppercase();
+    [
+        "<CONTEXT_SUMMARY>",
+        "</CONTEXT_SUMMARY>",
+        "[COMPACTED_SUMMARY]",
+        "[SUMMARY_ONLY]",
+    ]
+    .iter()
+    .any(|marker| upper.contains(marker))
+}
+
+/// Verifies raw uncompacted transcript SHA-256 and `.harness/c3_observation_<wt_slug>.json` `observation_id` binding (`SPEC_WT75B` R4).
+pub fn verify_c3_raw_observation_binding(
+    target_git_dir: &Path,
+    receipt: &ReviewerAttestationReceiptV2,
+) -> Result<Option<String>, (String, String)> {
+    let wt_slug = receipt.wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let harness_dir = target_git_dir.join(".harness");
+    let transcript_path = harness_dir.join(format!("c3_transcript_{wt_slug}.log"));
+    let obs_path = harness_dir.join(format!("c3_observation_{wt_slug}.json"));
+    let expected_obs_id =
+        build_c3_raw_observation_id(&receipt.wt_id, &receipt.reviewer_transcript_sha256);
+
+    let inv = |msg: String| {
+        (
+            "INVALID".to_string(),
+            format!("[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] {msg}"),
+        )
+    };
+    let has_t = crate::architecture_db_sync::classify_optional_file_stat(
+        fs::metadata(&transcript_path).map(|m| m.is_file()),
+        &transcript_path,
+        "C3_RAW_TRANSCRIPT_STAT_FAILED",
+    )
+    .map_err(|e| inv(e.to_string()))?;
+    let has_o = crate::architecture_db_sync::classify_optional_file_stat(
+        fs::metadata(&obs_path).map(|m| m.is_file()),
+        &obs_path,
+        "C3_OBSERVATION_STAT_FAILED",
+    )
+    .map_err(|e| inv(e.to_string()))?;
+    match (has_t, has_o) {
+        (false, false) => return Ok(None),
+        (false, true) => {
+            return Err(inv(format!(
+                "[C3_RAW_TRANSCRIPT_MISSING] Observation receipt `{}` exists without raw transcript `{}`.",
+                obs_path.display(),
+                transcript_path.display()
+            )));
+        }
+        (true, false) => {
+            return Err(inv(format!(
+                "[C3_OBSERVATION_MISSING] Raw transcript `{}` exists without observation receipt `{}`.",
+                transcript_path.display(),
+                obs_path.display()
+            )));
+        }
+        (true, true) => {}
+    }
+
+    let raw_bytes = fs::read(&transcript_path).map_err(|e| {
+        inv(format!(
+            "[C3_RAW_TRANSCRIPT_UNREADABLE] Failed reading `{}`: {e}",
+            transcript_path.display()
+        ))
+    })?;
+    if raw_bytes.is_empty() {
+        return Err(inv(format!(
+            "[C3_RAW_TRANSCRIPT_TAMPERED] Raw transcript `{}` is empty.",
+            transcript_path.display()
+        )));
+    }
+    let actual_sha = compute_sha256_hex(&raw_bytes);
+    if !actual_sha.eq_ignore_ascii_case(&receipt.reviewer_transcript_sha256) {
+        return Err(inv(format!(
+            "[C3_RAW_TRANSCRIPT_TAMPERED] Raw transcript `{}` sha256 `{actual_sha}` != receipt `{}`.",
+            transcript_path.display(),
+            receipt.reviewer_transcript_sha256
+        )));
+    }
+    let raw_text = String::from_utf8_lossy(&raw_bytes);
+    if contains_compacted_summary_marker(&raw_text) {
+        return Err(inv(
+            "[C3_COMPACTED_SELF_CITATION_FORBIDDEN] Raw C3 transcript contains compacted summary markers."
+                .to_string(),
+        ));
+    }
+
+    let raw_obs = fs::read_to_string(&obs_path).map_err(|e| {
+        inv(format!(
+            "[C3_OBSERVATION_ID_MISMATCH] Failed reading `{}`: {e}",
+            obs_path.display()
+        ))
+    })?;
+    let prov: C3ObservationProvenance = serde_json::from_str(&raw_obs).map_err(|e| {
+        inv(format!(
+            "[C3_OBSERVATION_ID_MISMATCH] Malformed `{}`: {e}",
+            obs_path.display()
+        ))
+    })?;
+    if prov.compaction_markers_found
+        || prov.uncompacted_bytes != raw_bytes.len()
+        || !prov.observation_id.eq_ignore_ascii_case(&expected_obs_id)
+        || !prov.transcript_sha256.eq_ignore_ascii_case(&actual_sha)
+        || !prov.wt_id.eq_ignore_ascii_case(&receipt.wt_id)
+    {
+        return Err(inv(format!(
+            "[C3_OBSERVATION_ID_MISMATCH] Observation provenance `{}` failed binding check (expected `{expected_obs_id}`).",
+            prov.observation_id
+        )));
+    }
+    Ok(Some(prov.observation_id))
+}
+
 /// Supported external read-only C3 reviewer CLI providers (`SPEC_WT55` Q1=A).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum C3Provider {
@@ -817,6 +967,36 @@ pub fn validate_reviewer_attestation_receipt_v2(
                 ),
             ));
         }
+        if axis
+            .citations
+            .iter()
+            .any(|c| contains_compacted_summary_marker(c))
+        {
+            return Err((
+                "INVALID".to_string(),
+                format!(
+                    "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_COMPACTED_SELF_CITATION_FORBIDDEN] Rubric axis `{axis_name}` cites a compacted summary instead of raw evidence."
+                ),
+            ));
+        }
+    }
+
+    for finding in receipt
+        .p0_p1_findings
+        .iter()
+        .chain(receipt.p2_deferred_backlog.iter())
+        .chain(receipt.known_debt_candidates.iter())
+    {
+        if contains_compacted_summary_marker(&finding.file_line)
+            || contains_compacted_summary_marker(&finding.summary)
+            || contains_compacted_summary_marker(&finding.remediation)
+        {
+            return Err((
+                "INVALID".to_string(),
+                "[AUDIT_FAIL: REVIEWER_ATTESTATION_INVALID] [C3_COMPACTED_SELF_CITATION_FORBIDDEN] C3 finding references a compacted summary instead of raw observation evidence."
+                    .to_string(),
+            ));
+        }
     }
 
     // 6. Verdict & zero blocking P0/P1 findings (P2 & known_debt_candidates are explicitly non-blocking)
@@ -1095,6 +1275,10 @@ pub fn audit_reviewer_attestation_gate_with_vault_root(
         receipt.cross_model_family,
         receipt.same_family_fallback_approved,
     ) {
+        audit_errors.push(format!("`{}`: {err_msg}", receipt_path.display()));
+        return Ok(status);
+    }
+    if let Err((status, err_msg)) = verify_c3_raw_observation_binding(&target_git_dir, &receipt) {
         audit_errors.push(format!("`{}`: {err_msg}", receipt_path.display()));
         return Ok(status);
     }
@@ -2217,7 +2401,12 @@ pub fn execute_c3_adversarial_review(
         )
     })?;
 
-    // Save raw transcript & compute SHA-256
+    // Save raw transcript, enforce zero compaction markers, & emit deterministic raw observation provenance (`SPEC_WT75B` R4)
+    if contains_compacted_summary_marker(&raw_stdout) {
+        anyhow::bail!(
+            "[C3_COMPACTED_SELF_CITATION_FORBIDDEN] Reviewer raw stdout for `{wt_id}` contains compacted summary markers."
+        );
+    }
     let transcript_path = harness_dir.join(format!("c3_transcript_{wt_slug}.log"));
     fs::write(&transcript_path, raw_stdout.as_bytes())?;
     let transcript_sha256 = compute_sha256_hex(raw_stdout.as_bytes());
@@ -2226,6 +2415,18 @@ pub fn execute_c3_adversarial_review(
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
+    let obs_prov = C3ObservationProvenance {
+        schema_version: "c3-observation-v1".to_string(),
+        observation_id: build_c3_raw_observation_id(wt_id, &transcript_sha256),
+        wt_id: wt_id.to_string(),
+        transcript_rel_path: format!(".harness/c3_transcript_{wt_slug}.log"),
+        transcript_sha256: transcript_sha256.clone(),
+        uncompacted_bytes: raw_stdout.len(),
+        compaction_markers_found: false,
+        issued_at_utc: format!("epoch:{epoch_secs}"),
+    };
+    let obs_path = harness_dir.join(format!("c3_observation_{wt_slug}.json"));
+    fs::write(&obs_path, serde_json::to_string_pretty(&obs_prov)?)?;
     let reviewer_session_id = resolve_fresh_reviewer_session_id(
         &raw_stdout,
         provider,
@@ -3654,6 +3855,364 @@ mod tests {
         assert!(e6.contains("C3_PRECHECK_DIRTY_WORKTREE"), "got: {e6}");
 
         if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_c3_raw_observation_provenance_and_anti_compaction_guard() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75b_c3_obs_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let vault = tmp.join("vault");
+        let repo = tmp.join("repo");
+        fs::create_dir_all(&vault)?;
+        fs::write(
+            vault.join(".vault.key"),
+            "wt75b_test_vault_master_key_32_bytes_ok",
+        )?;
+        fs::create_dir_all(repo.join(".harness"))?;
+        fs::create_dir_all(repo.join("src"))?;
+        git_ok(&repo, &["init", "-b", "main"]);
+        git_ok(&repo, &["config", "user.email", "test@harness.local"]);
+        git_ok(&repo, &["config", "user.name", "Harness Test"]);
+        fs::write(repo.join("src/a.rs"), "pub fn ok() -> i32 { 1 }\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "init"]);
+        let head_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
+        let tree_sha = git_ok(&repo, &["rev-parse", "HEAD^{tree}"]);
+
+        // 1. Deterministic observation_id and compaction marker scanner
+        let raw_transcript = "Raw uncompacted C3 review transcript verified at src/a.rs:1\n";
+        let transcript_sha = compute_sha256_hex(raw_transcript.as_bytes());
+        let obs_id = build_c3_raw_observation_id("WT-75B", &transcript_sha);
+        assert!(obs_id.starts_with("obs-wt75b-"));
+        assert_eq!(obs_id.len(), "obs-wt75b-".len() + 16);
+        assert!(contains_compacted_summary_marker(
+            "See <CONTEXT_SUMMARY> for details"
+        ));
+        assert!(contains_compacted_summary_marker("[COMPACTED_SUMMARY]"));
+        assert!(!contains_compacted_summary_marker(
+            "Verified raw transcript without compaction markers"
+        ));
+
+        // 2. Receipt validator rejects compacted-summary self-citations in rubric citations & finding summaries
+        let mut base = make_signed_v2_receipt(
+            "WT-75B",
+            &head_sha,
+            &tree_sha,
+            vec!["src/a.rs".to_string()],
+            &vault,
+        );
+        base.reviewer_transcript_sha256 = transcript_sha.clone();
+        sign_reviewer_attestation_v2(&mut base, &vault)?;
+
+        let mut bad_citation = base.clone();
+        bad_citation.rubric_checks.spec_and_scope_fidelity.citations =
+            vec!["<CONTEXT_SUMMARY>:5".to_string()];
+        sign_reviewer_attestation_v2(&mut bad_citation, &vault)?;
+        let err_cit = validate_reviewer_attestation_receipt_v2(
+            &bad_citation,
+            "WT-75B",
+            &repo,
+            "docs/reports/reviewer_attestation_wt75b.json",
+            &vault,
+        )
+        .unwrap_err()
+        .1;
+        assert!(
+            err_cit.contains("C3_COMPACTED_SELF_CITATION_FORBIDDEN"),
+            "{err_cit}"
+        );
+
+        let mut bad_finding = base.clone();
+        bad_finding.p2_deferred_backlog.push(AdversarialFinding {
+            severity: "P2".to_string(),
+            file_line: "src/a.rs:1".to_string(),
+            axis: "spec_and_scope_fidelity".to_string(),
+            summary: "Copied from [COMPACTED_SUMMARY]".to_string(),
+            remediation: "Re-read raw source".to_string(),
+        });
+        sign_reviewer_attestation_v2(&mut bad_finding, &vault)?;
+        let err_find = validate_reviewer_attestation_receipt_v2(
+            &bad_finding,
+            "WT-75B",
+            &repo,
+            "docs/reports/reviewer_attestation_wt75b.json",
+            &vault,
+        )
+        .unwrap_err()
+        .1;
+        assert!(
+            err_find.contains("C3_COMPACTED_SELF_CITATION_FORBIDDEN"),
+            "{err_find}"
+        );
+
+        // 3. Raw observation binding: absent -> Ok(None); valid -> Ok(Some(obs_id))
+        assert_eq!(
+            verify_c3_raw_observation_binding(&repo, &base).map_err(|(_, m)| anyhow::anyhow!(m))?,
+            None
+        );
+        let t_path = repo.join(".harness/c3_transcript_wt75b.log");
+        let o_path = repo.join(".harness/c3_observation_wt75b.json");
+        fs::write(&t_path, raw_transcript)?;
+        let prov = C3ObservationProvenance {
+            schema_version: "c3-observation-v1".to_string(),
+            observation_id: obs_id.clone(),
+            wt_id: "WT-75B".to_string(),
+            transcript_rel_path: ".harness/c3_transcript_wt75b.log".to_string(),
+            transcript_sha256: transcript_sha.clone(),
+            uncompacted_bytes: raw_transcript.len(),
+            compaction_markers_found: false,
+            issued_at_utc: "epoch:1766750000".to_string(),
+        };
+        fs::write(&o_path, serde_json::to_string_pretty(&prov)?)?;
+        let bound =
+            verify_c3_raw_observation_binding(&repo, &base).map_err(|(_, m)| anyhow::anyhow!(m))?;
+        assert_eq!(bound.as_deref(), Some(obs_id.as_str()));
+
+        // 4. Forged observation_id -> Err(C3_OBSERVATION_ID_MISMATCH)
+        let mut forged = prov.clone();
+        forged.observation_id = "obs-wt75b-0000000000000000".to_string();
+        fs::write(&o_path, serde_json::to_string_pretty(&forged)?)?;
+        let forged_err = verify_c3_raw_observation_binding(&repo, &base)
+            .unwrap_err()
+            .1;
+        assert!(
+            forged_err.contains("C3_OBSERVATION_ID_MISMATCH"),
+            "{forged_err}"
+        );
+        fs::write(&o_path, serde_json::to_string_pretty(&prov)?)?;
+
+        // 5. Tampered raw transcript -> Err(C3_RAW_TRANSCRIPT_TAMPERED)
+        fs::write(&t_path, "TAMPERED transcript bytes\n")?;
+        let tamper_err = verify_c3_raw_observation_binding(&repo, &base)
+            .unwrap_err()
+            .1;
+        assert!(
+            tamper_err.contains("C3_RAW_TRANSCRIPT_TAMPERED"),
+            "{tamper_err}"
+        );
+
+        // 6. Transcript containing <CONTEXT_SUMMARY> with matching sha -> Err(C3_COMPACTED_SELF_CITATION_FORBIDDEN)
+        let compacted_raw = "<CONTEXT_SUMMARY>\nshortened\n</CONTEXT_SUMMARY>\n";
+        fs::write(&t_path, compacted_raw)?;
+        let mut compacted_receipt = base;
+        compacted_receipt.reviewer_transcript_sha256 = compute_sha256_hex(compacted_raw.as_bytes());
+        let comp_err = verify_c3_raw_observation_binding(&repo, &compacted_receipt)
+            .unwrap_err()
+            .1;
+        assert!(
+            comp_err.contains("C3_COMPACTED_SELF_CITATION_FORBIDDEN"),
+            "{comp_err}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_c3_observation_provenance_all_clauses_fail_closed() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75b_c3_prov_clauses_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let repo = tmp.join("repo");
+        let vault = tmp.join("vault");
+        fs::create_dir_all(repo.join(".harness"))?;
+        fs::create_dir_all(repo.join("src"))?;
+        fs::create_dir_all(&vault)?;
+        fs::write(
+            vault.join(".vault.key"),
+            "test-vault-hmac-key-wt75b-clauses",
+        )?;
+        fs::write(repo.join("src/a.rs"), "pub fn alpha() -> u32 { 7 }\n")?;
+
+        let raw_transcript = "RAW C3 TRANSCRIPT LINE 1\nCLEAN UNCOMPACTED OUTPUT\n";
+        let transcript_sha = compute_sha256_hex(raw_transcript.as_bytes());
+        let obs_id = build_c3_raw_observation_id("WT-75B", &transcript_sha);
+
+        let mut receipt = make_signed_v2_receipt(
+            "WT-75B",
+            "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            "cafebabecafebabecafebabecafebabecafebabe",
+            vec!["src/a.rs".to_string()],
+            &vault,
+        );
+        receipt.reviewer_transcript_sha256 = transcript_sha.clone();
+        sign_reviewer_attestation_v2(&mut receipt, &vault)?;
+
+        let t_path = repo.join(".harness/c3_transcript_wt75b.log");
+        let o_path = repo.join(".harness/c3_observation_wt75b.json");
+        fs::write(&t_path, raw_transcript)?;
+        let valid_prov = C3ObservationProvenance {
+            schema_version: "c3-observation-v1".to_string(),
+            observation_id: obs_id,
+            wt_id: "WT-75B".to_string(),
+            transcript_rel_path: ".harness/c3_transcript_wt75b.log".to_string(),
+            transcript_sha256: transcript_sha,
+            uncompacted_bytes: raw_transcript.len(),
+            compaction_markers_found: false,
+            issued_at_utc: "epoch:1766750000".to_string(),
+        };
+
+        // Test each || clause of verify_c3_raw_observation_binding independently
+        let mut bad_compacted = valid_prov.clone();
+        bad_compacted.compaction_markers_found = true;
+        fs::write(&o_path, serde_json::to_string_pretty(&bad_compacted)?)?;
+        let e1 = verify_c3_raw_observation_binding(&repo, &receipt)
+            .unwrap_err()
+            .1;
+        assert!(e1.contains("C3_OBSERVATION_ID_MISMATCH"), "{e1}");
+
+        let mut bad_zero_bytes = valid_prov.clone();
+        bad_zero_bytes.uncompacted_bytes = 0;
+        fs::write(&o_path, serde_json::to_string_pretty(&bad_zero_bytes)?)?;
+        let e2 = verify_c3_raw_observation_binding(&repo, &receipt)
+            .unwrap_err()
+            .1;
+        assert!(e2.contains("C3_OBSERVATION_ID_MISMATCH"), "{e2}");
+
+        let mut bad_sha = valid_prov.clone();
+        bad_sha.transcript_sha256 = "0".repeat(64);
+        fs::write(&o_path, serde_json::to_string_pretty(&bad_sha)?)?;
+        let e3 = verify_c3_raw_observation_binding(&repo, &receipt)
+            .unwrap_err()
+            .1;
+        assert!(e3.contains("C3_OBSERVATION_ID_MISMATCH"), "{e3}");
+
+        let mut bad_wt = valid_prov;
+        bad_wt.wt_id = "WT-999".to_string();
+        fs::write(&o_path, serde_json::to_string_pretty(&bad_wt)?)?;
+        let e4 = verify_c3_raw_observation_binding(&repo, &receipt)
+            .unwrap_err()
+            .1;
+        assert!(e4.contains("C3_OBSERVATION_ID_MISMATCH"), "{e4}");
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_c3_observation_requires_both_provenance_artifacts() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75b_c3_pair_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let repo = tmp.join("repo");
+        let vault = tmp.join("vault");
+        fs::create_dir_all(repo.join(".harness"))?;
+        fs::create_dir_all(repo.join("src"))?;
+        fs::create_dir_all(&vault)?;
+        fs::write(vault.join(".vault.key"), "test-vault-hmac-key-wt75b-pair")?;
+        fs::write(repo.join("src/a.rs"), "pub fn beta() -> u32 { 9 }\n")?;
+
+        let raw_transcript = "RAW C3 TRANSCRIPT VERIFIED BYTES\n";
+        let transcript_sha = compute_sha256_hex(raw_transcript.as_bytes());
+        let obs_id = build_c3_raw_observation_id("WT-75B", &transcript_sha);
+
+        let mut receipt = make_signed_v2_receipt(
+            "WT-75B",
+            "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            "cafebabecafebabecafebabecafebabecafebabe",
+            vec!["src/a.rs".to_string()],
+            &vault,
+        );
+        receipt.reviewer_transcript_sha256 = transcript_sha.clone();
+        sign_reviewer_attestation_v2(&mut receipt, &vault)?;
+
+        let t_path = repo.join(".harness/c3_transcript_wt75b.log");
+        let o_path = repo.join(".harness/c3_observation_wt75b.json");
+        let valid_prov = C3ObservationProvenance {
+            schema_version: "c3-observation-v1".to_string(),
+            observation_id: obs_id,
+            wt_id: "WT-75B".to_string(),
+            transcript_rel_path: ".harness/c3_transcript_wt75b.log".to_string(),
+            transcript_sha256: transcript_sha,
+            uncompacted_bytes: raw_transcript.len(),
+            compaction_markers_found: false,
+            issued_at_utc: "epoch:1766750000".to_string(),
+        };
+
+        // 1. Observation receipt present without raw transcript -> INVALID (C3_RAW_TRANSCRIPT_MISSING)
+        fs::write(&o_path, serde_json::to_string_pretty(&valid_prov)?)?;
+        let (st1, msg1) = verify_c3_raw_observation_binding(&repo, &receipt).unwrap_err();
+        assert_eq!(st1, "INVALID");
+        assert!(msg1.contains("C3_RAW_TRANSCRIPT_MISSING"), "{msg1}");
+
+        // 2. Raw transcript present without observation receipt -> INVALID (C3_OBSERVATION_MISSING)
+        fs::remove_file(&o_path)?;
+        fs::write(&t_path, raw_transcript)?;
+        let (st2, msg2) = verify_c3_raw_observation_binding(&repo, &receipt).unwrap_err();
+        assert_eq!(st2, "INVALID");
+        assert!(msg2.contains("C3_OBSERVATION_MISSING"), "{msg2}");
+
+        // 3. Mismatched uncompacted_bytes vs actual raw transcript length -> INVALID
+        let mut wrong_len = valid_prov.clone();
+        wrong_len.uncompacted_bytes = raw_transcript.len() + 1;
+        fs::write(&o_path, serde_json::to_string_pretty(&wrong_len)?)?;
+        let (st3, msg3) = verify_c3_raw_observation_binding(&repo, &receipt).unwrap_err();
+        assert_eq!(st3, "INVALID");
+        assert!(msg3.contains("C3_OBSERVATION_ID_MISMATCH"), "{msg3}");
+
+        // 4. Empty raw transcript even with matching SHA -> INVALID (C3_RAW_TRANSCRIPT_TAMPERED)
+        fs::write(&t_path, "")?;
+        let mut empty_receipt = receipt.clone();
+        empty_receipt.reviewer_transcript_sha256 = compute_sha256_hex(b"");
+        let (st4, msg4) = verify_c3_raw_observation_binding(&repo, &empty_receipt).unwrap_err();
+        assert_eq!(st4, "INVALID");
+        assert!(msg4.contains("C3_RAW_TRANSCRIPT_TAMPERED"), "{msg4}");
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_c3_observation_blocks_non_file_provenance_directory() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75b_c3_nonfile_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let repo = tmp.join("repo");
+        let vault = tmp.join("vault");
+        fs::create_dir_all(repo.join(".harness"))?;
+        fs::create_dir_all(&vault)?;
+        fs::write(
+            vault.join(".vault.key"),
+            "test-vault-hmac-key-wt75b-nonfile",
+        )?;
+        let receipt = make_signed_v2_receipt(
+            "WT-75B",
+            "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            "cafebabecafebabecafebabecafebabecafebabe",
+            vec!["src/a.rs".to_string()],
+            &vault,
+        );
+        fs::create_dir_all(repo.join(".harness/c3_transcript_wt75b.log"))?;
+        let (st, msg) = verify_c3_raw_observation_binding(&repo, &receipt).unwrap_err();
+        assert_eq!(st, "INVALID");
+        assert!(msg.contains("C3_RAW_TRANSCRIPT_STAT_FAILED"), "{msg}");
+        if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())

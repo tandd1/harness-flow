@@ -1,66 +1,59 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT75A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-75A",
-      "evidence_path": "docs/traces/TRACE_WT75A.md",
+      "ac_id": "AC-TRACE-WT75B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-75B",
+      "evidence_path": "docs/traces/TRACE_WT75B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT75A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-75A"
+      "target_file": "docs/traces/TRACE_WT75B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-75B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT75A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-75A",
+      "ac_id": "AC-DOCT-SSOT-WT75B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-75B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT75A",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-75A",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt75a.json",
+      "ac_id": "AC-SQL-CANARY-WT75B",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-75B",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt75b.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-75A"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-75B"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "sql/**",
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
-    "docs/**",
-    "configs/**"
+    "docs/**"
   ],
   "allowed_source_files": [
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [
-    {
-      "from": "configs/gates/ast_rules/no_silent_ok_unwrap_or_default.yml",
-      "to": ".agents/ast_rules/no_silent_ok_unwrap_or_default.yml"
-    }
-  ],
+  "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT75A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-75A",
-      "evidence_path": "docs/reports/ac_behavior_wt75a.log",
+      "ac_id": "AC-BEHAVIOR-WT75B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-75B",
+      "evidence_path": "docs/reports/ac_behavior_wt75b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt75A-task",
-  "created_epoch_secs": 1798270229,
+  "branch_name": "feat/wt75B-task",
+  "created_epoch_secs": 1798297963,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-75A SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-75B SPEC"
   },
   "jit_lessons": [
     {
@@ -98,7 +91,7 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt75A-task/docs/plans/PLAN_WT75A_UNIFIED_LIVING_ARCHITECTURE_SSOT_CORE.md",
+  "plan_path": ".worktrees/wt75B-task/docs/plans/PLAN_WT75B_HSM8_TOMBSTONE_ANTI_RESURRECTION_AND_NOCA_RUNTIME.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -113,19 +106,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798270229,
+    "epoch_secs": 1798297963,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt75A-task/docs/specs/SPEC_WT75A_UNIFIED_LIVING_ARCHITECTURE_SSOT_CORE.md",
+  "spec_path": ".worktrees/wt75B-task/docs/specs/SPEC_WT75B_HSM8_TOMBSTONE_ANTI_RESURRECTION_AND_NOCA_RUNTIME.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-75A",
-  "work_package_id": "WT-75A",
-  "worktree": "wt75A-task",
+  "task_id": "WT-75B",
+  "work_package_id": "WT-75B",
+  "worktree": "wt75B-task",
   "worktree_binding": {
-    "base_commit_sha": "ade09ca76d0fab0be876723be0fbbcec21049c18",
-    "branch_name": "feat/wt75A-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt75A-task"
+    "base_commit_sha": "8b988a11a8ad72866884866a95e451df0b948dda",
+    "branch_name": "feat/wt75B-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt75B-task"
   },
   "wt_kind": "feature"
 }

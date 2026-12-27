@@ -1479,6 +1479,696 @@ pub fn build_project_dataflow_graph(
     })
 }
 
+/// Hard ceiling on `[ARCHIVED / TOMBSTONE GUARD]` items injected into Station 1 `--prepare-wt` (`SPEC_WT75B` R1).
+pub const MAX_JIT_TOMBSTONE_GUARDS: usize = 5;
+
+/// Minimum identifier token length for `Anti-Resurrection Gate` matching (`SPEC_WT75B` R2).
+pub const MIN_ANTI_RESURRECTION_TOKEN_LEN: usize = 5;
+
+/// Default monotonic runtime budget ceiling when `--max-budget` is omitted on `--prepare-wt` (`SPEC_WT75B` R3).
+pub const DEFAULT_MONOTONIC_BUDGET: u64 = 5_800;
+
+/// Exact 7 canonical documentation paths (6 top-level `docs/` directories plus `docs/architecture/archive`) enforced by `ssot-and-atlas-governance.md` and `--init-project` (`SPEC_WT75B` R5).
+pub const CANONICAL_DOCS_SUBDIRS: &[&str] = &[
+    "docs/specs",
+    "docs/plans",
+    "docs/architecture",
+    "docs/architecture/archive",
+    "docs/decisions",
+    "docs/traces",
+    "docs/reports",
+];
+
+/// Compact Tombstone Guard entry injected during Station 1 `--prepare-wt` (`SPEC_WT75B` R1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TombstoneGuardEntry {
+    /// Canonical retired node key (e.g. `pg5442:harness.legacy_queue` or `rust:crates/...`).
+    pub node_key: String,
+    /// Repository-relative source path of the retired object.
+    pub source_path: String,
+    /// Non-active status (`ARCHIVED`, `SUPERSEDED`, `DROPPED`).
+    pub status: NodeStatus,
+    /// Worktree ID that retired this object.
+    pub retired_wt: String,
+    /// Optional replacement node key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by_key: Option<String>,
+    /// Optional replacement source path (resolved via `v_archived_tombstones` or local snapshot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replacement_source_path: Option<String>,
+    /// Human-readable archival reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_reason: Option<String>,
+}
+
+/// Offline / FileOnly stale-lesson hit matching a lesson anchor against a retired tombstone (`SPEC_WT75B` R1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TombstoneStaleLessonMatch {
+    /// Lesson identifier (`HL-*`, `L-*`, `LC-*`).
+    pub lesson_id: String,
+    /// Matched retired node key.
+    pub node_key: String,
+    /// Matched retired source path.
+    pub source_path: String,
+    /// Non-active tombstone status.
+    pub node_status: NodeStatus,
+    /// Worktree that retired the object.
+    pub retired_wt: String,
+    /// Optional replacement node key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded_by_key: Option<String>,
+}
+
+/// Violation emitted by the `Anti-Resurrection Gate` when added diff lines reference a buried tombstone (`SPEC_WT75B` R2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AntiResurrectionViolation {
+    /// Repository-relative path of the modified file.
+    pub file_path: String,
+    /// 1-based line number in the new file (`+` hunk).
+    pub line_number: usize,
+    /// Canonical tombstone identifier token matched on the added line.
+    pub matched_token: String,
+    /// Retired tombstone node key.
+    pub tombstone_node_key: String,
+    /// Non-active status of the retired tombstone.
+    pub tombstone_status: NodeStatus,
+    /// Worktree ID that retired the object.
+    pub retired_wt: String,
+    /// Replacement node key or guidance hint.
+    pub replacement_hint: String,
+    /// Compact snippet of the offending added line.
+    pub snippet: String,
+}
+
+/// Structured 5-Section Handoff summary persisted at worktree closure (`SPEC_WT75B` R5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FiveSectionHandoffSummary {
+    /// Schema version (`"handoff-5section-v1"`).
+    pub schema_version: String,
+    /// Worktree ID (`WT-X`).
+    pub wt_id: String,
+    /// Canonical `config_pin_hash` bound to the worktree contract (or `"UNPINNED"` if legacy).
+    pub config_pin_hash: String,
+    /// Section 1: Verified outcomes (`tier3_files`, `c_h_score`, `defects_logged`).
+    pub verified_outcomes: Vec<String>,
+    /// Section 2: Failed approaches / defects / friction tags observed so the next agent never repeats them.
+    pub failed_approaches: Vec<String>,
+    /// Section 3: Archived/superseded/dropped tombstones touched or retired in this worktree.
+    pub archived_tombstones_touched: Vec<String>,
+    /// Section 4: Actionable handover directives / lessons for the next agent.
+    pub next_directives: Vec<String>,
+    /// Section 5: Monotonic budget ceiling recorded for this worktree (if pinned).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monotonic_budget: Option<u64>,
+}
+
+fn prefix_matches_path(rel_path: &str, raw_prefix: &str) -> bool {
+    let p = raw_prefix.trim().replace('\\', "/");
+    let r = rel_path.trim().replace('\\', "/");
+    if p.is_empty() || r.is_empty() {
+        return false;
+    }
+    if p == "**" || p == "*" {
+        return true;
+    }
+    if let Some(stem) = p.strip_suffix("/**") {
+        let dir = stem.trim_end_matches('/');
+        r == dir || r.starts_with(&format!("{dir}/"))
+    } else if let Some(stem) = p.strip_suffix("/*") {
+        let dir = stem.trim_end_matches('/');
+        r == dir || r.starts_with(&format!("{dir}/"))
+    } else if p.ends_with('/') {
+        r.starts_with(&p)
+    } else {
+        r == p || r.starts_with(&format!("{p}/"))
+    }
+}
+
+/// Selects up to `limit.min(MAX_JIT_TOMBSTONE_GUARDS)` active tombstone guards relevant to `allowed_crate_prefix`
+/// (prioritizing path-matched tombstones first, then retired DB objects, deterministically sorted by `node_key`).
+pub fn select_tombstone_guards_for_scope(
+    tombstones: &[TombstoneGuardEntry],
+    allowed_crate_prefix: &str,
+    limit: usize,
+) -> Vec<TombstoneGuardEntry> {
+    let cap = limit.min(MAX_JIT_TOMBSTONE_GUARDS);
+    if cap == 0 || tombstones.is_empty() {
+        return Vec::new();
+    }
+    let prefixes: Vec<&str> = allowed_crate_prefix
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut ranked: Vec<(u8, TombstoneGuardEntry)> = tombstones
+        .iter()
+        .filter(|t| t.status != NodeStatus::Active && !t.retired_wt.trim().is_empty())
+        .filter_map(|t| {
+            let path_hit = prefixes
+                .iter()
+                .any(|p| prefix_matches_path(&t.source_path, p));
+            let is_db = t.node_key.starts_with("pg5442:")
+                || t.node_key.starts_with("ts5443:")
+                || t.node_key.starts_with("redis6389:");
+            if path_hit {
+                Some((0u8, t.clone()))
+            } else if is_db {
+                Some((1u8, t.clone()))
+            } else {
+                None
+            }
+        })
+        .collect();
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.node_key.cmp(&b.1.node_key)));
+    ranked.dedup_by(|a, b| a.1.node_key == b.1.node_key);
+    ranked.into_iter().take(cap).map(|(_, e)| e).collect()
+}
+
+/// Renders the Station 1 `[ARCHIVED / TOMBSTONE GUARD]` block for `--prepare-wt` (`SPEC_WT75B` R1).
+pub fn render_jit_tombstone_guard_block(entries: &[TombstoneGuardEntry]) -> String {
+    if entries.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(
+        "🪦 [ARCHIVED / TOMBSTONE GUARD] ({} retired object(s) — DO NOT RESURRECT):\n",
+        entries.len()
+    );
+    for e in entries {
+        let repl = e
+            .replacement_source_path
+            .as_deref()
+            .or(e.superseded_by_key.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("none");
+        let reason = e
+            .archive_reason
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or("retired");
+        out.push_str(&format!(
+            "   • [{}] `{}` (`{}`) retired in `{}` -> use `{}` ({})\n",
+            e.status.as_sql_str(),
+            e.node_key,
+            e.source_path,
+            e.retired_wt,
+            repl,
+            reason
+        ));
+    }
+    out
+}
+
+/// Matches a single lesson `source_anchor` against a retired tombstone (`node_key`, `source_path`, or short object name),
+/// mirroring `harness.v_hsm8_stale_lesson_candidates` 1:1 (`SPEC_WT75B` R1).
+pub fn anchor_matches_tombstone(anchor: &str, tombstone: &ArchivedTombstoneRecord) -> bool {
+    let a = anchor.trim().replace('\\', "/");
+    let a = a.strip_prefix("./").unwrap_or(&a);
+    if a.is_empty() || tombstone.status == NodeStatus::Active {
+        return false;
+    }
+    if a == tombstone.node_key || a == tombstone.source_path {
+        return true;
+    }
+    if let Some((_, obj)) = tombstone.node_key.split_once(':') {
+        let short_name = obj.rsplit('.').next().unwrap_or(obj);
+        if a == obj || (short_name.len() >= MIN_ANTI_RESURRECTION_TOKEN_LEN && a == short_name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Offline (`FileOnly`) equivalent of `harness.v_hsm8_stale_lesson_candidates` (`SPEC_WT75B` R1).
+pub fn find_tombstone_stale_lessons_offline(
+    lessons: &[(String, Vec<String>)],
+    tombstones: &[ArchivedTombstoneRecord],
+) -> Vec<TombstoneStaleLessonMatch> {
+    let mut hits = Vec::new();
+    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    for (lesson_id, anchors) in lessons {
+        for anchor in anchors {
+            for tomb in tombstones {
+                if anchor_matches_tombstone(anchor, tomb)
+                    && seen.insert((lesson_id.clone(), tomb.node_key.clone()))
+                {
+                    hits.push(TombstoneStaleLessonMatch {
+                        lesson_id: lesson_id.clone(),
+                        node_key: tomb.node_key.clone(),
+                        source_path: tomb.source_path.clone(),
+                        node_status: tomb.status,
+                        retired_wt: tomb.retired_wt.clone(),
+                        superseded_by_key: tomb.superseded_by_key.clone(),
+                    });
+                }
+            }
+        }
+    }
+    hits.sort_by(|a, b| {
+        a.lesson_id
+            .cmp(&b.lesson_id)
+            .then_with(|| a.node_key.cmp(&b.node_key))
+    });
+    hits
+}
+
+/// Extracts canonical identifier tokens (`>= MIN_ANTI_RESURRECTION_TOKEN_LEN`) from a retired tombstone
+/// for `Anti-Resurrection Gate` scanning (`SPEC_WT75B` R2).
+pub fn extract_tombstone_match_tokens(tombstone: &ArchivedTombstoneRecord) -> Vec<String> {
+    if tombstone.status == NodeStatus::Active {
+        return Vec::new();
+    }
+    let mut tokens: BTreeSet<String> = BTreeSet::new();
+    let src = tombstone.source_path.trim().replace('\\', "/");
+    if src.len() >= MIN_ANTI_RESURRECTION_TOKEN_LEN {
+        tokens.insert(src);
+    }
+    if let Some((prefix, body)) = tombstone.node_key.split_once(':') {
+        match prefix {
+            "pg5442" | "ts5443" | "redis6389" => {
+                let body_trim = body.trim();
+                if body_trim.len() >= MIN_ANTI_RESURRECTION_TOKEN_LEN {
+                    tokens.insert(body_trim.to_string());
+                }
+                if let Some((_, short_obj)) = body_trim.rsplit_once('.')
+                    && short_obj.len() >= MIN_ANTI_RESURRECTION_TOKEN_LEN
+                {
+                    tokens.insert(short_obj.to_string());
+                }
+            }
+            "rust" => {
+                if let Some(stem) = body
+                    .trim()
+                    .rsplit('/')
+                    .next()
+                    .map(|f| f.strip_suffix(".rs").unwrap_or(f))
+                    && stem.len() >= MIN_ANTI_RESURRECTION_TOKEN_LEN
+                    && !matches!(stem, "lib" | "main" | "mod" | "tests" | "utils" | "types")
+                {
+                    tokens.insert(stem.to_string());
+                }
+            }
+            _ => {
+                if body.trim().len() >= MIN_ANTI_RESURRECTION_TOKEN_LEN {
+                    tokens.insert(body.trim().to_string());
+                }
+            }
+        }
+    }
+    tokens.into_iter().collect()
+}
+
+/// Returns `true` when `rel_path` is a governance/documentation/tombstone path exempt from Anti-Resurrection scans.
+pub fn is_anti_resurrection_exempt_path(rel_path: &str) -> bool {
+    let norm = rel_path.trim().replace('\\', "/");
+    let norm = norm.strip_prefix("./").unwrap_or(&norm);
+    norm.starts_with("docs/architecture/")
+        || norm.starts_with("docs/specs/")
+        || norm.starts_with("docs/plans/")
+        || norm.starts_with("docs/traces/")
+        || norm.starts_with("docs/reports/")
+        || norm.starts_with("docs/decisions/")
+        || norm.ends_with(".md")
+}
+
+fn contains_identifier_token(haystack: &str, token: &str) -> bool {
+    if token.is_empty() || haystack.len() < token.len() {
+        return false;
+    }
+    let bytes = haystack.as_bytes();
+    let tbytes = token.as_bytes();
+    let is_ident_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut start = 0usize;
+    while let Some(rel_idx) = haystack[start..].find(token) {
+        let idx = start + rel_idx;
+        let end = idx + tbytes.len();
+        let left_ok = idx == 0 || !is_ident_char(bytes[idx - 1]);
+        let right_ok = end == bytes.len() || !is_ident_char(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+/// Scans unified `git diff` added lines (`+...`) against retired `tombstones` (`SPEC_WT75B` R2, `L5_FAIL_CLOSED`).
+/// Ignores `+++` diff headers, documentation/tombstone files, and explicit `@archived` / `DROP TABLE|VIEW` retirement lines.
+pub fn scan_added_diff_lines_for_resurrection(
+    diff_text: &str,
+    tombstones: &[ArchivedTombstoneRecord],
+) -> Vec<AntiResurrectionViolation> {
+    let indexed: Vec<(&ArchivedTombstoneRecord, Vec<String>)> = tombstones
+        .iter()
+        .filter(|t| t.status != NodeStatus::Active)
+        .map(|t| (t, extract_tombstone_match_tokens(t)))
+        .filter(|(_, toks)| !toks.is_empty())
+        .collect();
+    if indexed.is_empty() || diff_text.trim().is_empty() {
+        return Vec::new();
+    }
+
+    let mut violations = Vec::new();
+    let mut current_file = String::new();
+    let mut current_line = 0usize;
+
+    for raw_line in diff_text.lines() {
+        if let Some(rhs) = raw_line.strip_prefix("+++ b/") {
+            current_file = rhs.trim().replace('\\', "/");
+            current_line = 0;
+            continue;
+        }
+        if raw_line.starts_with("+++ ") {
+            current_file.clear();
+            current_line = 0;
+            continue;
+        }
+        if raw_line.starts_with("@@ ") {
+            if let Some(plus_part) = raw_line.split('+').nth(1) {
+                let num_str = plus_part
+                    .split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .unwrap_or("0");
+                current_line = num_str.parse::<usize>().unwrap_or(0);
+            }
+            continue;
+        }
+        if let Some(added) = raw_line.strip_prefix('+') {
+            let line_no = current_line.max(1);
+            current_line = current_line.saturating_add(1);
+            if current_file.is_empty() || is_anti_resurrection_exempt_path(&current_file) {
+                continue;
+            }
+            let trimmed = added.trim();
+            let is_sql_teardown = {
+                let mut words = trimmed.split_whitespace();
+                match (words.next(), words.next()) {
+                    (Some(first), Some(second)) if first.eq_ignore_ascii_case("DROP") => {
+                        second.eq_ignore_ascii_case("TABLE")
+                            || second.eq_ignore_ascii_case("VIEW")
+                            || (second.eq_ignore_ascii_case("MATERIALIZED")
+                                && words
+                                    .next()
+                                    .is_some_and(|third| third.eq_ignore_ascii_case("VIEW")))
+                    }
+                    _ => false,
+                }
+            };
+            if trimmed.is_empty()
+                || trimmed.contains("@archived")
+                || trimmed.contains("@status:")
+                || is_sql_teardown
+            {
+                continue;
+            }
+            for (tomb, tokens) in &indexed {
+                if let Some(matched) = tokens
+                    .iter()
+                    .find(|tok| contains_identifier_token(added, tok))
+                {
+                    let replacement_hint = tomb
+                        .superseded_by_key
+                        .clone()
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or_else(|| "no replacement (permanently retired)".to_string());
+                    let snippet: String = trimmed.chars().take(120).collect();
+                    violations.push(AntiResurrectionViolation {
+                        file_path: current_file.clone(),
+                        line_number: line_no,
+                        matched_token: matched.clone(),
+                        tombstone_node_key: tomb.node_key.clone(),
+                        tombstone_status: tomb.status,
+                        retired_wt: tomb.retired_wt.clone(),
+                        replacement_hint,
+                        snippet,
+                    });
+                    break;
+                }
+            }
+        }
+    }
+
+    violations
+}
+
+/// Computes the deterministic canonical 16-hex FNV-1a64 `config_pin_hash` over `task_contract.json`
+/// security/scope fields (`SPEC_WT75B` R3, `FM-4` fail-closed against silent resume drift).
+pub fn compute_contract_config_pin_hash(
+    contract_json: &serde_json::Value,
+) -> Result<String, String> {
+    let obj = contract_json.as_object().ok_or_else(|| {
+        "[CONFIG_PIN_INVALID_CONTRACT] Contract root must be a JSON object.".to_string()
+    })?;
+    let wt_id = ["wt_id", "task_id", "work_package_id"]
+        .iter()
+        .find_map(|k| {
+            obj.get(*k)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .ok_or_else(|| {
+            "[CONFIG_PIN_MISSING_WT_ID] Contract missing non-empty `wt_id`/`task_id`.".to_string()
+        })?;
+    let branch_name = obj
+        .get("branch_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let risk_lane = obj
+        .get("risk_lane")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("standard");
+    let requires_db_test = obj
+        .get("requires_db_test")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let spec_path = obj
+        .get("spec_path")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let plan_path = obj
+        .get("plan_path")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let mut allowed_paths: Vec<String> = obj
+        .get("allowed_paths")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.trim().replace('\\', "/")))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    allowed_paths.sort();
+    allowed_paths.dedup();
+    if allowed_paths.is_empty() {
+        return Err(
+            "[CONFIG_PIN_EMPTY_ALLOWED_PATHS] Contract must declare at least one `allowed_paths` entry."
+                .to_string(),
+        );
+    }
+
+    let pin_subset = serde_json::json!({
+        "allowed_paths": allowed_paths,
+        "branch_name": branch_name,
+        "plan_path": plan_path,
+        "requires_db_test": requires_db_test,
+        "risk_lane": risk_lane,
+        "spec_path": spec_path,
+        "wt_id": wt_id,
+    });
+    compute_canonical_json_hash(&pin_subset)
+}
+
+/// Verifies `config_pin_hash` immutability and monotonic (non-increasing) `monotonic_budget` across resumes (`FM-4`).
+pub fn verify_resume_config_pin_and_budget(
+    pinned_hash: Option<&str>,
+    current_hash: &str,
+    pinned_budget: Option<u64>,
+    requested_budget: Option<u64>,
+) -> Result<u64, String> {
+    let cur = current_hash.trim();
+    if cur.len() != 16 || !cur.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!(
+            "[RESUME_CONFIG_PIN_INVALID] Current config_pin_hash `{cur}` must be 16 hex chars."
+        ));
+    }
+    if let Some(pinned) = pinned_hash.map(str::trim).filter(|s| !s.is_empty())
+        && !pinned.eq_ignore_ascii_case(cur)
+    {
+        return Err(format!(
+            "[RESUME_CONFIG_PIN_DRIFT] Live contract config_pin_hash `{cur}` drifted from pinned `{pinned}` (`FM-4` fail-closed). Re-provision explicitly with `--prepare-wt --force-contract` if Owner approved scope changes."
+        ));
+    }
+    let baseline = match pinned_budget {
+        Some(0) => {
+            return Err(
+                "[MONOTONIC_BUDGET_INVALID] Pinned monotonic_budget must be >= 1.".to_string(),
+            );
+        }
+        Some(b) => b,
+        None => DEFAULT_MONOTONIC_BUDGET,
+    };
+    let effective = match requested_budget {
+        Some(0) => {
+            return Err(
+                "[MONOTONIC_BUDGET_WIDENED] Requested monotonic_budget `0` is invalid (must be in 1..=pinned)."
+                    .to_string(),
+            );
+        }
+        Some(req) if req > baseline => {
+            return Err(format!(
+                "[MONOTONIC_BUDGET_WIDENED] Requested budget `{req}` exceeds pinned monotonic ceiling `{baseline}` (`FM-4` fail-closed: budget may only stay equal or tighten on resume)."
+            ));
+        }
+        Some(req) => req,
+        None => baseline,
+    };
+    Ok(effective)
+}
+
+/// Extracts concise failed approaches / friction items from `TRACE_<WT>.md` (`SPEC_WT75B` R5).
+pub fn extract_failed_approaches_from_trace(trace_md: &str) -> Vec<String> {
+    let mut section = 0u8;
+    let mut items = Vec::new();
+    for line in trace_md.lines().map(str::trim) {
+        if line.starts_with("## [") {
+            section = if line.starts_with("## [DEFECTS_AND_BUGS_FIXED]")
+                || line.starts_with("## [FRICTION_TAGS]")
+                || line.starts_with("## [FAILED_APPROACHES]")
+            {
+                1
+            } else {
+                0
+            };
+            continue;
+        }
+        if section == 1 && (line.starts_with("- ") || line.starts_with("* ")) {
+            let item = line[2..].trim();
+            let lower = item.to_ascii_lowercase();
+            if !item.is_empty()
+                && !lower.starts_with("none recorded")
+                && !lower.starts_with("zero defects")
+                && lower != "none"
+            {
+                items.push(item.chars().take(180).collect());
+            }
+        }
+    }
+    if items.is_empty() {
+        items.push("NONE_RECORDED".to_string());
+    }
+    items
+}
+
+/// Builds a deterministic, validated `FiveSectionHandoffSummary` (`SPEC_WT75B` R5).
+#[allow(clippy::too_many_arguments)]
+pub fn build_five_section_handoff_summary(
+    wt_id: &str,
+    config_pin_hash: Option<&str>,
+    monotonic_budget: Option<u64>,
+    tier3_files: usize,
+    defects: usize,
+    c_h_score: f64,
+    trace_md: &str,
+    tombstones: &[ArchivedTombstoneRecord],
+    directives: &[String],
+) -> Result<FiveSectionHandoffSummary, String> {
+    let wt = wt_id.trim();
+    if wt.is_empty() {
+        return Err("[HANDOFF_INVALID_WT_ID] wt_id must be non-empty.".to_string());
+    }
+    if !c_h_score.is_finite() {
+        return Err("[HANDOFF_INVALID_CH_SCORE] c_h_score must be finite.".to_string());
+    }
+    let pin = config_pin_hash
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("UNPINNED")
+        .to_string();
+    let verified_outcomes = vec![
+        format!("tier3_verified_files={tier3_files}"),
+        format!("defects_logged={defects}"),
+        format!("c_h_score={c_h_score:.4}"),
+    ];
+    let failed_approaches = extract_failed_approaches_from_trace(trace_md);
+    let mut archived_tombstones_touched: Vec<String> = tombstones
+        .iter()
+        .filter(|t| t.retired_wt.eq_ignore_ascii_case(wt))
+        .map(|t| format!("{} ({})", t.node_key, t.status.as_sql_str()))
+        .collect();
+    archived_tombstones_touched.sort();
+    archived_tombstones_touched.dedup();
+    if archived_tombstones_touched.is_empty() {
+        archived_tombstones_touched.push("NONE".to_string());
+    }
+    let next_directives = if directives.is_empty() {
+        vec!["NO_NEW_LESSON_CANDIDATES".to_string()]
+    } else {
+        directives.to_vec()
+    };
+    Ok(FiveSectionHandoffSummary {
+        schema_version: "handoff-5section-v1".to_string(),
+        wt_id: wt.to_string(),
+        config_pin_hash: pin,
+        verified_outcomes,
+        failed_approaches,
+        archived_tombstones_touched,
+        next_directives,
+        monotonic_budget,
+    })
+}
+
+/// Validates `--init-project --stack` allowlist (`rust`, `python`, `ts`, `polyglot`) (`SPEC_WT75B` R5).
+pub fn validate_init_project_stack(raw_stack: &str) -> Result<&'static str, String> {
+    match raw_stack.trim().to_ascii_lowercase().as_str() {
+        "rust" => Ok("rust"),
+        "python" => Ok("python"),
+        "ts" | "typescript" => Ok("ts"),
+        "polyglot" => Ok("polyglot"),
+        other => Err(format!(
+            "[INIT_PROJECT_INVALID_STACK] Unsupported language_stack `{other}` (allowed: rust, python, ts, polyglot)."
+        )),
+    }
+}
+
+/// Renders a canonical `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md` scaffold containing all 4 mandatory markers (`SPEC_WT75B` R5).
+pub fn render_canonical_4_marker_atlas_scaffold(
+    project_id: &str,
+    language_stack: &str,
+) -> Result<String, String> {
+    let valid_proj = validate_project_id(project_id)?;
+    let valid_stack = validate_init_project_stack(language_stack)?;
+    Ok(format!(
+        "# 00_MASTER_LIVING_ARCHITECTURE_ATLAS — `{valid_proj}`\n\n\
+         - **Language Stack**: `{valid_stack}`\n\
+         - **Governance Standard**: Unified Living Architecture SSOT (6 Canonical `docs/` Directories + 4 Mandatory Auto-Sync Markers)\n\n\
+         ## 1. Living SSOT Metadata & Graph Freshness\n\
+         <!-- AUTO-GENERATED-META:START -->\n\
+         _Pending first `harness-rust.cmd --sync --verify` run._\n\
+         <!-- AUTO-GENERATED-META:END -->\n\n\
+         ## 2. Master Architecture Topology (`flowchart TD`)\n\
+         <!-- AUTO-GENERATED-MINDMAP-AS-CODE:START -->\n\
+         ```mermaid\n\
+         flowchart TD\n\
+             INIT[\"{valid_proj}: pending --sync\"]\n\
+         ```\n\
+         <!-- AUTO-GENERATED-MINDMAP-AS-CODE:END -->\n\n\
+         ## 3. Living Doct Code & Schema Inventory\n\
+         <!-- AUTO-GENERATED-DOCT-INVENTORY:START -->\n\
+         _Pending first `harness-rust.cmd --sync --verify` run._\n\
+         <!-- AUTO-GENERATED-DOCT-INVENTORY:END -->\n\n\
+         ## 4. Archived / Superseded / Dropped Tombstones (`Anti-Resurrection SSOT`)\n\
+         <!-- AUTO-GENERATED-ARCHIVE-TOMBSTONE:START -->\n\
+         _No archived, superseded, or dropped architecture tombstones recorded._\n\
+         <!-- AUTO-GENERATED-ARCHIVE-TOMBSTONE:END -->\n"
+    ))
+}
+
 #[cfg(test)]
 #[allow(clippy::panic_in_result_fn)]
 mod tests {
@@ -2182,6 +2872,533 @@ DROP VIEW IF EXISTS harness.v_legacy_old;
         assert_eq!(df_wide.nodes.iter().filter(|n| n.lane == 1).count(), 7);
         assert_eq!(df_wide.nodes.iter().filter(|n| n.lane == 2).count(), 8);
         assert!(df_wide.nodes.iter().any(|n| n.lane == 2 && n.col == 7));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_tombstone_guards_anti_resurrection_noca_handoff_and_init_project()
+    -> Result<(), String> {
+        let mk_tomb = |key: &str, path: &str, wt: &str, repl: Option<&str>, active: bool| {
+            ArchivedTombstoneRecord {
+                project_id: "harness-flow".to_string(),
+                node_key: key.to_string(),
+                node_kind: if key.starts_with("pg5442:") {
+                    NodeKind::DbTable
+                } else {
+                    NodeKind::RustModule
+                },
+                storage_engine: if key.starts_with("pg5442:") {
+                    StorageEngine::Postgres5442
+                } else {
+                    StorageEngine::None
+                },
+                source_path: path.to_string(),
+                status: if active {
+                    NodeStatus::Active
+                } else if repl.is_some() {
+                    NodeStatus::Superseded
+                } else {
+                    NodeStatus::Archived
+                },
+                retired_wt: wt.to_string(),
+                superseded_by_key: repl.map(str::to_string),
+                replacement_source_path: None,
+                archive_reason: Some("retired legacy".to_string()),
+            }
+        };
+
+        // 1. select_tombstone_guards_for_scope: excludes Active, prioritizes scope + DB, caps at 5
+        let mut many_tombs = vec![
+            mk_tomb(
+                "rust:active_mod",
+                "crates/a/src/active.rs",
+                "WT-1",
+                None,
+                true,
+            ),
+            mk_tomb(
+                "rust:legacy_router",
+                "crates/target/src/legacy_router.rs",
+                "WT-70",
+                Some("rust:new_router"),
+                false,
+            ),
+            mk_tomb(
+                "pg5442:harness.legacy_audit_log",
+                "sql/01_legacy.sql",
+                "WT-68",
+                Some("pg5442:harness.security_audit_events"),
+                false,
+            ),
+        ];
+        for idx in 0..8 {
+            many_tombs.push(mk_tomb(
+                &format!("pg5442:harness.old_tbl_{idx}"),
+                &format!("sql/0{idx}_old.sql"),
+                &format!("WT-5{idx}"),
+                None,
+                false,
+            ));
+        }
+        let guard_entries: Vec<TombstoneGuardEntry> = many_tombs
+            .iter()
+            .map(|t| TombstoneGuardEntry {
+                node_key: t.node_key.clone(),
+                source_path: t.source_path.clone(),
+                status: t.status,
+                retired_wt: t.retired_wt.clone(),
+                superseded_by_key: t.superseded_by_key.clone(),
+                replacement_source_path: t.replacement_source_path.clone(),
+                archive_reason: t.archive_reason.clone(),
+            })
+            .collect();
+        let guards = select_tombstone_guards_for_scope(
+            &guard_entries,
+            "crates/target",
+            MAX_JIT_TOMBSTONE_GUARDS + 3,
+        );
+        assert_eq!(guards.len(), MAX_JIT_TOMBSTONE_GUARDS);
+        assert!(guards.iter().all(|g| g.node_key != "rust:active_mod"));
+        assert_eq!(guards[0].node_key, "rust:legacy_router");
+        assert_eq!(guards[1].node_key, "pg5442:harness.legacy_audit_log");
+        let rendered = render_jit_tombstone_guard_block(&guards);
+        assert!(rendered.contains("[ARCHIVED / TOMBSTONE GUARD]"));
+        assert!(rendered.contains("rust:legacy_router"));
+        assert!(rendered.contains("WT-70"));
+        assert!(rendered.contains("rust:new_router"));
+        assert!(render_jit_tombstone_guard_block(&[]).is_empty());
+
+        // 2. anchor_matches_tombstone & find_tombstone_stale_lessons_offline
+        assert!(anchor_matches_tombstone(
+            "harness.legacy_audit_log",
+            &many_tombs[2]
+        ));
+        assert!(anchor_matches_tombstone("legacy_audit_log", &many_tombs[2]));
+        assert!(anchor_matches_tombstone(
+            "crates/target/src/legacy_router.rs",
+            &many_tombs[1]
+        ));
+        assert!(!anchor_matches_tombstone(
+            "crates/a/src/active.rs",
+            &many_tombs[0]
+        ));
+        let stale = find_tombstone_stale_lessons_offline(
+            &[
+                ("HL-900".to_string(), vec!["legacy_audit_log".to_string()]),
+                (
+                    "HL-901".to_string(),
+                    vec!["crates/a/src/active.rs".to_string()],
+                ),
+                (
+                    "HL-902".to_string(),
+                    vec!["crates/target/src/legacy_router.rs".to_string()],
+                ),
+            ],
+            &many_tombs,
+        );
+        assert_eq!(stale.len(), 2);
+        assert_eq!(stale[0].lesson_id, "HL-900");
+        assert_eq!(stale[0].node_key, "pg5442:harness.legacy_audit_log");
+        assert_eq!(stale[1].lesson_id, "HL-902");
+        assert_eq!(stale[1].retired_wt, "WT-70");
+
+        // 3. extract_tombstone_match_tokens, exempt paths, and scan_added_diff_lines_for_resurrection
+        let sql_tokens = extract_tombstone_match_tokens(&many_tombs[2]);
+        assert!(sql_tokens.contains(&"harness.legacy_audit_log".to_string()));
+        assert!(sql_tokens.contains(&"legacy_audit_log".to_string()));
+        let generic_mod = mk_tomb("rust:lib", "crates/foo/src/lib.rs", "WT-10", None, false);
+        assert!(!extract_tombstone_match_tokens(&generic_mod).contains(&"lib".to_string()));
+        assert!(is_anti_resurrection_exempt_path(
+            "docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
+        ));
+        assert!(is_anti_resurrection_exempt_path("docs/specs/SPEC_X.md"));
+        assert!(!is_anti_resurrection_exempt_path(
+            "crates/nautilus-rust-harness/src/pg_store.rs"
+        ));
+        let sample_diff = concat!(
+            "diff --git a/docs/architecture/notes.md b/docs/architecture/notes.md\n",
+            "+++ b/docs/architecture/notes.md\n",
+            "+Mentions legacy_audit_log in docs only\n",
+            "diff --git a/crates/nautilus-rust-harness/src/pg_store.rs b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "+++ b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "-let old = \"SELECT * FROM harness.legacy_audit_log\";\n",
+            "+// @archived(wt=WT-68) legacy_audit_log\n",
+            "+",
+            "DROP",
+            " ",
+            "TABLE",
+            " IF EXISTS harness.legacy_audit_log;\n",
+            "+let live = \"SELECT * FROM harness.legacy_audit_log WHERE id = 1\";\n",
+            "+let other = \"SELECT * FROM legacy_audit_log_v2\";\n",
+            "diff --git a/crates/target/src/lib.rs b/crates/target/src/lib.rs\n",
+            "+++ b/crates/target/src/lib.rs\n",
+            "+use crate::legacy_router::route;\n"
+        );
+        let violations = scan_added_diff_lines_for_resurrection(sample_diff, &many_tombs);
+        assert_eq!(violations.len(), 2, "got: {violations:?}");
+        assert_eq!(
+            violations[0].file_path,
+            "crates/nautilus-rust-harness/src/pg_store.rs"
+        );
+        assert_eq!(
+            violations[0].tombstone_node_key,
+            "pg5442:harness.legacy_audit_log"
+        );
+        assert_eq!(violations[1].file_path, "crates/target/src/lib.rs");
+        assert_eq!(violations[1].tombstone_node_key, "rust:legacy_router");
+
+        // 4. NOCA config_pin_hash & monotonic_budget fail-closed verification
+        let c1 = serde_json::json!({
+            "wt_id": "WT-75B",
+            "branch_name": "feat/wt75B-task",
+            "allowed_paths": ["crates/b.rs", "crates/a.rs"],
+            "risk_lane": "high_risk",
+            "requires_db_test": true,
+            "spec_path": "docs/specs/SPEC_WT75B.md",
+            "plan_path": "docs/plans/PLAN_WT75B.md"
+        });
+        let c2_reordered = serde_json::json!({
+            "plan_path": "docs/plans/PLAN_WT75B.md",
+            "spec_path": "docs/specs/SPEC_WT75B.md",
+            "requires_db_test": true,
+            "risk_lane": "high_risk",
+            "allowed_paths": ["crates/a.rs", "crates/b.rs"],
+            "branch_name": "feat/wt75B-task",
+            "task_id": "WT-75B"
+        });
+        let c3_drifted = serde_json::json!({
+            "wt_id": "WT-75B",
+            "branch_name": "feat/wt75B-task",
+            "allowed_paths": ["crates/a.rs", "crates/b.rs", "bin/releases/**"],
+            "risk_lane": "high_risk",
+            "requires_db_test": true,
+            "spec_path": "docs/specs/SPEC_WT75B.md",
+            "plan_path": "docs/plans/PLAN_WT75B.md"
+        });
+        let pin1 = compute_contract_config_pin_hash(&c1)?;
+        let pin2 = compute_contract_config_pin_hash(&c2_reordered)?;
+        let pin3 = compute_contract_config_pin_hash(&c3_drifted)?;
+        assert_eq!(pin1.len(), 16);
+        assert_eq!(pin1, pin2);
+        assert_ne!(pin1, pin3);
+        assert!(compute_contract_config_pin_hash(&serde_json::json!(["not_object"])).is_err());
+
+        assert_eq!(
+            verify_resume_config_pin_and_budget(Some(&pin1), &pin2, Some(5800), Some(4200))?,
+            4200
+        );
+        assert_eq!(
+            verify_resume_config_pin_and_budget(Some(&pin1), &pin2, Some(4200), None)?,
+            4200
+        );
+        let drift_err =
+            verify_resume_config_pin_and_budget(Some(&pin1), &pin3, Some(5800), None).unwrap_err();
+        assert!(drift_err.contains("RESUME_CONFIG_PIN_DRIFT"), "{drift_err}");
+        let widen_err =
+            verify_resume_config_pin_and_budget(Some(&pin1), &pin2, Some(4200), Some(5000))
+                .unwrap_err();
+        assert!(
+            widen_err.contains("MONOTONIC_BUDGET_WIDENED"),
+            "{widen_err}"
+        );
+        let zero_err = verify_resume_config_pin_and_budget(Some(&pin1), &pin2, Some(4200), Some(0))
+            .unwrap_err();
+        assert!(zero_err.contains("MONOTONIC_BUDGET_WIDENED"), "{zero_err}");
+
+        // 5. 5-Section Handoff extraction & summary builder
+        let trace_md = concat!(
+            "# TRACE_WT75B\n",
+            "## [FRICTION_TAGS]\n",
+            "- First attempt failed with T7 line limit overflow.\n",
+            "- Blocked by stale Graphify commit before rebuild.\n",
+            "## [DECISIONS]\n",
+            "- All tests passed cleanly afterwards.\n"
+        );
+        let failed = extract_failed_approaches_from_trace(trace_md);
+        assert_eq!(failed.len(), 2);
+        assert!(failed[0].contains("T7 line limit"));
+        let summary = build_five_section_handoff_summary(
+            "WT-75B",
+            Some(&pin1),
+            Some(4200),
+            9,
+            0,
+            0.05,
+            trace_md,
+            &many_tombs,
+            &["Run --close-prepare WT-75B".to_string()],
+        )?;
+        assert_eq!(summary.config_pin_hash, pin1);
+        assert_eq!(summary.monotonic_budget, Some(4200));
+        assert!(!summary.archived_tombstones_touched.is_empty());
+        let empty_summary =
+            build_five_section_handoff_summary("WT-75B", None, None, 0, 0, 0.0, "", &[], &[])?;
+        assert_eq!(empty_summary.config_pin_hash, "UNPINNED");
+        assert_eq!(empty_summary.monotonic_budget, None);
+        assert_eq!(empty_summary.failed_approaches, vec!["NONE_RECORDED"]);
+        assert!(
+            build_five_section_handoff_summary("WT-75B", None, None, 0, 0, f64::NAN, "", &[], &[])
+                .is_err()
+        );
+
+        // 6. --init-project stack validator & 4-marker Atlas scaffold
+        assert_eq!(validate_init_project_stack("RUST")?, "rust");
+        assert_eq!(validate_init_project_stack("polyglot")?, "polyglot");
+        assert!(validate_init_project_stack("fortran").is_err());
+        assert_eq!(CANONICAL_DOCS_SUBDIRS.len(), 7);
+        let atlas = render_canonical_4_marker_atlas_scaffold("nautilus-quant", "rust")?;
+        for marker in [
+            "AUTO-GENERATED-META:START",
+            "AUTO-GENERATED-META:END",
+            "AUTO-GENERATED-MINDMAP-AS-CODE:START",
+            "AUTO-GENERATED-MINDMAP-AS-CODE:END",
+            "AUTO-GENERATED-DOCT-INVENTORY:START",
+            "AUTO-GENERATED-DOCT-INVENTORY:END",
+            "AUTO-GENERATED-ARCHIVE-TOMBSTONE:START",
+            "AUTO-GENERATED-ARCHIVE-TOMBSTONE:END",
+        ] {
+            assert!(atlas.contains(marker), "missing marker {marker}");
+        }
+        assert!(render_canonical_4_marker_atlas_scaffold("BAD ID!", "rust").is_err());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_mutation_hardening_edge_boundaries() -> Result<(), String> {
+        // 1. Exhaustive prefix_matches_path & select_tombstone_guards_for_scope boundaries
+        assert!(!prefix_matches_path("crates/target/a.rs", ""));
+        assert!(!prefix_matches_path("", "crates/target"));
+        assert!(prefix_matches_path("crates/target/a.rs", "**"));
+        assert!(prefix_matches_path("crates/target/a.rs", "*"));
+        assert!(prefix_matches_path("crates/target", "crates/target/**"));
+        assert!(prefix_matches_path(
+            "crates/target/a.rs",
+            "crates/target/**"
+        ));
+        assert!(!prefix_matches_path(
+            "crates/target_other/a.rs",
+            "crates/target/**"
+        ));
+        assert!(prefix_matches_path("crates/target", "crates/target/*"));
+        assert!(prefix_matches_path("crates/target/a.rs", "crates/target/*"));
+        assert!(!prefix_matches_path(
+            "crates/target_other/a.rs",
+            "crates/target/*"
+        ));
+        assert!(prefix_matches_path("crates/target/a.rs", "crates/target/"));
+        assert!(prefix_matches_path("crates/target", "crates/target"));
+
+        let extra_entries = vec![
+            TombstoneGuardEntry {
+                node_key: "rust:blank_wt_mod".to_string(),
+                source_path: "crates/target/src/blank_wt.rs".to_string(),
+                status: NodeStatus::Archived,
+                retired_wt: "   ".to_string(),
+                superseded_by_key: None,
+                replacement_source_path: None,
+                archive_reason: Some("   ".to_string()),
+            },
+            TombstoneGuardEntry {
+                node_key: "ts5443:market.old_bars".to_string(),
+                source_path: "sql/02_ts.sql".to_string(),
+                status: NodeStatus::Dropped,
+                retired_wt: "WT-61".to_string(),
+                superseded_by_key: None,
+                replacement_source_path: None,
+                archive_reason: Some("   ".to_string()),
+            },
+            TombstoneGuardEntry {
+                node_key: "redis6389:old_cache_key".to_string(),
+                source_path: "configs/redis.toml".to_string(),
+                status: NodeStatus::Superseded,
+                retired_wt: "WT-62".to_string(),
+                superseded_by_key: Some("redis6389:new_cache_key".to_string()),
+                replacement_source_path: None,
+                archive_reason: Some("replaced by v2".to_string()),
+            },
+            TombstoneGuardEntry {
+                node_key: "rust:unrelated_other".to_string(),
+                source_path: "crates/unrelated/src/x.rs".to_string(),
+                status: NodeStatus::Archived,
+                retired_wt: "WT-63".to_string(),
+                superseded_by_key: None,
+                replacement_source_path: None,
+                archive_reason: None,
+            },
+        ];
+        assert!(select_tombstone_guards_for_scope(&extra_entries, "crates/target", 0).is_empty());
+        assert!(select_tombstone_guards_for_scope(&[], "crates/target", 5).is_empty());
+        let extra_selected = select_tombstone_guards_for_scope(&extra_entries, "crates/target", 5);
+        assert_eq!(extra_selected.len(), 2);
+        assert!(
+            extra_selected
+                .iter()
+                .all(|g| g.node_key != "rust:blank_wt_mod")
+        );
+        assert!(
+            extra_selected
+                .iter()
+                .all(|g| g.node_key != "rust:unrelated_other")
+        );
+        assert!(
+            extra_selected
+                .iter()
+                .any(|g| g.node_key == "ts5443:market.old_bars")
+        );
+        assert!(
+            extra_selected
+                .iter()
+                .any(|g| g.node_key == "redis6389:old_cache_key")
+        );
+        let extra_rendered = render_jit_tombstone_guard_block(&extra_selected);
+        assert!(extra_rendered.contains("(replaced by v2)"));
+        assert!(extra_rendered.contains("(retired)"));
+
+        // 2. extract_tombstone_match_tokens length & rust-path arm boundaries
+        let mk = |key: &str, src: &str, wt: &str, sup: Option<&str>| ArchivedTombstoneRecord {
+            project_id: "harness-flow".to_string(),
+            node_key: key.to_string(),
+            node_kind: NodeKind::RustModule,
+            storage_engine: StorageEngine::None,
+            source_path: src.to_string(),
+            status: NodeStatus::Superseded,
+            retired_wt: wt.to_string(),
+            superseded_by_key: sup.map(str::to_string),
+            replacement_source_path: None,
+            archive_reason: Some("retired".to_string()),
+        };
+        let rust_path_mod = mk(
+            "rust:crates/target/src/my_old_mod.rs",
+            "a.rs",
+            "WT-11",
+            None,
+        );
+        let rust_path_tokens = extract_tombstone_match_tokens(&rust_path_mod);
+        assert!(rust_path_tokens.contains(&"my_old_mod".to_string()));
+        assert!(!rust_path_tokens.contains(&"a.rs".to_string()));
+        let exact5_src = mk("config:abcd", "ab.rs", "WT-12", None);
+        let exact5_tokens = extract_tombstone_match_tokens(&exact5_src);
+        assert!(exact5_tokens.contains(&"ab.rs".to_string()));
+        assert!(!exact5_tokens.contains(&"abcd".to_string()));
+        let exact5_cfg = mk("config:abcde", "a.rs", "WT-13", None);
+        assert!(extract_tombstone_match_tokens(&exact5_cfg).contains(&"abcde".to_string()));
+
+        // 3. Every is_anti_resurrection_exempt_path branch independently (non-.md files)
+        assert!(is_anti_resurrection_exempt_path(
+            "docs/architecture/tombstones.json"
+        ));
+        assert!(is_anti_resurrection_exempt_path(
+            "docs/specs/spec_meta.yaml"
+        ));
+        assert!(is_anti_resurrection_exempt_path(
+            "docs/plans/plan_meta.yaml"
+        ));
+        assert!(is_anti_resurrection_exempt_path(
+            "docs/traces/trace_raw.txt"
+        ));
+        assert!(is_anti_resurrection_exempt_path("docs/reports/audit.json"));
+        assert!(is_anti_resurrection_exempt_path("docs/decisions/adr.txt"));
+        assert!(is_anti_resurrection_exempt_path("README.md"));
+        assert!(!is_anti_resurrection_exempt_path(
+            "crates/nautilus-rust-harness/src/pg_store.rs"
+        ));
+
+        // 4. contains_identifier_token exact length & index-0 boundaries
+        assert!(!contains_identifier_token("abc", ""));
+        assert!(!contains_identifier_token("abc", "abcd"));
+        assert!(contains_identifier_token("abcde", "abcde"));
+        assert!(contains_identifier_token("legacy_router", "legacy_router"));
+        assert!(!contains_identifier_token(
+            "xlegacy_router",
+            "legacy_router"
+        ));
+
+        // 5. scan_added_diff_lines_for_resurrection hunk line numbers, SQL teardown & blank hint
+        let tombs = vec![
+            mk(
+                "pg5442:harness.legacy_audit_log",
+                "sql/01_legacy.sql",
+                "WT-68",
+                Some("pg5442:harness.security_audit_events"),
+            ),
+            mk(
+                "rust:crates/target/src/dead_blank_hint.rs",
+                "crates/target/src/dead_blank_hint.rs",
+                "WT-69",
+                Some("   "),
+            ),
+        ];
+        assert!(scan_added_diff_lines_for_resurrection("   ", &tombs).is_empty());
+        assert!(scan_added_diff_lines_for_resurrection("+use dead_blank_hint;", &[]).is_empty());
+        let diff = concat!(
+            "diff --git a/crates/nautilus-rust-harness/src/pg_store.rs b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "+++ b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "@@ -1,3 +40,8 @@\n",
+            "+",
+            "DROP",
+            " ",
+            "TABLE",
+            " IF EXISTS harness.legacy_audit_log;\n",
+            "+",
+            "DROP",
+            " ",
+            "VIEW",
+            " IF EXISTS harness.legacy_audit_log;\n",
+            "+",
+            "DROP",
+            " ",
+            "MATERIALIZED",
+            " ",
+            "VIEW",
+            " IF EXISTS harness.legacy_audit_log;\n",
+            "+SELECT TABLE harness.legacy_audit_log;\n",
+            "+",
+            "DROP",
+            " MATERIALIZED INDEX harness.legacy_audit_log;\n",
+            "+let live = \"SELECT * FROM harness.legacy_audit_log WHERE id = 1\";\n",
+            "diff --git a/crates/target/src/lib.rs b/crates/target/src/lib.rs\n",
+            "+++ b/crates/target/src/lib.rs\n",
+            "@@ -1,1 +10,1 @@\n",
+            "+use crate::dead_blank_hint::go;\n"
+        );
+        let violations = scan_added_diff_lines_for_resurrection(diff, &tombs);
+        assert_eq!(violations.len(), 4, "got: {violations:?}");
+        assert_eq!(violations[0].line_number, 43);
+        assert_eq!(
+            violations[0].replacement_hint,
+            "pg5442:harness.security_audit_events"
+        );
+        assert_eq!(violations[1].line_number, 44);
+        assert_eq!(violations[2].line_number, 45);
+        assert_eq!(violations[3].line_number, 10);
+        assert!(violations[3].replacement_hint.contains("no replacement"));
+
+        // 6. verify_resume_config_pin_and_budget exact equality & hex/len validation
+        let pin = "0123456789abcdef";
+        assert_eq!(
+            verify_resume_config_pin_and_budget(Some(pin), pin, Some(4200), Some(4200))?,
+            4200
+        );
+        assert!(verify_resume_config_pin_and_budget(None, "abcdef", Some(100), None).is_err());
+        assert!(
+            verify_resume_config_pin_and_budget(None, "zzzzzzzzzzzzzzzz", Some(100), None).is_err()
+        );
+
+        // 7. extract_failed_approaches_from_trace sentinel-entry filters
+        let trace_md = concat!(
+            "# TRACE\n",
+            "## [DEFECTS_AND_BUGS_FIXED]\n",
+            "- \n",
+            "- None recorded.\n",
+            "- Zero defects logged during initialization.\n",
+            "- None\n",
+            "## [FRICTION_TAGS]\n",
+            "- Real friction item.\n"
+        );
+        let failed = extract_failed_approaches_from_trace(trace_md);
+        assert_eq!(failed, vec!["Real friction item.".to_string()]);
 
         Ok(())
     }

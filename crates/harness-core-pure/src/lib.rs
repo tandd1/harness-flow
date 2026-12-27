@@ -292,6 +292,12 @@ pub mod domain {
         /// Exact Git commit SHA (`HEAD`) sealed at `--complete-seal`, persisted in `settled_state_card` JSONB.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub sealed_head_sha: Option<CommitSha>,
+        /// Canonical FNV-1a64 pin hash of `task_contract.json` security/scope bounds (`SPEC_WT75B` R3, `settled_state_card` JSONB).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub config_pin_hash: Option<String>,
+        /// Strictly non-increasing runtime budget ceiling persisted across resumes (`SPEC_WT75B` R3, `settled_state_card` JSONB).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub monotonic_budget: Option<u64>,
     }
 
     impl WorktreeHarnessCardState {

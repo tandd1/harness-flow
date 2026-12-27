@@ -596,7 +596,9 @@ impl StateStore {
                 'pre_sign_tree_hash', CASE WHEN jsonb_typeof(settled_state_card->'pre_sign_tree_hash') = 'string' THEN settled_state_card->'pre_sign_tree_hash' ELSE NULL END, \
                 'preflight_spec_hash', CASE WHEN jsonb_typeof(settled_state_card->'preflight_spec_hash') = 'string' THEN settled_state_card->'preflight_spec_hash' ELSE NULL END, \
                 'owner_signed_tree_hash', CASE WHEN jsonb_typeof(settled_state_card->'owner_signed_tree_hash') = 'string' THEN settled_state_card->'owner_signed_tree_hash' ELSE NULL END, \
-                'sealed_head_sha', CASE WHEN jsonb_typeof(settled_state_card->'sealed_head_sha') = 'string' THEN settled_state_card->'sealed_head_sha' ELSE NULL END\
+                'sealed_head_sha', CASE WHEN jsonb_typeof(settled_state_card->'sealed_head_sha') = 'string' THEN settled_state_card->'sealed_head_sha' ELSE NULL END, \
+                'config_pin_hash', CASE WHEN jsonb_typeof(settled_state_card->'config_pin_hash') = 'string' THEN settled_state_card->'config_pin_hash' ELSE NULL END, \
+                'monotonic_budget', CASE WHEN jsonb_typeof(settled_state_card->'monotonic_budget') = 'number' THEN settled_state_card->'monotonic_budget' ELSE NULL END\
             ) ORDER BY NULLIF(regexp_replace(wt_id, '[^0-9]', '', 'g'), '')::int NULLS LAST, wt_id), '[]'::json)::text \
             FROM harness.worktree_cards WHERE project_id = '{esc_proj}';"
         );
@@ -726,6 +728,18 @@ pub fn build_sync_worktree_card_sql(card: &WorktreeHarnessCardState) -> String {
         settled_patch.insert(
             "sealed_head_sha".to_string(),
             serde_json::Value::String(sealed.as_str().to_string()),
+        );
+    }
+    if let Some(ref pin) = card.config_pin_hash {
+        settled_patch.insert(
+            "config_pin_hash".to_string(),
+            serde_json::Value::String(pin.clone()),
+        );
+    }
+    if let Some(budget) = card.monotonic_budget {
+        settled_patch.insert(
+            "monotonic_budget".to_string(),
+            serde_json::Value::Number(serde_json::Number::from(budget)),
         );
     }
     let settled_json = serde_json::Value::Object(settled_patch).to_string();
@@ -2698,5 +2712,35 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn test_wt75b_worktree_card_sql_persists_and_preserves_noca_config_pin_and_budget() {
+        let card_pinned = WorktreeHarnessCardState {
+            wt_id: "WT-75B".to_string(),
+            project_id: "harness-flow".to_string(),
+            config_pin_hash: Some("abcdef0123456789".to_string()),
+            monotonic_budget: Some(4200),
+            ..Default::default()
+        };
+        let sql_pinned = build_sync_worktree_card_sql(&card_pinned);
+        assert!(sql_pinned.contains("\"config_pin_hash\":\"abcdef0123456789\""));
+        assert!(sql_pinned.contains("\"monotonic_budget\":4200"));
+        assert!(!sql_pinned.contains("- 'config_pin_hash'"));
+        assert!(!sql_pinned.contains("- 'monotonic_budget'"));
+
+        // Partial upsert with None must omit the keys from EXCLUDED and preserve persisted pin/budget
+        let card_unpinned = WorktreeHarnessCardState {
+            wt_id: "WT-75B".to_string(),
+            project_id: "harness-flow".to_string(),
+            config_pin_hash: None,
+            monotonic_budget: None,
+            ..Default::default()
+        };
+        let sql_unpinned = build_sync_worktree_card_sql(&card_unpinned);
+        assert!(!sql_unpinned.contains("\"config_pin_hash\""));
+        assert!(!sql_unpinned.contains("\"monotonic_budget\""));
+        assert!(!sql_unpinned.contains("- 'config_pin_hash'"));
+        assert!(!sql_unpinned.contains("- 'monotonic_budget'"));
     }
 }
