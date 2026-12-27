@@ -1,0 +1,92 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-75C",
+  "reviewed_head_sha": "9331926aecacb16ce01c4b049472ce0ee565d1a3",
+  "reviewed_tree_sha": "3e9718358b73e7620a74549d91113499a2da03c3",
+  "maker_model": "gemini",
+  "maker_conversation_id": "cf013d84-dc09-42ff-9415-a1acdb767ab6",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2b6e1-44be-7193-a3d2-75fe58fb3ba4",
+  "reviewer_transcript_sha256": "ce49fadf4522448b17643ad0cb9907f0aa7cd14604dbdbfc84c512c8011385ce",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:49",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2240"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "FAIL",
+      "citations": [
+        "crates/nautilus-rust-harness/src/process_io.rs:145"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/process_io.rs:116",
+        "crates/nautilus-rust-harness/src/process_io.rs:201"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1733",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1740",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:825"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/process_io.rs:415",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2670",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4458"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "FAIL",
+      "citations": [
+        "crates/nautilus-rust-harness/src/process_io.rs:240",
+        "crates/nautilus-rust-harness/src/process_io.rs:145"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/learning_release.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+    "crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
+    "crates/nautilus-rust-harness/src/pg_store.rs",
+    "crates/nautilus-rust-harness/src/process_io.rs",
+    "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+    "crates/nautilus-rust-harness/src/universal_gates.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [
+    {
+      "severity": "P1",
+      "file_line": "crates/nautilus-rust-harness/src/process_io.rs:240",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "The new canonical process_io module exceeds REQ-WT75C-01's maximum of 180 production lines. The production implementation continues past this location before the test module, violating the SPEC's physical bound.",
+      "remediation": "Reduce the production portion of process_io.rs to 180 lines or fewer while retaining one canonical runner and the specified fail-closed behavior."
+    },
+    {
+      "severity": "P1",
+      "file_line": "crates/nautilus-rust-harness/src/process_io.rs:145",
+      "axis": "zero_synthetic_and_fallback_audit",
+      "summary": "The new runner silently substitutes zero when the system clock is before UNIX_EPOCH via unwrap_or(0), introducing a synthetic fallback in capture-directory identity construction.",
+      "remediation": "Propagate the clock conversion error with context instead of substituting zero."
+    }
+  ],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "REJECTED_P0_P1",
+  "issued_at_utc": "epoch:1798364606",
+  "harness_hmac_sha256": "ac939739021228ca3cc11f12b15c13696d1781ca3e863a6bb9e84abca2a006aa"
+}
