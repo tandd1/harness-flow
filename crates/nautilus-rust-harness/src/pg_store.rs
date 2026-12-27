@@ -2225,7 +2225,7 @@ pub fn should_apply_workspace_test_threads(tokens: &[String]) -> bool {
     is_cargo && tokens.get(1).is_some_and(|sub| sub == "test")
 }
 
-/// Executes a tokenized AC verification command with a strict timeout and dual-thread pipe draining (Windows deadlock-safe).
+/// Executes a tokenized AC verification command with a strict timeout using file-backed capture (Windows grandchild-safe).
 pub fn run_command_with_timeout(
     repo_root: &Path,
     raw_command: &str,
@@ -2236,73 +2236,41 @@ pub fn run_command_with_timeout(
     let mut cmd = Command::new(&tokens[0]);
     cmd.current_dir(repo_root)
         .args(&tokens[1..])
-        .env_remove("HARNESS_MUTATION_OFFLOAD")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .env_remove("HARNESS_MUTATION_OFFLOAD");
     if should_apply_workspace_test_threads(&tokens)
         && std::env::var_os("RUST_TEST_THREADS").is_none()
         && let Some(threads) = universal_gates::resolve_workspace_test_threads(repo_root)
     {
         cmd.env("RUST_TEST_THREADS", threads.to_string());
     }
-    let mut child = cmd.spawn().with_context(|| {
+    let captured = crate::process_io::run_command_file_captured_with_tick(
+        &mut cmd,
+        crate::process_io::FileCaptureOptions {
+            scratch_dir: None,
+            stdout: crate::process_io::StreamCapture::File,
+            stderr: crate::process_io::StreamCapture::File,
+            timeout: Some(std::time::Duration::from_secs(timeout_secs.max(1))),
+            poll_interval: std::time::Duration::from_millis(25),
+        },
+        |_| {},
+    )
+    .with_context(|| {
         format!(
-            "Failed to spawn verification command `{}` in `{}`",
+            "Failed executing verification command `{}` in `{}`",
             tokens[0],
             repo_root.display()
         )
     })?;
-    let stdout_pipe = child.stdout.take();
-    let stderr_pipe = child.stderr.take();
-    let out_handle = std::thread::spawn(move || -> String {
-        let mut buf = Vec::new();
-        if let Some(mut pipe) = stdout_pipe
-            && let Err(err) = std::io::Read::read_to_end(&mut pipe, &mut buf)
-        {
-            return format!("[STDOUT_READ_ERR: {err}]");
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    let err_handle = std::thread::spawn(move || -> String {
-        let mut buf = Vec::new();
-        if let Some(mut pipe) = stderr_pipe
-            && let Err(err) = std::io::Read::read_to_end(&mut pipe, &mut buf)
-        {
-            return format!("[STDERR_READ_ERR: {err}]");
-        }
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs.max(1));
-    let mut timed_out = false;
-    let status = loop {
-        match child.try_wait()? {
-            Some(st) => break st,
-            None if std::time::Instant::now() >= deadline => {
-                timed_out = true;
-                if let Err(kill_err) = child.kill() {
-                    eprintln!(
-                        "⚠️ [AC_TIMEOUT_KILL_WARN] Failed to kill timed-out AC process: {kill_err}"
-                    );
-                }
-                break child.wait()?;
-            }
-            // Bounded 25ms sync child-process poll inside explicit `deadline` timeout loop (CLI has no tokio runtime).
-            #[allow(clippy::disallowed_methods)]
-            None => std::thread::sleep(std::time::Duration::from_millis(25)),
-        }
-    };
-    let stdout = out_handle.join().unwrap_or_default();
-    let stderr = err_handle.join().unwrap_or_default();
-    let exit_code = if timed_out {
+    let exit_code = if captured.timed_out {
         -1
     } else {
-        status.code().unwrap_or(-1)
+        captured.status.code().unwrap_or(-1)
     };
     Ok(CommandTimeoutResult {
         exit_code,
-        stdout,
-        stderr,
-        timed_out,
+        stdout: String::from_utf8_lossy(&captured.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&captured.stderr).into_owned(),
+        timed_out: captured.timed_out,
     })
 }
 
@@ -2698,5 +2666,70 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_wt75c_run_command_with_timeout_grandchild_inherited_handles_do_not_hang() -> Result<()>
+    {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "harness_wt75c_pg_grandchild_{}_{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir)?;
+        let script = dir.join("spawn_grandchild.ps1");
+        let pid_file = dir.join("grandchild.pid");
+        fs::write(
+            &script,
+            format!(
+                "Write-Output 'PG_CHILD_STDOUT_OK'\r\n\
+                 [Console]::Error.WriteLine('PG_CHILD_STDERR_OK')\r\n\
+                 $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
+                 $psi.FileName = 'ping.exe'\r\n\
+                 $psi.Arguments = '-n 8 127.0.0.1'\r\n\
+                 $psi.UseShellExecute = $false\r\n\
+                 $p = [System.Diagnostics.Process]::Start($psi)\r\n\
+                 Set-Content -Path '{}' -Value $p.Id\r\n",
+                pid_file.display()
+            ),
+        )?;
+        let cmd = format!(
+            "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"",
+            script.display()
+        );
+        let started = std::time::Instant::now();
+        let res = run_command_with_timeout(&dir, &cmd, 15)?;
+        let elapsed = started.elapsed();
+        if let Ok(raw_pid) = fs::read_to_string(&pid_file)
+            && !raw_pid.trim().is_empty()
+        {
+            let _status = Command::new("taskkill")
+                .args(["/PID", raw_pid.trim(), "/F"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+        let _cleanup = fs::remove_dir_all(&dir);
+        assert!(!res.timed_out);
+        assert_eq!(res.exit_code, 0);
+        assert!(
+            res.stdout.contains("PG_CHILD_STDOUT_OK"),
+            "stdout was: {}",
+            res.stdout
+        );
+        assert!(
+            res.stderr.contains("PG_CHILD_STDERR_OK"),
+            "stderr was: {}",
+            res.stderr
+        );
+        assert!(
+            elapsed < std::time::Duration::from_secs(4),
+            "run_command_with_timeout blocked {elapsed:?} waiting for detached grandchild handle EOF"
+        );
+        Ok(())
     }
 }

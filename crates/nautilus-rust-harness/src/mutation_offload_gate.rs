@@ -25,6 +25,7 @@ use crate::mutation_freeze_gate::{
     resolve_mutation_target_filter_for_repo, resolve_nextest_test_threads,
     save_verified_mutation_cache, verify_scoped_filter_covers_all_modules,
 };
+use crate::process_io::TempDirCleanupGuard;
 use crate::universal_gates::{AuditFinding, FindingSeverity, resolve_git_branch_base};
 use crate::vault_crypto::compute_sha256_hex;
 use anyhow::{Context, Result};
@@ -177,17 +178,6 @@ pub fn resolve_mutants_scratch_tmp_dir(repo_root: &Path, wt_id: &str) -> PathBuf
         }
     }
     os_tmp.join(leaf)
-}
-
-/// RAII cleanup guard removing temporary artifact download directories on drop.
-struct TempDirCleanupGuard(PathBuf);
-
-impl Drop for TempDirCleanupGuard {
-    fn drop(&mut self) {
-        if self.0.exists() {
-            let _removed = fs::remove_dir_all(&self.0);
-        }
-    }
 }
 
 /// Minimal `gh run list --json` wire item for the mutation offload workflow.
@@ -720,7 +710,7 @@ fn try_run_github_actions_mutation_offload_with_runner(
 
     let tmp_dir = make_temp_download_dir(ctx.wt_id);
     fs::create_dir_all(&tmp_dir)?;
-    let _cleanup = TempDirCleanupGuard(tmp_dir.clone());
+    let _cleanup = TempDirCleanupGuard::new(tmp_dir.clone(), None);
     let artifact_name = mutation_ci_artifact_name(&resolved_sha);
     if let Err(err) = download_artifact(ctx.repo_root, run.database_id, &artifact_name, &tmp_dir) {
         push_blocked_and_clear(
@@ -2246,7 +2236,7 @@ mod tests {
         assert_eq!(sha256_lf_hex("a\r\nb\r\n"), sha256_lf_hex("a\nb\n"));
 
         let (dir, head_sha) = make_temp_git_repo("flow")?;
-        let _cleanup = TempDirCleanupGuard(dir.clone());
+        let _cleanup = TempDirCleanupGuard::new(dir.clone(), None);
         let policy = MutationPolicySsot::default();
         let policy_sha = compute_policy_sha256_hex(&policy)?;
         let diff_patch = "diff --git a/crates/demo/src/lib.rs b/crates/demo/src/lib.rs\n+pub fn v() -> i32 { 2 }\n";
@@ -2613,7 +2603,7 @@ mod tests {
     #[test]
     fn test_wt73_offload_gate_boundary_and_safety_branch_killers() -> Result<()> {
         let (dir, head_sha) = make_temp_git_repo("killers")?;
-        let _cleanup = TempDirCleanupGuard(dir.clone());
+        let _cleanup = TempDirCleanupGuard::new(dir.clone(), None);
 
         // 1. Kill `TempDirCleanupGuard::drop` mutant (`()`): verify directory is deleted on drop.
         let ephem = make_temp_download_dir("WT-73-DROP");
@@ -2627,7 +2617,7 @@ mod tests {
         fs::create_dir_all(&ephem)?;
         assert!(ephem.exists());
         {
-            let _guard = TempDirCleanupGuard(ephem.clone());
+            let _guard = TempDirCleanupGuard::new(ephem.clone(), None);
             assert!(ephem.exists());
         }
         assert!(!ephem.exists());
@@ -2787,7 +2777,7 @@ mod tests {
     #[test]
     fn test_wt74a_matrix_sharding_cache_fast_skip_and_telemetry() -> Result<()> {
         let (dir, base_sha) = make_temp_git_repo("wt74a")?;
-        let _cleanup = TempDirCleanupGuard(dir.clone());
+        let _cleanup = TempDirCleanupGuard::new(dir.clone(), None);
         let run_git = |args: &[&str]| -> Result<()> {
             let out = Command::new("git")
                 .arg("-C")
@@ -3387,7 +3377,7 @@ mod tests {
         // 3. No-crates-diff repo kills `applicable == false` guards in `plan_mutation_shards_with_counter`
         //    and `emit_mutation_shard_receipt` (lines 1252, 1255, 1270, 1630, 1633, 1694).
         let (no_diff_dir, no_diff_head) = make_temp_git_repo("wt74a_nodiff")?;
-        let _cleanup_nodiff = TempDirCleanupGuard(no_diff_dir.clone());
+        let _cleanup_nodiff = TempDirCleanupGuard::new(no_diff_dir.clone(), None);
         let no_diff_plan_path = no_diff_dir.join(".harness/plan_nodiff.json");
         let no_diff_plan = plan_mutation_shards_with_counter(
             &no_diff_dir,
@@ -3432,7 +3422,7 @@ mod tests {
 
         // 5. Repo with crates diff including non-.rs (`Cargo.toml`) and `/tests/` kills lines 485-486.
         let (dir, base_sha) = make_temp_git_repo("wt74a_killers")?;
-        let _cleanup = TempDirCleanupGuard(dir.clone());
+        let _cleanup = TempDirCleanupGuard::new(dir.clone(), None);
         let run_git = |args: &[&str]| -> Result<()> {
             let st = Command::new("git")
                 .arg("-C")
@@ -3524,7 +3514,7 @@ mod tests {
         // 6b. C3 P1 fail-closed regression: when merge-base cannot be resolved (no `main` ref),
         //     ancestor fast-skip MUST emit `MUTATION_OFFLOAD_BASE_UNRESOLVED` instead of substituting `main`.
         let (orphan_dir, _) = make_temp_git_repo("wt74a_no_base")?;
-        let _cleanup_orphan = TempDirCleanupGuard(orphan_dir.clone());
+        let _cleanup_orphan = TempDirCleanupGuard::new(orphan_dir.clone(), None);
         let run_orphan_git = |args: &[&str]| -> Result<()> {
             let st = Command::new("git")
                 .arg("-C")

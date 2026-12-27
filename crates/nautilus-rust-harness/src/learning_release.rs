@@ -1727,7 +1727,8 @@ pub fn execute_build_release_binary(
     println!("📦 Packaging Release Version: {release_id} (Previous: {cur_version})");
 
     let cargo_manifest = harness_root.join("Cargo.toml");
-    let build_output = Command::new("cargo")
+    let mut build_cmd = Command::new("cargo");
+    build_cmd
         .arg("build")
         .arg("--release")
         .arg("--manifest-path")
@@ -1736,14 +1737,18 @@ pub fn execute_build_release_binary(
             "--bin",
             "nautilus-rust-harness",
             "--message-format=json-render-diagnostics",
-        ])
-        .output()
-        .with_context(|| {
-            format!(
-                "Failed to run `cargo build --release --bin nautilus-rust-harness` in {}",
-                harness_root.display()
-            )
-        })?;
+        ]);
+    let build_output = crate::process_io::run_command_file_captured(
+        &mut build_cmd,
+        crate::process_io::StreamCapture::File,
+        crate::process_io::StreamCapture::File,
+    )
+    .with_context(|| {
+        format!(
+            "Failed to run `cargo build --release --bin nautilus-rust-harness` in {}",
+            harness_root.display()
+        )
+    })?;
 
     if !build_output.stderr.is_empty() {
         eprint!("{}", String::from_utf8_lossy(&build_output.stderr));

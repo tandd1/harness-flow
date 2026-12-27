@@ -46,6 +46,8 @@ pub mod mutation_freeze_gate;
 pub mod mutation_offload_gate;
 /// Single-authority PostgreSQL/FileOnly StateStore, unified PgExecutor, and card provisioning.
 pub mod pg_store;
+/// Canonical single-flow file-backed subprocess I/O runner and RAII temp-dir cleanup guard.
+pub mod process_io;
 /// Quality audit, execution contract binding, cognitive watchdog, and C3 reviewer attestation gates.
 pub mod quality_audit;
 /// Runtime DBTest canary, CI/CD verification, and bounded SQL/runtime hygiene probes.
