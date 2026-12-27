@@ -1884,7 +1884,7 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_KILL_RATE_BELOW_THRESHOLD] [MUTATION_KILL_RATE_BELOW_THRESHOLD] Kill rate 73.3% < 85% required (caught=22, timeout=0, missed=8, unviable=14). Missed: crates/nautilus-rust-harness/src/pg_store.rs:2267: replace `run_command_with_timeout` -> `` ; crates/nautilus-rust-harness/src/process_io.rs:195: replace `run_command_file_captured` -> `||` ; crates/nautilus-rust-harness/src/universal_gates.rs:777: replace `run_pure_rust_clippy_dead_code_audit` -> `Ok(())` ; crates/nautilus-rust-harness/src/universal_gates.rs:2389: replace `execute_local_rust_verification_suite` -> `true` ; crates/nautilus-rust-harness/src/universal_gates.rs:2431: replace `execute_local_rust_verification_suite` -> `||` ; crates/nautilus-rust-harness/src/universal_gates.rs:2431: replace `execute_local_rust_verification_suite` -> `` ; crates/nautilus-rust-harness/src/universal_gates.rs:2431: replace `execute_local_rust_verification_suite` -> `` ; crates/nautilus-rust-harness/src/universal_gates.rs:2434: replace `execute_local_rust_verification_suite` -> `||`",
     "root_cause": "Quality gate `MUTATION_KILL_RATE_BELOW_THRESHOLD` failed at `crates/ (kill_rate=73.3%)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `MUTATION_KILL_RATE_BELOW_THRESHOLD` (`crates/ (kill_rate=73.3%)`) and document in `TRACE` before `--close-prepare`."
   }
 ]
