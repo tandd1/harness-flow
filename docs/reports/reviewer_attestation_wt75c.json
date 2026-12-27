@@ -2,57 +2,63 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-75C",
-  "reviewed_head_sha": "1ba5c903a77cbbdf3f59bc65ef78ecde371c696b",
-  "reviewed_tree_sha": "117204e8607184bee889bb7cc500a59dc41a0061",
+  "reviewed_head_sha": "9cc66edbb0ae85d754151e0f75c7e5a76dddd329",
+  "reviewed_tree_sha": "e99d89855c61af9880ece7da90eb724731d603de",
   "maker_model": "gemini",
   "maker_conversation_id": "cf013d84-dc09-42ff-9415-a1acdb767ab6",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2b761-b4d8-7e51-8a5e-431ae6372a53",
-  "reviewer_transcript_sha256": "6a915b31352fef4441409a6440117a463ffeeea2f676b3c99e6dfe9a2c29986d",
+  "reviewer_session_id": "01a2b834-41d7-7140-9770-1bfe901ba747",
+  "reviewer_transcript_sha256": "9f8f425441c8605b40616aaa46f223c3c5eaed668c0a15296329c05e89c35db1",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:82",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2240"
+        "crates/nautilus-rust-harness/src/process_io.rs:38",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2241"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:105",
-        "crates/nautilus-rust-harness/src/process_io.rs:145"
+        "crates/nautilus-rust-harness/src/process_io.rs:101",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1799"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:86",
-        "crates/nautilus-rust-harness/src/process_io.rs:133"
+        "crates/nautilus-rust-harness/src/process_io.rs:116",
+        "crates/nautilus-rust-harness/src/process_io.rs:158",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2266"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lib.rs:49",
-        "crates/nautilus-rust-harness/src/universal_gates.rs:2328"
+        "crates/nautilus-rust-harness/src/lib.rs:51",
+        "crates/nautilus-rust-harness/src/learning_release.rs:1741",
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs:825",
+        "crates/nautilus-rust-harness/src/universal_gates.rs:1789"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/process_io.rs:250",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2670"
+        "crates/nautilus-rust-harness/src/process_io.rs:425",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2672",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4460"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "task_contract.json:1",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1682"
+        "docs/specs/SPEC_WT75C_SSOT_FILE_CAPTURED_SUBPROCESS_IO.md:28",
+        "task_contract.json:15",
+        "crates/nautilus-rust-harness/src/process_io.rs:111"
       ]
     }
   },
@@ -71,6 +77,6 @@
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1798373003",
-  "harness_hmac_sha256": "65e6f3a10446f9d93ca3a4a8a8ece51c58f83c527de9ca4b69ff5b890a59e3d5"
+  "issued_at_utc": "epoch:1798386802",
+  "harness_hmac_sha256": "cd268bf1a98b10beea57250b5bb3e95cfaacbb0afe560ffd96e752dfad37529c"
 }
