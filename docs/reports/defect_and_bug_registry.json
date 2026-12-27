@@ -1812,7 +1812,7 @@
     "attempt_count": 1,
     "symptom": "[DUAL_PATH_WRAPPER_DRIFT] [DUAL_PATH_WRAPPER_DRIFT] Added parallel wrapper `pub fn run_command_file_captured_with_tick` while legacy `pub fn run_command_file_captured` still has 9 production caller(s) and no `deprecation_waiver` with deadline.",
     "root_cause": "Quality gate `DUAL_PATH_WRAPPER_DRIFT` failed at `crates/nautilus-rust-harness/src/process_io.rs:116`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `DUAL_PATH_WRAPPER_DRIFT` (`crates/nautilus-rust-harness/src/process_io.rs:116`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1821,7 +1821,7 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_TIMEOUT_SATURATION] [MUTATION_TIMEOUT_SATURATION] Fail-closed: 10 of 29 viable mutant(s) timed out (caught=17, ratio=34.5% > 20% cap or caught=0). Lower HARNESS_MUTANTS_JOBS / NEXTEST_TEST_THREADS and re-run.",
     "root_cause": "Quality gate `MUTATION_TIMEOUT_SATURATION` failed at `crates/ (timeout=10/29, caught=17)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `MUTATION_TIMEOUT_SATURATION` (`crates/ (timeout=10/29, caught=17)`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1830,7 +1830,7 @@
     "attempt_count": 1,
     "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`8b988a11` vs HEAD `0bd9f6a` / base `8b988a1`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt75C-task` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1839,7 +1839,7 @@
     "attempt_count": 1,
     "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT75C.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
     "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT75C.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT75C.md`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1848,7 +1848,7 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT75C.md` documents 8 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT75C.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75C`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT75C.md`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -1877,5 +1877,14 @@
     "root_cause": "Exporting two prefix-matched public runner functions violated RC-0A single-path policy and 4s threshold left insufficient PowerShell startup headroom during parallel mutation runs",
     "fix_applied": "Collapsed to single canonical pub fn run_command_file_captured with FileCaptureOptions::simple and widened detached grandchild test sleep/threshold to 15s vs <9s",
     "lesson_candidate": "Expose one canonical pub fn with an options constructor rather than sibling convenience wrappers and size process-spawn test margins for parallel CI load"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "1b655943d13d3120",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_KILL_RATE_BELOW_THRESHOLD] [MUTATION_KILL_RATE_BELOW_THRESHOLD] Kill rate 73.3% < 85% required (caught=22, timeout=0, missed=8, unviable=14). Missed: crates/nautilus-rust-harness/src/pg_store.rs:2267: replace `run_command_with_timeout` -> `` ; crates/nautilus-rust-harness/src/process_io.rs:195: replace `run_command_file_captured` -> `||` ; crates/nautilus-rust-harness/src/universal_gates.rs:777: replace `run_pure_rust_clippy_dead_code_audit` -> `Ok(())` ; crates/nautilus-rust-harness/src/universal_gates.rs:2389: replace `execute_local_rust_verification_suite` -> `true` ; crates/nautilus-rust-harness/src/universal_gates.rs:2431: replace `execute_local_rust_verification_suite` -> `||` ; crates/nautilus-rust-harness/src/universal_gates.rs:2431: replace `execute_local_rust_verification_suite` -> `` ; crates/nautilus-rust-harness/src/universal_gates.rs:2431: replace `execute_local_rust_verification_suite` -> `` ; crates/nautilus-rust-harness/src/universal_gates.rs:2434: replace `execute_local_rust_verification_suite` -> `||`",
+    "root_cause": "Quality gate `MUTATION_KILL_RATE_BELOW_THRESHOLD` failed at `crates/ (kill_rate=73.3%)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_KILL_RATE_BELOW_THRESHOLD` (`crates/ (kill_rate=73.3%)`) and document in `TRACE` before `--close-prepare`."
   }
 ]

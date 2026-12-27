@@ -372,29 +372,10 @@ mod tests {
         let pid_file = dir.join("grandchild.pid");
 
         let mut cmd = if cfg!(windows) {
-            let script = dir.join("sleep_with_grandchild.ps1");
-            fs::write(
-                &script,
-                format!(
-                    "$psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
-                     $psi.FileName = 'ping.exe'\r\n\
-                     $psi.Arguments = '-n 16 127.0.0.1'\r\n\
-                     $psi.UseShellExecute = $false\r\n\
-                     $p = [System.Diagnostics.Process]::Start($psi)\r\n\
-                     Set-Content -Path '{}' -Value $p.Id\r\n\
-                     Start-Sleep -Seconds 20\r\n",
-                    pid_file.display()
-                ),
-            )?;
-            let mut c = Command::new("powershell");
-            c.args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-            ])
-            .arg(&script);
+            // Native `cmd` + detached `ping` avoids killing cold-starting `powershell.exe`
+            // mid-CLR/AMSI init (which can strand a Windows thread in `WaitReason=Executive`).
+            let mut c = Command::new("cmd");
+            c.args(["/C", "start /B ping -n 5 127.0.0.1 & ping -n 6 127.0.0.1"]);
             c
         } else {
             let mut c = Command::new("sh");
@@ -413,7 +394,7 @@ mod tests {
                 scratch_dir: Some(&dir),
                 stdout: StreamCapture::File,
                 stderr: StreamCapture::File,
-                timeout: Some(Duration::from_millis(800)),
+                timeout: Some(Duration::from_millis(500)),
                 poll_interval: Duration::from_millis(25),
             },
             |_| {
@@ -426,7 +407,7 @@ mod tests {
         assert!(out.timed_out);
         assert!(ticks >= 1, "expected at least one poll tick before timeout");
         assert!(
-            elapsed < Duration::from_secs(9),
+            elapsed < Duration::from_secs(3),
             "timed-out command blocked {elapsed:?} waiting for grandchild EOF"
         );
         Ok(())

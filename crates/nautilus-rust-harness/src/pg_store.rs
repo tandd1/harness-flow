@@ -2731,21 +2731,29 @@ mod tests {
             "run_command_with_timeout blocked {elapsed:?} waiting for detached grandchild handle EOF"
         );
 
-        // Verify timed-out command enforces exit_code == -1 and timed_out == true.
-        let sleep_script = std::env::temp_dir().join(format!(
-            "harness_wt75c_pg_sleep_{}_{nanos}.ps1",
-            std::process::id()
-        ));
-        fs::write(&sleep_script, "Start-Sleep -Seconds 5\r\n")?;
-        let sleep_cmd = format!(
-            "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"",
-            sleep_script.display()
-        );
-        let timeout_res = run_command_with_timeout(std::env::temp_dir().as_path(), &sleep_cmd, 1)?;
-        let _rm_sleep = fs::remove_file(&sleep_script);
+        // Verify timed-out command enforces exit_code == -1 and timed_out == true
+        // using native `curl` against a silent loopback listener (avoids killing cold-starting
+        // `powershell.exe` mid-CLR/AMSI init under Windows CPU load).
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        let accepted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let accepted_bg = std::sync::Arc::clone(&accepted);
+        let hold_handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _addr)) = listener.accept() {
+                accepted_bg.store(true, std::sync::atomic::Ordering::SeqCst);
+                let mut buf = [0u8; 256];
+                while std::io::Read::read(&mut stream, &mut buf).unwrap_or(0) > 0 {}
+            }
+        });
+        let curl_cmd = format!("curl -sS http://127.0.0.1:{port}/wt75c_timeout");
+        let timeout_res = run_command_with_timeout(std::env::temp_dir().as_path(), &curl_cmd, 1)?;
+        if !accepted.load(std::sync::atomic::Ordering::SeqCst) {
+            let _wake = std::net::TcpStream::connect(("127.0.0.1", port));
+        }
+        let _join = hold_handle.join();
         assert!(
             timeout_res.timed_out,
-            "expected powershell Start-Sleep to time out at 1s"
+            "expected curl against silent loopback listener to time out at 1s"
         );
         assert_eq!(
             timeout_res.exit_code, -1,
