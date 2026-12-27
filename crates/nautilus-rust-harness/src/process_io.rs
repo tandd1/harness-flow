@@ -59,7 +59,7 @@ pub enum StreamCapture {
     File,
 }
 
-/// Configuration for [`run_command_file_captured_with_tick`].
+/// Configuration for [`run_command_file_captured`].
 #[derive(Debug, Clone, Copy)]
 pub struct FileCaptureOptions<'a> {
     /// Optional caller-owned scratch directory; when `None`, an isolated OS temp dir is created and cleaned up.
@@ -72,6 +72,19 @@ pub struct FileCaptureOptions<'a> {
     pub timeout: Option<Duration>,
     /// Poll interval for `try_wait()` when monitoring progress or enforcing a timeout (`Duration::ZERO` uses blocking `wait()`).
     pub poll_interval: Duration,
+}
+
+impl FileCaptureOptions<'_> {
+    /// Blocking file-backed capture with no timeout, zero polling, and an isolated temp scratch dir.
+    pub fn simple(stdout: StreamCapture, stderr: StreamCapture) -> Self {
+        Self {
+            scratch_dir: None,
+            stdout,
+            stderr,
+            timeout: None,
+            poll_interval: Duration::ZERO,
+        }
+    }
 }
 
 /// Captured output and terminal state from a file-backed subprocess execution.
@@ -113,7 +126,7 @@ fn prepare_capture_stream(
 /// Redirects configured streams to unique temporary files via `Stdio::from(File)`, releases parent
 /// `OwnedHandle` copies immediately after `spawn()`, waits on the direct child process, and reads
 /// captured bytes fail-closed without waiting for detached grandchildren to close inherited handles.
-pub fn run_command_file_captured_with_tick<F>(
+pub fn run_command_file_captured<F>(
     cmd: &mut Command,
     opts: FileCaptureOptions<'_>,
     mut on_tick: F,
@@ -240,25 +253,6 @@ where
     })
 }
 
-/// Convenience wrapper for synchronous file-backed capture using zero-polling blocking `child.wait()`.
-pub fn run_command_file_captured(
-    cmd: &mut Command,
-    stdout: StreamCapture,
-    stderr: StreamCapture,
-) -> Result<FileCapturedOutput> {
-    run_command_file_captured_with_tick(
-        cmd,
-        FileCaptureOptions {
-            scratch_dir: None,
-            stdout,
-            stderr,
-            timeout: None,
-            poll_interval: Duration::ZERO,
-        },
-        |_| {},
-    )
-}
-
 #[cfg(test)]
 #[allow(clippy::let_underscore_must_use)]
 mod tests {
@@ -343,7 +337,11 @@ mod tests {
         };
 
         let started = Instant::now();
-        let out = run_command_file_captured(&mut cmd, StreamCapture::File, StreamCapture::File)?;
+        let out = run_command_file_captured(
+            &mut cmd,
+            FileCaptureOptions::simple(StreamCapture::File, StreamCapture::File),
+            |_| {},
+        )?;
         let elapsed = started.elapsed();
         kill_detached_pid_from_file(&pid_file);
 
@@ -409,7 +407,7 @@ mod tests {
 
         let mut ticks = 0usize;
         let started = Instant::now();
-        let out = run_command_file_captured_with_tick(
+        let out = run_command_file_captured(
             &mut cmd,
             FileCaptureOptions {
                 scratch_dir: Some(&dir),
@@ -438,7 +436,7 @@ mod tests {
     fn test_wt75c_process_io_fail_closed_bounds_null_capture_and_cleanup_guard() -> Result<()> {
         // 1. FM-2: Zero timeout must fail closed before spawning.
         let mut noop = Command::new("definitely_missing_binary_wt75c_000");
-        let zero_err = run_command_file_captured_with_tick(
+        let zero_err = run_command_file_captured(
             &mut noop,
             FileCaptureOptions {
                 scratch_dir: None,
@@ -458,12 +456,15 @@ mod tests {
 
         // 2. FM-1: Missing binary fails closed with [PROCESS_IO_SPAWN_FAILED].
         let mut missing = Command::new("definitely_missing_binary_wt75c_999");
-        let spawn_err =
-            run_command_file_captured(&mut missing, StreamCapture::File, StreamCapture::File)
-                .unwrap_err();
+        let spawn_err = run_command_file_captured(
+            &mut missing,
+            FileCaptureOptions::simple(StreamCapture::File, StreamCapture::File),
+            |_| {},
+        )
+        .unwrap_err();
         assert!(spawn_err.to_string().contains("[PROCESS_IO_SPAWN_FAILED]"));
 
-        // 3. StreamCapture::Null produces empty Vec and zero log files inside scratch_dir.
+        // 3. StreamCapture::Null produces empty Vec, zero log files inside scratch_dir, and completes within non-zero timeout.
         let scratch = unique_test_dir("null_stream");
         fs::create_dir_all(&scratch)?;
         let mut ok_cmd = if cfg!(windows) {
@@ -475,18 +476,19 @@ mod tests {
             c.args(["-c", "echo NULL_SUPPRESSED"]);
             c
         };
-        let null_out = run_command_file_captured_with_tick(
+        let null_out = run_command_file_captured(
             &mut ok_cmd,
             FileCaptureOptions {
                 scratch_dir: Some(&scratch),
                 stdout: StreamCapture::Null,
                 stderr: StreamCapture::Null,
-                timeout: None,
-                poll_interval: Duration::ZERO,
+                timeout: Some(Duration::from_secs(10)),
+                poll_interval: Duration::from_millis(10),
             },
             |_| {},
         )?;
         assert!(null_out.status.success());
+        assert!(!null_out.timed_out);
         assert!(null_out.stdout.is_empty());
         assert!(null_out.stderr.is_empty());
         assert_eq!(fs::read_dir(&scratch)?.count(), 0);
@@ -510,7 +512,7 @@ mod tests {
             c.args(["-c", "echo RUN_B"]);
             c
         };
-        let out_a = run_command_file_captured_with_tick(
+        let out_a = run_command_file_captured(
             &mut cmd_a,
             FileCaptureOptions {
                 scratch_dir: Some(&scratch),
@@ -521,7 +523,7 @@ mod tests {
             },
             |_| {},
         )?;
-        let out_b = run_command_file_captured_with_tick(
+        let out_b = run_command_file_captured(
             &mut cmd_b,
             FileCaptureOptions {
                 scratch_dir: Some(&scratch),

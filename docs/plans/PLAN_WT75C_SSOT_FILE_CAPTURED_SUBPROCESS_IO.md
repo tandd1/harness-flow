@@ -23,14 +23,14 @@ updated_at: 2026-12-27
 2. **RED Stage**: Add real-process grandchild-inheritance regression test against `pg_store::run_command_with_timeout` (child exits/times out while detached grandchild holds stdout/stderr handles `>= 7s`, asserting return `< 2.5s`) and prove RED failure before patching production code.
 
 ### `WP-75C.2` — Implement Single Canonical `process_io.rs` Engine (`REQ-WT75C-01`)
-1. Create `crates/nautilus-rust-harness/src/process_io.rs` (`<= 180` prod lines, `0` `unsafe`, `0` new deps, full `@doct` header) with `TempDirCleanupGuard`, `StreamCapture`, `FileCaptureOptions`, `FileCapturedOutput`, `run_command_file_captured_with_tick`, and `run_command_file_captured`.
+1. Create `crates/nautilus-rust-harness/src/process_io.rs` (`<= 260` prod lines, `0` `unsafe`, `0` new deps, full `@doct` header) with `TempDirCleanupGuard`, `StreamCapture`, `FileCaptureOptions` (`::simple`), `FileCapturedOutput`, and the single canonical `run_command_file_captured`.
 2. Register `pub mod process_io;` in `crates/nautilus-rust-harness/src/lib.rs`.
 3. Add comprehensive `FM-1..FM-6` unit tests in `process_io::tests`.
 
 ### `WP-75C.3` — SSOT 1-Flow Caller Migrations & Duplicate Deletion (`REQ-WT75C-02`)
 1. `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs` (`2,477 -> ~2,425` prod lines): migrate `execute_cargo_mutants_once`, `verify_scoped_filter_covers_all_modules`, and `run_single_acceptance_test_file`; delete `IsolatedTargetCleanupGuard`; add real-process grandchild & missing-outcomes regression tests.
 2. `crates/nautilus-rust-harness/src/mutation_offload_gate.rs` (`2,178 -> ~2,170` prod lines): delete duplicate `TempDirCleanupGuard`; reuse `crate::process_io::TempDirCleanupGuard`.
-3. `crates/nautilus-rust-harness/src/pg_store.rs` (`2,382 -> ~2,340` prod lines): migrate `run_command_with_timeout` to `process_io::run_command_file_captured_with_tick` (turns `WP-75C.1` RED test GREEN).
+3. `crates/nautilus-rust-harness/src/pg_store.rs` (`2,382 -> ~2,350` prod lines): migrate `run_command_with_timeout` to `process_io::run_command_file_captured` (turns `WP-75C.1` RED test GREEN).
 4. `crates/nautilus-rust-harness/src/universal_gates.rs` (strictly `<= 2,500` prod lines): migrate `cargo clippy`/`check`/`fmt`/`test` calls to `crate::process_io::run_command_file_captured`.
 5. `crates/nautilus-rust-harness/src/learning_release.rs` (L1730) & `crates/nautilus-rust-harness/src/runtime_soak_gate.rs` (L819): migrate `cargo build ... .output()` calls to `crate::process_io::run_command_file_captured`.
 

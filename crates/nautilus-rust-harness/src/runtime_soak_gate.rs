@@ -825,8 +825,11 @@ impl SoakRunner for LiveSoakRunner<'_> {
         ]);
         let out = crate::process_io::run_command_file_captured(
             &mut build_cmd,
-            crate::process_io::StreamCapture::File,
-            crate::process_io::StreamCapture::File,
+            crate::process_io::FileCaptureOptions::simple(
+                crate::process_io::StreamCapture::File,
+                crate::process_io::StreamCapture::File,
+            ),
+            |_| {},
         )
         .context("[RUNTIME_SOAK_BUILD_SPAWN_FAIL] Failed spawning cargo build")?;
         if !out.status.success() {

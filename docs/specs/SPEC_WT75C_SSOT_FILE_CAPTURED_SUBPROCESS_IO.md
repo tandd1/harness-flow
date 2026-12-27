@@ -58,7 +58,7 @@ On Windows, `std::process::Command` spawns children via `CreateProcessW(..., bIn
 1. **`REQ-WT75C-01` — Single Canonical Subprocess I/O Spine (`crates/nautilus-rust-harness/src/process_io.rs`, `<= 180` prod lines, `0` `unsafe`)**:
    - Export `TempDirCleanupGuard` (`new(path, warn_tag)`, `path()`, non-fatal Windows `ERROR_DIR_NOT_EMPTY` warning on `Drop`).
    - Export `StreamCapture { Null, File }`, `FileCaptureOptions<'a>`, `FileCapturedOutput`.
-   - Export 1 core engine (`run_command_file_captured_with_tick`) + 1 thin 3-line sync delegator (`run_command_file_captured`) with zero `RC-0A` parallel duplication:
+   - Export 1 single canonical engine (`run_command_file_captured`) + `FileCaptureOptions::simple(stdout, stderr)` constructor with zero `RC-0A` / `DUAL_PATH_WRAPPER_DRIFT` parallel wrappers:
      - `timeout == Some(d)` with `d.is_zero()` fails closed (`Err([PROCESS_IO_INVALID_TIMEOUT])`).
      - Collision-free per-invocation filenames via `(pid, AtomicU64 NEXT_CAPTURE_SEQ, nanos)` (`proc_{pid}_{seq}_stdout.log` / `proc_{pid}_{seq}_stderr.log`).
      - Immediately after `cmd.spawn()` (both `Ok` and `Err`), execute `cmd.stdout(Stdio::null()).stderr(Stdio::null())` to drop parent `OwnedHandle` copies before waiting/cleanup.
@@ -69,7 +69,7 @@ On Windows, `std::process::Command` spawns children via `CreateProcessW(..., bIn
 2. **`REQ-WT75C-02` — SSOT 1-Flow Caller Migrations & Duplicate Deletion**:
    - `mutation_freeze_gate.rs`: migrate `execute_cargo_mutants_once` (`scratch_dir: Some(&scratch_tmp_dir)`, `stdout: Null`, `stderr: File`, `poll_interval: 200ms`, `on_tick` progress callback; keep post-exit progress flush & stderr tail on missing `outcomes.json`), `verify_scoped_filter_covers_all_modules` (`stdout: File`, `stderr: Null`), and `run_single_acceptance_test_file` (`stdout: File`, `stderr: File`). Delete `IsolatedTargetCleanupGuard`.
    - `mutation_offload_gate.rs`: delete duplicate `TempDirCleanupGuard` and import `crate::process_io::TempDirCleanupGuard`.
-   - `pg_store.rs`: migrate `run_command_with_timeout` to `process_io::run_command_file_captured_with_tick` (`timeout: Some(Duration::from_secs(timeout_secs.max(1)))`, `poll_interval: 25ms`); preserve exact `CommandTimeoutResult` contract (`timed_out => exit_code = -1`).
+   - `pg_store.rs`: migrate `run_command_with_timeout` to `process_io::run_command_file_captured` (`timeout: Some(Duration::from_secs(timeout_secs.max(1)))`, `poll_interval: 25ms`, `|_| {}`); preserve exact `CommandTimeoutResult` contract (`timed_out => exit_code = -1`).
    - `universal_gates.rs` (strictly `<= 2,500` prod lines): migrate `cargo clippy --message-format=json` (L781), `cargo check --bin` (L1771), `cargo fmt` (L2300), `cargo clippy` (L2358), and `cargo test --workspace` (L2413) to `crate::process_io::run_command_file_captured`.
    - `learning_release.rs` (L1730) & `runtime_soak_gate.rs` (L819): migrate `cargo build ... .output()` to `crate::process_io::run_command_file_captured`.
 

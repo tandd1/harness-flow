@@ -1805,5 +1805,77 @@
     "lesson_candidate": "Replace unwrap_or(p) with an error when strip_prefix(repo_root) fails, then pass only validated repository-relative paths to build_project_dataflow_graph.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "5c966912d1fd77fe",
+    "attempt_count": 1,
+    "symptom": "[DUAL_PATH_WRAPPER_DRIFT] [DUAL_PATH_WRAPPER_DRIFT] Added parallel wrapper `pub fn run_command_file_captured_with_tick` while legacy `pub fn run_command_file_captured` still has 9 production caller(s) and no `deprecation_waiver` with deadline.",
+    "root_cause": "Quality gate `DUAL_PATH_WRAPPER_DRIFT` failed at `crates/nautilus-rust-harness/src/process_io.rs:116`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DUAL_PATH_WRAPPER_DRIFT` (`crates/nautilus-rust-harness/src/process_io.rs:116`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "cce41cb93694e7c5",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_TIMEOUT_SATURATION] [MUTATION_TIMEOUT_SATURATION] Fail-closed: 10 of 29 viable mutant(s) timed out (caught=17, ratio=34.5% > 20% cap or caught=0). Lower HARNESS_MUTANTS_JOBS / NEXTEST_TEST_THREADS and re-run.",
+    "root_cause": "Quality gate `MUTATION_TIMEOUT_SATURATION` failed at `crates/ (timeout=10/29, caught=17)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_TIMEOUT_SATURATION` (`crates/ (timeout=10/29, caught=17)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "2d46d3390204d2cc",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`8b988a11` vs HEAD `0bd9f6a` / base `8b988a1`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt75C-task` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "f571f48df7ca99ad",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT75C.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+    "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT75C.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT75C.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "1cb760c3b7717180",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT75C.md` documents 8 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT75C.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT75C.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "f29ad29fb5013a74",
+    "attempt_count": 1,
+    "symptom": "Windows anonymous pipe EOF hang in execute_cargo_mutants_once and run_command_with_timeout when detached grandchildren inherit write handles",
+    "root_cause": "Stdio::piped() with dual reader threads blocking on read_to_end().join() deadlocks when vctip/mspdbsrv/sccache stay alive after child exit",
+    "fix_applied": "Introduced canonical process_io::run_command_file_captured redirecting stdout/stderr to per-run scratch files and releasing parent handles immediately post-spawn across all 6 callers",
+    "lesson_candidate": "Never use Stdio::piped() or Command::output() for long-running toolchain subprocesses on Windows; always use file-backed capture via process_io"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "2f309ad50f7a7c2d",
+    "attempt_count": 1,
+    "symptom": "cargo-mutants crash without outcomes.json dropped stderr diagnostics if stdout/stderr capture was discarded",
+    "root_cause": "Redirecting stderr to Stdio::null() or failing to read scratch stderr log obscured root cause on MUTATION_OUTCOMES_MISSING",
+    "fix_applied": "Capture mutants_stderr.log inside isolated per-run scratch_tmp_dir and attach bounded 4096-byte tail to MUTATION_OUTCOMES_MISSING findings",
+    "lesson_candidate": "Always capture stderr to isolated scratch files outside out_dir and surface bounded tails on missing output artifacts"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "0aecd7d3ee85a308",
+    "attempt_count": 1,
+    "symptom": "DUAL_PATH_WRAPPER_DRIFT blocked sibling pub fn run_command_file_captured_with_tick alongside run_command_file_captured and tight 4s grandchild test margin flaked under parallel cargo-mutants CPU saturation",
+    "root_cause": "Exporting two prefix-matched public runner functions violated RC-0A single-path policy and 4s threshold left insufficient PowerShell startup headroom during parallel mutation runs",
+    "fix_applied": "Collapsed to single canonical pub fn run_command_file_captured with FileCaptureOptions::simple and widened detached grandchild test sleep/threshold to 15s vs <9s",
+    "lesson_candidate": "Expose one canonical pub fn with an options constructor rather than sibling convenience wrappers and size process-spawn test margins for parallel CI load"
   }
 ]

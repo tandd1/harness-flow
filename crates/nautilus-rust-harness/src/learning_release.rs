@@ -1740,8 +1740,11 @@ pub fn execute_build_release_binary(
         ]);
     let build_output = crate::process_io::run_command_file_captured(
         &mut build_cmd,
-        crate::process_io::StreamCapture::File,
-        crate::process_io::StreamCapture::File,
+        crate::process_io::FileCaptureOptions::simple(
+            crate::process_io::StreamCapture::File,
+            crate::process_io::StreamCapture::File,
+        ),
+        |_| {},
     )
     .with_context(|| {
         format!(

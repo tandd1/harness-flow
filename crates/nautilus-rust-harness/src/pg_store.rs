@@ -2243,7 +2243,7 @@ pub fn run_command_with_timeout(
     {
         cmd.env("RUST_TEST_THREADS", threads.to_string());
     }
-    let captured = crate::process_io::run_command_file_captured_with_tick(
+    let captured = crate::process_io::run_command_file_captured(
         &mut cmd,
         crate::process_io::FileCaptureOptions {
             scratch_dir: None,

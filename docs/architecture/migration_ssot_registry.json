@@ -3063,8 +3063,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3842,
-    "executable_code_lines": 3429,
+    "total_lines": 3845,
+    "executable_code_lines": 3432,
     "safety_guard_count": 81,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
@@ -3253,21 +3253,21 @@
       {
         "kind": "struct",
         "name": "RulesEntropyReport",
-        "line": 1931,
+        "line": 1934,
         "doc_summary": "Machine-readable entropy report for Always-On governance rules (`R9.3`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_always_on_rules_entropy",
-        "line": 1947,
+        "line": 1950,
         "doc_summary": "Audits Always-On rules via `compute_always_on_budget_tokens`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_mandatory_post_milestone_chat_directive",
-        "line": 2002,
+        "line": 2005,
         "doc_summary": "Prints the mandatory post-milestone audit directive requiring the Agent to output the 4-Part Report in chat and sync CloudHarness MCP.",
         "is_associated_item": false
       }
@@ -3482,8 +3482,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4612,
-    "executable_code_lines": 4201,
+    "total_lines": 4617,
+    "executable_code_lines": 4206,
     "safety_guard_count": 63,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
@@ -3504,252 +3504,252 @@
       {
         "kind": "const",
         "name": "NAUTILUS_PINNED_NEXTEST_VERSION",
-        "line": 42,
+        "line": 41,
         "doc_summary": "Official `nautilus_engineering` pinned `cargo-nextest` version (`harness/tools.toml` SSOT).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MUTATION_CACHE_SCHEMA_VERSION",
-        "line": 44,
+        "line": 43,
         "doc_summary": "Schema version for fail-closed mutation gate SHA-256 digest cache receipts (`SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_MUTATION_TIMEOUT_RATIO",
-        "line": 46,
+        "line": 45,
         "doc_summary": "Maximum permissible timeout fraction of viable mutants before fail-closed saturation triggers (`SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_TIMEOUT_SATURATION_SAMPLES",
-        "line": 48,
+        "line": 47,
         "doc_summary": "Minimum timeout sample count required before timeout saturation triggers (allows isolated infinite-loop timeouts).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_MUTATION_TIMEOUT_MULTIPLIER",
-        "line": 50,
+        "line": 49,
         "doc_summary": "Relative timeout multiplier passed to `cargo mutants --timeout-multiplier` (`SPEC_WT60B` R5.3).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "DEFAULT_MUTATION_MIN_TEST_TIMEOUT_SECS",
-        "line": 52,
+        "line": 51,
         "doc_summary": "Minimum per-mutant test timeout floor in seconds (`cargo mutants --minimum-test-timeout`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "CORE_CRATE_MUTATION_THRESHOLD",
-        "line": 54,
+        "line": 53,
         "doc_summary": "Minimum mutation kill rate required for core trading / risk / harness crates (`Q2 = A`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "STANDARD_CRATE_MUTATION_THRESHOLD",
-        "line": 56,
+        "line": 55,
         "doc_summary": "Minimum mutation kill rate required for standard crates (`Q2 = A`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "ATOMIC_SCOPE_ADVISORY_LIMIT",
-        "line": 58,
+        "line": 57,
         "doc_summary": "Advisory threshold for changed code/config/SQL files in a single atomic worktree (`GAP-H8`).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "ATOMIC_SCOPE_BLOCK_LIMIT",
-        "line": 60,
+        "line": 59,
         "doc_summary": "Hard blocking ceiling for changed code/config/SQL files without an Owner mega-WT waiver (`GAP-H8`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "FrozenAcceptanceTestEntry",
-        "line": 66,
+        "line": 65,
         "doc_summary": "Single frozen acceptance test entry persisted under `task_contract.json.frozen_acceptance_tests`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationOutcomeEvaluation",
-        "line": 81,
+        "line": 80,
         "doc_summary": "Deterministic evaluation summary of a `cargo-mutants` `outcomes.json` report.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_timeout_saturated",
-        "line": 114,
+        "line": 113,
         "doc_summary": "Evaluates whether mutation testing suffered CPU/runtime timeout saturation (`L5_FAIL_CLOSED`, `SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationGateCacheReceipt",
-        "line": 121,
+        "line": 120,
         "doc_summary": "Fail-closed SHA-256 digest cache receipt persisted inside `<git-dir>/harness_state/` (`SPEC_WT59` R4.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_file_sha256_hex",
-        "line": 155,
+        "line": 154,
         "doc_summary": "Computes the lowercase hexadecimal SHA-256 digest of an on-disk file.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_freeze_tests_command",
-        "line": 253,
+        "line": 256,
         "doc_summary": "Freezes one or more acceptance test files into `task_contract.json.frozen_acceptance_tests`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_frozen_acceptance_tests",
-        "line": 341,
+        "line": 344,
         "doc_summary": "Audits `task_contract.json.frozen_acceptance_tests` during G-5 `--audit-quality`:",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_and_evaluate_mutants_outcomes",
-        "line": 539,
+        "line": 542,
         "doc_summary": "Parses `cargo-mutants` `outcomes.json` and computes deterministic kill-rate & safety-branch metrics.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_anchored_tool_semver",
-        "line": 698,
+        "line": 701,
         "doc_summary": "Parses a `major.minor.patch` semver strictly from a line anchored with `tool_prefix` (`SPEC_WT60B` R5.4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "check_mutation_tools_available",
-        "line": 721,
+        "line": 724,
         "doc_summary": "Verifies whether `cargo-nextest` (>= pinned SSOT version) and `cargo-mutants` binaries are runnable on the host.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate",
-        "line": 851,
+        "line": 854,
         "doc_summary": "Runs Layer 3B Incremental Diff Mutation Testing (`cargo mutants --in-diff --test-tool nextest`)",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "MutationInvocationOptions",
-        "line": 861,
+        "line": 864,
         "doc_summary": "Optional invocation controls for tiered exclusions, Pass-2 `--baseline skip`, `--re`, and opt-in `--copy-target` (`SPEC_WT65`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_mutants_invocation",
-        "line": 886,
+        "line": 889,
         "doc_summary": "Builds deterministic `cargo mutants` CLI arguments (`--timeout-multiplier 3.0`, `--minimum-test-timeout 60`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_mutation_cache_key_sha256",
-        "line": 987,
+        "line": 990,
         "doc_summary": "Computes deterministic SHA-256 mutation cache digest over thresholds, diff, manifests, and `crates/` (`SPEC_WT59` R4.1, `SPEC_WT68` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_load_verified_mutation_cache",
-        "line": 1154,
+        "line": 1157,
         "doc_summary": "Validates and loads a persisted [`MutationGateCacheReceipt`] enforcing all `L5_FAIL_CLOSED`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutants_jobs",
-        "line": 1180,
+        "line": 1183,
         "doc_summary": "Resolves bounded `cargo mutants --jobs <N>` worker concurrency (`1..=8`, fail-closed `[MUTATION_INVALID_JOBS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_nextest_test_threads",
-        "line": 1204,
+        "line": 1207,
         "doc_summary": "Resolves bounded per-worker `cargo nextest --test-threads <N>` (`1..=16`, fail-closed `[MUTATION_INVALID_TEST_THREADS]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_mutant_files_from_list_json",
-        "line": 1226,
+        "line": 1229,
         "doc_summary": "Parses deduplicated repository-relative `.rs` file paths emitted by `cargo mutants --list --json` (`SPEC_WT60B` R5.3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "derive_scoped_nextest_filter",
-        "line": 1307,
+        "line": 1310,
         "doc_summary": "Derives a mathematically monotonic leaf-module nextest filterset (`test(<stem>::) | ...`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reset_mutation_progress_snapshot",
-        "line": 1352,
+        "line": 1355,
         "doc_summary": "Immediately zeroes `<git-dir>/harness_state/mutation_progress_<wt>.json` before spawning a fresh `cargo-mutants` run (`SPEC_WT65` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutation_progress_path",
-        "line": 1422,
+        "line": 1425,
         "doc_summary": "Resolves the out-of-tree atomic JSON progress file `<git-dir>/harness_state/mutation_progress_<wt_slug>.json` (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "read_mutants_out_progress",
-        "line": 1433,
+        "line": 1436,
         "doc_summary": "Reads incremental `cargo-mutants` `mutants.out/` progress files (`mutants.json`, `caught.txt`, `missed.txt`, `timeout.txt`, `unviable.txt`) (`SPEC_WT61A` R1.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "emit_mutation_progress_update",
-        "line": 1465,
+        "line": 1468,
         "doc_summary": "Emits mutation progress in TTY (`\\r` in-place) or Piped/Agent mode (0 stderr bytes + atomic JSON file) (`SPEC_WT61A` R1.2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_scoped_and_targeted_fallback_eval",
-        "line": 1605,
+        "line": 1610,
         "doc_summary": "Fail-closed conservation-preserving merge of Pass-1 scoped evaluation with Pass-2 targeted missed-only evaluation (`SPEC_WT62A` R2, `SPEC_WT65` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_diff_mutation_gate_using_programs",
-        "line": 1859,
+        "line": 1864,
         "doc_summary": "Injectable variant of [`run_diff_mutation_gate`] enabling deterministic missing-tool and cache tests.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_atomic_scope_cap",
-        "line": 2376,
+        "line": 2381,
         "doc_summary": "Evaluates the Atomic Worktree Scope Cap (`> 10` advisory, `> 15` blocked without Owner mega-WT waiver)",
         "is_associated_item": false
       }
@@ -4192,12 +4192,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/process_io.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 548,
-    "executable_code_lines": 476,
-    "safety_guard_count": 8,
+    "total_lines": 550,
+    "executable_code_lines": 478,
+    "safety_guard_count": 7,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/process_io.rs::test_wt75c_process_io_grandchild_inherited_handles_do_not_hang",
-    "test_assertion_count": 20,
+    "test_assertion_count": 21,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -4243,28 +4243,28 @@
         "kind": "struct",
         "name": "FileCaptureOptions",
         "line": 64,
-        "doc_summary": "Configuration for [`run_command_file_captured_with_tick`].",
+        "doc_summary": "Configuration for [`run_command_file_captured`].",
         "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "simple",
+        "line": 79,
+        "doc_summary": "Blocking file-backed capture with no timeout, zero polling, and an isolated temp scratch dir.",
+        "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "FileCapturedOutput",
-        "line": 79,
+        "line": 92,
         "doc_summary": "Captured output and terminal state from a file-backed subprocess execution.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
-        "name": "run_command_file_captured_with_tick",
-        "line": 116,
-        "doc_summary": "Single canonical file-backed subprocess runner immune to Windows inherited-pipe EOF deadlocks.",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
         "name": "run_command_file_captured",
-        "line": 244,
-        "doc_summary": "Convenience wrapper for synchronous file-backed capture using zero-polling blocking `child.wait()`.",
+        "line": 129,
+        "doc_summary": "Single canonical file-backed subprocess runner immune to Windows inherited-pipe EOF deadlocks.",
         "is_associated_item": false
       }
     ],
@@ -4690,8 +4690,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1999,
-    "executable_code_lines": 1832,
+    "total_lines": 2002,
+    "executable_code_lines": 1835,
     "safety_guard_count": 71,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/runtime_soak_gate.rs::test_wt58b_soak_bounds_http_sql_vault_and_guard_invariants",
@@ -4880,21 +4880,21 @@
       {
         "kind": "fn",
         "name": "execute_bounded_runtime_soak_gate",
-        "line": 938,
+        "line": 941,
         "doc_summary": "Executes the Staging E2E Bounded Runtime Soak Gate (`15..=20s`) on target downstream repos.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "maybe_run_runtime_soak_for_diff",
-        "line": 986,
+        "line": 989,
         "doc_summary": "Runs the bounded runtime soak gate when `!is_harness_flow` and `git diff main...HEAD` touches soak-critical paths.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_soak_gate_for_audit",
-        "line": 1057,
+        "line": 1060,
         "doc_summary": "Thin fail-closed adapter invoked by `lifecycle::run_pre_sign_audit`.",
         "is_associated_item": false
       }
@@ -5491,9 +5491,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3571,
-    "executable_code_lines": 3226,
-    "safety_guard_count": 22,
+    "total_lines": 3583,
+    "executable_code_lines": 3237,
+    "safety_guard_count": 23,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
     "test_assertion_count": 78,
@@ -5574,238 +5574,238 @@
       {
         "kind": "enum",
         "name": "FindingSeverity",
-        "line": 22,
+        "line": 29,
         "doc_summary": "Four deterministic per-check diagnostic severities (`U1`: never hide warnings or skips).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "AuditFinding",
-        "line": 35,
+        "line": 42,
         "doc_summary": "Machine-readable diagnostic entry emitted into `reports/<WT-X>/audit_findings.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "AuditFindingsReport",
-        "line": 51,
+        "line": 58,
         "doc_summary": "Aggregated audit findings report persisted per Worktree under `reports/<WT-X>/audit_findings.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "HarnessInvariantManifest",
-        "line": 72,
+        "line": 79,
         "doc_summary": "Optional repo-level architectural invariant manifest (`configs/gates/harness_invariants.json`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ForbiddenPatternRule",
-        "line": 104,
+        "line": 111,
         "doc_summary": "Generic forbidden token/pattern rule loaded from repo `harness_invariants.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RequiredCallEdgeRule",
-        "line": 139,
+        "line": 146,
         "doc_summary": "Required call-edge or symbol reference from a source file outside `#[cfg(test)]`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ConfigBoundRule",
-        "line": 159,
+        "line": 166,
         "doc_summary": "Numeric invariant across fields inside JSON config files (`lhs <op> rhs * factor`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ConfigKeySeparationRule",
-        "line": 197,
+        "line": 204,
         "doc_summary": "Ensures shared config files declare explicit per-strategy/per-consumer override keys.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ExecutionBinding",
-        "line": 213,
+        "line": 220,
         "doc_summary": "Pure-Rust representation of the 26-field `ExecutionBinding` provenance artifact.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "ClippyDiagnosticItem",
-        "line": 244,
+        "line": 251,
         "doc_summary": "Result returned from running `cargo clippy` JSON AST + dead-code analysis.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_head_tree_oid",
-        "line": 258,
+        "line": 265,
         "doc_summary": "Computes `git rev-parse HEAD^{tree}` or returns `\"NON_GIT_WORKSPACE\"`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "finalize_and_write_findings_report",
-        "line": 279,
+        "line": 286,
         "doc_summary": "Evaluates findings into a deterministic terminal verdict (`BLOCKED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, or `ACCEPTED`) and writes `reports/<WT-X>/audit_findings.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_trace_honesty",
-        "line": 359,
+        "line": 366,
         "doc_summary": "Reconciles `TRACE_WT*.md` accountability fields against observed defects and findings (`U4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_git_branch_base",
-        "line": 456,
+        "line": 463,
         "doc_summary": "Resolves `git merge-base HEAD <main|master|origin/main|origin/master>` when on a feature/worktree branch (`HEAD != base`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_git_diff_added_lines",
-        "line": 491,
+        "line": 498,
         "doc_summary": "Parses `git diff -U0 <branch_base|HEAD>` plus untracked `.rs` files into normalized repo-relative paths mapped to added 1-based line numbers.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_git_dirty_paths",
-        "line": 564,
+        "line": 571,
         "doc_summary": "Collects modified/staged/untracked file paths from `git status --porcelain -uall`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_git_changed_paths_since_base",
-        "line": 603,
+        "line": 610,
         "doc_summary": "Collects all paths changed on the current branch since `merge-base(main|master, HEAD)` plus working-tree dirty/untracked paths.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_clippy_json_messages",
-        "line": 637,
+        "line": 644,
         "doc_summary": "Parses `cargo clippy --message-format=json` lines into structured diagnostics.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_clippy_diagnostics_against_diff",
-        "line": 701,
+        "line": 708,
         "doc_summary": "Evaluates parsed Clippy diagnostics against git diff lines and untracked `.rs` files (`WP-02`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pure_rust_clippy_dead_code_audit",
-        "line": 764,
+        "line": 771,
         "doc_summary": "Runs Pure-Rust `cargo clippy --workspace --all-targets --message-format=json` (`WP-02`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "path_matches_glob",
-        "line": 848,
+        "line": 855,
         "doc_summary": "Checks whether `path` matches a simple wildcard pattern supporting `**` and `*`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_pure_rust_scope_and_blast_guard",
-        "line": 945,
+        "line": 952,
         "doc_summary": "Pure-Rust Scope Containment & 7-File Surgical Blast Radius Guard (`WP-02`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_repo_invariant_manifest",
-        "line": 1094,
+        "line": 1101,
         "doc_summary": "Locates and loads `configs/gates/harness_invariants.json` or `harness_invariants.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_invariant_manifest",
-        "line": 1326,
+        "line": 1333,
         "doc_summary": "Evaluates any repo's declarative `HarnessInvariantManifest` purely in Rust (`WP-03`: domain-agnostic).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "discover_workspace_binaries",
-        "line": 1612,
+        "line": 1619,
         "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_multi_binary_impact_matrix",
-        "line": 1678,
+        "line": 1685,
         "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_multi_binary_impact_matrix_with_cargo_check",
-        "line": 1694,
+        "line": 1701,
         "doc_summary": "Checks multi-binary impact matrix AND executes real `cargo check --bin <name>` verification for each declared binary (`WT-54` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "count_identifier_occurrences",
-        "line": 1838,
+        "line": 1845,
         "doc_summary": "Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "inspect_graph_index_freshness",
-        "line": 1861,
+        "line": 1868,
         "doc_summary": "Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_unwired_new_pub_symbols",
-        "line": 2014,
+        "line": 2021,
         "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_execution_binding",
-        "line": 2096,
+        "line": 2103,
         "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_workspace_test_threads",
-        "line": 2235,
+        "line": 2242,
         "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_test_args",
-        "line": 2256,
+        "line": 2263,
         "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_local_rust_verification_suite",
-        "line": 2272,
+        "line": 2279,
         "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`).",
         "is_associated_item": false
       }

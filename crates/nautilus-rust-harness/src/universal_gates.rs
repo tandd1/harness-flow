@@ -7,8 +7,15 @@
 //! @q3_bounds: 0 Python subprocesses, BLOCKED > 0 hoặc UNVERIFIED > 0 -> chặn cứng; allowed_paths rỗng -> BLOCKED; cargo fmt luôn chạy khi có Cargo.toml; 0 fallback sang WT khác
 //! @q4_test: crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed
 
-use crate::process_io::{StreamCapture as IoCap, run_command_file_captured};
+use crate::process_io::{
+    FileCaptureOptions as IoOpts, FileCapturedOutput, StreamCapture as IoCap,
+    run_command_file_captured,
+};
 use anyhow::{Context, Result};
+
+fn capture_cmd(cmd: &mut Command, out: IoCap, err: IoCap) -> Result<FileCapturedOutput> {
+    run_command_file_captured(cmd, IoOpts::simple(out, err), |_| {})
+}
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -797,7 +804,7 @@ pub fn run_pure_rust_clippy_dead_code_audit(
         "-D",
         "warnings",
     ];
-    let out = run_command_file_captured(
+    let out = capture_cmd(
         Command::new("cargo").args(clippy_args),
         IoCap::File,
         IoCap::Null,
@@ -1784,7 +1791,7 @@ fn audit_multi_binary_impact_matrix_with_opts(
             if std::env::var_os("CARGO_TARGET_DIR").is_none() {
                 cmd.env("CARGO_TARGET_DIR", &isolated_target);
             }
-            match run_command_file_captured(&mut cmd, IoCap::Null, IoCap::File) {
+            match capture_cmd(&mut cmd, IoCap::Null, IoCap::File) {
                 Ok(out) if out.status.success() => {}
                 Ok(out) => {
                     let stderr_snippet = String::from_utf8_lossy(&out.stderr)
@@ -2288,6 +2295,7 @@ pub fn execute_local_rust_verification_suite(
 
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
     let mut all_ok = true;
+    use FindingSeverity as Sev;
     let mut push = |severity, rule_id: &str, loc: &str, message: String| {
         findings.push(AuditFinding {
             severity,
@@ -2299,8 +2307,10 @@ pub fn execute_local_rust_verification_suite(
     };
 
     // Never silently skip `cargo fmt --check` when Cargo.toml exists (`WT-54` R5 / GAP-H6).
-    let root_rustfmt = repo_root.join("rustfmt.toml");
-    let nested_rustfmt = repo_root.join(".nautilus-engineering").join("rustfmt.toml");
+    let (root_rustfmt, nested_rustfmt) = (
+        repo_root.join("rustfmt.toml"),
+        repo_root.join(".nautilus-engineering").join("rustfmt.toml"),
+    );
     let (fmt_loc, fmt_cfg) = if root_rustfmt.is_file() {
         ("rustfmt.toml", None)
     } else if nested_rustfmt.is_file() {
@@ -2320,7 +2330,7 @@ pub fn execute_local_rust_verification_suite(
     if let Some(ref cfg_path) = fmt_cfg {
         fmt_cmd.arg("--config-path").arg(cfg_path);
     }
-    match run_command_file_captured(&mut fmt_cmd, IoCap::File, IoCap::File) {
+    match capture_cmd(&mut fmt_cmd, IoCap::File, IoCap::File) {
         Ok(o) if o.status.success() => {
             let msg = if fmt_cfg.is_some() {
                 "cargo fmt --all -- --check --config-path .nautilus-engineering/rustfmt.toml exited 0."
@@ -2328,7 +2338,7 @@ pub fn execute_local_rust_verification_suite(
                 "cargo fmt --all -- --check exited 0."
             };
             push(
-                FindingSeverity::Verified,
+                Sev::Verified,
                 "LOCAL_RUSTFMT_PASS",
                 fmt_loc,
                 msg.to_string(),
@@ -2336,8 +2346,10 @@ pub fn execute_local_rust_verification_suite(
         }
         Ok(o) => {
             all_ok = false;
-            let out_s = String::from_utf8_lossy(&o.stdout);
-            let err_s = String::from_utf8_lossy(&o.stderr);
+            let (out_s, err_s) = (
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr),
+            );
             let detail = out_s
                 .lines()
                 .chain(err_s.lines())
@@ -2346,7 +2358,7 @@ pub fn execute_local_rust_verification_suite(
                 .collect::<Vec<_>>()
                 .join(" | ");
             push(
-                FindingSeverity::Blocked,
+                Sev::Blocked,
                 "LOCAL_RUSTFMT_FAILED",
                 fmt_loc,
                 format!("cargo fmt --all -- --check failed: {detail}"),
@@ -2355,7 +2367,7 @@ pub fn execute_local_rust_verification_suite(
         Err(e) => {
             all_ok = false;
             push(
-                FindingSeverity::Unverified,
+                Sev::Unverified,
                 "LOCAL_RUSTFMT_EXEC_ERR",
                 fmt_loc,
                 format!("Failed running cargo fmt: {e}"),
@@ -2373,7 +2385,7 @@ pub fn execute_local_rust_verification_suite(
         "-D",
         "warnings",
     ];
-    let clippy_out = run_command_file_captured(
+    let clippy_out = capture_cmd(
         Command::new("cargo")
             .current_dir(repo_root)
             .args(clippy_args),
@@ -2382,7 +2394,7 @@ pub fn execute_local_rust_verification_suite(
     );
     match clippy_out {
         Ok(o) if o.status.success() => push(
-            FindingSeverity::Verified,
+            Sev::Verified,
             "LOCAL_CLIPPY_STRICT_PASS",
             "Cargo.toml",
             "cargo clippy --workspace --all-targets -- -D warnings exited 0.".to_string(),
@@ -2395,7 +2407,7 @@ pub fn execute_local_rust_verification_suite(
                 .collect::<Vec<_>>()
                 .join(" | ");
             push(
-                FindingSeverity::Blocked,
+                Sev::Blocked,
                 "LOCAL_CLIPPY_FAILED",
                 "Cargo.toml",
                 format!("cargo clippy failed: {tail}"),
@@ -2404,7 +2416,7 @@ pub fn execute_local_rust_verification_suite(
         Err(e) => {
             all_ok = false;
             push(
-                FindingSeverity::Unverified,
+                Sev::Unverified,
                 "LOCAL_CLIPPY_EXEC_ERR",
                 "Cargo.toml",
                 format!("Failed running cargo clippy: {e}"),
@@ -2422,7 +2434,7 @@ pub fn execute_local_rust_verification_suite(
     if let Some(threads) = test_threads {
         test_cmd.env("RUST_TEST_THREADS", threads.to_string());
     }
-    match run_command_file_captured(&mut test_cmd, IoCap::File, IoCap::File) {
+    match capture_cmd(&mut test_cmd, IoCap::File, IoCap::File) {
         Ok(o) if o.status.success() => {
             let stdout = String::from_utf8_lossy(&o.stdout);
             let missing_tests: Vec<String> = required_test_names

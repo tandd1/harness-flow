@@ -9,7 +9,6 @@
 
 use crate::process_io::{
     FileCaptureOptions, StreamCapture, TempDirCleanupGuard, run_command_file_captured,
-    run_command_file_captured_with_tick,
 };
 use crate::universal_gates::{
     AuditFinding, FindingSeverity, is_permitted_system_artifact, resolve_git_branch_base,
@@ -238,8 +237,12 @@ fn run_single_acceptance_test_file(repo_root: &Path, rel_path: &str) -> Result<(
         );
     }
     let mut cmd = build_cargo_test_command_for_file(repo_root, rel_path);
-    let out = run_command_file_captured(&mut cmd, StreamCapture::File, StreamCapture::File)
-        .with_context(|| format!("Failed to invoke cargo test for `{rel_path}`"))?;
+    let out = run_command_file_captured(
+        &mut cmd,
+        FileCaptureOptions::simple(StreamCapture::File, StreamCapture::File),
+        |_| {},
+    )
+    .with_context(|| format!("Failed to invoke cargo test for `{rel_path}`"))?;
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&out.stdout),
@@ -1561,9 +1564,11 @@ pub(crate) fn verify_scoped_filter_covers_all_modules(
             .env_remove("HARNESS_MUTATION_NO_CACHE")
             .env_remove("HARNESS_MUTATION_FULL_SUITE")
             .env_remove("HARNESS_MUTANTS_JOBS");
-        let Ok(out) =
-            run_command_file_captured(&mut list_cmd, StreamCapture::File, StreamCapture::Null)
-        else {
+        let Ok(out) = run_command_file_captured(
+            &mut list_cmd,
+            FileCaptureOptions::simple(StreamCapture::File, StreamCapture::Null),
+            |_| {},
+        ) else {
             return false;
         };
         if !out.status.success() {
@@ -1728,7 +1733,7 @@ pub(crate) fn execute_cargo_mutants_once(
     let mut last_poll: Option<Instant> = None;
     let mut last_seen: Option<(usize, usize)> = None;
     let mut emitted_tty = false;
-    let captured = run_command_file_captured_with_tick(
+    let captured = run_command_file_captured(
         &mut cmd,
         FileCaptureOptions {
             scratch_dir: Some(&scratch_tmp_dir),
