@@ -2,55 +2,56 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-75C",
-  "reviewed_head_sha": "5a22621a8e50079138b2783edfa4a86277995434",
-  "reviewed_tree_sha": "7640b742089974416901d446aae9ca1aef9fbbd5",
+  "reviewed_head_sha": "db56146c9ad17ea099c924b029462f40f8766c25",
+  "reviewed_tree_sha": "0f4a09652c3a285d596a009c899735570ffd0d00",
   "maker_model": "gemini",
   "maker_conversation_id": "cf013d84-dc09-42ff-9415-a1acdb767ab6",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2b736-089d-7420-b25b-f3c63553ff17",
-  "reviewer_transcript_sha256": "eb04b820a0b035fc769e0dc83e9aa3de6367ebdbf7122146817303585db67857",
+  "reviewer_session_id": "01a2b74c-ae0e-7711-b1d3-e4540de24b1a",
+  "reviewer_transcript_sha256": "d39238b02b58cc2b842f08c1dfad2fcf01fb16321de3bb990bb4002f83040861",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/pg_store.rs:2240",
-        "crates/nautilus-rust-harness/src/process_io.rs:1"
+        "crates/nautilus-rust-harness/src/pg_store.rs:2245",
+        "crates/nautilus-rust-harness/src/process_io.rs:54"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:100"
+        "crates/nautilus-rust-harness/src/process_io.rs:103",
+        "crates/nautilus-rust-harness/src/process_io.rs:145"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:100",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2240"
+        "crates/nautilus-rust-harness/src/process_io.rs:95",
+        "crates/nautilus-rust-harness/src/process_io.rs:132"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lib.rs:49",
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1728"
+        "crates/nautilus-rust-harness/src/universal_gates.rs:1789"
       ]
     },
     "test_non_tautology_and_edge_cases": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:220"
+        "crates/nautilus-rust-harness/src/process_io.rs:243",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2671"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "docs/specs/SPEC_WT75C_SSOT_FILE_CAPTURED_SUBPROCESS_IO.md:28",
-        "task_contract.json:1"
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1745"
       ]
     }
   },
@@ -68,15 +69,15 @@
   "p0_p1_findings": [
     {
       "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/process_io.rs:220",
-      "axis": "test_non_tautology_and_edge_cases",
-      "summary": "The grandchild inheritance regression test permits return times under 9 seconds, while AC-WT75C-01 requires proof of return in under 2.5 seconds with the grandchild holding handles for at least 7 seconds. The test can pass without enforcing the specified latency bound.",
-      "remediation": "Change the grandchild non-blocking assertion to require elapsed < Duration::from_millis(2500), and keep the grandchild alive for at least 7 seconds."
+      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1745",
+      "axis": "spec_and_scope_fidelity",
+      "summary": "The cargo-mutants migration configures a 250 ms poll interval, while REQ-WT75C-02 specifies 200 ms for this call site.",
+      "remediation": "Change the cargo-mutants FileCaptureOptions poll_interval to Duration::from_millis(200)."
     }
   ],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798370147",
-  "harness_hmac_sha256": "204f1c285a21a8e40712fb3930caa90faad04e43f79ddc206714c13334f83b48"
+  "issued_at_utc": "epoch:1798371628",
+  "harness_hmac_sha256": "54502d84cc2561ff588a876f5b1ac8bf573d9824266632991df707b2b11d403a"
 }

@@ -1739,7 +1739,7 @@ pub(crate) fn execute_cargo_mutants_once(
             stdout: StreamCapture::Null,
             stderr: StreamCapture::File,
             timeout: None,
-            poll_interval: Duration::from_millis(250),
+            poll_interval: Duration::from_millis(200),
         },
         |elapsed| {
             if let Some(snap) = read_mutants_out_progress(out_dir, wt_id, elapsed.as_secs()) {

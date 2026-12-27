@@ -1963,5 +1963,16 @@
     "lesson_candidate": "Change the grandchild non-blocking assertion to require elapsed < Duration::from_millis(2500), and keep the grandchild alive for at least 7 seconds.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75C",
+    "failure_signature_hash": "9f49fcaa0728b708",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The cargo-mutants migration configures a 250 ms poll interval, while REQ-WT75C-02 specifies 200 ms for this call site. (crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1745)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1745`: The cargo-mutants migration configures a 250 ms poll interval, while REQ-WT75C-02 specifies 200 ms for this call site.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Change the cargo-mutants FileCaptureOptions poll_interval to Duration::from_millis(200).",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
