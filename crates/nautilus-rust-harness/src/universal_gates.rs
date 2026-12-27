@@ -2282,30 +2282,31 @@ pub fn execute_local_rust_verification_suite(
     findings: &mut Vec<AuditFinding>,
 ) -> bool {
     let manifest_path = repo_root.join("Cargo.toml");
-    if !manifest_path.exists() {
+    use FindingSeverity as Sev;
+    let mut all_ok = true;
+    let mut record = |sev, id: &str, loc: &str, msg: String| {
+        if !matches!(sev, Sev::Verified) {
+            all_ok = false;
+        }
         findings.push(AuditFinding {
-            severity: FindingSeverity::Unverified,
-            rule_id: "LOCAL_CI_MISSING_CARGO_TOML".to_string(),
-            location: "Cargo.toml".to_string(),
-            message: "Cargo.toml missing; local CI parity unverified.".to_string(),
+            severity: sev,
+            rule_id: id.to_string(),
+            location: loc.to_string(),
+            message: msg,
             waiver_ticket: None,
         });
+    };
+    if !manifest_path.exists() {
+        record(
+            Sev::Unverified,
+            "LOCAL_CI_MISSING_CARGO_TOML",
+            "Cargo.toml",
+            "Cargo.toml missing; local CI parity unverified.".into(),
+        );
         return false;
     }
 
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
-    let mut all_ok = true;
-    use FindingSeverity as Sev;
-    let mut push = |severity, rule_id: &str, loc: &str, message: String| {
-        findings.push(AuditFinding {
-            severity,
-            rule_id: rule_id.to_string(),
-            location: loc.to_string(),
-            message,
-            waiver_ticket: None,
-        });
-    };
-
     // Never silently skip `cargo fmt --check` when Cargo.toml exists (`WT-54` R5 / GAP-H6).
     let (root_rustfmt, nested_rustfmt) = (
         repo_root.join("rustfmt.toml"),
@@ -2331,21 +2332,17 @@ pub fn execute_local_rust_verification_suite(
         fmt_cmd.arg("--config-path").arg(cfg_path);
     }
     match capture_cmd(&mut fmt_cmd, IoCap::File, IoCap::File) {
-        Ok(o) if o.status.success() => {
-            let msg = if fmt_cfg.is_some() {
-                "cargo fmt --all -- --check --config-path .nautilus-engineering/rustfmt.toml exited 0."
+        Ok(o) if o.status.success() => record(
+            Sev::Verified,
+            "LOCAL_RUSTFMT_PASS",
+            fmt_loc,
+            if fmt_cfg.is_some() {
+                "cargo fmt --all -- --check --config-path .nautilus-engineering/rustfmt.toml exited 0.".into()
             } else {
-                "cargo fmt --all -- --check exited 0."
-            };
-            push(
-                Sev::Verified,
-                "LOCAL_RUSTFMT_PASS",
-                fmt_loc,
-                msg.to_string(),
-            );
-        }
+                "cargo fmt --all -- --check exited 0.".into()
+            },
+        ),
         Ok(o) => {
-            all_ok = false;
             let (out_s, err_s) = (
                 String::from_utf8_lossy(&o.stdout),
                 String::from_utf8_lossy(&o.stderr),
@@ -2357,22 +2354,19 @@ pub fn execute_local_rust_verification_suite(
                 .take(5)
                 .collect::<Vec<_>>()
                 .join(" | ");
-            push(
+            record(
                 Sev::Blocked,
                 "LOCAL_RUSTFMT_FAILED",
                 fmt_loc,
                 format!("cargo fmt --all -- --check failed: {detail}"),
             );
         }
-        Err(e) => {
-            all_ok = false;
-            push(
-                Sev::Unverified,
-                "LOCAL_RUSTFMT_EXEC_ERR",
-                fmt_loc,
-                format!("Failed running cargo fmt: {e}"),
-            );
-        }
+        Err(e) => record(
+            Sev::Unverified,
+            "LOCAL_RUSTFMT_EXEC_ERR",
+            fmt_loc,
+            format!("Failed running cargo fmt: {e}"),
+        ),
     }
 
     let clippy_args = [
@@ -2385,43 +2379,38 @@ pub fn execute_local_rust_verification_suite(
         "-D",
         "warnings",
     ];
-    let clippy_out = capture_cmd(
+    match capture_cmd(
         Command::new("cargo")
             .current_dir(repo_root)
             .args(clippy_args),
         IoCap::Null,
         IoCap::File,
-    );
-    match clippy_out {
-        Ok(o) if o.status.success() => push(
+    ) {
+        Ok(o) if o.status.success() => record(
             Sev::Verified,
             "LOCAL_CLIPPY_STRICT_PASS",
             "Cargo.toml",
-            "cargo clippy --workspace --all-targets -- -D warnings exited 0.".to_string(),
+            "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into(),
         ),
         Ok(o) => {
-            all_ok = false;
             let tail = String::from_utf8_lossy(&o.stderr)
                 .lines()
                 .take(5)
                 .collect::<Vec<_>>()
                 .join(" | ");
-            push(
+            record(
                 Sev::Blocked,
                 "LOCAL_CLIPPY_FAILED",
                 "Cargo.toml",
                 format!("cargo clippy failed: {tail}"),
             );
         }
-        Err(e) => {
-            all_ok = false;
-            push(
-                Sev::Unverified,
-                "LOCAL_CLIPPY_EXEC_ERR",
-                "Cargo.toml",
-                format!("Failed running cargo clippy: {e}"),
-            );
-        }
+        Err(e) => record(
+            Sev::Unverified,
+            "LOCAL_CLIPPY_EXEC_ERR",
+            "Cargo.toml",
+            format!("Failed running cargo clippy: {e}"),
+        ),
     }
 
     let test_threads = resolve_workspace_test_threads(repo_root);
@@ -2437,17 +2426,17 @@ pub fn execute_local_rust_verification_suite(
     match capture_cmd(&mut test_cmd, IoCap::File, IoCap::File) {
         Ok(o) if o.status.success() => {
             let stdout = String::from_utf8_lossy(&o.stdout);
-            let missing_tests: Vec<String> = required_test_names
+            let missing: Vec<String> = required_test_names
                 .iter()
                 .filter(|f| !f.trim().is_empty() && !stdout.contains(f.trim()))
                 .cloned()
                 .collect();
-            if stdout.contains("test result: ok.") && missing_tests.is_empty() {
+            if stdout.contains("test result: ok.") && missing.is_empty() {
                 let note = test_threads
                     .map(|t| format!(" (--test-threads={t})"))
                     .unwrap_or_default();
-                push(
-                    FindingSeverity::Verified,
+                record(
+                    Sev::Verified,
                     "LOCAL_CARGO_TEST_PASS",
                     "Cargo.toml",
                     format!(
@@ -2456,22 +2445,22 @@ pub fn execute_local_rust_verification_suite(
                     ),
                 );
             } else {
-                all_ok = false;
-                push(
-                    FindingSeverity::Blocked,
+                record(
+                    Sev::Blocked,
                     "REQUIRED_TESTS_NOT_EXECUTED",
                     "Cargo.toml",
                     format!(
-                        "Required tests missing from `cargo test` execution output: {missing_tests:?}"
+                        "Required tests missing from `cargo test` execution output: {missing:?}"
                     ),
                 );
             }
         }
         Ok(o) => {
-            all_ok = false;
-            let out_s = String::from_utf8_lossy(&o.stdout);
-            let err_s = String::from_utf8_lossy(&o.stderr);
-            let fail_lines: Vec<&str> = out_s
+            let (out_s, err_s) = (
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr),
+            );
+            let fails: Vec<&str> = out_s
                 .lines()
                 .chain(err_s.lines())
                 .filter(|l| {
@@ -2482,27 +2471,24 @@ pub fn execute_local_rust_verification_suite(
                 })
                 .take(8)
                 .collect();
-            let detail = if fail_lines.is_empty() {
+            let detail = if fails.is_empty() {
                 err_s.lines().take(5).collect::<Vec<_>>().join(" | ")
             } else {
-                fail_lines.join(" | ")
+                fails.join(" | ")
             };
-            push(
-                FindingSeverity::Blocked,
+            record(
+                Sev::Blocked,
                 "LOCAL_CARGO_TEST_FAILED",
                 "Cargo.toml",
                 format!("cargo test failed: {detail}"),
             );
         }
-        Err(e) => {
-            all_ok = false;
-            push(
-                FindingSeverity::Unverified,
-                "LOCAL_CARGO_TEST_EXEC_ERR",
-                "Cargo.toml",
-                format!("Failed running cargo test: {e}"),
-            );
-        }
+        Err(e) => record(
+            Sev::Unverified,
+            "LOCAL_CARGO_TEST_EXEC_ERR",
+            "Cargo.toml",
+            format!("Failed running cargo test: {e}"),
+        ),
     }
 
     all_ok

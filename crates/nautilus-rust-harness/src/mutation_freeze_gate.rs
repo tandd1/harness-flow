@@ -1730,7 +1730,6 @@ pub(crate) fn execute_cargo_mutants_once(
 
     let stderr_is_tty = std::io::stderr().is_terminal();
     let started = Instant::now();
-    let mut last_poll: Option<Instant> = None;
     let mut last_seen: Option<(usize, usize)> = None;
     let mut emitted_tty = false;
     let captured = run_command_file_captured(
@@ -1740,25 +1739,22 @@ pub(crate) fn execute_cargo_mutants_once(
             stdout: StreamCapture::Null,
             stderr: StreamCapture::File,
             timeout: None,
-            poll_interval: Duration::from_millis(200),
+            poll_interval: Duration::from_millis(250),
         },
         |elapsed| {
-            if last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
-                last_poll = Some(Instant::now());
-                if let Some(snap) = read_mutants_out_progress(out_dir, wt_id, elapsed.as_secs()) {
-                    let key = (snap.done, snap.total);
-                    if should_emit_mutation_progress(stderr_is_tty, last_seen, key) {
-                        let _emitted = emit_mutation_progress_update(
-                            &snap,
-                            stderr_is_tty,
-                            &mut std::io::stderr(),
-                            progress_json_path,
-                        )
-                        .is_ok();
-                        last_seen = Some(key);
-                        if stderr_is_tty {
-                            emitted_tty = true;
-                        }
+            if let Some(snap) = read_mutants_out_progress(out_dir, wt_id, elapsed.as_secs()) {
+                let key = (snap.done, snap.total);
+                if should_emit_mutation_progress(stderr_is_tty, last_seen, key) {
+                    let _emitted = emit_mutation_progress_update(
+                        &snap,
+                        stderr_is_tty,
+                        &mut std::io::stderr(),
+                        progress_json_path,
+                    )
+                    .is_ok();
+                    last_seen = Some(key);
+                    if stderr_is_tty {
+                        emitted_tty = true;
                     }
                 }
             }
@@ -4484,6 +4480,8 @@ mod tests {
                 format!(
                     "$out = '{}'\r\n\
                      New-Item -ItemType Directory -Force -Path $out | Out-Null\r\n\
+                     New-Item -ItemType Directory -Force -Path $env:CARGO_TARGET_DIR | Out-Null\r\n\
+                     Set-Content -Path '{}' -Value $env:CARGO_TARGET_DIR\r\n\
                      Set-Content -Path (Join-Path $out 'outcomes.json') -Value '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}'\r\n\
                      [Console]::Error.WriteLine('FAKE_MUTANTS_STDERR_LINE')\r\n\
                      $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
@@ -4493,6 +4491,7 @@ mod tests {
                      $p = [System.Diagnostics.Process]::Start($psi)\r\n\
                      Set-Content -Path '{}' -Value $p.Id\r\n",
                     out_dir.display(),
+                    root.join("target_dir.txt").display(),
                     pid_file.display()
                 ),
             )?;
@@ -4521,8 +4520,9 @@ mod tests {
             fs::write(
                 &ok_sh,
                 format!(
-                    "#!/bin/sh\nmkdir -p '{}'\nprintf '%s' '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}' > '{}/outcomes.json'\nsleep 15 & echo $! > '{}'\nexit 0\n",
+                    "#!/bin/sh\nmkdir -p '{}' \"$CARGO_TARGET_DIR\"\nprintf '%s' \"$CARGO_TARGET_DIR\" > '{}'\nprintf '%s' '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}' > '{}/outcomes.json'\nsleep 15 & echo $! > '{}'\nexit 0\n",
                     out_dir.display(),
+                    root.join("target_dir.txt").display(),
                     out_dir.display(),
                     pid_file.display()
                 ),
@@ -4583,6 +4583,18 @@ mod tests {
             elapsed < Duration::from_secs(9),
             "execute_cargo_mutants_once blocked {elapsed:?} waiting on grandchild handle"
         );
+        let recorded_target = fs::read_to_string(root.join("target_dir.txt"))?;
+        assert!(
+            !PathBuf::from(recorded_target.trim()).exists(),
+            "TempDirCleanupGuard must remove isolated CARGO_TARGET_DIR `{}` on drop",
+            recorded_target.trim()
+        );
+
+        // 1b. run_single_acceptance_test_file must fail closed when Cargo.toml is absent.
+        let missing_manifest_err = run_single_acceptance_test_file(&root, "tests/missing.rs")
+            .unwrap_err()
+            .to_string();
+        assert!(missing_manifest_err.contains("[FREEZE_TEST_NO_CARGO_MANIFEST]"));
 
         // 2. When outcomes.json is missing, stderr tail is surfaced in MUTATION_OUTCOMES_MISSING.
         let missing_finding = execute_cargo_mutants_once(
