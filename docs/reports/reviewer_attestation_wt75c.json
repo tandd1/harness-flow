@@ -2,56 +2,57 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-75C",
-  "reviewed_head_sha": "db56146c9ad17ea099c924b029462f40f8766c25",
-  "reviewed_tree_sha": "0f4a09652c3a285d596a009c899735570ffd0d00",
+  "reviewed_head_sha": "1ba5c903a77cbbdf3f59bc65ef78ecde371c696b",
+  "reviewed_tree_sha": "117204e8607184bee889bb7cc500a59dc41a0061",
   "maker_model": "gemini",
   "maker_conversation_id": "cf013d84-dc09-42ff-9415-a1acdb767ab6",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2b74c-ae0e-7711-b1d3-e4540de24b1a",
-  "reviewer_transcript_sha256": "d39238b02b58cc2b842f08c1dfad2fcf01fb16321de3bb990bb4002f83040861",
+  "reviewer_session_id": "01a2b761-b4d8-7e51-8a5e-431ae6372a53",
+  "reviewer_transcript_sha256": "6a915b31352fef4441409a6440117a463ffeeea2f676b3c99e6dfe9a2c29986d",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/pg_store.rs:2245",
-        "crates/nautilus-rust-harness/src/process_io.rs:54"
+        "crates/nautilus-rust-harness/src/process_io.rs:82",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2240"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:103",
+        "crates/nautilus-rust-harness/src/process_io.rs:105",
         "crates/nautilus-rust-harness/src/process_io.rs:145"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:95",
-        "crates/nautilus-rust-harness/src/process_io.rs:132"
+        "crates/nautilus-rust-harness/src/process_io.rs:86",
+        "crates/nautilus-rust-harness/src/process_io.rs:133"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lib.rs:49",
-        "crates/nautilus-rust-harness/src/universal_gates.rs:1789"
+        "crates/nautilus-rust-harness/src/universal_gates.rs:2328"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/process_io.rs:243",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2671"
+        "crates/nautilus-rust-harness/src/process_io.rs:250",
+        "crates/nautilus-rust-harness/src/pg_store.rs:2670"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1745"
+        "task_contract.json:1",
+        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1682"
       ]
     }
   },
@@ -66,18 +67,10 @@
     "crates/nautilus-rust-harness/src/universal_gates.rs",
     "task_contract.json"
   ],
-  "p0_p1_findings": [
-    {
-      "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:1745",
-      "axis": "spec_and_scope_fidelity",
-      "summary": "The cargo-mutants migration configures a 250 ms poll interval, while REQ-WT75C-02 specifies 200 ms for this call site.",
-      "remediation": "Change the cargo-mutants FileCaptureOptions poll_interval to Duration::from_millis(200)."
-    }
-  ],
+  "p0_p1_findings": [],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
-  "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798371628",
-  "harness_hmac_sha256": "54502d84cc2561ff588a876f5b1ac8bf573d9824266632991df707b2b11d403a"
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798373003",
+  "harness_hmac_sha256": "65e6f3a10446f9d93ca3a4a8a8ece51c58f83c527de9ca4b69ff5b890a59e3d5"
 }
