@@ -23,3 +23,6 @@
 - Worktree: WT-76B
 - Lifecycle: VERIFIED_READY_FOR_AUDIT
 - Scope: `.agents/hooks/pre_tool_guard.ps1`, `crates/harness-core-pure/src/lib.rs`, `crates/nautilus-rust-harness/src/doct_scanner.rs`, `crates/nautilus-rust-harness/src/lifecycle.rs`, `docs/specs/SPEC_WT76B_FLOAT_SSOT_ASSERTION_MACRO_GUARD_PARITY.md`, `docs/plans/PLAN_WT76B_FLOAT_SSOT_ASSERTION_MACRO_GUARD_PARITY.md`, `docs/traces/TRACE_WT76B.md`
+- SKIPPED: DBTest skipped by contract (`requires_db_test=false`, zero SQL DDL changes); NRH binary release build deferred pending explicit Owner authorization (Red Line #1).
+- UNCHECKED: Remote GitHub Actions CI workflow (executes post-Owner-signoff during `--complete-seal WT-76B`).
+- RISKS: Low residual risk — closed 7-macro allowlist preserves fail-closed Red Line #2 count invariance; downstream `nautilus-rust-v2` hooks require syncing updated `.agents/hooks/pre_tool_guard.ps1` / `NRH` release binary after `WT-76B` seals.
