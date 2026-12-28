@@ -4739,10 +4739,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "harness_wt77a_mut_scope_{}_{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(77)
+            SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
         ));
         if root.exists() {
             fs::remove_dir_all(&root)?;

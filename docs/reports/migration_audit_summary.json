@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 30,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "40ab9c8584be9cf083d45afec2ea4ce0213dd9f9",
+  "atlas_commit_sha": "5caf112c4ee74c5ff9d5265aaf51e27ed89f42ac",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "40ab9c85",
+  "graphify_commit_sha": "5caf112c",
   "active_db_objects_count": 78,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -3872,8 +3872,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 4886,
-      "executable_code_lines": 4456,
+      "total_lines": 4883,
+      "executable_code_lines": 4453,
       "safety_guard_count": 66,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants",
@@ -5932,8 +5932,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3841,
-      "executable_code_lines": 3503,
+      "total_lines": 3833,
+      "executable_code_lines": 3470,
       "safety_guard_count": 22,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
@@ -6183,70 +6183,70 @@
         {
           "kind": "fn",
           "name": "discover_workspace_binaries",
-          "line": 1603,
+          "line": 1614,
           "doc_summary": "Discovers all binary targets across Cargo workspace crates (`WP-04`: Multi-Binary Matrix).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_multi_binary_impact_matrix",
-          "line": 1667,
+          "line": 1680,
           "doc_summary": "Checks multi-binary impact checklist when diff modifies shared library crates or `configs/` (`U6`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_multi_binary_impact_matrix_with_cargo_check",
-          "line": 1683,
+          "line": 1696,
           "doc_summary": "Checks multi-binary impact matrix AND executes real `cargo check --bin <name>` verification for each declared binary (`WT-54` R4).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "count_identifier_occurrences",
-          "line": 1825,
+          "line": 1844,
           "doc_summary": "Counts whole-identifier occurrences of `ident` in `haystack` (bounded by non-`[A-Za-z0-9_]`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "inspect_graph_index_freshness",
-          "line": 1848,
+          "line": 1867,
           "doc_summary": "Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "audit_unwired_new_pub_symbols",
-          "line": 2006,
+          "line": 2025,
           "doc_summary": "Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "validate_execution_binding",
-          "line": 2085,
+          "line": 2107,
           "doc_summary": "Validates exact 26-field `ExecutionBinding` schema, SHA-256 hex fields, OID lengths, and relative path safety (`WP-05`: 0 Python).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "resolve_workspace_test_threads",
-          "line": 2221,
+          "line": 2246,
           "doc_summary": "Resolves optional `--test-threads` from `HARNESS_TEST_THREADS` env or `HarnessInvariantManifest` (`[1, 64]`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_cargo_test_args",
-          "line": 2242,
+          "line": 2267,
           "doc_summary": "Builds `cargo test --manifest-path ... --workspace` arguments, appending `-- --test-threads=<N>` when set.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_local_rust_verification_suite",
-          "line": 2258,
+          "line": 2283,
           "doc_summary": "Verifies `cargo fmt --check`, `cargo clippy`, and `cargo test --workspace` for `--cicd-verify` and Behavioral ACs (`U5`).",
           "is_associated_item": false
         }

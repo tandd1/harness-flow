@@ -1341,7 +1341,9 @@ pub fn evaluate_invariant_manifest(
         &["json", "yaml", "yml"],
         &mut cfg_files,
     );
+
     let mut violation_count = 0usize;
+
     // 1. Generic Forbidden Pattern Rules
     for rule in &manifest.forbidden_patterns {
         let files_for_scope: Vec<&PathBuf> = match rule.scope.as_str() {
@@ -1354,6 +1356,7 @@ pub fn evaluate_invariant_manifest(
                 .collect(),
             _ => rs_files.iter().collect(),
         };
+
         for file in files_for_scope {
             let rel = file
                 .strip_prefix(repo_root)
@@ -1413,6 +1416,7 @@ pub fn evaluate_invariant_manifest(
             }
         }
     }
+
     // 2. Generic Required Production Call-Edge Rules
     for edge in &manifest.required_call_edges {
         let src_path = repo_root.join(&edge.source_path);
@@ -1450,6 +1454,7 @@ pub fn evaluate_invariant_manifest(
             });
         }
     }
+
     // 3. Generic JSON Config Numeric Bounds Rules
     for bound in &manifest.config_bounds {
         for cfg in &cfg_files {
@@ -1478,6 +1483,7 @@ pub fn evaluate_invariant_manifest(
                 });
                 continue;
             };
+
             let check_obj = |obj: &serde_json::Value,
                              lhs_p: &str,
                              rhs_p: &str,
@@ -1514,6 +1520,7 @@ pub fn evaluate_invariant_manifest(
                     }
                 }
             };
+
             check_obj(
                 &json_val,
                 &bound.lhs_key,
@@ -1522,6 +1529,7 @@ pub fn evaluate_invariant_manifest(
                 findings,
                 &mut violation_count,
             );
+
             if let Some(ref map_key) = bound.override_map_key
                 && let Some(map_obj) = json_val.get(map_key).and_then(|v| v.as_object())
             {
@@ -1547,6 +1555,7 @@ pub fn evaluate_invariant_manifest(
             }
         }
     }
+
     // 4. Generic Required Key Separation Rules
     for sep in &manifest.required_key_separations {
         let cfg_path = repo_root.join(&sep.file_path);
@@ -1581,6 +1590,7 @@ pub fn evaluate_invariant_manifest(
             });
         }
     }
+
     if violation_count == 0 {
         findings.push(AuditFinding {
             severity: FindingSeverity::Verified,
@@ -1596,6 +1606,7 @@ pub fn evaluate_invariant_manifest(
             waiver_ticket: None,
         });
     }
+
     Ok(())
 }
 
@@ -1606,6 +1617,7 @@ pub fn discover_workspace_binaries(repo_root: &Path) -> Vec<(String, String)> {
     let Ok(root_raw) = fs::read_to_string(&root_cargo) else {
         return bins;
     };
+
     let mut crate_dirs = Vec::new();
     let mut in_members = false;
     for line in root_raw.lines() {
@@ -1632,6 +1644,7 @@ pub fn discover_workspace_binaries(repo_root: &Path) -> Vec<(String, String)> {
     if crate_dirs.is_empty() {
         crate_dirs.push(repo_root.to_path_buf());
     }
+
     for crate_dir in crate_dirs {
         let rel_crate = crate_dir
             .strip_prefix(repo_root)
@@ -1706,6 +1719,7 @@ fn audit_multi_binary_impact_matrix_with_opts(
     if binaries.len() <= 1 {
         return;
     }
+
     let touches_shared = dirty_paths.iter().any(|(p, _)| {
         p.starts_with("configs/")
             || (p.starts_with("crates/")
@@ -1717,9 +1731,11 @@ fn audit_multi_binary_impact_matrix_with_opts(
     if !touches_shared {
         return;
     }
+
     let impacted_map = contract_json
         .get("impacted_binaries")
         .and_then(|v| v.as_object());
+
     let mut missing_bins = Vec::new();
     for (bin_name, _) in &binaries {
         let has_valid = impacted_map
@@ -1737,6 +1753,7 @@ fn audit_multi_binary_impact_matrix_with_opts(
             missing_bins.push(bin_name.clone());
         }
     }
+
     if !missing_bins.is_empty() {
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
@@ -1751,6 +1768,7 @@ fn audit_multi_binary_impact_matrix_with_opts(
         });
         return;
     }
+
     if run_cargo_check && repo_root.join("Cargo.toml").is_file() {
         let manifest_path = repo_root.join("Cargo.toml");
         let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
@@ -1802,6 +1820,7 @@ fn audit_multi_binary_impact_matrix_with_opts(
             return;
         }
     }
+
     findings.push(AuditFinding {
         severity: FindingSeverity::Verified,
         rule_id: "MULTI_BINARY_IMPACT_COMPLETE".to_string(),
@@ -2010,6 +2029,7 @@ pub fn audit_unwired_new_pub_symbols(
 ) {
     let mut rs_files = Vec::new();
     collect_ext_files(&repo_root.join("crates"), &["rs"], &mut rs_files);
+
     let mut prod_corpus: Vec<(String, String)> = Vec::new();
     for f in &rs_files {
         let rel = f
@@ -2024,6 +2044,7 @@ pub fn audit_unwired_new_pub_symbols(
             prod_corpus.push((rel, extract_production_code(&raw)));
         }
     }
+
     let mut new_candidates: Vec<(String, usize, String)> = Vec::new();
     for (rel, line_set) in added_lines {
         if !rel.starts_with("crates/")
@@ -2061,6 +2082,7 @@ pub fn audit_unwired_new_pub_symbols(
             }
         }
     }
+
     for (def_rel, ln, sym) in new_candidates {
         let mut total_occurrences = 0usize;
         for (_, body) in &prod_corpus {
@@ -2091,6 +2113,7 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
+
     if binding.schema_version != "1" {
         return Err(format!(
             "INVALID_VALUE: schema_version must be '1', got '{}'",
@@ -2176,6 +2199,7 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
             ));
         }
     }
+
     // Canonical RFC-8785 deterministic digest of all fields except `binding_sha256`.
     let canonical = serde_json::json!({
         "binary_artifact_id": binding.binary_artifact_id,
@@ -2214,6 +2238,7 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
             binding.binding_sha256
         ));
     }
+
     Ok(())
 }
 
@@ -2276,9 +2301,7 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
     use FindingSeverity as Sev;
     let mut all_ok = true;
     let mut record = |sev, id: &str, loc: &str, msg: String| {
-        if !matches!(sev, Sev::Verified) {
-            all_ok = false;
-        }
+        all_ok &= matches!(sev, Sev::Verified);
         findings.push(AuditFinding {
             severity: sev,
             rule_id: id.into(),
@@ -2287,16 +2310,13 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             waiver_ticket: None,
         });
     };
+    let c = "Cargo.toml";
     if !manifest_path.exists() {
-        record(
-            Sev::Unverified,
-            "LOCAL_CI_MISSING_CARGO_TOML",
-            "Cargo.toml",
-            "Cargo.toml missing; local CI parity unverified.".into(),
-        );
+        let m = "Cargo.toml missing; local CI parity unverified.".into();
+        record(Sev::Unverified, "LOCAL_CI_MISSING_CARGO_TOML", c, m);
         return (false, None);
     }
-    let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
+    let manifest_str = manifest_path.to_str().unwrap_or(c);
     let nested_rustfmt = repo_root.join(".nautilus-engineering").join("rustfmt.toml");
     let (fmt_loc, fmt_cfg) = if repo_root.join("rustfmt.toml").is_file() {
         ("rustfmt.toml", None)
@@ -2307,28 +2327,27 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
     };
     let opts_both = IoOpts::simple(IoCap::File, IoCap::File);
     let mut fmt_cmd = Command::new("cargo");
-    fmt_cmd.current_dir(repo_root).args([
+    let fmt_args = [
         "fmt",
         "--manifest-path",
         manifest_str,
         "--all",
         "--",
         "--check",
-    ]);
+    ];
+    fmt_cmd.current_dir(repo_root).args(fmt_args);
     if let Some(ref cfg_path) = fmt_cfg {
         fmt_cmd.arg("--config-path").arg(cfg_path);
     }
     match run_command_file_captured(&mut fmt_cmd, opts_both, |_| {}) {
-        Ok(o) if o.status.success() => record(
-            Sev::Verified,
-            "LOCAL_RUSTFMT_PASS",
-            fmt_loc,
-            if fmt_cfg.is_some() {
-                "cargo fmt --all -- --check --config-path .nautilus-engineering/rustfmt.toml exited 0.".into()
+        Ok(o) if o.status.success() => {
+            let m = if fmt_cfg.is_some() {
+                "cargo fmt --all -- --check --config-path .nautilus-engineering/rustfmt.toml exited 0."
             } else {
-                "cargo fmt --all -- --check exited 0.".into()
-            },
-        ),
+                "cargo fmt --all -- --check exited 0."
+            };
+            record(Sev::Verified, "LOCAL_RUSTFMT_PASS", fmt_loc, m.into());
+        }
         Ok(o) => {
             let detail = String::from_utf8_lossy(&o.stdout)
                 .lines()
@@ -2337,22 +2356,17 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
                 .take(5)
                 .collect::<Vec<_>>()
                 .join(" | ");
-            record(
-                Sev::Blocked,
-                "LOCAL_RUSTFMT_FAILED",
-                fmt_loc,
-                format!("cargo fmt --all -- --check failed: {detail}"),
-            );
+            let m = format!("cargo fmt --all -- --check failed: {detail}");
+            record(Sev::Blocked, "LOCAL_RUSTFMT_FAILED", fmt_loc, m);
         }
-        Err(e) => record(
-            Sev::Unverified,
-            "LOCAL_RUSTFMT_EXEC_ERR",
-            fmt_loc,
-            format!("Failed running cargo fmt: {e}"),
-        ),
+        Err(e) => {
+            let m = format!("Failed running cargo fmt: {e}");
+            record(Sev::Unverified, "LOCAL_RUSTFMT_EXEC_ERR", fmt_loc, m);
+        }
     }
     if reuse_clippy_clean {
-        record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", "Cargo.toml", "Reused verified Layer-3 strict cargo clippy --workspace --all-targets -- -D warnings pass (dedup).".into());
+        let m = "Reused verified Layer-3 strict cargo clippy --workspace --all-targets -- -D warnings pass (dedup).".into();
+        record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", c, m);
     } else {
         let clippy_args = [
             "clippy",
@@ -2371,31 +2385,23 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             IoOpts::simple(IoCap::Null, IoCap::File),
             |_| {},
         ) {
-            Ok(o) if o.status.success() => record(
-                Sev::Verified,
-                "LOCAL_CLIPPY_STRICT_PASS",
-                "Cargo.toml",
-                "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into(),
-            ),
-            Ok(o) => record(
-                Sev::Blocked,
-                "LOCAL_CLIPPY_FAILED",
-                "Cargo.toml",
-                format!(
-                    "cargo clippy failed: {}",
-                    String::from_utf8_lossy(&o.stderr)
-                        .lines()
-                        .take(5)
-                        .collect::<Vec<_>>()
-                        .join(" | ")
-                ),
-            ),
-            Err(e) => record(
-                Sev::Unverified,
-                "LOCAL_CLIPPY_EXEC_ERR",
-                "Cargo.toml",
-                format!("Failed running cargo clippy: {e}"),
-            ),
+            Ok(o) if o.status.success() => {
+                let m = "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into();
+                record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", c, m);
+            }
+            Ok(o) => {
+                let tail = String::from_utf8_lossy(&o.stderr)
+                    .lines()
+                    .take(5)
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let m = format!("cargo clippy failed: {tail}");
+                record(Sev::Blocked, "LOCAL_CLIPPY_FAILED", c, m);
+            }
+            Err(e) => {
+                let m = format!("Failed running cargo clippy: {e}");
+                record(Sev::Unverified, "LOCAL_CLIPPY_EXEC_ERR", c, m);
+            }
         }
     }
     if let Some(reused) = reuse_workspace_test_stdout {
@@ -2429,25 +2435,17 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
                 let note = test_threads
                     .map(|t| format!(" (--test-threads={t})"))
                     .unwrap_or_default();
-                record(
-                    Sev::Verified,
-                    "LOCAL_CARGO_TEST_PASS",
-                    "Cargo.toml",
-                    format!(
-                        "cargo test --workspace{note} passed and executed {} required protecting tests.",
-                        required_test_names.len()
-                    ),
+                let m = format!(
+                    "cargo test --workspace{note} passed and executed {} required protecting tests.",
+                    required_test_names.len()
                 );
+                record(Sev::Verified, "LOCAL_CARGO_TEST_PASS", c, m);
                 captured_stdout = Some(stdout);
             } else {
-                record(
-                    Sev::Blocked,
-                    "REQUIRED_TESTS_NOT_EXECUTED",
-                    "Cargo.toml",
-                    format!(
-                        "Required tests missing from `cargo test` execution output: {missing:?}"
-                    ),
+                let m = format!(
+                    "Required tests missing from `cargo test` execution output: {missing:?}"
                 );
+                record(Sev::Blocked, "REQUIRED_TESTS_NOT_EXECUTED", c, m);
             }
         }
         Ok(o) => {
@@ -2471,19 +2469,13 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             } else {
                 fails.join(" | ")
             };
-            record(
-                Sev::Blocked,
-                "LOCAL_CARGO_TEST_FAILED",
-                "Cargo.toml",
-                format!("cargo test failed: {detail}"),
-            );
+            let m = format!("cargo test failed: {detail}");
+            record(Sev::Blocked, "LOCAL_CARGO_TEST_FAILED", c, m);
         }
-        Err(e) => record(
-            Sev::Unverified,
-            "LOCAL_CARGO_TEST_EXEC_ERR",
-            "Cargo.toml",
-            format!("Failed running cargo test: {e}"),
-        ),
+        Err(e) => {
+            let m = format!("Failed running cargo test: {e}");
+            record(Sev::Unverified, "LOCAL_CARGO_TEST_EXEC_ERR", c, m);
+        }
     }
     (all_ok, captured_stdout)
 }
