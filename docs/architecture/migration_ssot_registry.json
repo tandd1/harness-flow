@@ -458,7 +458,7 @@
     "safety_guard_count": 65,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants",
-    "test_assertion_count": 361,
+    "test_assertion_count": 338,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2712,7 +2712,7 @@
     "safety_guard_count": 35,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/doct_scanner.rs::test_run_doct_sync_and_verify_outcome_metrics",
-    "test_assertion_count": 104,
+    "test_assertion_count": 99,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3637,7 +3637,7 @@
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-    "test_assertion_count": 95,
+    "test_assertion_count": 91,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

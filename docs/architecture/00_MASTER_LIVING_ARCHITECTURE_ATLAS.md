@@ -19,13 +19,13 @@
 | Atlas SSOT Field | Machine-Measured Value |
 | :--- | :--- |
 | **Project ID** | `harness-flow` |
-| **Commit Binding (`HEAD`)** | `d1c691d0a2830aae443ec032388417c2aa89a406` |
+| **Commit Binding (`HEAD`)** | `f812be5d4a333f8cb2cdbfa5526a5e952cb0ecde` |
 | **Rust Source Modules** | `31` `.rs` files |
 | **Active DB Objects (`PG/TS`)** | `78` objects |
 | **Archived / Dropped Tombstones** | `0` tombstones |
 | **Static Configs** | `1` files |
-| **CodeGraph Freshness** | `STALE` |
-| **Graphify Freshness** | `STALE` (`UNINDEXED`) |
+| **CodeGraph Freshness** | `FRESH` |
+| **Graphify Freshness** | `STALE` (`d1c691d0`) |
 
 <!-- AUTO-GENERATED-META:END -->
 
