@@ -452,6 +452,8 @@ pub struct CleanC3Bundle {
     pub required_diff_paths: Vec<String>,
     /// True if oversized diff/SSOT content was deterministically truncated to stay `<= 120 KB`.
     pub truncated: bool,
+    /// Non-test production diff files clipped or omitted under the `120 KB` ceiling (`REQ-WT76A-03`).
+    pub truncated_prod_files: Vec<String>,
     /// Count of bytes copied from any Maker `transcript.jsonl` (invariant: always `0`).
     pub maker_transcript_bytes_included: usize,
 }
@@ -1684,6 +1686,7 @@ pub fn build_clean_c3_context_bundle(
     let hard_cap = C3_CLEAN_BUNDLE_MAX_BYTES.saturating_sub(footer_reserve);
     let mut payload = String::new();
     let mut truncated = false;
+    let mut truncated_prod_files = Vec::new();
 
     for (title, body) in fixed_sections {
         let header = format!("\n\n=== {title} ===\n");
@@ -1770,6 +1773,8 @@ pub fn build_clean_c3_context_bundle(
                     let note = summarize_inline_test_diff(&rel, &chunk);
                     let (slice, _) = truncate_utf8_to_bytes(&note, remaining_budget);
                     payload.push_str(slice);
+                } else if !is_inline_test {
+                    truncated_prod_files.push(format!("{rel} (0/{}B)", chunk.len()));
                 }
                 truncated = true;
                 continue;
@@ -1787,6 +1792,7 @@ pub fn build_clean_c3_context_bundle(
                 let (slice, _) = truncate_utf8_to_bytes(&chunk, max_for_file.saturating_sub(112));
                 payload.push_str(slice);
                 truncated = true;
+                truncated_prod_files.push(format!("{rel} ({}/{}B)", slice.len(), chunk.len()));
                 payload.push_str(&format!(
                     "\n[FILE_DIFF_TRUNCATED: `{rel}` emitted {}/{}B within 120KB bundle]\n",
                     slice.len(),
@@ -1806,6 +1812,7 @@ pub fn build_clean_c3_context_bundle(
         }
     } else {
         truncated = true;
+        truncated_prod_files.push("<GIT_DIFF_SECTION_OMITTED>".to_string());
     }
 
     if truncated {
@@ -1818,6 +1825,7 @@ pub fn build_clean_c3_context_bundle(
         payload,
         required_diff_paths,
         truncated,
+        truncated_prod_files,
         maker_transcript_bytes_included: 0,
     })
 }
@@ -2303,9 +2311,10 @@ pub fn execute_c3_adversarial_review(
     verify_c3_preconditions_before_invocation(wt_dir, wt_id, &tree_sha)?;
 
     let bundle = build_clean_c3_context_bundle(wt_dir, wt_id, None)?;
+    crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&bundle, wt_id)?;
     if bundle.truncated {
         eprintln!(
-            "⚠️ [C3_BUNDLE_TRUNCATED] Clean Context Bundle hit {} KB cap; consider splitting WT to stay within Atomic Scope.",
+            "⚠️ [C3_BUNDLE_TRUNCATED] Inline test/docs summary trimmed at {} KB cap.",
             C3_CLEAN_BUNDLE_MAX_BYTES / 1024
         );
     }
@@ -4212,6 +4221,121 @@ mod tests {
         let (st, msg) = verify_c3_raw_observation_binding(&repo, &receipt).unwrap_err();
         assert_eq!(st, "INVALID");
         assert!(msg.contains("C3_RAW_TRANSCRIPT_STAT_FAILED"), "{msg}");
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt76a_truncated_prod_files_tracks_only_prod_not_inline_tests() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt76a_bundle_trunc_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        let run_git = |args: &[&str]| -> Result<()> {
+            let st = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()?;
+            anyhow::ensure!(st.success(), "git {args:?} failed");
+            Ok(())
+        };
+        run_git(&["init", "-b", "main"])?;
+        run_git(&["config", "user.email", "test@harness.local"])?;
+        run_git(&["config", "user.name", "Harness Test"])?;
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "pub fn base() -> i32 { 1 }\n",
+        )?;
+        run_git(&["add", "-A"])?;
+        run_git(&["commit", "-m", "base"])?;
+        run_git(&["checkout", "-b", "feat/wt76A-test"])?;
+
+        // 1. Small prod change + huge inline #[cfg(test)] (> 130 KB) -> truncated_prod_files MUST be empty
+        let mut test_heavy =
+            String::from("pub fn base() -> i32 { 2 }\n#[cfg(test)]\nmod tests {\n");
+        for i in 0..2200 {
+            test_heavy.push_str(&format!(
+                "    #[test] fn t_{i}() {{ assert_eq!(2 + {i}, {} ); }}\n",
+                i + 2
+            ));
+        }
+        test_heavy.push_str("}\n");
+        fs::write(tmp.join("crates/demo/src/lib.rs"), &test_heavy)?;
+        run_git(&["add", "-A"])?;
+        run_git(&["commit", "-m", "inline test bloat only"])?;
+
+        let b_inline = build_clean_c3_context_bundle(&tmp, "WT-76A", Some("main"))?;
+        assert!(b_inline.truncated, "Expected 120KB cap hit on inline tests");
+        assert!(
+            b_inline.truncated_prod_files.is_empty(),
+            "Inline test summarization must NOT flag truncated_prod_files: {:?}",
+            b_inline.truncated_prod_files
+        );
+        assert!(
+            crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b_inline, "WT-76A")
+                .is_ok()
+        );
+
+        let mut ok_findings = Vec::new();
+        crate::telemetry_soak_gate::audit_c3_bundle_budget_precheck(
+            &tmp,
+            "WT-76A",
+            &mut ok_findings,
+        )?;
+        assert!(
+            ok_findings
+                .iter()
+                .any(|f| f.rule_id == "C3_BUNDLE_BUDGET_OK"),
+            "Expected C3_BUNDLE_BUDGET_OK, got {ok_findings:?}"
+        );
+
+        // 2. Oversized production code (> 130 KB) -> truncated_prod_files MUST flag it & audit blocks
+        let mut prod_heavy = String::new();
+        for i in 0..2200 {
+            prod_heavy.push_str(&format!(
+                "pub fn prod_fn_{i}(x: i32) -> i32 {{ x.wrapping_add({i}) }}\n"
+            ));
+        }
+        fs::write(tmp.join("crates/demo/src/lib.rs"), &prod_heavy)?;
+        run_git(&["add", "-A"])?;
+        run_git(&["commit", "-m", "oversized prod diff"])?;
+
+        let b_prod = build_clean_c3_context_bundle(&tmp, "WT-76A", Some("main"))?;
+        assert!(
+            b_prod
+                .truncated_prod_files
+                .iter()
+                .any(|s| s.contains("crates/demo/src/lib.rs")),
+            "Expected clipped prod file, got {:?}",
+            b_prod.truncated_prod_files
+        );
+        assert!(
+            crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b_prod, "WT-76A")
+                .is_err()
+        );
+
+        let mut blocked_findings = Vec::new();
+        crate::telemetry_soak_gate::audit_c3_bundle_budget_precheck(
+            &tmp,
+            "WT-76A",
+            &mut blocked_findings,
+        )?;
+        assert!(
+            blocked_findings
+                .iter()
+                .any(|f| f.rule_id == "C3_BUNDLE_PROD_TRUNCATED"
+                    && f.severity == crate::universal_gates::FindingSeverity::Blocked),
+            "Expected Blocked C3_BUNDLE_PROD_TRUNCATED, got {blocked_findings:?}"
+        );
+
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
         }

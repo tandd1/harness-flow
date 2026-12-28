@@ -1043,6 +1043,188 @@ pub fn record_c3_rejection_defects(
     Ok(synced_entries.len())
 }
 
+/// Maps a local audit/lifecycle gate `(is_close_prepare, rule_id)` to a canonical `sql/06` `detected_stage` (`REQ-WT76A-01`).
+pub fn classify_audit_defect_stage(is_close_prepare: bool, rule_id: &str) -> &'static str {
+    if is_close_prepare {
+        return "PRE_SEAL";
+    }
+    let upper = rule_id.trim().to_ascii_uppercase();
+    if upper.starts_with("MUTATION_") {
+        "MUTATION_GATE"
+    } else if [
+        "AST_",
+        "ANTI_RESURRECTION_",
+        "HALT_",
+        "FORBIDDEN_",
+        "DUAL_PATH_",
+        "UNWIRED_",
+        "FAIL_OPEN_",
+    ]
+    .iter()
+    .any(|prefix| upper.starts_with(prefix))
+    {
+        "PRE_COMMIT"
+    } else {
+        "LOCAL_AUDIT"
+    }
+}
+
+/// Populates missing/blank `detected_stage` and `root_cause_bucket` on a defect entry (`REQ-WT76A-01`).
+pub fn stamp_missing_defect_classification(entry: &mut DefectRegistryEntry) {
+    let (stage, bucket) = classify_defect_stage_and_bucket(entry);
+    if entry
+        .detected_stage
+        .as_deref()
+        .map(str::trim)
+        .is_none_or(str::is_empty)
+    {
+        entry.detected_stage = Some(stage.to_string());
+    }
+    if entry
+        .root_cause_bucket
+        .as_deref()
+        .map(str::trim)
+        .is_none_or(str::is_empty)
+    {
+        entry.root_cause_bucket = Some(bucket.to_string());
+    }
+}
+
+/// Stamps missing `detected_stage` (from audit scope + rule ID) and `root_cause_bucket`,
+/// returning `true` if either field was populated (`REQ-WT76A-01`).
+pub fn stamp_audit_defect_stage_and_bucket(
+    entry: &mut DefectRegistryEntry,
+    is_gate_audit: bool,
+    rule_id: &str,
+) -> bool {
+    let mut updated = false;
+    if entry
+        .detected_stage
+        .as_deref()
+        .map(str::trim)
+        .is_none_or(str::is_empty)
+    {
+        entry.detected_stage =
+            Some(classify_audit_defect_stage(is_gate_audit, rule_id).to_string());
+        updated = true;
+    }
+    let had_bucket = entry
+        .root_cause_bucket
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|s| !s.is_empty());
+    stamp_missing_defect_classification(entry);
+    updated || (!had_bucket && entry.root_cause_bucket.is_some())
+}
+
+/// Transitions open `PENDING_C3_REMEDIATION` defects for `wt_id` to `RESOLVED_ON_C3_APPROVED`
+/// across both `defect_and_bug_registry.json` and PostgreSQL `harness.defect_registry` (`REQ-WT76A-02`, `L5_FAIL_CLOSED`).
+pub fn resolve_c3_defects_on_approval(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    wt_id: &str,
+    wt_dir: &Path,
+    round: u32,
+) -> Result<usize> {
+    let mut entries = try_load_defect_registry(wt_dir)?;
+    let resolved_msg =
+        format!("RESOLVED_ON_C3_APPROVED (C3 Round #{round} APPROVED for `{wt_id}`)");
+    let mut transitioned = Vec::new();
+    for entry in &mut entries {
+        if entry.wt_id == wt_id && entry.fix_applied == "PENDING_C3_REMEDIATION" {
+            entry.fix_applied = resolved_msg.clone();
+            transitioned.push(entry.clone());
+        }
+    }
+    if transitioned.is_empty() {
+        return Ok(0);
+    }
+    save_defect_registry(wt_dir, &entries)?;
+    if config.state_backend == StateBackend::Postgres {
+        for entry in &transitioned {
+            let _pg_out = store
+                .pg
+                .exec_sql(&build_sync_defect_registry_sql(
+                    &config.repo.project_id,
+                    entry,
+                ))
+                .with_context(|| {
+                    "[C3_DEFECT_RESOLVE_PG_SYNC_FAILED] Fail-closed: unable to sync C3 approval resolution to PostgreSQL"
+                })?;
+        }
+    }
+    Ok(transitioned.len())
+}
+
+/// Fails closed before spawning a C3 reviewer subprocess if any production diff was clipped (`REQ-WT76A-03`, `L5_FAIL_CLOSED`).
+pub fn verify_c3_bundle_not_prod_truncated(
+    bundle: &crate::c3_evaluator::CleanC3Bundle,
+    wt_id: &str,
+) -> Result<()> {
+    if bundle.truncated_prod_files.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `{wt_id}` exceeds C3 120KB Clean Context Bundle cap (truncated: {}). Compact diff or split WT before invoking `--run-c3-review`.",
+        bundle.truncated_prod_files.join(", ")
+    );
+}
+
+/// Pre-C3 Stage 2 Layer-3 audit guard verifying production diffs fit within the C3 Clean Context Bundle cap (`REQ-WT76A-03`, `L5_FAIL_CLOSED`).
+pub fn audit_c3_bundle_budget_precheck(
+    repo_root: &Path,
+    wt_id: &str,
+    findings: &mut Vec<AuditFinding>,
+) -> Result<()> {
+    use crate::universal_gates::FindingSeverity;
+    let git_meta = repo_root.join(".git");
+    match fs::metadata(&git_meta) {
+        Ok(_) => {}
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "C3_BUNDLE_PRECHECK_FAILED".to_string(),
+                location: ".git".to_string(),
+                message: format!(
+                    "[C3_BUNDLE_PRECHECK_FAILED] Unable to stat `.git` for C3 bundle budget check: {err}"
+                ),
+                waiver_ticket: None,
+            });
+            return Ok(());
+        }
+    }
+    match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
+        Ok(bundle) => match verify_c3_bundle_not_prod_truncated(&bundle, wt_id) {
+            Ok(()) => findings.push(AuditFinding {
+                severity: FindingSeverity::Verified,
+                rule_id: "C3_BUNDLE_BUDGET_OK".to_string(),
+                location: format!("WT:{wt_id}"),
+                message: format!(
+                    "C3 Clean Context Bundle fits within 120KB ceiling with 0 truncated production diffs ({} required path(s)).",
+                    bundle.required_diff_paths.len()
+                ),
+                waiver_ticket: None,
+            }),
+            Err(err) => findings.push(AuditFinding {
+                severity: FindingSeverity::Blocked,
+                rule_id: "C3_BUNDLE_PROD_TRUNCATED".to_string(),
+                location: bundle.truncated_prod_files.join(", "),
+                message: err.to_string(),
+                waiver_ticket: None,
+            }),
+        },
+        Err(err) => findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "C3_BUNDLE_PRECHECK_FAILED".to_string(),
+            location: format!("WT:{wt_id}"),
+            message: format!("[C3_BUNDLE_PRECHECK_FAILED] Failed assembling C3 bundle: {err}"),
+            waiver_ticket: None,
+        }),
+    }
+    Ok(())
+}
+
 /// Checks if a repository-relative path represents code, config, or SQL tracked by the Stop Gate (`WT-54` R1).
 fn is_stop_gate_code_config_sql_path(rel_path: &str) -> bool {
     let norm = rel_path.replace('\\', "/");
@@ -1439,6 +1621,226 @@ pub fn resolve_mutation_target_filter_for_repo(
         &has_libs,
         touched_rs.iter().any(|p| is_rust_binary_entry_path(p)),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_wt76a_stage_classification_c3_auto_resolve_and_bundle_precheck() -> Result<()> {
+        // 1. classify_audit_defect_stage covers all canonical Stage 1/2/3 buckets
+        assert_eq!(classify_audit_defect_stage(true, "AUDIT_FAIL"), "PRE_SEAL");
+        assert_eq!(
+            classify_audit_defect_stage(false, "mutation_kill_rate_below_threshold"),
+            "MUTATION_GATE"
+        );
+        for pre_commit_rule in [
+            "AST_FAIL_OPEN_SAFETY",
+            "ANTI_RESURRECTION_VIOLATION",
+            "HALT_GATE_FAILED",
+            "FORBIDDEN_PATTERN",
+            "DUAL_PATH_WRAPPER_DRIFT",
+            "UNWIRED_DEAD_ARTIFACT",
+            "FAIL_OPEN_UNWRAP_OR",
+        ] {
+            assert_eq!(
+                classify_audit_defect_stage(false, pre_commit_rule),
+                "PRE_COMMIT",
+                "Expected PRE_COMMIT for {pre_commit_rule}"
+            );
+        }
+        assert_eq!(
+            classify_audit_defect_stage(false, "CONTRACT_EVIDENCE_FAILED"),
+            "LOCAL_AUDIT"
+        );
+
+        // 2. stamp_missing_defect_classification & stamp_audit_defect_stage_and_bucket
+        let mut blank_entry = t_mk("AST fail-open unwrap", Some("   "), None);
+        stamp_missing_defect_classification(&mut blank_entry);
+        assert!(blank_entry.detected_stage.is_some());
+        assert!(blank_entry.root_cause_bucket.is_some());
+
+        let mut explicit_entry = t_mk("custom", Some("POST_SEAL_ESCAPE"), Some("ASYNC_IO"));
+        stamp_missing_defect_classification(&mut explicit_entry);
+        assert_eq!(
+            explicit_entry.detected_stage.as_deref(),
+            Some("POST_SEAL_ESCAPE")
+        );
+        assert_eq!(
+            explicit_entry.root_cause_bucket.as_deref(),
+            Some("ASYNC_IO")
+        );
+        assert!(!stamp_audit_defect_stage_and_bucket(
+            &mut explicit_entry,
+            false,
+            "AST_FAIL_OPEN_SAFETY"
+        ));
+
+        let mut bucket_only_missing = t_mk("AST fail-open", Some("LOCAL_AUDIT"), None);
+        assert!(stamp_audit_defect_stage_and_bucket(
+            &mut bucket_only_missing,
+            false,
+            "AST_FAIL_OPEN_SAFETY"
+        ));
+        assert_eq!(
+            bucket_only_missing.detected_stage.as_deref(),
+            Some("LOCAL_AUDIT")
+        );
+        assert!(bucket_only_missing.root_cause_bucket.is_some());
+
+        let mut stage_missing = t_mk("gate fail", None, Some("GOVERNANCE"));
+        assert!(stamp_audit_defect_stage_and_bucket(
+            &mut stage_missing,
+            true,
+            "AUDIT_FAIL"
+        ));
+        assert_eq!(stage_missing.detected_stage.as_deref(), Some("PRE_SEAL"));
+        assert_eq!(
+            stage_missing.root_cause_bucket.as_deref(),
+            Some("GOVERNANCE")
+        );
+
+        // 3. resolve_c3_defects_on_approval: no-op, targeted resolution, corrupt JSON, PG fail-closed
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt76a_resolve_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        let mut cfg = HarnessRuntimeConfig::for_repo_root(tmp.clone());
+        cfg.state_backend = StateBackend::FileOnly;
+        let store = StateStore::new(&cfg);
+
+        // Empty registry -> no-op Ok(0)
+        assert_eq!(
+            resolve_c3_defects_on_approval(&cfg, &store, "WT-76A", &tmp, 1)?,
+            0
+        );
+
+        // Seed mixed entries: 2 pending C3 for WT-76A, 1 pending fix for WT-76A, 1 pending C3 for WT-99
+        let seed = vec![
+            DefectRegistryEntry {
+                wt_id: "WT-76A".into(),
+                failure_signature_hash: "sig-c3-1".into(),
+                attempt_count: 1,
+                symptom: "[C3_ARBITER] p1".into(),
+                root_cause: "C3 Round #1".into(),
+                fix_applied: "PENDING_C3_REMEDIATION".into(),
+                lesson_candidate: "fix 1".into(),
+                detected_stage: Some("C3_ARBITER".into()),
+                root_cause_bucket: Some("FAIL_OPEN".into()),
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-76A".into(),
+                failure_signature_hash: "sig-c3-2".into(),
+                attempt_count: 1,
+                symptom: "[C3_ARBITER] p2".into(),
+                root_cause: "C3 Round #1".into(),
+                fix_applied: "PENDING_C3_REMEDIATION".into(),
+                lesson_candidate: "fix 2".into(),
+                detected_stage: Some("C3_ARBITER".into()),
+                root_cause_bucket: Some("SSOT_DRIFT".into()),
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-76A".into(),
+                failure_signature_hash: "sig-local-1".into(),
+                attempt_count: 1,
+                symptom: "[LOCAL] err".into(),
+                root_cause: "local".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "fix local".into(),
+                detected_stage: Some("LOCAL_AUDIT".into()),
+                root_cause_bucket: Some("GOVERNANCE".into()),
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-99".into(),
+                failure_signature_hash: "sig-other".into(),
+                attempt_count: 1,
+                symptom: "[C3_ARBITER] other".into(),
+                root_cause: "other".into(),
+                fix_applied: "PENDING_C3_REMEDIATION".into(),
+                lesson_candidate: "other".into(),
+                detected_stage: Some("C3_ARBITER".into()),
+                root_cause_bucket: Some("GOVERNANCE".into()),
+            },
+        ];
+        save_defect_registry(&tmp, &seed)?;
+
+        let resolved = resolve_c3_defects_on_approval(&cfg, &store, "WT-76A", &tmp, 3)?;
+        assert_eq!(resolved, 2);
+        let after = try_load_defect_registry(&tmp)?;
+        assert_eq!(
+            after[0].fix_applied,
+            "RESOLVED_ON_C3_APPROVED (C3 Round #3 APPROVED for `WT-76A`)"
+        );
+        assert_eq!(
+            after[1].fix_applied,
+            "RESOLVED_ON_C3_APPROVED (C3 Round #3 APPROVED for `WT-76A`)"
+        );
+        assert_eq!(after[2].fix_applied, "PENDING_FIX");
+        assert_eq!(after[3].fix_applied, "PENDING_C3_REMEDIATION");
+
+        // Second call is idempotent Ok(0)
+        assert_eq!(
+            resolve_c3_defects_on_approval(&cfg, &store, "WT-76A", &tmp, 4)?,
+            0
+        );
+
+        // PG backend fail-closed on unreachable DB
+        let mut pg_cfg = HarnessRuntimeConfig::for_repo_root(tmp.clone());
+        pg_cfg.state_backend = StateBackend::Postgres;
+        pg_cfg.pg.host = "127.0.0.1".into();
+        pg_cfg.pg.port = 1;
+        let pg_store = StateStore::new(&pg_cfg);
+        save_defect_registry(&tmp, &seed)?;
+        let pg_err = resolve_c3_defects_on_approval(&pg_cfg, &pg_store, "WT-76A", &tmp, 2)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            pg_err.contains("C3_DEFECT_RESOLVE_PG_SYNC_FAILED"),
+            "got: {pg_err}"
+        );
+
+        // Corrupt JSON fails closed
+        fs::write(
+            tmp.join("docs/reports/defect_and_bug_registry.json"),
+            "{bad",
+        )?;
+        assert!(resolve_c3_defects_on_approval(&cfg, &store, "WT-76A", &tmp, 2).is_err());
+
+        // 4. verify_c3_bundle_not_prod_truncated & audit_c3_bundle_budget_precheck
+        let clean_bundle = crate::c3_evaluator::CleanC3Bundle {
+            payload: "ok".into(),
+            required_diff_paths: vec!["crates/a/src/lib.rs".into()],
+            truncated: true, // inline test truncation alone is allowed
+            truncated_prod_files: vec![],
+            maker_transcript_bytes_included: 0,
+        };
+        assert!(verify_c3_bundle_not_prod_truncated(&clean_bundle, "WT-76A").is_ok());
+
+        let trunc_bundle = crate::c3_evaluator::CleanC3Bundle {
+            truncated_prod_files: vec!["crates/a/src/lib.rs (4000/9000B)".into()],
+            ..clean_bundle
+        };
+        let trunc_err = verify_c3_bundle_not_prod_truncated(&trunc_bundle, "WT-76A")
+            .unwrap_err()
+            .to_string();
+        assert!(trunc_err.contains("C3_BUNDLE_PROD_TRUNCATED"));
+        assert!(trunc_err.contains("crates/a/src/lib.rs (4000/9000B)"));
+
+        // Non-git dir skips cleanly on ErrorKind::NotFound
+        let mut pre_findings = Vec::new();
+        audit_c3_bundle_budget_precheck(&tmp, "WT-76A", &mut pre_findings)?;
+        assert!(pre_findings.is_empty());
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -2464,7 +2866,7 @@ fn test_wt71_shift_left_metrics_and_stage_routing() -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+mod shift_left_tests {
     use super::*;
 
     #[test]

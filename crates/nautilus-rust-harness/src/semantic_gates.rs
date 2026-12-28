@@ -1205,7 +1205,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
     rs_files.sort();
     let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
 
-    const SAFETY_KEYWORDS: [&str; 10] = [
+    const SAFETY_KEYWORDS: [&str; 17] = [
         "kill_switch",
         "recon",
         "auth",
@@ -1216,6 +1216,25 @@ pub fn audit_ast_fail_open_on_safety_domain(
         "validate",
         "parse_cost",
         "verify",
+        "duration_since",
+        "unix_epoch",
+        "tombstone",
+        "receipt",
+        "contract",
+        "transcript",
+        "pin",
+    ];
+    const SAFETY_ARTIFACT_PATH_KEYWORDS: [&str; 10] = [
+        "tombstone",
+        "receipt",
+        "transcript",
+        "attestation",
+        "contract",
+        "pin",
+        "vault",
+        "signature",
+        "seal",
+        "manifest",
     ];
 
     struct SafetyUnwrapVisitor<'a> {
@@ -1367,6 +1386,43 @@ pub fn audit_ast_fail_open_on_safety_domain(
                             location: format!("{}:{ln}", self.rel),
                             message: format!(
                                 "[AST_FAIL_OPEN_SAFETY] Safety-domain expression `{ident}` uses `.{method}(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`)."
+                            ),
+                            waiver_ticket: None,
+                        });
+                    }
+                }
+            }
+            if matches!(method.as_str(), "exists" | "is_file" | "is_dir") && i.args.is_empty() {
+                let mut idents = Vec::new();
+                collect_expr_idents(&i.receiver, &mut idents);
+                if let Some(ident) = idents.iter().find(|id| {
+                    let lower = id.to_ascii_lowercase();
+                    SAFETY_ARTIFACT_PATH_KEYWORDS
+                        .iter()
+                        .any(|kw| lower.contains(kw))
+                }) {
+                    let method_pat = format!(".{method}()");
+                    if let Some(ln) = find_touched_line_matching(
+                        self.rel,
+                        self.content,
+                        self.added_lines,
+                        self.untracked_rs,
+                        |idx, line, lines| {
+                            if !line.contains(&method_pat) {
+                                return false;
+                            }
+                            let start = idx.saturating_sub(2);
+                            lines[start..=idx]
+                                .iter()
+                                .any(|w| w.contains(ident.as_str()))
+                        },
+                    ) {
+                        self.findings.push(AuditFinding {
+                            severity: FindingSeverity::Blocked,
+                            rule_id: "AST_FAIL_OPEN_PATH_EXISTENCE".to_string(),
+                            location: format!("{}:{ln}", self.rel),
+                            message: format!(
+                                "[AST_FAIL_OPEN_PATH_EXISTENCE] Fail-open path check `{ident}.{method}()` swallows permission/I/O errors outside `#[cfg(test)]`. Use `fs::metadata(...)` matching only `ErrorKind::NotFound` explicitly (`L5_FAIL_CLOSED`)."
                             ),
                             waiver_ticket: None,
                         });
@@ -2605,6 +2661,76 @@ fn bad_long_block_comment(p: &std::path::Path) -> String {
         );
         assert!(hits.iter().any(|f| f.location.ends_with(":8")));
         assert!(hits.iter().any(|f| f.location.ends_with(":12")));
+
+        let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt76a_ast_fail_open_path_existence_and_clock_fallback() {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt76a_ast_path_clock_{}",
+            std::process::id()
+        ));
+        let _pre = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+        let src = r#"use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub fn bad_checks(tombstone_path: &Path, transcript_path: &Path, vault_dir: &Path, normal_dir: &Path) -> u128 {
+    let _a = tombstone_path.exists();
+    let _b = transcript_path.is_file();
+    let _c = vault_dir.is_dir();
+    let _ok = normal_dir.exists();
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    #[test]
+    fn allowed_in_test() {
+        let tombstone_path = Path::new("x");
+        let _ = tombstone_path.exists();
+    }
+}
+"#;
+        fs::write(root.join("crates/demo/src/lib.rs"), src).expect("write");
+
+        let mut added = BTreeMap::new();
+        added.insert(
+            "crates/demo/src/lib.rs".to_string(),
+            BTreeSet::from([5usize, 6, 7, 8, 9, 18]),
+        );
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+
+        let path_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_PATH_EXISTENCE")
+            .collect();
+        assert_eq!(
+            path_hits.len(),
+            3,
+            "Expected 3 AST_FAIL_OPEN_PATH_EXISTENCE hits (lines 5,6,7), got {path_hits:?}"
+        );
+        assert!(path_hits.iter().any(|f| f.location.ends_with(":5")));
+        assert!(path_hits.iter().any(|f| f.location.ends_with(":6")));
+        assert!(path_hits.iter().any(|f| f.location.ends_with(":7")));
+        assert!(
+            !path_hits
+                .iter()
+                .any(|f| f.location.ends_with(":8") || f.location.ends_with(":18")),
+            "Non-safety path (line 8) and #[cfg(test)] (line 18) must not trigger"
+        );
+
+        let clock_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SAFETY")
+            .collect();
+        assert!(
+            clock_hits.iter().any(|f| f.location.ends_with(":9")),
+            "Expected AST_FAIL_OPEN_SAFETY on duration_since(UNIX_EPOCH).unwrap_or(0) (line 9), got {clock_hits:?}"
+        );
 
         let _removed = fs::remove_dir_all(&root);
     }

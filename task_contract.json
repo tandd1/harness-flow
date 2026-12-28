@@ -1,20 +1,28 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT75C",
-      "description": "Maintain DO-178C 6-section execution trace for WT-75C",
-      "evidence_path": "docs/traces/TRACE_WT75C.md",
+      "ac_id": "AC-TRACE-WT76A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-76A",
+      "evidence_path": "docs/traces/TRACE_WT76A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT75C.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-75C"
+      "target_file": "docs/traces/TRACE_WT76A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-76A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT75C",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-75C",
+      "ac_id": "AC-DOCT-SSOT-WT76A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-76A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT76A",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-76A",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt76a.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-76A"
     }
   ],
   "allowed_paths": [
@@ -28,80 +36,81 @@
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT75C",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-75C",
-      "evidence_path": "docs/reports/ac_behavior_wt75c.log",
+      "ac_id": "AC-BEHAVIOR-WT76A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-76A",
+      "evidence_path": "docs/reports/ac_behavior_wt76a.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt75C-task",
-  "created_epoch_secs": 1798347621,
+  "branch_name": "feat/wt76A-task",
+  "created_epoch_secs": 1798432555,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-75C SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-76A SPEC"
   },
   "jit_lessons": [
     {
       "anchors": [
-        "sync_lessons_and_handover_from_trace"
+        "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
+        "record_gate_history_event"
       ],
-      "lesson_id": "HL-007",
-      "rule_summary": "Cấm đóng `WT-6` nếu còn bug (`Defects > 0`); tự động xuất `docs/plans/POST_RELEASE_MAINTENANCE_BACKLOG.md` bàn giao cho `OWNER_FINAL_ACCEPTANCE & PHASE_NEXT_AGENT`.",
-      "title": "Emit Post-Release Maintenance Backlog on Terminal Milestone"
+      "lesson_id": "HL-012",
+      "rule_summary": "Lưu lịch sử cổng vào `git rev-parse --git-dir` + `/harness_state/` trong `telemetry_soak_gate.rs` để vừa vô hình với `git status` vừa fail-closed khi lỗi I/O.",
+      "title": "Persist Gate History Telemetry Under Git Dir"
     },
     {
       "anchors": [
-        "run_preflight_wt",
-        "crates/nautilus-rust-harness/src/lifecycle.rs"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+        "run_soak_poll_loop"
       ],
-      "lesson_id": "HL-009",
-      "rule_summary": "Gắn chốt chặn Station 1 Pre-Flight Lock trong `run_preflight_wt` và pre-commit hook; bắt buộc có `SPEC_<WT>` và `PLAN_<WT>` hợp lệ trước khi viết code.",
-      "title": "Enforce Station 1 Pre-Flight Lock Before Coding"
+      "lesson_id": "HL-013",
+      "rule_summary": "Luôn tách state machine vòng lặp thuần (`run_soak_poll_loop` trong `runtime_soak_gate.rs`) với closure tiêm phụ thuộc để unit test diệt `>= 90%` mutant.",
+      "title": "Separate Pure Poll State Loops From Live I/O Shells"
     },
     {
       "anchors": [
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs"
+        "crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
+        "drain_pipe_bounded"
       ],
-      "lesson_id": "HL-010",
-      "rule_summary": "Luôn parse JSONL theo từng dòng từ cuối về đầu trong `c3_evaluator.rs` và tách `thread_id` để kiểm chứng ngữ cảnh độc lập (`fresh-context check`).",
-      "title": "Parse Codex JSONL Stream Line-by-Line in Reverse"
-    },
-    {
-      "anchors": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs"
-      ],
-      "lesson_id": "HL-011",
-      "rule_summary": "Luôn truyền `-- --lib` và `CARGO_TARGET_DIR` tách biệt trong `mutation_freeze_gate.rs`, sau đó dọn sạch thư mục tạm ngay khi đọc xong `outcomes.json`.",
-      "title": "Isolate cargo-mutants Target Dir and Scope Unit Tests"
+      "lesson_id": "HL-014",
+      "rule_summary": "Luôn spawn luồng đọc giới hạn bộ nhớ (`drain_pipe_bounded` trong `runtime_soak_gate.rs`) ngay trong RAII guard và join đầy đủ khi `finish` hoặc `Drop`.",
+      "title": "Drain Child Process Pipes Concurrently in Watchdogs"
     }
   ],
   "permitted_dependencies": [],
   "plan_path": null,
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798347621,
+    "epoch_secs": 1798432555,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
   "spec_path": null,
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-75C",
-  "work_package_id": "WT-75C",
-  "worktree": "wt75C-task",
+  "task_id": "WT-76A",
+  "work_package_id": "WT-76A",
+  "worktree": "wt76A-task",
   "worktree_binding": {
-    "base_commit_sha": "8b988a11a8ad72866884866a95e451df0b948dda",
-    "branch_name": "feat/wt75C-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt75C-task"
+    "base_commit_sha": "5eded1c4fd4bc151f0d19d39e3a0ffb6e79589f2",
+    "branch_name": "feat/wt76A-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt76A-task"
   },
   "wt_kind": "feature"
 }

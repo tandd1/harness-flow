@@ -2383,15 +2383,12 @@ pub fn handle_log_defect(
         ex.attempt_count += 1;
         ex.fix_applied = fix_applied;
         ex.lesson_candidate = lesson_candidate;
-        if let Some(st) = stage {
-            ex.detected_stage = Some(st);
-        }
-        if let Some(bk) = bucket {
-            ex.root_cause_bucket = Some(bk);
-        }
+        ex.detected_stage = stage.or_else(|| ex.detected_stage.take());
+        ex.root_cause_bucket = bucket.or_else(|| ex.root_cause_bucket.take());
+        crate::telemetry_soak_gate::stamp_missing_defect_classification(ex);
         ex.clone()
     } else {
-        let entry = DefectRegistryEntry {
+        let mut entry = DefectRegistryEntry {
             wt_id: wt_id.into(),
             failure_signature_hash: sig_hash.clone(),
             attempt_count: 1,
@@ -2402,6 +2399,7 @@ pub fn handle_log_defect(
             detected_stage: stage,
             root_cause_bucket: bucket,
         };
+        crate::telemetry_soak_gate::stamp_missing_defect_classification(&mut entry);
         entries.push(entry.clone());
         entry
     };
@@ -4258,6 +4256,29 @@ mod tests {
         assert_eq!(logged2.attempt_count, 2);
         assert_eq!(logged2.detected_stage.as_deref(), Some("POST_SEAL_ESCAPE"));
         assert_eq!(logged2.root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
+
+        // REQ-WT76A-01: new defect logged WITHOUT --stage/--bucket stamps canonical values (never None)
+        handle_log_defect(
+            &cfg,
+            &store,
+            "WT-76A",
+            &[
+                "nrh".into(),
+                "--log-defect".into(),
+                "WT-76A".into(),
+                "--symptom".into(),
+                "Local unwrap fail-open caught in audit".into(),
+                "--cause".into(),
+                "Missing explicit error propagation".into(),
+            ],
+        )?;
+        let reg3 = try_load_defect_registry(&main_root)?;
+        let auto_classified = reg3
+            .iter()
+            .find(|e| e.wt_id == "WT-76A")
+            .context("WT-76A auto-classified defect missing")?;
+        assert!(auto_classified.detected_stage.is_some());
+        assert!(auto_classified.root_cause_bucket.is_some());
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");

@@ -2109,12 +2109,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4220,
-    "executable_code_lines": 3739,
-    "safety_guard_count": 93,
+    "total_lines": 4344,
+    "executable_code_lines": 3852,
+    "safety_guard_count": 96,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
-    "test_assertion_count": 171,
+    "test_assertion_count": 179,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2299,161 +2299,161 @@
       {
         "kind": "struct",
         "name": "C3ReviewOptions",
-        "line": 461,
+        "line": 463,
         "doc_summary": "Execution options for `--run-c3-review <WT-X>`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "C3ReviewExecutionResult",
-        "line": 478,
+        "line": 480,
         "doc_summary": "Summary returned after `--run-c3-review <WT-X>` completes and signs `ReviewerAttestationReceiptV2`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "canonical_c3_receipt_signing_bytes",
-        "line": 520,
+        "line": 522,
         "doc_summary": "Serializes the canonical field-ordered signing payload of `ReviewerAttestationReceiptV2` (excluding `harness_hmac_sha256`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sign_reviewer_attestation_v2",
-        "line": 550,
+        "line": 552,
         "doc_summary": "Signs a `ReviewerAttestationReceiptV2` in place using HKDF/HMAC-SHA256 from `vault_root` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_reviewer_gate_status_verified",
-        "line": 561,
+        "line": 563,
         "doc_summary": "Evaluates whether a `ReviewerGate` status label represents a verified or non-required C3 state (`G3` allowlist).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "classify_model_family",
-        "line": 570,
+        "line": 572,
         "doc_summary": "Detects the coarse model family of a Maker model string (`\"claude\"`, `\"openai\"`, or `\"gemini\"`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_cross_model_family",
-        "line": 592,
+        "line": 594,
         "doc_summary": "Returns `true` when the selected C3 reviewer provider comes from a different model family than the Maker.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "select_cross_model_provider_chain",
-        "line": 597,
+        "line": 599,
         "doc_summary": "Selects the ordered cross-model C3 provider fallback chain per `SPEC_WT55` R1 (`Q1=A`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "collect_required_c3_diff_paths",
-        "line": 718,
+        "line": 720,
         "doc_summary": "Collects the sorted list of `.rs`/`.sql`/`.json`/`.toml` files (outside `docs/`) changed up to `reviewed_head_sha`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_reviewer_attestation_receipt_v2",
-        "line": 774,
+        "line": 776,
         "doc_summary": "Validates a `ReviewerAttestationReceiptV2` against all 6 fail-closed security & coverage invariants (`SPEC_WT55` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "check_high_risk_cross_model_policy",
-        "line": 1018,
+        "line": 1020,
         "doc_summary": "Enforces cross-model independence on `high_risk` worktrees (`SPEC_WT58` R2).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_reviewer_attestation_gate_with_vault_root",
-        "line": 1131,
+        "line": 1133,
         "doc_summary": "Hardened independent C3 Reviewer attestation gate (`SPEC_WT55` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "allocate_priority_tiered_diff_budgets",
-        "line": 1362,
+        "line": 1364,
         "doc_summary": "Priority-weighted water-fill allocator (`SPEC_WT58` R1): allocates fair water-fill across",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_inline_cfg_test_line",
-        "line": 1413,
+        "line": 1415,
         "doc_summary": "Finds the 1-indexed line number of the first top-level `#[cfg(test)]` attribute in a Rust source file (`SPEC_WT61A` R3.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "split_rust_diff_prod_and_inline_tests",
-        "line": 1432,
+        "line": 1434,
         "doc_summary": "Splits a unified git diff of a single `.rs` file into `(production_diff, optional_inline_test_diff)`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "summarize_inline_test_diff",
-        "line": 1492,
+        "line": 1494,
         "doc_summary": "Produces a deterministic compact summary of omitted inline `#[cfg(test)]` diff hunks listing touched test functions (`SPEC_WT61A` R3.1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_clean_c3_context_bundle",
-        "line": 1529,
+        "line": 1531,
         "doc_summary": "Builds a Clean Context Bundle (`<= 120 KB`, `0` bytes from Maker `transcript.jsonl`) for isolated C3 evaluation (`SPEC_WT55` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_c3_json_from_provider_output",
-        "line": 1826,
+        "line": 1834,
         "doc_summary": "Extracts and strictly parses `C3RawEvaluationOutput` from direct JSON, CLI wrapper JSON (`result`/`response`), or fenced JSON output.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_c3_round_record",
-        "line": 2060,
+        "line": 2068,
         "doc_summary": "Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "update_last_verify_receipt_c3_status",
-        "line": 2102,
+        "line": 2110,
         "doc_summary": "Updates `.harness/last_verify_receipt.json` setting `c3_verified` for `current_tree_digest` without forging `overall_verdict` (`G8`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_fresh_reviewer_session_id",
-        "line": 2147,
+        "line": 2155,
         "doc_summary": "Resolves the reviewer session ID from provider JSON output and fails closed with `[C3_NOT_FRESH_CONTEXT]`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_c3_preconditions_before_invocation",
-        "line": 2189,
+        "line": 2197,
         "doc_summary": "Stage 2 (`0.1s`) fail-closed pre-check before invoking any external C3 LLM provider (`REQ-WT71-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_c3_adversarial_review",
-        "line": 2288,
+        "line": 2296,
         "doc_summary": "Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,",
         "is_associated_item": false
       }
@@ -2471,7 +2471,8 @@
       "test_wt75b_c3_raw_observation_provenance_and_anti_compaction_guard",
       "test_wt75b_c3_observation_provenance_all_clauses_fail_closed",
       "test_wt75b_c3_observation_requires_both_provenance_artifacts",
-      "test_wt75b_c3_observation_blocks_non_file_provenance_directory"
+      "test_wt75b_c3_observation_blocks_non_file_provenance_directory",
+      "test_wt76a_truncated_prod_files_tracks_only_prod_not_inline_tests"
     ]
   },
   {
@@ -3025,12 +3026,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4805,
-    "executable_code_lines": 4478,
+    "total_lines": 4826,
+    "executable_code_lines": 4497,
     "safety_guard_count": 96,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-    "test_assertion_count": 349,
+    "test_assertion_count": 351,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3334,7 +3335,7 @@
       {
         "kind": "fn",
         "name": "try_handle_learning_cli_command",
-        "line": 2430,
+        "line": 2428,
         "doc_summary": "Single canonical fast-CLI dispatcher for all learning-loop commands (`R1.1`, `R2`, `R3`, `R4`).",
         "is_associated_item": false
       }
@@ -3615,8 +3616,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3614,
-    "executable_code_lines": 3333,
+    "total_lines": 3625,
+    "executable_code_lines": 3344,
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -4582,12 +4583,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3533,
-    "executable_code_lines": 3166,
-    "safety_guard_count": 60,
+    "total_lines": 3630,
+    "executable_code_lines": 3255,
+    "safety_guard_count": 61,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
-    "test_assertion_count": 104,
+    "test_assertion_count": 116,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -4765,56 +4766,56 @@
       {
         "kind": "fn",
         "name": "print_wt_defect_lines",
-        "line": 1461,
+        "line": 1471,
         "doc_summary": "Prints formatted per-Worktree defect summary lines to stdout.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_candidate_allowed_paths",
-        "line": 1486,
+        "line": 1496,
         "doc_summary": "Validates candidate modified files against `task_contract.json.allowed_paths` (fail-closed on empty `allowed_paths`, symmetric with `universal_gates.rs:990`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_execution_contract_and_evidence_executing",
-        "line": 1518,
+        "line": 1528,
         "doc_summary": "Audits execution contract and physical AC evidence, optionally executing behavioral AC commands (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit",
-        "line": 1828,
+        "line": 1838,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_options",
-        "line": 1833,
+        "line": 1843,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_scope",
-        "line": 1842,
+        "line": 1852,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_detailed",
-        "line": 1858,
+        "line": 1868,
         "doc_summary": "Executes the 5-Layer Quality Audit and returns the full `QualityAuditOutcome` (terminal verdict + `HEAD^{tree}` OID) for Stop Gate receipt emission (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2467,
+        "line": 2478,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -4835,7 +4836,8 @@
       "test_ratcheted_legacy_degraded_waiver_prevents_unverified_escalation",
       "test_wt48_allowed_path_boundary_rejects_sibling_prefix_collision",
       "test_wt54_ac04_real_behavioral_ac_runner_and_worktree_binding_and_empty_allowed",
-      "test_wt62a_main_release_commit_and_ssot_bump_halt_gates"
+      "test_wt62a_main_release_commit_and_ssot_bump_halt_gates",
+      "test_wt76a_sync_audit_defects_stamps_stage_and_bucket_for_shift_left"
     ]
   },
   {
@@ -5214,12 +5216,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2611,
-    "executable_code_lines": 2410,
+    "total_lines": 2737,
+    "executable_code_lines": 2529,
     "safety_guard_count": 6,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
-    "test_assertion_count": 77,
+    "test_assertion_count": 83,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -5320,35 +5322,35 @@
       {
         "kind": "fn",
         "name": "audit_config_structs_deny_unknown_fields",
-        "line": 1412,
+        "line": 1468,
         "doc_summary": "AST Scanner #4: Enforces `#[serde(deny_unknown_fields)]` on new/modified `Deserialize` configuration structs.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_zero_exclusion_credentials_in_diff",
-        "line": 1544,
+        "line": 1600,
         "doc_summary": "AST Scanner #5 (`RC-65-02`): Scans 100% of diff files — INCLUDING `tests/` and `#[cfg(test)]` — for hardcoded credentials/DSNs.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_unwired_enum_and_pub_crate_symbols",
-        "line": 1642,
+        "line": 1698,
         "doc_summary": "AST Scanner #6: Checks production reachability for newly added `pub(crate) fn` and `enum` variants.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_syn_ast_semantic_gates",
-        "line": 1842,
+        "line": 1898,
         "doc_summary": "Runs all 6 `syn` AST semantic scanners (`WT-56` R3) in fail-closed order.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_spec_ambiguity_zero_ears",
-        "line": 1866,
+        "line": 1922,
         "doc_summary": "Validates the Ambiguity-Zero EARS `## [ASSUMPTIONS_AND_OPEN_QUESTIONS]` section of a SPEC (`WT-54` R2).",
         "is_associated_item": false
       }
@@ -5364,7 +5366,9 @@
       "test_wt64_r3_scattered_literal_call_sites_is_diff_line_scoped",
       "test_wt71_ast_silent_ok_unwrap_or_default_single_and_multiline",
       "ok_in_tests",
-      "test_wt71_ast_silent_ok_unwrap_or_default_long_multiline_chain"
+      "test_wt71_ast_silent_ok_unwrap_or_default_long_multiline_chain",
+      "test_wt76a_ast_fail_open_path_existence_and_clock_fallback",
+      "allowed_in_test"
     ]
   },
   {
@@ -5510,12 +5514,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2690,
-    "executable_code_lines": 2483,
-    "safety_guard_count": 63,
+    "total_lines": 3092,
+    "executable_code_lines": 2844,
+    "safety_guard_count": 72,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 240,
+    "test_assertion_count": 268,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -5755,34 +5759,77 @@
       },
       {
         "kind": "fn",
-        "name": "compute_working_tree_digest",
+        "name": "classify_audit_defect_stage",
+        "line": 1047,
+        "doc_summary": "Maps a local audit/lifecycle gate `(is_close_prepare, rule_id)` to a canonical `sql/06` `detected_stage` (`REQ-WT76A-01`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "stamp_missing_defect_classification",
         "line": 1073,
+        "doc_summary": "Populates missing/blank `detected_stage` and `root_cause_bucket` on a defect entry (`REQ-WT76A-01`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "stamp_audit_defect_stage_and_bucket",
+        "line": 1095,
+        "doc_summary": "Stamps missing `detected_stage` (from audit scope + rule ID) and `root_cause_bucket`,",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "resolve_c3_defects_on_approval",
+        "line": 1122,
+        "doc_summary": "Transitions open `PENDING_C3_REMEDIATION` defects for `wt_id` to `RESOLVED_ON_C3_APPROVED`",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "verify_c3_bundle_not_prod_truncated",
+        "line": 1160,
+        "doc_summary": "Fails closed before spawning a C3 reviewer subprocess if any production diff was clipped (`REQ-WT76A-03`, `L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "audit_c3_bundle_budget_precheck",
+        "line": 1174,
+        "doc_summary": "Pre-C3 Stage 2 Layer-3 audit guard verifying production diffs fit within the C3 Clean Context Bundle cap (`REQ-WT76A-03`, `L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "compute_working_tree_digest",
+        "line": 1255,
         "doc_summary": "Computes the deterministic working-tree digest matching `.agents/hooks/stop_verify_gate.ps1` byte-for-byte.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "write_last_verify_receipt",
-        "line": 1151,
+        "line": 1333,
         "doc_summary": "Writes `.harness/last_verify_receipt.json` atomically after both Layer 1-5 and C3 attestation finish (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_stop_gate_json",
-        "line": 1178,
+        "line": 1360,
         "doc_summary": "Evaluates Antigravity native `Stop` hook JSON in pure Rust (`< 300ms`, `WT-54` R1, fail-closed `L5`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_mutation_target_filter_for_repo",
-        "line": 1412,
+        "line": 1594,
         "doc_summary": "Resolves dynamic Cargo target flags (`--lib` / `--bins` / default) from touched crate manifests (`SPEC_WT71` R1).",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
+      "test_wt76a_stage_classification_c3_auto_resolve_and_bundle_precheck",
       "test_wt61a_r2_known_debt_normalization_cte_and_atomic_receipt",
       "test_wt64_r5_known_tech_debt_ddl_has_updated_at_parity",
       "test_wt67_r2_conversation_id_precedence_and_blocklist",
