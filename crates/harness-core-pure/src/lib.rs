@@ -1189,6 +1189,24 @@ pub mod halt_gate_rules {
         })
     }
 
+    /// Closed allowlist of canonical Rust and NautilusTrader-aligned float SSOT test assertion macro calls (`SPEC_WT76B` REQ-WT76B-01).
+    pub const CANONICAL_TEST_ASSERTION_MACROS: [&str; 7] = [
+        "assert!(",
+        "assert_eq!(",
+        "assert_ne!(",
+        "assert_f64_bits_eq!(",
+        "assert_f64_bits_ne!(",
+        "assert_f64_approx_eq!(",
+        "approx_eq!(",
+    ];
+
+    /// Returns `true` when `line` contains any canonical Rust or float SSOT test assertion macro call (`L5_FAIL_CLOSED`).
+    pub fn line_contains_test_assertion_macro(line: &str) -> bool {
+        CANONICAL_TEST_ASSERTION_MACROS
+            .iter()
+            .any(|macro_call| line.contains(macro_call))
+    }
+
     /// Returns `true` ONLY when a deleted test assertion line (`-`) is replaced in the same diff hunk by a `+` line
     /// that is structurally identical except for an explicit `from -> to` bump in `approved_bumps` (`L5_FAIL_CLOSED`).
     pub fn is_approved_ssot_version_bump_hunk(
@@ -1197,9 +1215,7 @@ pub mod halt_gate_rules {
         approved_bumps: &[ApprovedSsotVersionBump],
     ) -> bool {
         let del = deleted_line.trim();
-        let has_assert =
-            del.contains("assert_eq!(") || del.contains("assert_ne!(") || del.contains("assert!(");
-        if !has_assert {
+        if !line_contains_test_assertion_macro(del) {
             return false;
         }
         for bump in approved_bumps {
@@ -1276,10 +1292,7 @@ pub mod halt_gate_rules {
                 old_line_cursor = old_line_cursor.saturating_add(1);
                 if in_cfg_test {
                     let content = line[1..].trim();
-                    if content.contains("assert!(")
-                        || content.contains("assert_eq!(")
-                        || content.contains("assert_ne!(")
-                    {
+                    if line_contains_test_assertion_macro(content) {
                         hunk_deleted_asserts.push(content.to_string());
                     }
                 }
@@ -3695,5 +3708,119 @@ disallowed-methods = [
         assert!(requires_v110_lint_ssot_sections("1.1.0"));
         assert!(requires_v110_lint_ssot_sections("1.2.0"));
         assert!(requires_v110_lint_ssot_sections("2.0.0"));
+    }
+
+    #[test]
+    fn test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity() {
+        assert_eq!(CANONICAL_TEST_ASSERTION_MACROS.len(), 7);
+        for sample in [
+            "assert!(ok);",
+            "assert_eq!(a, b);",
+            "assert_ne!(a, b);",
+            "assert_f64_bits_eq!(a, 0.0);",
+            "assert_f64_bits_ne!(a, b);",
+            "assert_f64_approx_eq!(a, 1.25);",
+            "approx_eq!(f64, a, 1.25, epsilon = 1e-12);",
+        ] {
+            assert!(
+                line_contains_test_assertion_macro(sample),
+                "Expected canonical macro recognition for `{sample}`"
+            );
+        }
+        for non_macro in [
+            "let x = 1.0;",
+            "assert_custom_eq!(a, b);",
+            "assert_f64_bits_eq(a, b);",
+            "",
+        ] {
+            assert!(
+                !line_contains_test_assertion_macro(non_macro),
+                "Unexpected canonical macro recognition for `{non_macro}`"
+            );
+        }
+
+        let float_bumps = vec![
+            ApprovedSsotVersionBump {
+                from: "assert_eq!(".to_string(),
+                to: "assert_f64_bits_eq!(".to_string(),
+            },
+            ApprovedSsotVersionBump {
+                from: "assert_eq!(".to_string(),
+                to: "assert_f64_approx_eq!(".to_string(),
+            },
+            ApprovedSsotVersionBump {
+                from: "assert_ne!(".to_string(),
+                to: "assert_f64_bits_ne!(".to_string(),
+            },
+        ];
+
+        assert!(is_approved_ssot_version_bump_hunk(
+            "assert_eq!(val, 0.0);",
+            &["assert_f64_bits_eq!(val, 0.0);".to_string()],
+            &float_bumps
+        ));
+        assert!(is_approved_ssot_version_bump_hunk(
+            "assert_eq!(val, 0.015);",
+            &["assert_f64_approx_eq!(val, 0.015);".to_string()],
+            &float_bumps
+        ));
+        assert!(is_approved_ssot_version_bump_hunk(
+            "assert_ne!(lhs, rhs);",
+            &["assert_f64_bits_ne!(lhs, rhs);".to_string()],
+            &float_bumps
+        ));
+        // Unapproved float macro deletion or value weakening MUST fail closed
+        assert!(!is_approved_ssot_version_bump_hunk(
+            "assert_f64_bits_eq!(val, 0.0);",
+            &[],
+            &float_bumps
+        ));
+        assert!(!is_approved_ssot_version_bump_hunk(
+            "assert_eq!(val, 0.0);",
+            &["assert_f64_bits_eq!(val, 1.0);".to_string()],
+            &float_bumps
+        ));
+
+        let base_prod = std::collections::BTreeSet::from([1usize, 2, 3]);
+        let approved_diff = concat!(
+            "@@ -20,3 +20,3 @@ fn test_float_parity()\n",
+            "-        assert_eq!(a, 0.0);\n",
+            "-        assert_eq!(b, 0.015);\n",
+            "-        assert_ne!(c, d);\n",
+            "+        assert_f64_bits_eq!(a, 0.0);\n",
+            "+        assert_f64_approx_eq!(b, 0.015);\n",
+            "+        assert_f64_bits_ne!(c, d);\n",
+        );
+        assert!(
+            find_disallowed_test_assertion_mutations(
+                approved_diff,
+                false,
+                &base_prod,
+                &float_bumps
+            )
+            .is_empty()
+        );
+        assert_eq!(
+            find_disallowed_test_assertion_mutations(approved_diff, false, &base_prod, &[]).len(),
+            3
+        );
+
+        let deleted_float_macros_diff = concat!(
+            "@@ -20,4 +20,0 @@ fn test_float_deletions()\n",
+            "-        assert_f64_bits_eq!(a, 0.0);\n",
+            "-        assert_f64_bits_ne!(a, b);\n",
+            "-        assert_f64_approx_eq!(a, 1.25);\n",
+            "-        approx_eq!(f64, a, 1.25, epsilon = 1e-12);\n",
+        );
+        assert_eq!(
+            find_disallowed_test_assertion_mutations(
+                deleted_float_macros_diff,
+                false,
+                &base_prod,
+                &float_bumps
+            )
+            .len(),
+            4
+        );
     }
 }

@@ -2221,5 +2221,49 @@
     "lesson_candidate": "Assert the exact canonical detected_stage and root_cause_bucket for the omitted-option --log-defect case, and assert the resulting shift-left metric is credited.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-76B",
+    "failure_signature_hash": "77836d7675223fe4",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`d1c691d0` vs HEAD `ed006f3` / base `d1c691d`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt76B-float-ssot-assertion-macro-guard-parity` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-76B",
+    "failure_signature_hash": "b3200a91bcfa02bd",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT76B.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+    "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT76B.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT76B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-76B",
+    "failure_signature_hash": "9448c5a565bacd40",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT76B.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT76B.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT76B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-76B",
+    "failure_signature_hash": "94a18ca685d89f32",
+    "attempt_count": 1,
+    "symptom": "edit_file Red Line #2 regression test returned allow instead of deny when deleting assert_f64_bits_eq inside inline #[cfg(test)]",
+    "root_cause": "PowerShell PSObject.Properties.Match is case-insensitive so iterating both Target and target duplicated ProposedTargetText and broke IndexOf matching in Test-EditTouchesInlineRustTest",
+    "fix_applied": "Deduplicated case-equivalent property names in pre_tool_guard.ps1 targetFragments and contentFragments loops",
+    "lesson_candidate": "Never include case-duplicate keys in PowerShell PSObject.Properties.Match additive loops",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

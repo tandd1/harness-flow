@@ -550,13 +550,13 @@ if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
         }
 
         $targetFragments = New-Object System.Collections.Generic.List[string]
-        foreach ($tProp in @("Target", "TargetContent", "target")) {
+        foreach ($tProp in @("Target", "TargetContent")) {
             if ($toolArgs.PSObject.Properties.Match($tProp).Count -gt 0 -and $null -ne $toolArgs.$tProp) {
                 $targetFragments.Add([string]$toolArgs.$tProp)
             }
         }
         $contentFragments = New-Object System.Collections.Generic.List[string]
-        foreach ($cProp in @("Content", "Replacement", "ReplacementContent", "CodeContent", "content", "replacement")) {
+        foreach ($cProp in @("Content", "Replacement", "ReplacementContent", "CodeContent")) {
             if ($toolArgs.PSObject.Properties.Match($cProp).Count -gt 0 -and $null -ne $toolArgs.$cProp) {
                 $contentFragments.Add([string]$toolArgs.$cProp)
             }
@@ -775,12 +775,13 @@ if (Test-WorktreeDirName -DirPath $effectiveRoot) {
 
 # 9. Red Line #2 Guard: block deleting existing test assertions in tests/*.rs AND inline #[cfg(test)] in src/*.rs (edit OR overwrite via write_file; no waiver!)
 if ($relPath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
+    $canonicalAssertMacroRegex = '\b(?:assert(?:_eq|_ne|_f64_bits_eq|_f64_bits_ne|_f64_approx_eq)?|approx_eq)!\s*\('
     $isIntegrationTest = ($relPath -match '(^|/)tests/.*\.rs$')
     if ($Action -eq "edit" -and -not [string]::IsNullOrWhiteSpace($ProposedTargetText)) {
         $touchesInlineTest = (-not $isIntegrationTest) -and (Test-EditTouchesInlineRustTest -FullPath $fullTargetPath -TargetSnippet $ProposedTargetText)
         if ($isIntegrationTest -or $touchesInlineTest) {
-            $targetAsserts = ([regex]::Matches($ProposedTargetText, '\bassert(?:_eq|_ne)?!\s*\(')).Count
-            $replAsserts = ([regex]::Matches($ProposedContent, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+            $targetAsserts = ([regex]::Matches($ProposedTargetText, $canonicalAssertMacroRegex)).Count
+            $replAsserts = ([regex]::Matches($ProposedContent, $canonicalAssertMacroRegex)).Count
             if ($targetAsserts -gt 0 -and $replAsserts -lt $targetAsserts) {
                 Exit-GuardDeny -Code "RED_LINE_2_TEST_ASSERTION_REMOVAL" -Reason "Edit to '$relPath' reduces test assertion count ($targetAsserts -> $replAsserts). Pre-existing tests are ground-truth invariants; consult Owner." -CliExitCode 5 -JsonMode $jsonMode
             }
@@ -788,8 +789,8 @@ if ($relPath.EndsWith(".rs", [System.StringComparison]::OrdinalIgnoreCase)) {
     } elseif ($Action -eq "create" -and (Test-Path -LiteralPath $fullTargetPath -PathType Leaf) -and -not [string]::IsNullOrEmpty($ProposedContent)) {
         $existingSrc = Get-Content -LiteralPath $fullTargetPath -Raw -ErrorAction SilentlyContinue
         if (-not [string]::IsNullOrEmpty($existingSrc)) {
-            $oldAsserts = ([regex]::Matches($existingSrc, '\bassert(?:_eq|_ne)?!\s*\(')).Count
-            $newAsserts = ([regex]::Matches($ProposedContent, '\bassert(?:_eq|_ne)?!\s*\(')).Count
+            $oldAsserts = ([regex]::Matches($existingSrc, $canonicalAssertMacroRegex)).Count
+            $newAsserts = ([regex]::Matches($ProposedContent, $canonicalAssertMacroRegex)).Count
             if ($oldAsserts -gt 0 -and $newAsserts -lt $oldAsserts) {
                 Exit-GuardDeny -Code "RED_LINE_2_TEST_ASSERTION_REMOVAL" -Reason "Overwrite of existing '$relPath' reduces test assertion count ($oldAsserts -> $newAsserts). Pre-existing tests are ground-truth invariants; consult Owner." -CliExitCode 5 -JsonMode $jsonMode
             }

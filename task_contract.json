@@ -1,57 +1,52 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT76A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-76A",
-      "evidence_path": "docs/traces/TRACE_WT76A.md",
+      "ac_id": "AC-TRACE-WT76B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-76B",
+      "evidence_path": "docs/traces/TRACE_WT76B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT76A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-76A"
+      "target_file": "docs/traces/TRACE_WT76B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-76B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT76A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-76A",
+      "ac_id": "AC-DOCT-SSOT-WT76B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-76B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
-    },
-    {
-      "ac_id": "AC-SQL-CANARY-WT76A",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-76A",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt76a.json",
-      "evidence_sha256": null,
-      "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-76A"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "crates/**",
+    ".agents/hooks/pre_tool_guard.ps1",
+    "crates/harness-core-pure/**",
+    "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
   "allowed_source_files": [
-    "crates/**"
+    "crates/harness-core-pure/**",
+    "crates/nautilus-rust-harness/**"
   ],
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT76A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-76A",
-      "evidence_path": "docs/reports/ac_behavior_wt76a.log",
+      "ac_id": "AC-BEHAVIOR-WT76B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-76B",
+      "evidence_path": "docs/reports/ac_behavior_wt76b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/**",
+      "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt76A-task",
-  "created_epoch_secs": 1798432555,
+  "branch_name": "feat/wt76B-float-ssot-assertion-macro-guard-parity",
+  "created_epoch_secs": 1798464906,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-76A SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-76B SPEC"
   },
   "jit_lessons": [
     {
@@ -83,34 +78,27 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": null,
+  "plan_path": "docs/plans/PLAN_WT76B_FLOAT_SSOT_ASSERTION_MACRO_GUARD_PARITY.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [
-    "worktree_cards",
-    "trace_registry",
-    "task_execution_ledger",
-    "defect_registry",
-    "otel_trace_summaries",
-    "session_handovers"
-  ],
-  "requires_db_test": true,
+  "required_sql_objects": [],
+  "requires_db_test": false,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798432555,
+    "epoch_secs": 1798464906,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": null,
+  "spec_path": "docs/specs/SPEC_WT76B_FLOAT_SSOT_ASSERTION_MACRO_GUARD_PARITY.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-76A",
-  "work_package_id": "WT-76A",
-  "worktree": "wt76A-task",
+  "task_id": "WT-76B",
+  "work_package_id": "WT-76B",
+  "worktree": "wt76B-float-ssot-assertion-macro-guard-parity",
   "worktree_binding": {
-    "base_commit_sha": "5eded1c4fd4bc151f0d19d39e3a0ffb6e79589f2",
-    "branch_name": "feat/wt76A-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt76A-task"
+    "base_commit_sha": "d1c691d0a2830aae443ec032388417c2aa89a406",
+    "branch_name": "feat/wt76B-float-ssot-assertion-macro-guard-parity",
+    "worktree_root": "D:/harness-flow/.worktrees/wt76B-float-ssot-assertion-macro-guard-parity"
   },
   "wt_kind": "feature"
 }
