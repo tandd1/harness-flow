@@ -7,7 +7,9 @@
 - **REQ-WT77A-04**: Added cryptographic non-attestation digest + reuse (`compute_non_attestation_audit_digest`, `try_load_verified_audit_reuse`, `save_verified_audit_reuse`, `should_persist_audit_reuse_receipt`, `run_layer3_rust_checks_dedup`) in `git_worktree.rs` wired into `quality_audit.rs`, invalidated on any byte drift or `HARNESS_AUDIT_NO_CACHE=1`.
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- Zero defects logged during WT-77A implementation.
+- `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4745`): replaced `duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(77)` with explicit `?` propagation (`L5_FAIL_CLOSED`).
+- `C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/git_worktree.rs`): compacted Tier-0 diff footprint across `git_worktree.rs` and `universal_gates.rs` so the full production diff fits within the 120KB C3 Clean Context Bundle with zero truncation.
+- `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77A.md`): reconciled `## [DEFECTS_AND_BUGS_FIXED]` with `docs/reports/defect_and_bug_registry.json`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - **Scope**: 5 Rust files (`mutation_policy.rs`, `git_worktree.rs`, `universal_gates.rs`, `mutation_freeze_gate.rs`, `quality_audit.rs`), 0 new crates, 0 `unsafe`, 0 SQL DDL.
