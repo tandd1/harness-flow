@@ -2018,14 +2018,14 @@ pub fn execute_quality_audit_detailed(
 
     // Layer 2: Execution Contract & Physical AC Evidence Hash Audit (No WT Fallback)
     println!("\n[Layer 2/5] Execution Contract & Physical AC Evidence Hash Audit (No Fallback)...");
-    let audit_reuse = if is_git_workspace && repo_root.join("Cargo.toml").exists() {
+    let has_git_rust_workspace = is_git_workspace && repo_root.join("Cargo.toml").exists();
+    let audit_reuse = if has_git_rust_workspace {
         crate::git_worktree::try_load_verified_audit_reuse(repo_root, wt_id, required_test_names)
     } else {
         None
     };
     let mut contract_errors = Vec::new();
-    let execute_real_behavioral =
-        is_git_workspace && repo_root.join("Cargo.toml").exists() && audit_reuse.is_none();
+    let execute_real_behavioral = has_git_rust_workspace && audit_reuse.is_none();
     let mut layer2_contract_ok = false;
     match audit_execution_contract_and_evidence_executing(
         repo_root,
@@ -2079,7 +2079,7 @@ pub fn execute_quality_audit_detailed(
 
     let mut verified_test_stdout_opt: Option<String> = None;
     if crates_dir.exists() {
-        if is_git_workspace && repo_root.join("Cargo.toml").exists() {
+        if has_git_rust_workspace {
             verified_test_stdout_opt = crate::git_worktree::run_layer3_rust_checks_dedup(
                 repo_root,
                 wt_id,
@@ -2311,11 +2311,12 @@ pub fn execute_quality_audit_detailed(
     }
 
     let audit_pass = report.terminal_verdict != "BLOCKED";
-    if is_git_workspace
-        && audit_pass
-        && report.blocked_count == 0
-        && report.unverified_count == 0
-        && let Some(ref stdout_text) = verified_test_stdout_opt
+    if crate::git_worktree::should_persist_audit_reuse_receipt(
+        is_git_workspace,
+        &report.terminal_verdict,
+        report.blocked_count,
+        report.unverified_count,
+    ) && let Some(ref stdout_text) = verified_test_stdout_opt
         && let Err(err) = crate::git_worktree::save_verified_audit_reuse(
             repo_root,
             wt_id,

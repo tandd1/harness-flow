@@ -1183,12 +1183,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/mutation_policy.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1916,
-    "executable_code_lines": 1692,
+    "total_lines": 1918,
+    "executable_code_lines": 1694,
     "safety_guard_count": 32,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/mutation_policy.rs::test_wt65_mutation_policy_dal_arid_pass2_and_linker_invariants",
-    "test_assertion_count": 164,
+    "test_assertion_count": 166,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2921,12 +2921,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1745,
-    "executable_code_lines": 1545,
-    "safety_guard_count": 33,
+    "total_lines": 1963,
+    "executable_code_lines": 1741,
+    "safety_guard_count": 35,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
-    "test_assertion_count": 59,
+    "test_assertion_count": 86,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3069,14 +3069,14 @@
       {
         "kind": "struct",
         "name": "VerifiedAuditReuseReceipt",
-        "line": 692,
+        "line": 691,
         "doc_summary": "Cryptographic receipt persisted under `<git-dir>/harness_state/` for attestation-only audit reuse (`SPEC_WT77A` R4).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_non_attestation_audit_digest",
-        "line": 747,
+        "line": 746,
         "doc_summary": "Computes a deterministic SHA-256 digest over every tracked and untracked non-ignored file in `repo_root`",
         "is_associated_item": false
       }
@@ -3087,7 +3087,8 @@
       "test_wt61a_r4_ephemeral_harness_receipt_paths",
       "test_wt64_r2_attestation_commit_allows_precommit_doct_rejects_code",
       "test_wt67_list_dirty_filters_untracked_dot_harness_only",
-      "test_wt77a_topology_fresh_zero_prod_diff_and_audit_reuse"
+      "test_wt77a_topology_fresh_zero_prod_diff_and_audit_reuse",
+      "test_wt77a_layer2_reuse_layer3_dedup_and_safety_branches"
     ]
   },
   {
@@ -4651,8 +4652,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3769,
-    "executable_code_lines": 3379,
+    "total_lines": 3770,
+    "executable_code_lines": 3380,
     "safety_guard_count": 63,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
@@ -4883,7 +4884,7 @@
       {
         "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2472,
+        "line": 2473,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -5912,12 +5913,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/universal_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3774,
-    "executable_code_lines": 3443,
+    "total_lines": 3841,
+    "executable_code_lines": 3503,
     "safety_guard_count": 22,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/universal_gates.rs::test_universal_gates_end_to_end_fail_closed",
-    "test_assertion_count": 97,
+    "test_assertion_count": 101,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [
       {

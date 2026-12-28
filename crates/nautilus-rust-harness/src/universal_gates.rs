@@ -3769,6 +3769,73 @@ mod tests {
                 .any(|f| f.rule_id == "REQUIRED_TESTS_NOT_EXECUTED")
         );
 
+        // 4. Worktree main-fallback graph freshness (merge-base, ancestor non-code commit, bogus commit, and .rs drift)
+        let wt_sub = tmp.join(".worktrees").join("wt77a-sub");
+        fs::create_dir_all(tmp.join(".worktrees")).unwrap();
+        let main_head = String::from_utf8(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        run_git(&[
+            "worktree",
+            "add",
+            "-b",
+            "feat/wt77a-sub",
+            wt_sub.to_str().unwrap(),
+        ]);
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{main_head}`\n"),
+        )
+        .unwrap();
+        let (wt_fresh_mb, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(wt_fresh_mb, "worktree pre-code at merge-base must be fresh");
+
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            "# Report\n- Built from commit: `deadbeef0000`\n",
+        )
+        .unwrap();
+        let (wt_stale_bogus, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(!wt_stale_bogus, "bogus main commit must be stale");
+
+        // Non-code commit on main after graph build -> topology-fresh fallback
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{main_head}`\n"),
+        )
+        .unwrap();
+        fs::write(wt_sub.join("docs/note.md"), "doc\n").unwrap();
+        let _ = Command::new("git")
+            .current_dir(&wt_sub)
+            .args(["add", "docs/note.md"])
+            .status();
+        let _ = Command::new("git")
+            .current_dir(&wt_sub)
+            .args(["commit", "-m", "doc only"])
+            .status();
+        let (wt_fresh_doc, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(wt_fresh_doc, "worktree doc-only commit must remain fresh");
+
+        // Code edit inside worktree invalidates main fallback
+        fs::write(wt_sub.join("src/lib.rs"), "pub fn one() -> usize { 9 }\n").unwrap();
+        let (wt_stale_rs, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(
+            !wt_stale_rs,
+            "worktree .rs edit must invalidate main fallback"
+        );
+
+        let _ = Command::new("git")
+            .current_dir(&tmp)
+            .args(["worktree", "remove", "--force", wt_sub.to_str().unwrap()])
+            .status();
         let _ = fs::remove_dir_all(&tmp);
     }
 }

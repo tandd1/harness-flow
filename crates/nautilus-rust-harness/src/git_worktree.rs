@@ -441,7 +441,7 @@ fn is_code_or_sql_path(raw: &str) -> bool {
 /// files changed between `built_commit..HEAD` or in the dirty working tree (`SPEC_WT77A` R1).
 pub(crate) fn is_graph_commit_topology_fresh(repo_root: &Path, built_commit: &str) -> bool {
     let built = built_commit.trim();
-    if built.is_empty() || !is_ancestor_of_head(repo_root, built) {
+    if !is_ancestor_of_head(repo_root, built) {
         return false;
     }
     let Ok(committed_diff) = changed_files_between(repo_root, built, "HEAD") else {
@@ -560,8 +560,7 @@ pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffRepo
 
     for (raw_path, is_untracked) in changed {
         let norm = raw_path.trim().replace('\\', "/");
-        if norm.is_empty()
-            || is_ephemeral_harness_receipt_path(&norm)
+        if is_ephemeral_harness_receipt_path(&norm)
             || is_untracked_ephemeral_harness_artifact(&norm, is_untracked)
         {
             continue;
@@ -818,10 +817,6 @@ fn parse_env_truthy_value(raw: Option<&str>) -> bool {
     .unwrap_or(false)
 }
 
-fn is_env_truthy_local(name: &str) -> bool {
-    parse_env_truthy_value(std::env::var(name).ok().as_deref())
-}
-
 /// Attempts to load a cryptographically verified audit reuse receipt for an attestation-only transition (`SPEC_WT77A` R4).
 /// Fails closed (returns `None`) on `HARNESS_AUDIT_NO_CACHE=1`, digest mismatch, HEAD binding failure, or log tamper.
 pub(crate) fn try_load_verified_audit_reuse(
@@ -829,12 +824,8 @@ pub(crate) fn try_load_verified_audit_reuse(
     wt_id: &str,
     required_test_names: &[String],
 ) -> Option<VerifiedAuditReuseMatch> {
-    try_load_verified_audit_reuse_with_no_cache(
-        repo_root,
-        wt_id,
-        required_test_names,
-        is_env_truthy_local("HARNESS_AUDIT_NO_CACHE"),
-    )
+    let no_cache = parse_env_truthy_value(std::env::var("HARNESS_AUDIT_NO_CACHE").ok().as_deref());
+    try_load_verified_audit_reuse_with_no_cache(repo_root, wt_id, required_test_names, no_cache)
 }
 
 /// Deterministic internal helper accepting an explicit `no_cache_override` flag for unit-testable `HARNESS_AUDIT_NO_CACHE` invalidation (`SPEC_WT77A` R4).
@@ -901,6 +892,16 @@ pub(crate) fn try_load_verified_audit_reuse_with_no_cache(
     })
 }
 
+/// Fail-closed gate determining whether a completed quality audit may persist an attestation-only reuse receipt (`SPEC_WT77A` R4).
+pub(crate) fn should_persist_audit_reuse_receipt(
+    is_git_workspace: bool,
+    terminal_verdict: &str,
+    blocked_count: usize,
+    unverified_count: usize,
+) -> bool {
+    is_git_workspace && terminal_verdict != "BLOCKED" && blocked_count == 0 && unverified_count == 0
+}
+
 /// Persists a cryptographic audit reuse receipt under `<git-dir>/harness_state/` after a clean cold audit (`SPEC_WT77A` R4).
 pub(crate) fn save_verified_audit_reuse(
     repo_root: &Path,
@@ -946,6 +947,17 @@ pub(crate) fn save_verified_audit_reuse(
     Ok(())
 }
 
+const DISALLOWED_SCOPED_TEST_FLAGS: &[&str] =
+    &[" -p ", "--package", "--bin", "--test ", "--lib", "--doc"];
+
+fn is_layer3_clippy_slice_clean(slice: &[crate::universal_gates::AuditFinding]) -> bool {
+    use crate::universal_gates::FindingSeverity;
+    slice
+        .iter()
+        .any(|f| f.rule_id == "CLIPPY_JSON_AST_DEAD_CODE_CLEAN")
+        && !slice.iter().any(|f| f.severity == FindingSeverity::Blocked)
+}
+
 /// Checks whether Layer 2 already executed a workspace-wide `cargo test --workspace` Behavioral AC
 /// and returns its verified stdout so Layer 3 can eliminate redundant `cargo test` (`SPEC_WT77A` R2).
 pub(crate) fn resolve_reusable_layer2_workspace_test_stdout(
@@ -970,12 +982,7 @@ pub(crate) fn resolve_reusable_layer2_workspace_test_stdout(
                 let is_behavioral = key == "behavioral_acs" || ac_id.starts_with("AC-BEHAVIOR-");
                 let is_full_workspace_cargo_test = cmd.contains("cargo test")
                     && cmd.contains("--workspace")
-                    && !cmd.contains(" -p ")
-                    && !cmd.contains("--package")
-                    && !cmd.contains("--bin")
-                    && !cmd.contains("--test ")
-                    && !cmd.contains("--lib")
-                    && !cmd.contains("--doc");
+                    && !DISALLOWED_SCOPED_TEST_FLAGS.iter().any(|f| cmd.contains(f));
                 if is_behavioral && is_full_workspace_cargo_test && !ev.trim().is_empty() {
                     candidates.push(ev.trim().to_string());
                 }
@@ -1042,12 +1049,7 @@ pub(crate) fn run_layer3_rust_checks_dedup(
             untracked_rs,
             findings,
         )?;
-        let clippy_clean = findings[pre_clippy..]
-            .iter()
-            .any(|f| f.rule_id == "CLIPPY_JSON_AST_DEAD_CODE_CLEAN")
-            && !findings[pre_clippy..]
-                .iter()
-                .any(|f| f.severity == FindingSeverity::Blocked);
+        let clippy_clean = is_layer3_clippy_slice_clean(&findings[pre_clippy..]);
         let l2_stdout = if layer2_contract_ok {
             resolve_reusable_layer2_workspace_test_stdout(repo_root, wt_id)
         } else {
@@ -1068,7 +1070,7 @@ pub(crate) fn run_layer3_rust_checks_dedup(
         findings,
     );
 
-    let (local_suite_ok, captured_stdout) =
+    let (_local_suite_ok, captured_stdout) =
         crate::universal_gates::run_local_rust_verification_suite_dedup(
             repo_root,
             required_test_names,
@@ -1076,9 +1078,6 @@ pub(crate) fn run_layer3_rust_checks_dedup(
             reuse_stdout_opt.as_deref(),
             findings,
         );
-    if !local_suite_ok {
-        println!("  ❌ Local Rust verification suite reported blocking findings.");
-    }
 
     let pre_mut_len = findings.len();
     crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, findings)?;
@@ -1736,6 +1735,225 @@ mod tests {
         );
         let z_prod = evaluate_repo_zero_prod_diff(&root)?;
         assert!(!z_prod.is_zero_prod_diff);
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77a_layer2_reuse_layer3_dedup_and_safety_branches() -> Result<()> {
+        use crate::universal_gates::{AuditFinding, FindingSeverity};
+
+        // 1. Pure safety-branch matrix for is_layer3_clippy_slice_clean & should_persist_audit_reuse_receipt
+        assert!(should_persist_audit_reuse_receipt(true, "VERIFIED", 0, 0));
+        assert!(!should_persist_audit_reuse_receipt(false, "VERIFIED", 0, 0));
+        assert!(!should_persist_audit_reuse_receipt(true, "BLOCKED", 0, 0));
+        assert!(!should_persist_audit_reuse_receipt(true, "VERIFIED", 1, 0));
+        assert!(!should_persist_audit_reuse_receipt(true, "VERIFIED", 0, 1));
+        let mk = |sev, rule: &str| AuditFinding {
+            severity: sev,
+            rule_id: rule.into(),
+            location: "Cargo.toml".into(),
+            message: "m".into(),
+            waiver_ticket: None,
+        };
+        assert!(is_layer3_clippy_slice_clean(&[mk(
+            FindingSeverity::Verified,
+            "CLIPPY_JSON_AST_DEAD_CODE_CLEAN"
+        )]));
+        assert!(!is_layer3_clippy_slice_clean(&[mk(
+            FindingSeverity::Verified,
+            "OTHER_RULE"
+        )]));
+        assert!(!is_layer3_clippy_slice_clean(&[
+            mk(FindingSeverity::Verified, "CLIPPY_JSON_AST_DEAD_CODE_CLEAN"),
+            mk(FindingSeverity::Blocked, "CLIPPY_FAILED"),
+        ]));
+        assert!(is_layer3_clippy_slice_clean(&[
+            mk(FindingSeverity::Verified, "CLIPPY_JSON_AST_DEAD_CODE_CLEAN"),
+            mk(FindingSeverity::Degraded, "MINOR_NOTE"),
+        ]));
+
+        // 2. verify_reused_workspace_test_stdout exact rule_id discrimination (kills && vs || safety branch)
+        let mut f_mixed = Vec::new();
+        assert!(
+            !verify_reused_workspace_test_stdout(
+                "test t_a ... ok\ntest result: ok.\ntest result: FAILED.\n",
+                &["t_a".into()],
+                &mut f_mixed
+            )
+            .0
+        );
+        assert_eq!(
+            f_mixed.last().map(|f| f.rule_id.as_str()),
+            Some("LOCAL_CARGO_TEST_FAILED")
+        );
+        let mut f_no_ok = Vec::new();
+        assert!(!verify_reused_workspace_test_stdout("running 0 tests\n", &[], &mut f_no_ok).0);
+        assert_eq!(
+            f_no_ok.last().map(|f| f.rule_id.as_str()),
+            Some("LOCAL_CARGO_TEST_FAILED")
+        );
+        let mut f_miss = Vec::new();
+        assert!(
+            !verify_reused_workspace_test_stdout(
+                "test result: ok.\n",
+                &["missing_fn".into()],
+                &mut f_miss
+            )
+            .0
+        );
+        assert_eq!(
+            f_miss.last().map(|f| f.rule_id.as_str()),
+            Some("REQUIRED_TESTS_NOT_EXECUTED")
+        );
+
+        // 3. Temp git workspace for resolve_reusable_layer2_workspace_test_stdout, save_verified_audit_reuse,
+        //    ephemeral receipt outside docs/, non-ancestor sibling commit, and run_layer3_rust_checks_dedup
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt77a_l2_l3_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(99)
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(root.join("crates/mini/src"))?;
+        fs::create_dir_all(root.join("docs/reports"))?;
+        fs::create_dir_all(root.join(".agents"))?;
+        git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "user.email", "wt77a@test"])?;
+        git(&root, &["config", "user.name", "WT77A"])?;
+        fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/mini\"]\nresolver = \"2\"\n",
+        )?;
+        fs::write(
+            root.join("crates/mini/Cargo.toml"),
+            "[package]\nname = \"mini\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fs::write(
+            root.join("crates/mini/src/lib.rs"),
+            "pub fn f() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t_ok() {}\n}\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "init"])?;
+
+        // Sibling non-ancestor branch with 0 .rs/.sql diff -> is_graph_commit_topology_fresh MUST be false
+        git(&root, &["checkout", "-b", "sibling-branch"])?;
+        fs::write(root.join("docs/note.md"), "sibling\n")?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "sibling doc"])?;
+        let sibling_sha = current_head_sha(&root)?;
+        git(&root, &["checkout", "-b", "feat/wt77a-l2", "main"])?;
+        assert!(!is_graph_commit_topology_fresh(&root, sibling_sha.as_str()));
+
+        // Ephemeral receipt outside docs/ (.agents/harness_runtime_lock.json) must not disqualify ZERO_PROD_DIFF
+        fs::write(
+            root.join("crates/mini/src/lib.rs"),
+            "pub fn f() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t_ok() { assert_eq!(1, 1); }\n}\n",
+        )?;
+        fs::write(root.join(".agents/harness_runtime_lock.json"), "{}\n")?;
+        let z_ephem = evaluate_repo_zero_prod_diff(&root)?;
+        assert!(
+            z_ephem.is_zero_prod_diff,
+            "ephemeral .agents lock must be ignored: {z_ephem:?}"
+        );
+
+        // save_verified_audit_reuse rejects mixed ok+FAILED and missing ok, and filters blank required_test_names
+        let (rcpt_path, _) = audit_reuse_state_paths(&root, "WT-77A")?;
+        save_verified_audit_reuse(
+            &root,
+            "WT-77A",
+            &[],
+            "test result: ok.\ntest result: FAILED.\n",
+        )?;
+        assert!(!rcpt_path.exists());
+        save_verified_audit_reuse(&root, "WT-77A", &[], "no ok line\n")?;
+        assert!(!rcpt_path.exists());
+        let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into(), "  ".into()], good_log)?;
+        let saved: VerifiedAuditReuseReceipt =
+            serde_json::from_str(&fs::read_to_string(&rcpt_path)?)?;
+        assert_eq!(saved.required_test_names, vec!["t_ok".to_string()]);
+
+        // resolve_reusable_layer2_workspace_test_stdout matrix
+        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), good_log)?;
+        fs::write(
+            root.join("task_contract.json"),
+            r#"{"behavioral_acs":[{"ac_id":"AC-B1","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+        )?;
+        assert_eq!(
+            resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").as_deref(),
+            Some(good_log)
+        );
+        fs::write(
+            root.join("task_contract.json"),
+            r#"{"acceptance_criteria":[{"ac_id":"AC-BEHAVIOR-WT77A","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+        )?;
+        assert_eq!(
+            resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").as_deref(),
+            Some(good_log)
+        );
+        for bad_contract in [
+            r#"{"acceptance_criteria":[{"ac_id":"AC-OTHER","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo check --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace -p mini","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace --package mini","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace --bin mini","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace --test t","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace --lib","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace --doc","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+            r#"{"behavioral_acs":[{"ac_id":"AC-B","verification_command":"cargo test --workspace","evidence_path":"   "}]}"#,
+        ] {
+            fs::write(root.join("task_contract.json"), bad_contract)?;
+            assert!(
+                resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").is_none(),
+                "must reject contract: {bad_contract}"
+            );
+        }
+        fs::write(
+            root.join("task_contract.json"),
+            r#"{"behavioral_acs":[{"ac_id":"AC-B1","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+        )?;
+        for bad_log in [
+            "   \n",
+            "no ok\n",
+            "test result: ok.\ntest result: FAILED.\n",
+        ] {
+            fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), bad_log)?;
+            assert!(resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").is_none());
+        }
+
+        // run_layer3_rust_checks_dedup with audit_reuse hit returns exact verified stdout
+        let hit = VerifiedAuditReuseMatch {
+            audited_head_sha: current_head_sha(&root)?.as_str().to_string(),
+            digest_short: "abcdef012345".into(),
+            verified_test_stdout: good_log.into(),
+        };
+        let mut l3_findings = Vec::new();
+        let cap = run_layer3_rust_checks_dedup(
+            &root,
+            "WT-77A",
+            &["t_ok".into()],
+            &std::collections::BTreeMap::new(),
+            &BTreeSet::new(),
+            true,
+            Some(&hit),
+            &mut l3_findings,
+        )?;
+        assert_eq!(cap.as_deref(), Some(good_log));
+        assert!(
+            l3_findings
+                .iter()
+                .any(|f| f.rule_id == "AUDIT_ATTESTATION_ONLY_REUSE_VERIFIED")
+        );
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

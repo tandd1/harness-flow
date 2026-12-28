@@ -1911,6 +1911,8 @@ similarity index 99%
             &BTreeSet::new(),
             &BTreeSet::new()
         ));
+        assert!(!is_zero_prod_diff_governed_non_rust_path("configs/foo.rs"));
+        assert!(!is_zero_prod_diff_governed_non_rust_path(".agents/x.rs"));
         assert_eq!(MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT, 50);
     }
 }
