@@ -12,6 +12,9 @@ use crate::learning_loop_engine::{RuleGraduationCandidate, write_file_atomic};
 use crate::universal_gates::{AuditFinding, AuditFindingsReport, FindingSeverity};
 use crate::vault_crypto::compute_sha256_hex;
 use anyhow::{Context, Result};
+use harness_core_pure::architecture_ssot::{
+    AntiResurrectionViolation, ArchivedTombstoneRecord, scan_added_diff_lines_for_resurrection,
+};
 use harness_core_pure::policy_graduation::{
     AstRuleSpec, PER_FILE_MUTATION_CACHE_SCHEMA_VERSION, PerFileMutationCache,
     PerFileMutationEntry, UpgradeLane, classify_upgrade_lane, parse_ast_rule_yaml,
@@ -487,6 +490,127 @@ pub fn evaluate_ast_policy_rules(repo_root: &Path, findings: &mut Vec<AuditFindi
             ),
             waiver_ticket: None,
         });
+    }
+    evaluate_anti_resurrection_gate(repo_root, None, findings)?;
+    Ok(())
+}
+
+/// Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json` (`SPEC_WT75B` R2).
+pub fn load_tombstones_for_anti_resurrection(
+    repo_root: &Path,
+) -> Result<Vec<ArchivedTombstoneRecord>> {
+    crate::architecture_db_sync::load_local_tombstones_file(repo_root)
+}
+
+fn read_git_unified_zero_diff(repo_root: &Path) -> Result<String> {
+    let out = Command::new("git")
+        .args(["diff", "--unified=0", "HEAD"])
+        .current_dir(repo_root)
+        .output()
+        .with_context(|| {
+            format!(
+                "[ANTI_RESURRECTION_GIT_DIFF_FAILED] git diff failed in `{}`",
+                repo_root.display()
+            )
+        })?;
+    anyhow::ensure!(
+        out.status.success(),
+        "[ANTI_RESURRECTION_GIT_DIFF_FAILED] git diff exited {}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    );
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Runs the Stage 1 / Layer 3 `Anti-Resurrection Gate` over unified `git diff` added lines (`SPEC_WT75B` R2).
+pub fn verify_anti_resurrection_stage1(
+    repo_root: &Path,
+    diff_override: Option<&str>,
+) -> Result<Vec<AntiResurrectionViolation>> {
+    let ts = load_tombstones_for_anti_resurrection(repo_root)?;
+    if ts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let diff = match diff_override {
+        Some(t) => t.to_string(),
+        None => read_git_unified_zero_diff(repo_root)?,
+    };
+    Ok(scan_added_diff_lines_for_resurrection(&diff, &ts))
+}
+
+/// Evaluates the `Anti-Resurrection Gate` for Layer 3 `--audit-quality` (`SPEC_WT75B` R2, `L5_FAIL_CLOSED`).
+pub fn evaluate_anti_resurrection_gate(
+    repo_root: &Path,
+    diff_override: Option<&str>,
+    findings: &mut Vec<AuditFinding>,
+) -> Result<()> {
+    use crate::architecture_db_sync::{TOMBSTONES_JSON_REL_PATH, load_local_tombstones_optional};
+    use FindingSeverity::{Blocked, Verified};
+    let rel = TOMBSTONES_JSON_REL_PATH;
+    let mut add = |severity, id: &str, loc: &str, message: String| {
+        findings.push(AuditFinding {
+            severity,
+            rule_id: id.into(),
+            location: loc.into(),
+            message,
+            waiver_ticket: None,
+        });
+    };
+    let ts =
+        match load_local_tombstones_optional(repo_root, "ANTI_RESURRECTION_TOMBSTONES_STAT_FAILED")
+        {
+            Ok(Some(items)) => items,
+            Ok(None) => return Ok(()),
+            Err(e) => {
+                add(
+                    Blocked,
+                    "ANTI_RESURRECTION_TOMBSTONES_INVALID",
+                    rel,
+                    e.to_string(),
+                );
+                return Ok(());
+            }
+        };
+    let violations = if ts.is_empty() {
+        Vec::new()
+    } else {
+        let diff = match diff_override {
+            Some(t) => t.to_string(),
+            None => match read_git_unified_zero_diff(repo_root) {
+                Ok(d) => d,
+                Err(e) => {
+                    add(
+                        Blocked,
+                        "ANTI_RESURRECTION_GIT_DIFF_FAILED",
+                        rel,
+                        e.to_string(),
+                    );
+                    return Ok(());
+                }
+            },
+        };
+        scan_added_diff_lines_for_resurrection(&diff, &ts)
+    };
+    if violations.is_empty() {
+        let msg = format!(
+            "Verified Anti-Resurrection Gate ({} tombstones, 0 resurrected).",
+            ts.len()
+        );
+        add(Verified, "ANTI_RESURRECTION_GATE_PASSED", rel, msg);
+        return Ok(());
+    }
+    for v in violations {
+        let loc = format!("{}:{}", v.file_path, v.line_number);
+        let msg = format!(
+            "[ANTI_RESURRECTION_BLOCKED] Added line references retired {} `{}` (token `{}`, retired in `{}`). Use `{}` | Snippet: `{}`",
+            v.tombstone_status.as_sql_str(),
+            v.tombstone_node_key,
+            v.matched_token,
+            v.retired_wt,
+            v.replacement_hint,
+            v.snippet
+        );
+        add(Blocked, "ANTI_RESURRECTION_TOMBSTONE_VIOLATION", &loc, msg);
     }
     Ok(())
 }
@@ -1255,7 +1379,22 @@ pub fn verify_ast_rules_stage1_halt_details(
                 .collect();
             Some(("STAGE 1 - DECLARATIVE AST POLICY VIOLATION", details))
         }
-        Ok(_) => None,
+        Ok(_) => match verify_anti_resurrection_stage1(repo_root, None) {
+            Ok(vs) if !vs.is_empty() => Some((
+                "STAGE 1 - ANTI-RESURRECTION TOMBSTONE VIOLATION",
+                vs.iter()
+                    .take(8)
+                    .map(|v| {
+                        format!(
+                            "[ANTI_RESURRECTION] {}:{} references retired {} `{}` (retired in `{}`) -> use `{}`",
+                            v.file_path, v.line_number, v.tombstone_status.as_sql_str(), v.tombstone_node_key, v.retired_wt, v.replacement_hint
+                        )
+                    })
+                    .collect(),
+            )),
+            Ok(_) => None,
+            Err(e) => Some(("STAGE 1 - ANTI-RESURRECTION GATE ERROR", vec![e.to_string()])),
+        },
         Err(err) => Some((
             "STAGE 1 - DECLARATIVE AST POLICY GATE ERROR",
             vec![err.to_string()],
@@ -2145,6 +2284,150 @@ mod tests {
             "configs/gates/ast_rules/valid.yml"
         ));
 
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_anti_resurrection_gate_and_stage1_fail_closed() -> Result<()> {
+        let dir = mk_tmp("wt75b_anti_res")?;
+        // 1. Missing tombstones file -> no-op pass (backward-compatible)
+        assert!(load_tombstones_for_anti_resurrection(&dir)?.is_empty());
+        let mut f_missing = Vec::new();
+        evaluate_anti_resurrection_gate(&dir, Some(""), &mut f_missing)?;
+        assert!(f_missing.is_empty());
+
+        // 2. Corrupt tombstones JSON -> Fail-closed Blocked + Stage 1 Err
+        fs::create_dir_all(dir.join("docs/architecture"))?;
+        fs::write(
+            dir.join(crate::architecture_db_sync::TOMBSTONES_JSON_REL_PATH),
+            "{broken json",
+        )?;
+        let err_corrupt = load_tombstones_for_anti_resurrection(&dir)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err_corrupt.contains("TOMBSTONES_PARSE_FAILED"),
+            "{err_corrupt}"
+        );
+        let mut f_corrupt = Vec::new();
+        evaluate_anti_resurrection_gate(&dir, Some(""), &mut f_corrupt)?;
+        assert_eq!(f_corrupt[0].severity, FindingSeverity::Blocked);
+        assert_eq!(f_corrupt[0].rule_id, "ANTI_RESURRECTION_TOMBSTONES_INVALID");
+
+        // 3. Valid tombstones JSON + resurrected SQL/Rust diff -> Blocked + Stage 1 violations
+        let snap = harness_core_pure::architecture_ssot::ArchitectureSnapshot {
+            schema_version: "living-ssot-v1".to_string(),
+            project_id: "harness-flow".to_string(),
+            commit_sha: "abc1234".to_string(),
+            snapshot_hash: "0123456789abcdef".to_string(),
+            nodes: vec![],
+            edges: vec![],
+            tombstones: vec![ArchivedTombstoneRecord {
+                project_id: "harness-flow".to_string(),
+                node_key: "pg5442:harness.buried_orders".to_string(),
+                node_kind: harness_core_pure::architecture_ssot::NodeKind::DbTable,
+                storage_engine: harness_core_pure::architecture_ssot::StorageEngine::Postgres5442,
+                source_path: "sql/01_buried.sql".to_string(),
+                status: harness_core_pure::architecture_ssot::NodeStatus::Superseded,
+                retired_wt: "WT-65".to_string(),
+                superseded_by_key: Some("pg5442:harness.live_orders".to_string()),
+                replacement_source_path: None,
+                archive_reason: Some("migrated".to_string()),
+            }],
+        };
+        fs::write(
+            dir.join(crate::architecture_db_sync::TOMBSTONES_JSON_REL_PATH),
+            serde_json::to_string_pretty(&snap)?,
+        )?;
+        let bad_diff = concat!(
+            "diff --git a/crates/nautilus-rust-harness/src/pg_store.rs b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "+++ b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "+let q = \"SELECT * FROM harness.buried_orders\";\n"
+        );
+        let mut f_bad = Vec::new();
+        evaluate_anti_resurrection_gate(&dir, Some(bad_diff), &mut f_bad)?;
+        assert_eq!(f_bad.len(), 1);
+        assert_eq!(f_bad[0].severity, FindingSeverity::Blocked);
+        assert_eq!(f_bad[0].rule_id, "ANTI_RESURRECTION_TOMBSTONE_VIOLATION");
+        assert!(f_bad[0].message.contains("WT-65"));
+        assert!(f_bad[0].message.contains("pg5442:harness.live_orders"));
+        let s1_violations = verify_anti_resurrection_stage1(&dir, Some(bad_diff))?;
+        assert_eq!(s1_violations.len(), 1);
+        assert_eq!(
+            s1_violations[0].tombstone_node_key,
+            "pg5442:harness.buried_orders"
+        );
+
+        // 4. Clean diff (no buried tokens) -> Verified + Stage 1 empty
+        let clean_diff = concat!(
+            "diff --git a/crates/nautilus-rust-harness/src/pg_store.rs b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "+++ b/crates/nautilus-rust-harness/src/pg_store.rs\n",
+            "+let q = \"SELECT * FROM harness.live_orders\";\n"
+        );
+        let mut f_ok = Vec::new();
+        evaluate_anti_resurrection_gate(&dir, Some(clean_diff), &mut f_ok)?;
+        assert_eq!(f_ok.len(), 1);
+        assert_eq!(f_ok[0].severity, FindingSeverity::Verified);
+        assert_eq!(f_ok[0].rule_id, "ANTI_RESURRECTION_GATE_PASSED");
+        assert!(verify_anti_resurrection_stage1(&dir, Some(clean_diff))?.is_empty());
+
+        // 5. End-to-end Stage 1 halt details against live git diff in temp repo
+        let git_ok = |args: &[&str]| -> Result<()> {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .status()?;
+            anyhow::ensure!(status.success(), "git {args:?} failed");
+            Ok(())
+        };
+        git_ok(&["init"])?;
+        git_ok(&["config", "user.email", "test@harness.local"])?;
+        git_ok(&["config", "user.name", "Harness Test"])?;
+        fs::create_dir_all(dir.join("crates/target/src"))?;
+        fs::write(dir.join("crates/target/src/lib.rs"), "pub fn ok() {}\n")?;
+        git_ok(&["add", "-A"])?;
+        git_ok(&["commit", "-m", "init"])?;
+        assert!(verify_ast_rules_stage1_halt_details(&dir, &[]).is_none());
+        fs::write(
+            dir.join("crates/target/src/lib.rs"),
+            "pub fn ok() { let _q = \"SELECT * FROM harness.buried_orders\"; }\n",
+        )?;
+        let halt = verify_ast_rules_stage1_halt_details(&dir, &[])
+            .context("expected Stage 1 Anti-Resurrection halt details")?;
+        assert_eq!(halt.0, "STAGE 1 - ANTI-RESURRECTION TOMBSTONE VIOLATION");
+        assert!(
+            halt.1
+                .iter()
+                .any(|d| d.contains("pg5442:harness.buried_orders")),
+            "got: {:?}",
+            halt.1
+        );
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_anti_resurrection_gate_blocks_non_file_tombstone_path() -> Result<()> {
+        let dir = mk_tmp("wt75b_anti_res_nonfile")?;
+        fs::create_dir_all(dir.join(crate::architecture_db_sync::TOMBSTONES_JSON_REL_PATH))?;
+        let mut findings = Vec::new();
+        evaluate_anti_resurrection_gate(&dir, Some(""), &mut findings)?;
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].severity, FindingSeverity::Blocked);
+        assert_eq!(findings[0].rule_id, "ANTI_RESURRECTION_TOMBSTONES_INVALID");
+        assert!(
+            findings[0]
+                .message
+                .contains("ANTI_RESURRECTION_TOMBSTONES_STAT_FAILED"),
+            "{}",
+            findings[0].message
+        );
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");
         }

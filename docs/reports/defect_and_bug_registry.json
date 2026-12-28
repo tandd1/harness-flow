@@ -1805,5 +1805,178 @@
     "lesson_candidate": "Replace unwrap_or(p) with an error when strip_prefix(repo_root) fails, then pass only validated repository-relative paths to build_project_dataflow_graph.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "668f1d49d5621ac4",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `find_tombstone_stale_lessons_offline` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/harness-core-pure/src/architecture_ssot.rs:1702`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/harness-core-pure/src/architecture_ssot.rs:1702`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "5f6297b4543d648b",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_PASS2_BUDGET_EXCEEDED] [MUTATION_PASS2_BUDGET_EXCEEDED] Fail-Fast: Pass #1 missed 36 mutant(s) (> cap 30); skipped expensive Pass #2. Add local module unit tests (full list: `.harness/mutants_out/missed.txt`). Top missed: crates/harness-core-pure/src/architecture_ssot.rs:1588: replace `prefix_matches_path` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1591: replace `prefix_matches_path` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1596: replace `prefix_matches_path` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1596: replace `prefix_matches_path` -> `!=` ; crates/harness-core-pure/src/architecture_ssot.rs:1599: replace `prefix_matches_path` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1599: replace `prefix_matches_path` -> `!=` ; crates/harness-core-pure/src/architecture_ssot.rs:1615: replace `select_tombstone_guards_for_scope` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1625: replace `select_tombstone_guards_for_scope` -> `||` ; crates/harness-core-pure/src/architecture_ssot.rs:1632: replace `select_tombstone_guards_for_scope` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1666: replace `render_jit_tombstone_guard_block` -> `` ; crates/harness-core-pure/src/architecture_ssot.rs:1742: replace `extract_tombstone_match_tokens` -> `<` ; crates/harness-core-pure/src/architecture_ssot.rs:1758: replace `extract_tombstone_match_tokens` -> `` ; crates/harness-core-pure/src/architecture_ssot.rs:1771: replace `extract_tombstone_match_tokens` -> `<` ; crates/harness-core-pure/src/architecture_ssot.rs:1790: replace `is_anti_resurrection_exempt_path` -> `&&` ; crates/harness-core-pure/src/architecture_ssot.rs:1789: replace `is_anti_resurrection_exempt_path` -> `&&`",
+    "root_cause": "Quality gate `MUTATION_PASS2_BUDGET_EXCEEDED` failed at `.harness/mutants_out/missed.txt`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `MUTATION_PASS2_BUDGET_EXCEEDED` (`.harness/mutants_out/missed.txt`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "e2a44d822cbde455",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT75B.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+    "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT75B.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT75B.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "b806a6d6cfd6cff8",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT75B.md` documents 5 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT75B.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT75B.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "93a90ede97180aaa",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 2 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/c3_evaluator.rs:349: replace `verify_c3_raw_observation_binding` -> `&&` ; crates/nautilus-rust-harness/src/c3_evaluator.rs:344: replace `verify_c3_raw_observation_binding` -> `&&`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (2 safety missed)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (2 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "0d894d3ecf27872f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Preflight checks the pinned contract only through chained `if let Ok(...)` conditions. A missing contract, unreadable file, invalid JSON, or pin computation error skips the drift check without adding a failure, so preflight can pass without verifying the pin. (crates/nautilus-rust-harness/src/lifecycle.rs:567)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/lifecycle.rs:567`: Preflight checks the pinned contract only through chained `if let Ok(...)` conditions. A missing contract, unreadable file, invalid JSON, or pin computation error skips the drift check without adding a failure, so preflight can pass without verifying the pin.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When a card has a pin, make each read, parse, and hash error add a preflight failure; only accept the contract after successfully comparing its computed pin with the stored pin.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "5cf820edde155d42",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] Governance sync silently skips the required Atlas scaffold if rendering fails because it only appends a planned write on `Ok(scaffold)`. The sync can proceed without scaffolding a registered repository that lacks the Atlas. (crates/nautilus-rust-harness/src/learning_release.rs:919)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/learning_release.rs:919`: Governance sync silently skips the required Atlas scaffold if rendering fails because it only appends a planned write on `Ok(scaffold)`. The sync can proceed without scaffolding a registered repository that lacks the Atlas.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate scaffold rendering errors from the 2PC planning path and require a planned scaffold write whenever the registered downstream Atlas is absent.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "013f89a0bdaac7ca",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Raw transcript binding is not fail-closed when the observation artifact exists but the raw transcript is missing. The function validates transcript SHA only inside `if transcript_path.is_file()`, then accepts a valid-looking observation receipt and returns its observation_id without requiring or reading the transcript. This allows the receipt's claimed transcript hash and observation ID to be accepted without verifying the underlying raw evidence. (crates/nautilus-rust-harness/src/c3_evaluator.rs:357)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:357`: Raw transcript binding is not fail-closed when the observation artifact exists but the raw transcript is missing. The function validates transcript SHA only inside `if transcript_path.is_file()`, then accepts a valid-looking observation receipt and returns its observation_id without requiring or reading the transcript. This allows the receipt's claimed transcript hash and observation ID to be accepted without verifying the underlying raw evidence.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When either provenance artifact exists, require both the raw transcript and observation receipt to exist, read the transcript, verify its SHA-256 and compaction markers, then validate the receipt against those verified bytes. Return INVALID when either artifact is missing.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "299433d8a1d4d473",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The stale-candidate query substitutes the fabricated retired_wt value UNKNOWN when the view returns NULL. This masks missing tombstone provenance instead of treating malformed or incomplete candidate data as an error. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:626)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:626`: The stale-candidate query substitutes the fabricated retired_wt value UNKNOWN when the view returns NULL. This masks missing tombstone provenance instead of treating malformed or incomplete candidate data as an error.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Remove the COALESCE fallback and validate each returned retired_wt as nonempty; fail the merge with a contextual error when provenance is absent.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "6509b9abcd711734",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The gate uses Path::exists() to decide that a missing tombstone file is an allowed empty state. Path::exists() also returns false when metadata lookup fails, so an inaccessible or otherwise unstatable tombstone file can bypass the gate. (crates/nautilus-rust-harness/src/ast_policy_gate.rs:554)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/ast_policy_gate.rs:554`: The gate uses Path::exists() to decide that a missing tombstone file is an allowed empty state. Path::exists() also returns false when metadata lookup fails, so an inaccessible or otherwise unstatable tombstone file can bypass the gate.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Use fs::metadata and treat only ErrorKind::NotFound as the permitted empty state; propagate or emit a Blocked finding for every other metadata error.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "57a7d3127a51c712",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The spec requires an exact six canonical docs directories for onboarding, but CANONICAL_DOCS_SUBDIRS contains seven entries, including docs/architecture/archive. This makes the declared canonical directory count disagree with the implementation. (crates/harness-core-pure/src/architecture_ssot.rs:1494)",
+    "root_cause": "C3 Round #4 P1 on `crates/harness-core-pure/src/architecture_ssot.rs:1494`: The spec requires an exact six canonical docs directories for onboarding, but CANONICAL_DOCS_SUBDIRS contains seven entries, including docs/architecture/archive. This makes the declared canonical directory count disagree with the implementation.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Resolve the directory-count contract and make the spec and canonical directory list agree on the exact set and count.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "d51d95e4ad0a6b17",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The shown Layer 3 evaluator invokes the anti-resurrection gate, but the Stage 1 helper is only shown returning violations. The provided diff does not show it being wired into verify_ast_rules_stage1_halt_details as required, so Stage 1 enforcement is unproven. (crates/nautilus-rust-harness/src/ast_policy_gate.rs:514)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/ast_policy_gate.rs:514`: The shown Layer 3 evaluator invokes the anti-resurrection gate, but the Stage 1 helper is only shown returning violations. The provided diff does not show it being wired into verify_ast_rules_stage1_halt_details as required, so Stage 1 enforcement is unproven.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Call the anti-resurrection check from verify_ast_rules_stage1_halt_details and convert violations or load failures into blocked Stage 1 findings.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "08c6a04f6722bdf5",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/architecture_db_sync.rs:1065: replace `execute_init_project` -> `false`",
+    "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "df292db773cbdc54",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT75B` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-75B/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-75B`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-75B/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "a72e09d50db9c271",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] Every worktree card upsert removes config_pin_hash and monotonic_budget from the existing JSONB before merging EXCLUDED.settled_state_card. When the card being upserted has either optional field unset, the prior pin or budget is deleted, so unrelated updates can silently unpin a prepared worktree and violate the persisted resume contract. (crates/nautilus-rust-harness/src/pg_store.rs:769)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/pg_store.rs:769`: Every worktree card upsert removes config_pin_hash and monotonic_budget from the existing JSONB before merging EXCLUDED.settled_state_card. When the card being upserted has either optional field unset, the prior pin or budget is deleted, so unrelated updates can silently unpin a prepared worktree and violate the persisted resume contract.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Preserve existing pin and budget keys when the incoming card omits them, or reject an upsert that would clear a previously persisted value except through an explicit, validated reset path.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "c2836ea43feeed10",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The diff adds run_resume_wt, but the supplied diff contains no CLI dispatch wiring for --resume-wt. The lifecycle function is therefore not shown to be reachable through the command users are required to invoke. (crates/nautilus-rust-harness/src/lifecycle.rs:365)",
+    "root_cause": "C3 Round #6 P1 on `crates/nautilus-rust-harness/src/lifecycle.rs:365`: The diff adds run_resume_wt, but the supplied diff contains no CLI dispatch wiring for --resume-wt. The lifecycle function is therefore not shown to be reachable through the command users are required to invoke.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Wire the --resume-wt CLI branch to run_resume_wt and add a dispatch-level test proving the command reaches the pin and budget checks.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "b964e6d5184b8d91",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The settled_state_card normalization query now reads config_pin_hash and monotonic_budget but does not strip these keys as required by the SPEC's HL-048 key-stripping rule. The added test explicitly asserts the stripping clauses are absent. (crates/nautilus-rust-harness/src/pg_store.rs:596)",
+    "root_cause": "C3 Round #6 P1 on `crates/nautilus-rust-harness/src/pg_store.rs:596`: The settled_state_card normalization query now reads config_pin_hash and monotonic_budget but does not strip these keys as required by the SPEC's HL-048 key-stripping rule. The added test explicitly asserts the stripping clauses are absent.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Apply the required - 'config_pin_hash' - 'monotonic_budget' handling in the canonical settled_state_card SQL path, and update the SQL test to assert the intended preservation and stripping behavior.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

@@ -4,22 +4,31 @@
 //! @python_origin: (Pure-Rust)
 //! @q1_owner: Dual-mode Unified Living Architecture SSOT snapshot builder, PostgreSQL :5442 upsert adapter, offline tombstone exporter, and pure-Rust CodeGraph/Graphify freshness reader
 //! @q2_coupling: Upstream(doct_scanner.rs::run_doct_sync_and_verify) -> Downstream(harness_core_pure::architecture_ssot, pg_store::PgExecutor, docs/architecture/living_architecture_tombstones.json, PostgreSQL :5442)
-//! @q3_bounds: Zero edits to pg_store.rs; FileOnly writes deterministic tombstones JSON without DB calls; Postgres upserts strictly valid FK-closed nodes/edges; SQL quotes escaped fail-closed
+//! @q3_bounds: FileOnly writes deterministic tombstones JSON and 5-section handoff summaries without DB calls; Postgres upserts strictly valid FK-closed nodes/edges and project_registry; SQL quotes escaped fail-closed
 //! @q4_test: crates/nautilus-rust-harness/src/architecture_db_sync.rs::test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness
 
-use crate::config::{PgConnectionConfig, RepoContext, StateBackend, get_arg_value};
+use crate::config::{
+    HarnessRuntimeConfig, PgConnectionConfig, RepoContext, StateBackend, get_arg_value,
+};
 use crate::doct_scanner::RustFileDoctRecord;
-use crate::pg_store::PgExecutor;
+use crate::learning_loop_engine::StaleLessonDecision;
+use crate::learning_release::RustRuntimeRegistry;
+use crate::pg_store::{PgExecutor, StateStore};
 use anyhow::{Context, Result};
 use harness_core_pure::architecture_ssot::{
-    ArchitectureEdge, ArchitectureNode, ArchitectureSnapshot, AtlasMetaSummary, EdgeKind,
-    GraphFreshnessSummary, NodeKind, NodeStatus, StorageEngine, commit_sha_matches,
+    ArchitectureEdge, ArchitectureNode, ArchitectureSnapshot, ArchivedTombstoneRecord,
+    AtlasMetaSummary, CANONICAL_DOCS_SUBDIRS, EdgeKind, FiveSectionHandoffSummary,
+    GraphFreshnessSummary, MAX_JIT_TOMBSTONE_GUARDS, NodeKind, NodeStatus, StorageEngine,
+    TombstoneGuardEntry, build_five_section_handoff_summary, commit_sha_matches,
     compute_canonical_json_hash, compute_ssot_fnv1a64_hex, diff_architecture_snapshots,
     parse_doct_lifecycle_metadata, parse_graphify_built_commit,
     parse_sql_ddl_and_archived_annotations, rebuild_tombstones, render_atlas_meta_block,
-    render_atlas_tombstone_table, replace_required_auto_block, validate_project_id,
+    render_atlas_tombstone_table, render_canonical_4_marker_atlas_scaffold,
+    render_jit_tombstone_guard_block, replace_required_auto_block,
+    select_tombstone_guards_for_scope, validate_init_project_stack, validate_project_id,
     validate_safe_rel_path,
 };
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -594,6 +603,555 @@ pub fn sync_architecture_ssot_snapshot(
     Ok(out_path)
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct Hsm8TombstoneStaleRow {
+    lesson_id: String,
+    node_key: String,
+    node_status: String,
+    #[serde(default)]
+    retired_wt: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct ArchivedTombstoneViewRow {
+    node_key: String,
+    source_path: String,
+    status: String,
+    retired_wt: String,
+    #[serde(default)]
+    superseded_by_key: Option<String>,
+    #[serde(default)]
+    replacement_source_path: Option<String>,
+    #[serde(default)]
+    archive_reason: Option<String>,
+}
+
+fn classify_optional_path_stat(
+    stat: std::io::Result<bool>,
+    path: &Path,
+    expected_kind: &str,
+    err_code: &str,
+) -> Result<bool> {
+    match stat {
+        Ok(true) => Ok(true),
+        Ok(false) => anyhow::bail!(
+            "[{err_code}] Path `{}` exists but is not {expected_kind}.",
+            path.display()
+        ),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => anyhow::bail!(
+            "[{err_code}] Failed inspecting `{}` metadata: {err}",
+            path.display()
+        ),
+    }
+}
+
+/// Classifies an optional regular-file `fs::metadata` result fail-closed:
+/// returns `Ok(true)` for a regular file, `Ok(false)` only for `ErrorKind::NotFound`,
+/// and `Err` for non-file entries or any non-`NotFound` metadata error.
+pub fn classify_optional_file_stat(
+    stat: std::io::Result<bool>,
+    path: &Path,
+    err_code: &str,
+) -> Result<bool> {
+    classify_optional_path_stat(stat, path, "a regular file", err_code)
+}
+
+/// Builds the read-only SQL query against `harness.v_hsm8_stale_lesson_candidates` (`SPEC_WT75B` R1).
+pub fn build_hsm8_tombstone_stale_query_sql(project_id: &str) -> String {
+    let proj_sql = sql_quote(project_id);
+    format!(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
+            SELECT lesson_id, node_key, node_status, retired_wt \
+            FROM harness.v_hsm8_stale_lesson_candidates \
+            WHERE project_id IN ({proj_sql}, 'shared') \
+            ORDER BY lesson_id ASC, node_key ASC\
+         ) t;"
+    )
+}
+
+/// Parses and validates `harness.v_hsm8_stale_lesson_candidates` JSON rows fail-closed,
+/// rejecting null or empty `retired_wt` provenance without synthetic fallbacks (`SPEC_WT75B` R1).
+pub fn parse_hsm8_tombstone_stale_rows(
+    raw: &str,
+    project_id: &str,
+) -> Result<Vec<(String, String)>> {
+    let rows: Vec<Hsm8TombstoneStaleRow> = serde_json::from_str(raw.trim()).with_context(|| {
+        format!(
+            "[HSM8_TOMBSTONE_PARSE_FAILED] Malformed json_agg payload from v_hsm8_stale_lesson_candidates for `{project_id}`"
+        )
+    })?;
+    let mut markers = Vec::with_capacity(rows.len());
+    for row in rows {
+        let lesson_id = row.lesson_id.trim();
+        let node_key = row.node_key.trim();
+        let node_status = row.node_status.trim();
+        let retired_wt = row
+            .retired_wt
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "[HSM8_TOMBSTONE_PROVENANCE_MISSING] View `v_hsm8_stale_lesson_candidates` returned missing/empty `retired_wt` for lesson `{lesson_id}` node `{node_key}` (`{project_id}`)."
+                )
+            })?;
+        if lesson_id.is_empty() || node_key.is_empty() || node_status.is_empty() {
+            anyhow::bail!(
+                "[HSM8_TOMBSTONE_PROVENANCE_MISSING] View `v_hsm8_stale_lesson_candidates` returned empty identifier/status fields for `{project_id}`."
+            );
+        }
+        markers.push((
+            lesson_id.to_string(),
+            format!("TOMBSTONE:{node_key}({node_status}@{retired_wt})"),
+        ));
+    }
+    Ok(markers)
+}
+
+/// Builds the fail-closed SQL statement transitioning a tombstone-anchored lesson `VALID -> SUPERSEDED` (`SPEC_WT75B` R1).
+pub fn build_supersede_tombstone_lesson_sql(
+    lesson_id: &str,
+    anchors: &[String],
+    head_sha: &str,
+) -> String {
+    let esc_id = sql_quote(lesson_id);
+    let esc_reason = sql_quote(&format!("TOMBSTONE_STALE:{}", anchors.join(",")));
+    let sha_trunc: String = head_sha.trim().chars().take(40).collect();
+    let esc_sha = sql_quote(&sha_trunc);
+    format!(
+        "WITH updated AS (\
+             UPDATE harness.lessons_learned \
+             SET validity_state = 'SUPERSEDED', deprecation_reason = {esc_reason}, \
+                 deprecated_at = COALESCE(deprecated_at, NOW()), \
+                 last_verified_sha = {esc_sha}, updated_at = NOW() \
+             WHERE lesson_id = {esc_id} AND validity_state = 'VALID' \
+             RETURNING lesson_id\
+         ) SELECT COUNT(*) FROM updated;"
+    )
+}
+
+/// Merges `harness.v_hsm8_stale_lesson_candidates` tombstone matches into `prune_stale_lessons` decisions (`SPEC_WT75B` R1).
+pub fn merge_tombstone_stale_decisions(
+    store: &StateStore,
+    mut decisions: Vec<StaleLessonDecision>,
+) -> Result<Vec<StaleLessonDecision>> {
+    if store.backend == StateBackend::FileOnly {
+        let tombstones = load_local_tombstones_file(&store.repo.repo_root)?;
+        if tombstones.is_empty() {
+            return Ok(decisions);
+        }
+        let lesson_inputs: Vec<(String, Vec<String>)> = decisions
+            .iter()
+            .map(|d| (d.lesson_id.clone(), d.checked_anchors.clone()))
+            .collect();
+        let hits = harness_core_pure::architecture_ssot::find_tombstone_stale_lessons_offline(
+            &lesson_inputs,
+            &tombstones,
+        );
+        for hit in hits {
+            let marker = format!(
+                "TOMBSTONE:{}({}@{})",
+                hit.node_key,
+                hit.node_status.as_sql_str(),
+                hit.retired_wt
+            );
+            if let Some(existing) = decisions.iter_mut().find(|d| d.lesson_id == hit.lesson_id) {
+                existing.stale = true;
+                if !existing.checked_anchors.contains(&marker) {
+                    existing.checked_anchors.push(marker);
+                }
+            }
+        }
+        decisions.sort_by(|a, b| a.lesson_id.cmp(&b.lesson_id));
+        return Ok(decisions);
+    }
+    let raw = store
+        .pg
+        .exec_sql(&build_hsm8_tombstone_stale_query_sql(&store.repo.project_id))
+        .with_context(|| {
+            format!(
+                "[HSM8_TOMBSTONE_QUERY_FAILED] Failed querying harness.v_hsm8_stale_lesson_candidates for `{}`",
+                store.repo.project_id
+            )
+        })?;
+    let parsed_markers = parse_hsm8_tombstone_stale_rows(&raw, &store.repo.project_id)?;
+    let mut by_lesson: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (lesson_id, marker) in parsed_markers {
+        by_lesson.entry(lesson_id).or_default().push(marker);
+    }
+    for (lesson_id, markers) in by_lesson {
+        if let Some(existing) = decisions.iter_mut().find(|d| d.lesson_id == lesson_id) {
+            existing.stale = true;
+            for m in markers {
+                if !existing.checked_anchors.contains(&m) {
+                    existing.checked_anchors.push(m);
+                }
+            }
+        } else {
+            decisions.push(StaleLessonDecision {
+                lesson_id,
+                checked_anchors: markers,
+                stale: true,
+            });
+        }
+    }
+    decisions.sort_by(|a, b| a.lesson_id.cmp(&b.lesson_id));
+    Ok(decisions)
+}
+
+/// Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json`,
+/// returning `Ok(None)` only on `NotFound` and failing closed on stat/non-file/read/parse errors.
+pub fn load_local_tombstones_optional(
+    repo_root: &Path,
+    stat_err_code: &str,
+) -> Result<Option<Vec<ArchivedTombstoneRecord>>> {
+    let path = repo_root.join(TOMBSTONES_JSON_REL_PATH);
+    if !classify_optional_file_stat(
+        fs::metadata(&path).map(|m| m.is_file()),
+        &path,
+        stat_err_code,
+    )? {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&path).with_context(|| {
+        format!(
+            "[TOMBSTONES_READ_FAILED] Unable to read `{}`",
+            path.display()
+        )
+    })?;
+    let snapshot: ArchitectureSnapshot = serde_json::from_str(&raw).with_context(|| {
+        format!(
+            "[TOMBSTONES_PARSE_FAILED] Malformed ArchitectureSnapshot JSON at `{}`",
+            path.display()
+        )
+    })?;
+    Ok(Some(snapshot.tombstones))
+}
+
+/// Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json` (`FileOnly` / local fallback).
+pub fn load_local_tombstones_file(repo_root: &Path) -> Result<Vec<ArchivedTombstoneRecord>> {
+    Ok(load_local_tombstones_optional(repo_root, "TOMBSTONES_STAT_FAILED")?.unwrap_or_default())
+}
+
+fn parse_node_status_sql(raw: &str) -> Result<NodeStatus> {
+    match raw.trim().to_ascii_uppercase().as_str() {
+        "ACTIVE" => Ok(NodeStatus::Active),
+        "ARCHIVED" => Ok(NodeStatus::Archived),
+        "SUPERSEDED" => Ok(NodeStatus::Superseded),
+        "DROPPED" => Ok(NodeStatus::Dropped),
+        other => anyhow::bail!("[TOMBSTONE_STATUS_INVALID] Unknown node status `{other}`"),
+    }
+}
+
+/// Loads up to `limit.min(MAX_JIT_TOMBSTONE_GUARDS)` tombstone guard entries for Station 1 `--prepare-wt`
+/// (`Postgres`: queries `harness.v_archived_tombstones` fail-closed; `FileOnly`: reads local snapshot) (`SPEC_WT75B` R1).
+pub fn load_tombstone_guards_for_prepare(
+    store: &StateStore,
+    allowed_crate_prefix: &str,
+    limit: usize,
+) -> Result<Vec<TombstoneGuardEntry>> {
+    let cap = limit.min(MAX_JIT_TOMBSTONE_GUARDS);
+    if cap == 0 {
+        return Ok(Vec::new());
+    }
+    let all_entries: Vec<TombstoneGuardEntry> = if store.backend == StateBackend::Postgres {
+        let proj_sql = sql_quote(&store.repo.project_id);
+        let sql = format!(
+            "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
+                SELECT node_key, source_path, status, retired_wt, \
+                       superseded_by_key, replacement_source_path, archive_reason \
+                FROM harness.v_archived_tombstones \
+                WHERE project_id = {proj_sql} \
+                ORDER BY node_key ASC\
+             ) t;"
+        );
+        let raw = store.pg.exec_sql(&sql).with_context(|| {
+            format!(
+                "[TOMBSTONE_GUARD_DB_FAILED] Failed querying harness.v_archived_tombstones for `{}`",
+                store.repo.project_id
+            )
+        })?;
+        let rows: Vec<ArchivedTombstoneViewRow> =
+            serde_json::from_str(raw.trim()).with_context(|| {
+                format!(
+                    "[TOMBSTONE_GUARD_PARSE_FAILED] Malformed json_agg payload from v_archived_tombstones for `{}`",
+                    store.repo.project_id
+                )
+            })?;
+        let mut parsed = Vec::with_capacity(rows.len());
+        for row in rows {
+            parsed.push(TombstoneGuardEntry {
+                node_key: row.node_key,
+                source_path: row.source_path,
+                status: parse_node_status_sql(&row.status)?,
+                retired_wt: row.retired_wt,
+                superseded_by_key: row.superseded_by_key,
+                replacement_source_path: row.replacement_source_path,
+                archive_reason: row.archive_reason,
+            });
+        }
+        parsed
+    } else {
+        load_local_tombstones_file(&store.repo.repo_root)?
+            .into_iter()
+            .map(|t| TombstoneGuardEntry {
+                node_key: t.node_key,
+                source_path: t.source_path,
+                status: t.status,
+                retired_wt: t.retired_wt,
+                superseded_by_key: t.superseded_by_key,
+                replacement_source_path: None,
+                archive_reason: t.archive_reason,
+            })
+            .collect()
+    };
+    Ok(select_tombstone_guards_for_scope(
+        &all_entries,
+        allowed_crate_prefix,
+        cap,
+    ))
+}
+
+/// Prints the Station 1 `[ARCHIVED / TOMBSTONE GUARD]` warning block during `--prepare-wt` (`SPEC_WT75B` R1).
+pub fn print_prepare_wt_tombstone_guards(
+    store: &StateStore,
+    allowed_crate_prefix: &str,
+) -> Result<Vec<TombstoneGuardEntry>> {
+    let guards =
+        load_tombstone_guards_for_prepare(store, allowed_crate_prefix, MAX_JIT_TOMBSTONE_GUARDS)?;
+    let rendered = render_jit_tombstone_guard_block(&guards);
+    if !rendered.is_empty() {
+        print!("{rendered}");
+    }
+    Ok(guards)
+}
+
+/// Persists `docs/reports/handoff_5section_<wt_slug>.json` and returns compact 5-section summary metadata (`SPEC_WT75B` R5).
+#[allow(clippy::too_many_arguments)]
+pub fn persist_five_section_handoff_for_trace(
+    main_root: &Path,
+    wt_id: &str,
+    wt_slug: &str,
+    config_pin_hash: Option<&str>,
+    monotonic_budget: Option<u64>,
+    tier3_files: usize,
+    defects: usize,
+    c_h_score: f64,
+    trace_md: &str,
+    directives: &[String],
+) -> Result<(FiveSectionHandoffSummary, String)> {
+    let tombstones = load_local_tombstones_file(main_root)?;
+    let summary = build_five_section_handoff_summary(
+        wt_id,
+        config_pin_hash,
+        monotonic_budget,
+        tier3_files,
+        defects,
+        c_h_score,
+        trace_md,
+        &tombstones,
+        directives,
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let slug_lower = wt_slug.to_ascii_lowercase();
+    let out_path = main_root
+        .join("docs")
+        .join("reports")
+        .join(format!("handoff_5section_{slug_lower}.json"));
+    if let Some(parent) = out_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(&summary)
+        .context("Failed serializing FiveSectionHandoffSummary")?;
+    fs::write(&out_path, format!("{json}\n"))
+        .with_context(|| format!("Failed writing `{}`", out_path.display()))?;
+    let enriched = format!(
+        "[config_pin={} | failed_approaches={} | tombstones={}]",
+        summary.config_pin_hash,
+        summary.failed_approaches.join("; "),
+        summary.archived_tombstones_touched.join(", ")
+    );
+    Ok((summary, enriched))
+}
+
+/// Compact adapter for `learning_loop_engine::sync_lessons_and_handover_from_trace_in_dir`
+/// that persists the 5-section handoff summary and appends its metadata to `base_directives`.
+pub(crate) fn sync_handoff(
+    main_root: &Path,
+    meta: (&str, &str, &str, &str),
+    card: Option<&crate::domain::WorktreeHarnessCardState>,
+    metrics: (usize, usize, f64),
+    next_directives: &[String],
+) -> Result<String> {
+    let (wt_id, wt_slug, trace_raw, base_directives) = meta;
+    let (tier3_files, open_defects, c_h_score) = metrics;
+    let (pin, bud) = card.map_or((None, None), |c| {
+        (c.config_pin_hash.as_deref(), c.monotonic_budget)
+    });
+    let (_, h_meta) = persist_five_section_handoff_for_trace(
+        main_root,
+        wt_id,
+        wt_slug,
+        pin,
+        bud,
+        tier3_files,
+        open_defects,
+        c_h_score,
+        trace_raw,
+        next_directives,
+    )?;
+    Ok(format!("{base_directives} {h_meta}"))
+}
+
+/// Selects the tombstone `SUPERSEDED_BY_TOMBSTONE` SQL update when a stale lesson decision
+/// carries a `TOMBSTONE:` anchor, otherwise invokes `fallback_sql`.
+pub(crate) fn pick_prune_sql<F>(
+    dec: &StaleLessonDecision,
+    head_sha: &str,
+    fallback_sql: F,
+) -> String
+where
+    F: FnOnce() -> String,
+{
+    if dec
+        .checked_anchors
+        .iter()
+        .any(|a| a.starts_with("TOMBSTONE:"))
+    {
+        build_supersede_tombstone_lesson_sql(&dec.lesson_id, &dec.checked_anchors, head_sha)
+    } else {
+        fallback_sql()
+    }
+}
+
+/// Result summary emitted by `--init-project` (`SPEC_WT75B` R5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InitProjectResult {
+    /// Validated project identifier.
+    pub project_id: String,
+    /// Validated language stack (`rust`, `python`, `ts`, `polyglot`).
+    pub language_stack: String,
+    /// Normalized target repository root path.
+    pub repo_root: PathBuf,
+    /// Path to scaffolded 4-marker `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`.
+    pub atlas_path: PathBuf,
+    /// Number of canonical `docs/` directories ensured (`7` incl. `docs/architecture/archive`).
+    pub canonical_dirs_ensured: usize,
+    /// Whether `harness/config/rust_runtime_registry.json` was updated with this project root.
+    pub registry_updated: bool,
+    /// Whether `harness.project_registry` in PostgreSQL `:5442` was upserted.
+    pub pg_registered: bool,
+}
+
+/// Onboards a new satellite repository with the exact 6 canonical `docs/` directories,
+/// 4-marker `00_MASTER_LIVING_ARCHITECTURE_ATLAS.md`, `rust_runtime_registry.json` registration,
+/// and `harness.project_registry` upsert (`SPEC_WT75B` R5, `L5_FAIL_CLOSED`).
+pub fn execute_init_project(
+    config: &HarnessRuntimeConfig,
+    raw_project_id: &str,
+    target_repo_root: &Path,
+    raw_stack: &str,
+) -> Result<InitProjectResult> {
+    let project_id = validate_project_id(raw_project_id).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let stack = validate_init_project_stack(raw_stack).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let root_norm = target_repo_root.to_string_lossy().replace('\\', "/");
+    let root_lower = root_norm.to_ascii_lowercase();
+    if root_norm.trim().is_empty()
+        || (root_lower.contains("nautilus-v2") && !root_lower.contains("nautilus-rust-v2"))
+    {
+        anyhow::bail!(
+            "[INIT_PROJECT_LEGACY_FORBIDDEN] Refusing `--init-project` against empty or frozen read-only legacy path `{root_norm}`."
+        );
+    }
+    let _ = classify_optional_path_stat(
+        fs::metadata(target_repo_root).map(|m| m.is_dir()),
+        target_repo_root,
+        "a directory",
+        "INIT_PROJECT_STAT_FAILED",
+    )?;
+
+    fs::create_dir_all(target_repo_root).with_context(|| {
+        format!(
+            "Failed creating target project root `{}`",
+            target_repo_root.display()
+        )
+    })?;
+    for rel_dir in CANONICAL_DOCS_SUBDIRS {
+        fs::create_dir_all(target_repo_root.join(rel_dir))
+            .with_context(|| format!("Failed creating canonical dir `{rel_dir}`"))?;
+    }
+
+    let atlas_path = target_repo_root
+        .join("docs")
+        .join("architecture")
+        .join("00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
+    if !classify_optional_file_stat(
+        fs::metadata(&atlas_path).map(|m| m.is_file()),
+        &atlas_path,
+        "INIT_PROJECT_ATLAS_STAT_FAILED",
+    )? {
+        let scaffold = render_canonical_4_marker_atlas_scaffold(&project_id, stack)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        fs::write(&atlas_path, scaffold)
+            .with_context(|| format!("Failed writing `{}`", atlas_path.display()))?;
+    }
+
+    let mut registry_updated = false;
+    let reg_path = config.repo.runtime_registry_path();
+    if classify_optional_file_stat(
+        fs::metadata(&reg_path).map(|m| m.is_file()),
+        &reg_path,
+        "INIT_PROJECT_REGISTRY_STAT_FAILED",
+    )? {
+        let raw_reg = fs::read_to_string(&reg_path)
+            .with_context(|| format!("Failed reading `{}`", reg_path.display()))?;
+        let mut reg: RustRuntimeRegistry = serde_json::from_str(&raw_reg)
+            .with_context(|| format!("Malformed JSON in `{}`", reg_path.display()))?;
+        let entry_str = target_repo_root.to_string_lossy().replace('\\', "/");
+        if !reg
+            .registered_projects
+            .iter()
+            .any(|p| p.replace('\\', "/").eq_ignore_ascii_case(&entry_str))
+        {
+            reg.registered_projects.push(entry_str);
+            let serialized = serde_json::to_string_pretty(&reg)?;
+            fs::write(&reg_path, format!("{serialized}\n"))
+                .with_context(|| format!("Failed updating `{}`", reg_path.display()))?;
+            registry_updated = true;
+        }
+    }
+
+    let mut pg_registered = false;
+    if config.state_backend == StateBackend::Postgres {
+        let sql = format!(
+            "INSERT INTO harness.project_registry (project_id, language_stack, status, updated_at) \
+             VALUES ({}, {}, 'ACTIVE', NOW()) \
+             ON CONFLICT (project_id) DO UPDATE SET language_stack = EXCLUDED.language_stack, status = 'ACTIVE', updated_at = NOW();",
+            sql_quote(&project_id),
+            sql_quote(stack)
+        );
+        PgExecutor::new(config.pg.clone())
+            .exec_sql(&sql)
+            .with_context(|| {
+                format!(
+                    "[INIT_PROJECT_PG_FAILED] Failed registering `{project_id}` in harness.project_registry"
+                )
+            })?;
+        pg_registered = true;
+    }
+
+    Ok(InitProjectResult {
+        project_id,
+        language_stack: stack.to_string(),
+        repo_root: target_repo_root.to_path_buf(),
+        atlas_path,
+        canonical_dirs_ensured: CANONICAL_DOCS_SUBDIRS.len(),
+        registry_updated,
+        pg_registered,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1095,6 +1653,320 @@ mod tests {
             out.contains("WT75A_SQL08_CANARY_PASS"),
             "Expected WT75A_SQL08_CANARY_PASS marker from live PG canary, got: {out}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_hsm8_tombstone_sql_guards_handoff_and_init_project() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75b_arch_db_sync_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .context("System clock before UNIX_EPOCH")?
+                .as_nanos()
+        ));
+        fs::create_dir_all(tmp.join("docs/architecture"))?;
+        fs::create_dir_all(tmp.join("harness/config"))?;
+        fs::write(
+            tmp.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&RustRuntimeRegistry {
+                schema_version: "1.0.0".to_string(),
+                latest_active_runtime: "NRH-2.0.10".to_string(),
+                active_version: "NRH-2.0.10".to_string(),
+                binary_fnv1a64: "1111222233334444".to_string(),
+                source_code_fnv1a64: "5555666677778888".to_string(),
+                vault_path: "D:/harness-flow/bin/releases/NRH-2.0.10/nautilus-rust-harness.exe"
+                    .to_string(),
+                registered_projects: vec![],
+            })?,
+        )?;
+
+        // 1. SQL builders & pick_prune_sql routing
+        let stale_q = build_hsm8_tombstone_stale_query_sql("harness-flow");
+        assert!(stale_q.contains("v_hsm8_stale_lesson_candidates"));
+        assert!(stale_q.contains("'harness-flow'"));
+        assert!(stale_q.contains("'shared'"));
+        let sup_sql = build_supersede_tombstone_lesson_sql(
+            "HL-404",
+            &["TOMBSTONE:pg5442:harness.old_tbl@WT-70".to_string()],
+            "abc1234",
+        );
+        assert!(sup_sql.contains("validity_state = 'SUPERSEDED'"));
+        assert!(sup_sql.contains("TOMBSTONE_STALE:"));
+        assert!(sup_sql.contains("HL-404"));
+        let tomb_dec = StaleLessonDecision {
+            lesson_id: "HL-404".to_string(),
+            stale: true,
+            checked_anchors: vec!["TOMBSTONE:pg5442:harness.old_tbl@WT-70".to_string()],
+        };
+        let picked_tomb = pick_prune_sql(&tomb_dec, "abc1234", || "FALLBACK_SQL".to_string());
+        assert!(picked_tomb.contains("TOMBSTONE_STALE:"));
+        let normal_dec = StaleLessonDecision {
+            lesson_id: "HL-405".to_string(),
+            stale: true,
+            checked_anchors: vec!["crates/a.rs".to_string()],
+        };
+        assert_eq!(
+            pick_prune_sql(&normal_dec, "abc1234", || "FALLBACK_SQL".to_string()),
+            "FALLBACK_SQL"
+        );
+
+        // 2. Local tombstones file + prepare guards (FileOnly)
+        assert!(load_local_tombstones_file(&tmp)?.is_empty());
+        let tomb_payload = ArchitectureSnapshot {
+            schema_version: "living-ssot-v1".to_string(),
+            project_id: "harness-flow".to_string(),
+            commit_sha: "abc1234".to_string(),
+            snapshot_hash: "0123456789abcdef".to_string(),
+            nodes: vec![],
+            edges: vec![],
+            tombstones: vec![ArchivedTombstoneRecord {
+                project_id: "harness-flow".to_string(),
+                node_key: "pg5442:harness.legacy_queue".to_string(),
+                node_kind: NodeKind::DbTable,
+                storage_engine: StorageEngine::Postgres5442,
+                source_path: "sql/01_legacy.sql".to_string(),
+                status: NodeStatus::Superseded,
+                retired_wt: "WT-75B".to_string(),
+                superseded_by_key: Some("pg5442:harness.worktree_cards".to_string()),
+                replacement_source_path: None,
+                archive_reason: Some("replaced".to_string()),
+            }],
+        };
+        fs::write(
+            tmp.join(TOMBSTONES_JSON_REL_PATH),
+            serde_json::to_string_pretty(&tomb_payload)?,
+        )?;
+        let cfg = HarnessRuntimeConfig {
+            repo: RepoContext {
+                repo_root: tmp.clone(),
+                main_root: tmp.clone(),
+                project_id: "harness-flow".to_string(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp.join("legacy"),
+                harness_flow_root: tmp.clone(),
+                nautilus_rust_root: tmp.join("nr"),
+                vault_root: tmp.join("vault"),
+            },
+            state_backend: StateBackend::FileOnly,
+            pg: PgConnectionConfig::from_env(),
+            config_errors: Vec::new(),
+        };
+        let store = StateStore::new(&cfg);
+        let guards = load_tombstone_guards_for_prepare(
+            &store,
+            "crates/nautilus-rust-harness",
+            MAX_JIT_TOMBSTONE_GUARDS,
+        )?;
+        assert_eq!(guards.len(), 1);
+        assert_eq!(guards[0].node_key, "pg5442:harness.legacy_queue");
+        let printed_guards =
+            print_prepare_wt_tombstone_guards(&store, "crates/nautilus-rust-harness")?;
+        assert_eq!(printed_guards.len(), 1);
+        let merged_offline = merge_tombstone_stale_decisions(
+            &store,
+            vec![
+                StaleLessonDecision {
+                    lesson_id: "HL-75B-1".to_string(),
+                    checked_anchors: vec!["legacy_queue".to_string()],
+                    stale: false,
+                },
+                StaleLessonDecision {
+                    lesson_id: "HL-75B-2".to_string(),
+                    checked_anchors: vec!["crates/live/src/ok.rs".to_string()],
+                    stale: false,
+                },
+            ],
+        )?;
+        assert_eq!(merged_offline.len(), 2);
+        assert!(merged_offline[0].stale);
+        assert!(
+            merged_offline[0]
+                .checked_anchors
+                .iter()
+                .any(|a| a.contains("TOMBSTONE:pg5442:harness.legacy_queue"))
+        );
+        assert!(!merged_offline[1].stale);
+
+        // 3. 5-section handoff persistence & card metadata enrichment
+        let mut card = crate::domain::WorktreeHarnessCardState {
+            wt_id: "WT-75B".to_string(),
+            config_pin_hash: Some("0123456789abcdef".to_string()),
+            monotonic_budget: Some(4800),
+            ..Default::default()
+        };
+        let enriched = sync_handoff(
+            &tmp,
+            (
+                "WT-75B",
+                "wt75b",
+                "## [FRICTION_TAGS]\n- Blocked on first compile due to T7 cap\n## [DECISIONS]\n- Resolved cleanly\n",
+                "Proceed to audit",
+            ),
+            Some(&card),
+            (9, 0, 0.05),
+            &["Run --audit-quality WT-75B".to_string()],
+        )?;
+        assert!(enriched.contains("config_pin=0123456789abcdef"));
+        assert!(enriched.contains("pg5442:harness.legacy_queue"));
+        let handoff_file = tmp.join("docs/reports/handoff_5section_wt75b.json");
+        assert!(handoff_file.is_file());
+        let loaded: FiveSectionHandoffSummary =
+            serde_json::from_str(&fs::read_to_string(&handoff_file)?)?;
+        assert_eq!(loaded.config_pin_hash, "0123456789abcdef");
+        assert_eq!(loaded.monotonic_budget, Some(4800));
+        assert_eq!(loaded.failed_approaches.len(), 1);
+        card.config_pin_hash = None;
+        assert!(card.config_pin_hash.is_none());
+
+        // 4. --init-project onboarding (6 canonical dirs + 4-marker Atlas + registry + fail-closed guards)
+        let sat_root = tmp.join("satellite-alpha");
+        let res = execute_init_project(&cfg, "satellite-alpha", &sat_root, "rust")?;
+        assert_eq!(res.project_id, "satellite-alpha");
+        assert_eq!(res.language_stack, "rust");
+        assert_eq!(res.canonical_dirs_ensured, 7);
+        assert!(res.registry_updated);
+        assert!(!res.pg_registered);
+        for d in CANONICAL_DOCS_SUBDIRS {
+            assert!(sat_root.join(d).is_dir(), "missing dir {d}");
+        }
+        let atlas_txt = fs::read_to_string(&res.atlas_path)?;
+        assert!(atlas_txt.contains("AUTO-GENERATED-META:START"));
+        assert!(atlas_txt.contains("AUTO-GENERATED-MINDMAP-AS-CODE:START"));
+        assert!(atlas_txt.contains("AUTO-GENERATED-DOCT-INVENTORY:START"));
+        assert!(atlas_txt.contains("AUTO-GENERATED-ARCHIVE-TOMBSTONE:START"));
+
+        // Idempotent second run does not overwrite customized Atlas or duplicate registry entry
+        fs::write(&res.atlas_path, format!("{atlas_txt}\n<!-- custom -->\n"))?;
+        let res2 = execute_init_project(&cfg, "satellite-alpha", &sat_root, "rust")?;
+        assert!(!res2.registry_updated);
+        assert!(fs::read_to_string(&res.atlas_path)?.contains("<!-- custom -->"));
+
+        // Fail-closed rejections: legacy nautilus-v2, bad stack, bad project_id
+        let legacy_err =
+            execute_init_project(&cfg, "legacy-proj", &tmp.join("nautilus-v2"), "python")
+                .unwrap_err()
+                .to_string();
+        assert!(
+            legacy_err.contains("INIT_PROJECT_LEGACY_FORBIDDEN"),
+            "{legacy_err}"
+        );
+        assert!(execute_init_project(&cfg, "bad proj!", &tmp.join("x"), "rust").is_err());
+        assert!(execute_init_project(&cfg, "valid-proj", &tmp.join("x"), "cobol").is_err());
+        let file_root = tmp.join("not-a-dir.txt");
+        fs::write(&file_root, "file")?;
+        let file_err = execute_init_project(&cfg, "file-proj", &file_root, "rust")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            file_err.contains("INIT_PROJECT_STAT_FAILED") && file_err.contains("a directory"),
+            "{file_err}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_hsm8_stale_provenance_and_strict_file_stat_fail_closed() -> Result<()> {
+        // 1. Stale query SQL must not fabricate synthetic 'UNKNOWN' retired_wt fallback
+        let sql = build_hsm8_tombstone_stale_query_sql("harness-flow");
+        assert!(sql.contains("SELECT lesson_id, node_key, node_status, retired_wt"));
+        assert!(!sql.contains("'UNKNOWN'"));
+
+        // 2. parse_hsm8_tombstone_stale_rows rejects null/empty provenance & empty fields fail-closed
+        let valid_json = r#"[{"lesson_id":"HL-1","node_key":"pg5442:harness.old","node_status":"SUPERSEDED","retired_wt":"WT-75B"}]"#;
+        let ok_rows = parse_hsm8_tombstone_stale_rows(valid_json, "harness-flow")?;
+        assert_eq!(
+            ok_rows,
+            vec![(
+                "HL-1".to_string(),
+                "TOMBSTONE:pg5442:harness.old(SUPERSEDED@WT-75B)".to_string()
+            )]
+        );
+        let null_wt = r#"[{"lesson_id":"HL-1","node_key":"pg5442:harness.old","node_status":"SUPERSEDED","retired_wt":null}]"#;
+        assert!(
+            parse_hsm8_tombstone_stale_rows(null_wt, "harness-flow")
+                .unwrap_err()
+                .to_string()
+                .contains("HSM8_TOMBSTONE_PROVENANCE_MISSING")
+        );
+        let blank_wt = r#"[{"lesson_id":"HL-1","node_key":"pg5442:harness.old","node_status":"SUPERSEDED","retired_wt":"  "}]"#;
+        assert!(
+            parse_hsm8_tombstone_stale_rows(blank_wt, "harness-flow")
+                .unwrap_err()
+                .to_string()
+                .contains("HSM8_TOMBSTONE_PROVENANCE_MISSING")
+        );
+        let empty_lesson = r#"[{"lesson_id":"","node_key":"pg5442:harness.old","node_status":"SUPERSEDED","retired_wt":"WT-75B"}]"#;
+        assert!(
+            parse_hsm8_tombstone_stale_rows(empty_lesson, "harness-flow")
+                .unwrap_err()
+                .to_string()
+                .contains("HSM8_TOMBSTONE_PROVENANCE_MISSING")
+        );
+        let empty_node = r#"[{"lesson_id":"HL-1","node_key":"","node_status":"SUPERSEDED","retired_wt":"WT-75B"}]"#;
+        assert!(
+            parse_hsm8_tombstone_stale_rows(empty_node, "harness-flow")
+                .unwrap_err()
+                .to_string()
+                .contains("HSM8_TOMBSTONE_PROVENANCE_MISSING")
+        );
+        let empty_status = r#"[{"lesson_id":"HL-1","node_key":"pg5442:harness.old","node_status":"","retired_wt":"WT-75B"}]"#;
+        assert!(
+            parse_hsm8_tombstone_stale_rows(empty_status, "harness-flow")
+                .unwrap_err()
+                .to_string()
+                .contains("HSM8_TOMBSTONE_PROVENANCE_MISSING")
+        );
+
+        // 3. classify_optional_file_stat treats ONLY NotFound as absent; rejects non-file & permission/IO errors
+        let p = Path::new("docs/architecture/living_architecture_tombstones.json");
+        assert!(classify_optional_file_stat(Ok(true), p, "ERR_CODE")?);
+        assert!(!classify_optional_file_stat(
+            Err(std::io::Error::new(std::io::ErrorKind::NotFound, "missing")),
+            p,
+            "ERR_CODE"
+        )?);
+        assert!(
+            classify_optional_file_stat(Ok(false), p, "ERR_CODE")
+                .unwrap_err()
+                .to_string()
+                .contains("ERR_CODE")
+        );
+        assert!(
+            classify_optional_file_stat(
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "denied"
+                )),
+                p,
+                "ERR_CODE"
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("ERR_CODE")
+        );
+
+        // 4. load_local_tombstones_file fails closed when tombstone path is a directory
+        let tmp = std::env::temp_dir().join(format!(
+            "wt75b_tomb_dir_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir_all(tmp.join(TOMBSTONES_JSON_REL_PATH))?;
+        let dir_err = load_local_tombstones_file(&tmp).unwrap_err().to_string();
+        assert!(dir_err.contains("TOMBSTONES_STAT_FAILED"), "{dir_err}");
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
         Ok(())
     }
 }

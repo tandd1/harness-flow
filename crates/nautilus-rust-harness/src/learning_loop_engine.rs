@@ -7,6 +7,7 @@
 //! @q3_bounds: jit_lessons <= 1,400 B; task_contract.json <= 5,800 B; rubric 4x25=100 (TIER_A/B/C_CANDIDATE); Glicko-2 & regret_score finite in [0.0, 1.0]; zero row DELETEs; main_root-scoped learning writes
 //! @q4_test: crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate
 
+use crate::architecture_db_sync as arch;
 use crate::config::{HarnessRuntimeConfig, RepoContext, StateBackend, get_arg_value};
 use crate::domain::DefectRegistryEntry;
 use crate::git_worktree::resolve_worktree_git_dir;
@@ -1364,6 +1365,13 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
         trace_search_dir,
         &cfg.repo.repo_root,
     )?;
+    let pg_dirs_s = arch::sync_handoff(
+        &mr,
+        (&wt, &slug, &raw, &dirs_s),
+        pg_card.as_ref().map(|(c, _)| c),
+        (tier3, defects, c_h),
+        &dirs,
+    )?;
     let mut escape_rate_pct = 0.0;
     if let Some((card, st)) = pg_card {
         if !parsed_lessons.is_empty() {
@@ -1392,9 +1400,9 @@ pub(crate) fn sync_lessons_and_handover_from_trace_in_dir(
             );
             let _u = st.pg.exec_sql(&upsert_sql)?;
         }
-        let _s = st
-            .pg
-            .exec_sql(&build_sync_session_handover_sql(&card, tier3, c_h, &dirs_s))?;
+        let _s = st.pg.exec_sql(&build_sync_session_handover_sql(
+            &card, tier3, c_h, &pg_dirs_s,
+        ))?;
         escape_rate_pct = fetch_escape_rate_pct(&st, &cfg.repo.project_id)?;
     }
     commit_staged_files(&staged)?;
@@ -2007,14 +2015,16 @@ pub fn prune_stale_lessons(store: &StateStore, dry_run: bool) -> Result<Vec<Stal
         )
     })?;
     let live = collect_repo_live_symbols(&store.repo.main_root)?;
-    let decisions = evaluate_stale_lesson_candidates(&store.repo.main_root, &rows, &live);
+    let base_dec = evaluate_stale_lesson_candidates(&store.repo.main_root, &rows, &live);
+    let decisions = arch::merge_tombstone_stale_decisions(store, base_dec)?;
     let _deprecated = apply_stale_pruning_plan(
         &decisions,
         dry_run,
         || resolve_git_head_sha(&store.repo.main_root),
         |dec, head_sha| {
-            let sql =
-                build_deprecate_stale_lesson_sql(&dec.lesson_id, &dec.checked_anchors, head_sha);
+            let sql = arch::pick_prune_sql(dec, head_sha, || {
+                build_deprecate_stale_lesson_sql(&dec.lesson_id, &dec.checked_anchors, head_sha)
+            });
             let res = store.pg.exec_sql(&sql)?;
             let _ = parse_and_verify_pg_update_count(&res, 1, "PRUNE_STALE")?;
             Ok(())

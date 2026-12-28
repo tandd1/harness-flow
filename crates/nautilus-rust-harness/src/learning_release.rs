@@ -919,6 +919,10 @@ Immediately **HALT** with Friction Log on:
                     planned_writes.push((dst_rule_path, rule_lf));
                 }
             }
+            // Ensure registered downstream repositories have the canonical 4-marker Atlas scaffold (`SPEC_WT75B` R5).
+            if let Some(atlas_write) = plan_missing_atlas_scaffold_write(&proj_path)? {
+                planned_writes.push(atlas_write);
+            }
         }
 
         let wt_dir = proj_path.join(".worktrees");
@@ -960,6 +964,42 @@ Immediately **HALT** with Friction Log on:
     );
     println!("================================================================================");
     Ok(())
+}
+
+/// Plans the canonical 4-marker Atlas scaffold write when a registered downstream repo lacks it,
+/// failing closed on non-file collisions, unresolvable folder names, or scaffold rendering errors.
+fn plan_missing_atlas_scaffold_write(proj_path: &Path) -> Result<Option<(PathBuf, String)>> {
+    let dst_atlas = proj_path
+        .join("docs")
+        .join("architecture")
+        .join("00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
+    if crate::architecture_db_sync::classify_optional_file_stat(
+        fs::metadata(&dst_atlas).map(|m| m.is_file()),
+        &dst_atlas,
+        "SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR",
+    )? {
+        return Ok(None);
+    }
+    let folder_name = proj_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "[SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR] Unable to derive project_id from registered downstream path `{}`.",
+                proj_path.display()
+            )
+        })?;
+    let scaffold = harness_core_pure::architecture_ssot::render_canonical_4_marker_atlas_scaffold(
+        &folder_name.to_ascii_lowercase(),
+        "rust",
+    )
+    .map_err(|err| {
+        anyhow::anyhow!(
+            "[SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR] Failed rendering 4-marker Atlas scaffold for `{}`: {err}",
+            proj_path.display()
+        )
+    })?;
+    Ok(Some((dst_atlas, scaffold)))
 }
 
 /// Verifies a repository's Rust lint, toolchain, `deny.toml`, and cooldown SSOT parity against
@@ -3833,5 +3873,146 @@ mod tests {
                 .contains("SYNC_GOVERNANCE_AST_RULES_STAT_ERR"),
             "unexpected error: {other}"
         );
+    }
+
+    #[test]
+    fn test_wt75b_sync_governance_scaffolds_missing_4_marker_atlas() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("wt75b_sync_gov_atlas_{ns}"));
+        let hf_root = root.join("harness-flow");
+        let downstream = root.join("nautilus-quant");
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(downstream.join(".agents"))?;
+        fs::write(hf_root.join(".agents/rules/sample.md"), "# rule\n")?;
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.10".to_string(),
+            active_version: "NRH-2.0.10".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.10/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![downstream.to_string_lossy().replace('\\', "/")],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+        let hf_ctx = RepoContext {
+            repo_root: hf_root.clone(),
+            main_root: hf_root.clone(),
+            project_id: "harness-flow".to_string(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: root.join("nautilus-v2"),
+            harness_flow_root: hf_root.clone(),
+            nautilus_rust_root: root.join("nautilus-rust-v2"),
+            vault_root: root.join("vault"),
+        };
+        sync_governance_to_all_projects(&hf_ctx)?;
+        let atlas_path =
+            downstream.join("docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md");
+        assert!(
+            atlas_path.is_file(),
+            "expected scaffolded Atlas at {}",
+            atlas_path.display()
+        );
+        let atlas = fs::read_to_string(&atlas_path)?;
+        assert!(atlas.contains("AUTO-GENERATED-META:START"));
+        assert!(atlas.contains("AUTO-GENERATED-MINDMAP-AS-CODE:START"));
+        assert!(atlas.contains("AUTO-GENERATED-DOCT-INVENTORY:START"));
+        assert!(atlas.contains("AUTO-GENERATED-ARCHIVE-TOMBSTONE:START"));
+
+        // Second sync preserves existing Atlas content
+        fs::write(&atlas_path, format!("{atlas}\n<!-- keep-me -->\n"))?;
+        sync_governance_to_all_projects(&hf_ctx)?;
+        assert!(fs::read_to_string(&atlas_path)?.contains("<!-- keep-me -->"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_sync_governance_atlas_scaffold_fails_closed_on_render_error() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("wt75b_sync_gov_atlas_fc_{ns}"));
+        let hf_root = root.join("harness-flow");
+        let invalid_downstream = root.join("bad project!");
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(invalid_downstream.join(".agents"))?;
+        fs::write(hf_root.join(".agents/rules/sample.md"), "# rule\n")?;
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.10".to_string(),
+            active_version: "NRH-2.0.10".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.10/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![invalid_downstream.to_string_lossy().replace('\\', "/")],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+        let hf_ctx = RepoContext {
+            repo_root: hf_root.clone(),
+            main_root: hf_root.clone(),
+            project_id: "harness-flow".to_string(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: root.join("nautilus-v2"),
+            harness_flow_root: hf_root.clone(),
+            nautilus_rust_root: root.join("nautilus-rust-v2"),
+            vault_root: root.join("vault"),
+        };
+
+        // 1. Invalid downstream folder name causes scaffold rendering error and aborts 2PC before any writes
+        let err = sync_governance_to_all_projects(&hf_ctx)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            !invalid_downstream.join(".agents/rules/sample.md").exists(),
+            "2PC planning failure must prevent partial writes"
+        );
+
+        // 2. Non-file collision at Atlas path fails closed
+        let dir_collision = root.join("nautilus-collision");
+        fs::create_dir_all(
+            dir_collision.join("docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"),
+        )?;
+        let col_err = plan_missing_atlas_scaffold_write(&dir_collision)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            col_err.contains("SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR"),
+            "{col_err}"
+        );
+
+        // 3. Path with no folder name fails closed
+        let root_err = plan_missing_atlas_scaffold_write(Path::new("/"))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            root_err.contains("SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR"),
+            "{root_err}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
     }
 }
