@@ -1956,5 +1956,27 @@
     "lesson_candidate": "Preserve existing pin and budget keys when the incoming card omits them, or reject an upsert that would clear a previously persisted value except through an explicit, validated reset path.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "c2836ea43feeed10",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The diff adds run_resume_wt, but the supplied diff contains no CLI dispatch wiring for --resume-wt. The lifecycle function is therefore not shown to be reachable through the command users are required to invoke. (crates/nautilus-rust-harness/src/lifecycle.rs:365)",
+    "root_cause": "C3 Round #6 P1 on `crates/nautilus-rust-harness/src/lifecycle.rs:365`: The diff adds run_resume_wt, but the supplied diff contains no CLI dispatch wiring for --resume-wt. The lifecycle function is therefore not shown to be reachable through the command users are required to invoke.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Wire the --resume-wt CLI branch to run_resume_wt and add a dispatch-level test proving the command reaches the pin and budget checks.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-75B",
+    "failure_signature_hash": "b964e6d5184b8d91",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The settled_state_card normalization query now reads config_pin_hash and monotonic_budget but does not strip these keys as required by the SPEC's HL-048 key-stripping rule. The added test explicitly asserts the stripping clauses are absent. (crates/nautilus-rust-harness/src/pg_store.rs:596)",
+    "root_cause": "C3 Round #6 P1 on `crates/nautilus-rust-harness/src/pg_store.rs:596`: The settled_state_card normalization query now reads config_pin_hash and monotonic_budget but does not strip these keys as required by the SPEC's HL-048 key-stripping rule. The added test explicitly asserts the stripping clauses are absent.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Apply the required - 'config_pin_hash' - 'monotonic_budget' handling in the canonical settled_state_card SQL path, and update the SQL test to assert the intended preservation and stripping behavior.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

@@ -258,44 +258,15 @@ pub fn run_prepare_wt(
         &contract_path,
     )?;
 
-    let contract_val: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&contract_path)?).with_context(|| {
-            format!(
-                "Failed parsing `{}` for config_pin_hash",
-                contract_path.display()
-            )
-        })?;
-    let live_pin =
-        harness_core_pure::architecture_ssot::compute_contract_config_pin_hash(&contract_val)
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let req_budget: Option<u64> = get_arg_value(args, "--max-budget")
-        .map(|s| {
-            s.trim().parse::<u64>().with_context(|| {
-                format!("[MONOTONIC_BUDGET_INVALID] Invalid `--max-budget` value `{s}`")
-            })
-        })
-        .transpose()?;
-    let effective_budget = if force_contract {
-        harness_core_pure::architecture_ssot::verify_resume_config_pin_and_budget(
-            None, &live_pin, None, req_budget,
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-    } else {
-        harness_core_pure::architecture_ssot::verify_resume_config_pin_and_budget(
-            cards[idx].config_pin_hash.as_deref(),
-            &live_pin,
-            cards[idx].monotonic_budget,
-            req_budget,
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?
-    };
-    cards[idx].config_pin_hash = Some(live_pin.clone());
-    cards[idx].monotonic_budget = Some(effective_budget);
-    store.upsert_card(&cards[idx])?;
-    println!(
-        "🔒 [CONFIG_PIN_LOCKED] config_pin_hash={live_pin} | monotonic_budget={effective_budget}"
-    );
-    let _tombstone_guards = crate::architecture_db_sync::print_prepare_wt_tombstone_guards(
+    let (pin, bud) = lock_card_pin(
+        store,
+        &mut cards[idx],
+        &contract_path,
+        get_arg_value(args, "--max-budget"),
+        force_contract,
+    )?;
+    println!("🔒 [CONFIG_PIN_LOCKED] config_pin_hash={pin} | monotonic_budget={bud}");
+    let _ = crate::architecture_db_sync::print_prepare_wt_tombstone_guards(
         store,
         &cards[idx].allowed_crate_prefix,
     )?;
@@ -305,53 +276,65 @@ pub fn run_prepare_wt(
     Ok(cards[idx].clone())
 }
 
-/// Verifies a worktree's `task_contract.json` against a pinned `config_pin_hash` fail-closed.
-/// Any unreadable file, invalid JSON, pin computation failure, malformed pin, or hash drift returns `Err`.
+fn lock_card_pin(
+    store: &StateStore,
+    card: &mut WorktreeHarnessCardState,
+    path: &Path,
+    raw_budget: Option<String>,
+    reset_pin: bool,
+) -> Result<(String, u64)> {
+    use harness_core_pure::architecture_ssot::{
+        compute_contract_config_pin_hash as pin_of, verify_resume_config_pin_and_budget as verify,
+    };
+    let val: serde_json::Value = serde_json::from_str(&fs::read_to_string(path)?)
+        .with_context(|| format!("Corrupt JSON in `{}`", path.display()))?;
+    let live = pin_of(&val).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let req = raw_budget
+        .map(|s| {
+            s.trim()
+                .parse::<u64>()
+                .with_context(|| format!("[MONOTONIC_BUDGET_INVALID] `{s}`"))
+        })
+        .transpose()?;
+    let (pp, pb) = if reset_pin {
+        (None, None)
+    } else {
+        (card.config_pin_hash.as_deref(), card.monotonic_budget)
+    };
+    let eff = verify(pp, &live, pb, req).map_err(|e| anyhow::anyhow!("{e}"))?;
+    card.config_pin_hash = Some(live.clone());
+    card.monotonic_budget = Some(eff);
+    store.upsert_card(card)?;
+    Ok((live, eff))
+}
+
 fn verify_preflight_pinned_contract(
     wt_dir: &Path,
     pinned_hash: Option<&str>,
     monotonic_budget: Option<u64>,
 ) -> std::result::Result<(), String> {
-    let Some(raw_pinned) = pinned_hash else {
+    use harness_core_pure::architecture_ssot::{
+        compute_contract_config_pin_hash as pin_of, verify_resume_config_pin_and_budget as verify,
+    };
+    let Some(raw) = pinned_hash else {
         return Ok(());
     };
-    let pinned = raw_pinned.trim();
-    if pinned.len() != 16 || !pinned.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err(format!(
-            "[PREFLIGHT_CONFIG_PIN_INVALID] Card config_pin_hash `{pinned}` must be 16 hex chars."
-        ));
+    let pin = raw.trim();
+    if pin.len() != 16 || !pin.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("[PREFLIGHT_CONFIG_PIN_INVALID] `{pin}`"));
     }
-    let contract_path = wt_dir.join("task_contract.json");
-    let raw_c = fs::read_to_string(&contract_path).map_err(|err| {
-        format!(
-            "[PREFLIGHT_CONFIG_PIN_UNREADABLE] Unable to read `{}` to verify pinned config_pin_hash `{pinned}`: {err}",
-            contract_path.display()
-        )
-    })?;
-    let val_c = serde_json::from_str::<serde_json::Value>(&raw_c).map_err(|err| {
-        format!(
-            "[PREFLIGHT_CONFIG_PIN_CORRUPT_JSON] Unable to parse `{}` to verify pinned config_pin_hash `{pinned}`: {err}",
-            contract_path.display()
-        )
-    })?;
-    let live_pin = harness_core_pure::architecture_ssot::compute_contract_config_pin_hash(&val_c)
-        .map_err(|err| {
-            format!(
-                "[PREFLIGHT_CONFIG_PIN_HASH_ERROR] Failed computing live config_pin_hash for `{}`: {err}",
-                contract_path.display()
-            )
-        })?;
-    harness_core_pure::architecture_ssot::verify_resume_config_pin_and_budget(
-        Some(pinned),
-        &live_pin,
-        monotonic_budget,
-        None,
-    )
-    .map_err(|drift_err| format!("[PREFLIGHT_CONFIG_PIN_DRIFT] {drift_err}"))?;
+    let p = wt_dir.join("task_contract.json");
+    let text =
+        fs::read_to_string(&p).map_err(|e| format!("[PREFLIGHT_CONFIG_PIN_UNREADABLE] {e}"))?;
+    let val = serde_json::from_str::<serde_json::Value>(&text)
+        .map_err(|e| format!("[PREFLIGHT_CONFIG_PIN_CORRUPT_JSON] {e}"))?;
+    let live = pin_of(&val).map_err(|e| format!("[PREFLIGHT_CONFIG_PIN_HASH_ERROR] {e}"))?;
+    verify(Some(pin), &live, monotonic_budget, None)
+        .map_err(|e| format!("[PREFLIGHT_CONFIG_PIN_DRIFT] {e}"))?;
     Ok(())
 }
 
-/// Resumes a prepared worktree while enforcing fail-closed `config_pin_hash` immutability and monotonic `monotonic_budget` (`SPEC_WT75B` R3).
+/// Resumes a prepared worktree with fail-closed `config_pin_hash` & monotonic `monotonic_budget` (`SPEC_WT75B` R3).
 pub fn run_resume_wt(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -362,47 +345,13 @@ pub fn run_resume_wt(
     let idx = cards
         .iter()
         .position(|c| c.wt_id == wt_id)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "[RESUME_BLOCKED: WORKTREE_NOT_PREPARED] Unknown `{wt_id}`; run `--prepare-wt {wt_id}` first."
-            )
-        })?;
-    let wt_dir = resolve_worktree_git_dir(&config.repo.repo_root, &cards[idx].worktree_dir_name);
-    let contract_path = wt_dir.join("task_contract.json");
-    if !contract_path.is_file() {
-        anyhow::bail!(
-            "[RESUME_BLOCKED: CONTRACT_MISSING] `{}` not found for `{wt_id}`.",
-            contract_path.display()
-        );
-    }
-    let contract_val: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&contract_path)?)
-            .with_context(|| format!("Corrupt JSON in `{}`", contract_path.display()))?;
-    let live_pin =
-        harness_core_pure::architecture_ssot::compute_contract_config_pin_hash(&contract_val)
-            .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let req_budget: Option<u64> = get_arg_value(args, "--budget")
-        .or_else(|| get_arg_value(args, "--max-budget"))
-        .map(|s| {
-            s.trim().parse::<u64>().with_context(|| {
-                format!("[MONOTONIC_BUDGET_INVALID] Invalid `--budget` value `{s}`")
-            })
-        })
-        .transpose()?;
-    let effective_budget =
-        harness_core_pure::architecture_ssot::verify_resume_config_pin_and_budget(
-            cards[idx].config_pin_hash.as_deref(),
-            &live_pin,
-            cards[idx].monotonic_budget,
-            req_budget,
-        )
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    cards[idx].config_pin_hash = Some(live_pin.clone());
-    cards[idx].monotonic_budget = Some(effective_budget);
-    store.upsert_card(&cards[idx])?;
-    println!(
-        "✅ [WORKTREE_RESUMED] {wt_id} | config_pin_hash={live_pin} | monotonic_budget={effective_budget}"
-    );
+        .ok_or_else(|| anyhow::anyhow!("[RESUME_BLOCKED: WORKTREE_NOT_PREPARED] `{wt_id}`"))?;
+    let p = resolve_worktree_git_dir(&config.repo.repo_root, &cards[idx].worktree_dir_name)
+        .join("task_contract.json");
+    anyhow::ensure!(p.is_file(), "[RESUME_BLOCKED: CONTRACT_MISSING] `{wt_id}`");
+    let raw = get_arg_value(args, "--budget").or_else(|| get_arg_value(args, "--max-budget"));
+    let (pin, bud) = lock_card_pin(store, &mut cards[idx], &p, raw, false)?;
+    println!("✅ [WORKTREE_RESUMED] {wt_id} | config_pin_hash={pin} | monotonic_budget={bud}");
     Ok(cards[idx].clone())
 }
 
@@ -1509,40 +1458,38 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
-    if let Some(init_idx) = args.iter().position(|a| a == "--init-project") {
-        let project_id = args
-            .get(init_idx + 1)
+    if let Some(i) = args.iter().position(|a| a == "--init-project") {
+        let pid = args
+            .get(i + 1)
             .filter(|s| !s.starts_with("--"))
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "[INIT_PROJECT_MISSING_ARGS] Usage: --init-project <project_id> <repo_root> [--stack <rust|python|ts|polyglot>]"
+                    "[INIT_PROJECT_MISSING_ARGS] Usage: --init-project <project_id> <repo_root>"
                 )
             })?;
-        let target_root = args
-            .get(init_idx + 2)
+        let root = args
+            .get(i + 2)
             .filter(|s| !s.starts_with("--"))
             .cloned()
             .or_else(|| get_arg_value(args, "--target-root"))
             .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "[INIT_PROJECT_MISSING_REPO_ROOT] Usage: --init-project <project_id> <repo_root> [--stack <rust|python|ts|polyglot>]"
-                )
+                anyhow::anyhow!("[INIT_PROJECT_MISSING_REPO_ROOT] Missing <repo_root>")
             })?;
-        let stack = get_arg_value(args, "--stack").unwrap_or_else(|| "rust".to_string());
-        let res = crate::architecture_db_sync::execute_init_project(
+        let stack = get_arg_value(args, "--stack").unwrap_or_else(|| "rust".into());
+        let r = crate::architecture_db_sync::execute_init_project(
             config,
-            project_id,
-            Path::new(&target_root),
+            pid,
+            Path::new(&root),
             &stack,
         )?;
         println!(
-            "✅ [INIT_PROJECT_READY] project_id={} | stack={} | dirs={} | atlas={} | registry_updated={} | pg_registered={}",
-            res.project_id,
-            res.language_stack,
-            res.canonical_dirs_ensured,
-            res.atlas_path.display(),
-            res.registry_updated,
-            res.pg_registered
+            "✅ [INIT_PROJECT_READY] {} ({}, dirs={}, atlas={}, reg={}, pg={})",
+            r.project_id,
+            r.language_stack,
+            r.canonical_dirs_ensured,
+            r.atlas_path.display(),
+            r.registry_updated,
+            r.pg_registered
         );
         return Ok(true);
     }
@@ -3582,6 +3529,84 @@ mod tests {
         assert!(verify_preflight_pinned_contract(&wt_dir, Some(&expected_pin), Some(5000)).is_ok());
 
         if let Err(err) = fs::remove_dir_all(&wt_dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75b_cli_dispatch_routes_resume_wt_to_pin_and_budget_checks() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp =
+            std::env::temp_dir().join(format!("wt75b_cli_resume_{}_{ns}", std::process::id()));
+        let wt_dir = tmp.join(".worktrees").join("wt75b-task");
+        fs::create_dir_all(&wt_dir)?;
+        let contract = serde_json::json!({
+            "wt_id": "WT-75B",
+            "branch_name": "feat/wt75B-task",
+            "allowed_paths": ["crates/nautilus-rust-harness/src/lifecycle.rs"],
+            "risk_lane": "high_risk",
+            "requires_db_test": true,
+            "spec_path": "docs/specs/SPEC_WT75B.md",
+            "plan_path": "docs/plans/PLAN_WT75B.md"
+        });
+        let contract_path = wt_dir.join("task_contract.json");
+        fs::write(&contract_path, serde_json::to_string_pretty(&contract)?)?;
+        let pin = harness_core_pure::architecture_ssot::compute_contract_config_pin_hash(&contract)
+            .map_err(anyhow::Error::msg)?;
+        let cfg = HarnessRuntimeConfig {
+            repo: crate::config::RepoContext {
+                repo_root: tmp.clone(),
+                main_root: tmp.clone(),
+                project_id: "harness-flow".into(),
+                is_harness_flow: true,
+                is_worktree: false,
+                legacy_python_root: tmp.join("legacy"),
+                harness_flow_root: tmp.clone(),
+                nautilus_rust_root: tmp.join("nr"),
+                vault_root: tmp.join("vault"),
+            },
+            state_backend: crate::config::StateBackend::FileOnly,
+            pg: crate::config::PgConnectionConfig::from_env(),
+            config_errors: Vec::new(),
+        };
+        let store = StateStore::new(&cfg);
+        store.save_cards(&[WorktreeHarnessCardState {
+            wt_id: "WT-75B".to_string(),
+            project_id: "harness-flow".to_string(),
+            worktree_dir_name: "wt75b-task".to_string(),
+            branch_name: "feat/wt75B-task".to_string(),
+            config_pin_hash: Some(pin),
+            monotonic_budget: Some(5000),
+            ..Default::default()
+        }])?;
+
+        // 1. CLI dispatch `--resume-wt` tightens budget and returns handled = true
+        let ok_args: Vec<String> = ["nrh", "--resume-wt", "WT-75B", "--budget", "3900"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        assert!(try_handle_fast_cli_command(&cfg, &store, &ok_args)?);
+        let reloaded = store
+            .load_cards()?
+            .into_iter()
+            .find(|c| c.wt_id == "WT-75B")
+            .context("WT-75B card expected")?;
+        assert_eq!(reloaded.monotonic_budget, Some(3900));
+
+        // 2. CLI dispatch `--resume-wt` rejects widened budget fail-closed
+        let bad_args: Vec<String> = ["nrh", "--resume-wt", "WT-75B", "--budget", "4100"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let err = try_handle_fast_cli_command(&cfg, &store, &bad_args)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("MONOTONIC_BUDGET_WIDENED"), "{err}");
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())

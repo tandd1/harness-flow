@@ -62,7 +62,7 @@ commit_binding: 8b988a1
 
 3. **`REQ-WT75B-03` — NOCA Runtime Discipline: `config_pin_hash` & `monotonic_budget` (`harness-core-pure/src/lib.rs`, `architecture_ssot.rs`, `pg_store.rs`, `lifecycle.rs`)**:
    - Add additive `#[serde(default, skip_serializing_if = "Option::is_none")]` fields `config_pin_hash: Option<String>` and `monotonic_budget: Option<u64>` to `WorktreeHarnessCardState` (`0` breaking deserialization across `WT-0..WT-75A`).
-   - Persist and load both fields in `worktree_cards.settled_state_card` JSONB in `pg_store.rs` with `HL-048` key stripping (`- 'config_pin_hash' - 'monotonic_budget'`) and `0` signature changes to `StateStore`.
+   - Persist and load both fields in `worktree_cards.settled_state_card` JSONB in `pg_store.rs` (`0` signature changes to `StateStore`), merging incoming `Some(...)` keys via `|| EXCLUDED.settled_state_card` without stripping existing `'config_pin_hash'` / `'monotonic_budget'` keys on partial (`None`) upserts so unrelated updates preserve the pinned resume contract.
    - Pure helpers in `architecture_ssot.rs`:
      - `compute_contract_config_pin_hash(contract_json)` -> deterministic canonical sorted-key FNV-1a64 (`16` lowercase hex chars) over contract scope/security pin fields (`wt_id`, `branch_name`, `allowed_paths`, `risk_lane`, `requires_db_test`, `spec_path`, `plan_path`).
      - `verify_resume_config_pin_and_budget(pinned_hash, current_hash, pinned_budget, requested_budget)` -> fails closed with `[RESUME_CONFIG_PIN_DRIFT]` on hash mismatch and `[MONOTONIC_BUDGET_WIDENED]` if `requested_budget > pinned_budget` or `requested_budget == 0` (`FM-4`).
