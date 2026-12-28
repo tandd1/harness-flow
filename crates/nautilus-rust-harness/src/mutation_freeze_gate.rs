@@ -7,6 +7,9 @@
 //! @q3_bounds: Timeout 60s/mutant; core kill_rate >= 0.85; normal >= 0.75; safety missed == 0; atomic cap advisory > 10, blocked > 15; fail-closed on missing tools or tampered hashes
 //! @q4_test: crates/nautilus-rust-harness/src/mutation_freeze_gate.rs::test_mutation_and_freeze_gate_core_invariants
 
+use crate::process_io::{
+    FileCaptureOptions, StreamCapture, TempDirCleanupGuard, run_command_file_captured,
+};
 use crate::universal_gates::{
     AuditFinding, FindingSeverity, is_permitted_system_artifact, resolve_git_branch_base,
 };
@@ -15,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{IsTerminal, Read, Write};
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -233,9 +236,13 @@ fn run_single_acceptance_test_file(repo_root: &Path, rel_path: &str) -> Result<(
             repo_root.join("Cargo.toml").display()
         );
     }
-    let out = build_cargo_test_command_for_file(repo_root, rel_path)
-        .output()
-        .with_context(|| format!("Failed to invoke cargo test for `{rel_path}`"))?;
+    let mut cmd = build_cargo_test_command_for_file(repo_root, rel_path);
+    let out = run_command_file_captured(
+        &mut cmd,
+        FileCaptureOptions::simple(StreamCapture::File, StreamCapture::File),
+        |_| {},
+    )
+    .with_context(|| format!("Failed to invoke cargo test for `{rel_path}`"))?;
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&out.stdout),
@@ -1548,16 +1555,20 @@ pub(crate) fn verify_scoped_filter_covers_all_modules(
         let mut list_args = vec!["nextest", "list", "--workspace"];
         list_args.extend_from_slice(target_filter.nextest_target_args());
         list_args.extend_from_slice(&["--message-format", "json", "-E", term]);
-        let Ok(out) = Command::new(nextest_program)
+        let mut list_cmd = Command::new(nextest_program);
+        list_cmd
             .args(&list_args)
             .current_dir(repo_root)
             .env_remove("NEXTEST_PROFILE")
             .env_remove("NEXTEST_TEST_THREADS")
             .env_remove("HARNESS_MUTATION_NO_CACHE")
             .env_remove("HARNESS_MUTATION_FULL_SUITE")
-            .env_remove("HARNESS_MUTANTS_JOBS")
-            .output()
-        else {
+            .env_remove("HARNESS_MUTANTS_JOBS");
+        let Ok(out) = run_command_file_captured(
+            &mut list_cmd,
+            FileCaptureOptions::simple(StreamCapture::File, StreamCapture::Null),
+            |_| {},
+        ) else {
             return false;
         };
         if !out.status.success() {
@@ -1671,7 +1682,8 @@ pub(crate) fn execute_cargo_mutants_once(
     fs::create_dir_all(out_dir)?;
     let scratch_tmp_dir = resolve_mutants_scratch_tmp_dir(repo_root, wt_id);
     fs::create_dir_all(&scratch_tmp_dir)?;
-    let _tmp_cleanup_guard = IsolatedTargetCleanupGuard(scratch_tmp_dir.clone());
+    let _tmp_cleanup_guard =
+        TempDirCleanupGuard::new(scratch_tmp_dir.clone(), Some("MUTATION_CLEANUP_WARN"));
 
     let (mutants_args, isolated_target_dir) = build_cargo_mutants_invocation(
         patch_path,
@@ -1683,14 +1695,13 @@ pub(crate) fn execute_cargo_mutants_once(
         scoped_filter,
         options,
     );
-    let _target_cleanup_guard = (isolated_target_dir != Path::new("target"))
-        .then(|| IsolatedTargetCleanupGuard(isolated_target_dir.clone()));
+    let _target_cleanup_guard = (isolated_target_dir != Path::new("target")).then(|| {
+        TempDirCleanupGuard::new(isolated_target_dir.clone(), Some("MUTATION_CLEANUP_WARN"))
+    });
 
     let mut cmd = Command::new(mutants_program);
     cmd.args(&mutants_args)
         .current_dir(repo_root)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
         .env("CARGO_TARGET_DIR", &isolated_target_dir)
         .env("TMP", &scratch_tmp_dir)
         .env("TEMP", &scratch_tmp_dir)
@@ -1717,43 +1728,21 @@ pub(crate) fn execute_cargo_mutants_once(
         cmd.env_remove("RUSTC_WRAPPER");
     }
 
-    let mut child = cmd.spawn().with_context(|| {
-        format!(
-            "Failed to spawn `cargo mutants` in `{}`",
-            repo_root.display()
-        )
-    })?;
-
-    // Drain stdout and stderr on dedicated threads to prevent Windows 4 KB pipe deadlocks (`SPEC_WT61A` R1.2).
-    let stdout_handle = child.stdout.take().map(|mut pipe| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _read_ok = pipe.read_to_end(&mut buf).is_ok();
-            buf
-        })
-    });
-    let stderr_handle = child.stderr.take().map(|mut pipe| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _read_ok = pipe.read_to_end(&mut buf).is_ok();
-            buf
-        })
-    });
-
     let stderr_is_tty = std::io::stderr().is_terminal();
     let started = Instant::now();
-    let mut last_poll: Option<Instant> = None;
     let mut last_seen: Option<(usize, usize)> = None;
     let mut emitted_tty = false;
-    let exit_status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if last_poll.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
-            last_poll = Some(Instant::now());
-            if let Some(snap) =
-                read_mutants_out_progress(out_dir, wt_id, started.elapsed().as_secs())
-            {
+    let captured = run_command_file_captured(
+        &mut cmd,
+        FileCaptureOptions {
+            scratch_dir: Some(&scratch_tmp_dir),
+            stdout: StreamCapture::Null,
+            stderr: StreamCapture::File,
+            timeout: None,
+            poll_interval: Duration::from_millis(200),
+        },
+        |elapsed| {
+            if let Some(snap) = read_mutants_out_progress(out_dir, wt_id, elapsed.as_secs()) {
                 let key = (snap.done, snap.total);
                 if should_emit_mutation_progress(stderr_is_tty, last_seen, key) {
                     let _emitted = emit_mutation_progress_update(
@@ -1769,11 +1758,15 @@ pub(crate) fn execute_cargo_mutants_once(
                     }
                 }
             }
-        }
-        // Bounded 200ms sync child-process poll interval inside CLI subprocess monitor (`SPEC_WT61A` R1.2).
-        #[allow(clippy::disallowed_methods)]
-        std::thread::sleep(Duration::from_millis(200));
-    };
+        },
+    )
+    .with_context(|| {
+        format!(
+            "Failed executing `cargo mutants` in `{}`",
+            repo_root.display()
+        )
+    })?;
+    let exit_status = captured.status;
 
     if let Some(snap) = read_mutants_out_progress(out_dir, wt_id, started.elapsed().as_secs()) {
         let key = (snap.done, snap.total);
@@ -1795,13 +1788,6 @@ pub(crate) fn execute_cargo_mutants_once(
         let _flushed = std::io::stderr().flush().is_ok();
     }
 
-    if let Some(h) = stdout_handle {
-        let _joined = h.join().is_ok();
-    }
-    let stderr_bytes = stderr_handle
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
-
     let nested_outcomes = out_dir.join("mutants.out").join("outcomes.json");
     let direct_outcomes = out_dir.join("outcomes.json");
     let outcomes_path = if nested_outcomes.is_file() {
@@ -1811,7 +1797,7 @@ pub(crate) fn execute_cargo_mutants_once(
     };
 
     if !outcomes_path.is_file() {
-        let stderr_tail: String = String::from_utf8_lossy(&stderr_bytes)
+        let stderr_tail: String = String::from_utf8_lossy(&captured.stderr)
             .lines()
             .rev()
             .take(8)
@@ -1836,18 +1822,6 @@ pub(crate) fn execute_cargo_mutants_once(
     let mut eval = parse_and_evaluate_mutants_outcomes(&outcomes_raw, repo_root, touched_rs)?;
     eval.baseline_skipped = options.skip_baseline;
     Ok(Ok(eval))
-}
-
-struct IsolatedTargetCleanupGuard(PathBuf);
-
-impl Drop for IsolatedTargetCleanupGuard {
-    fn drop(&mut self) {
-        if self.0.exists()
-            && let Err(err) = fs::remove_dir_all(&self.0)
-        {
-            eprintln!("⚠️ [MUTATION_CLEANUP_WARN] Failed removing isolated target dir: {err}");
-        }
-    }
 }
 
 pub(crate) fn load_mutation_policy_from_baseline(
@@ -2719,7 +2693,7 @@ mod tests {
         fs::create_dir_all(guard_tmp.join("nested")).unwrap();
         assert!(guard_tmp.is_dir());
         {
-            let _guard = IsolatedTargetCleanupGuard(guard_tmp.clone());
+            let _guard = TempDirCleanupGuard::new(guard_tmp.clone(), Some("MUTATION_CLEANUP_WARN"));
         }
         assert!(!guard_tmp.exists());
     }
@@ -3915,7 +3889,7 @@ mod tests {
         }
         fs::create_dir_all(&tmp_dir)?;
         {
-            let _guard = IsolatedTargetCleanupGuard(tmp_dir.clone());
+            let _guard = TempDirCleanupGuard::new(tmp_dir.clone(), Some("MUTATION_CLEANUP_WARN"));
             assert!(tmp_dir.is_dir());
         }
         assert!(!tmp_dir.exists());
@@ -4479,6 +4453,254 @@ mod tests {
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75c_execute_cargo_mutants_once_grandchild_and_missing_outcomes_tail() -> Result<()> {
+        let root = make_temp_dir("wt75c_mutants_once");
+        let patch_path = root.join("wt_diff.patch");
+        let out_dir = root.join("mutants_out");
+        let progress_path = root.join("progress.json");
+        fs::write(
+            &patch_path,
+            "diff --git a/crates/demo/src/lib.rs b/crates/demo/src/lib.rs\n",
+        )?;
+        let touched = vec!["crates/demo/src/lib.rs".to_string()];
+
+        let pid_file = root.join("grandchild.pid");
+        // 1. Fake cargo-mutants wrapper writes valid outcomes.json, spawns a detached 7s grandchild
+        //    inheriting stderr, and exits 0. execute_cargo_mutants_once must return promptly (< 4s).
+        #[cfg(windows)]
+        let (ok_prog, missing_prog) = {
+            let ok_cmd = root.join("fake_mutants_ok.cmd");
+            let ok_ps1 = root.join("fake_mutants_ok.ps1");
+            fs::write(
+                &ok_ps1,
+                format!(
+                    "$out = '{}'\r\n\
+                     New-Item -ItemType Directory -Force -Path $out | Out-Null\r\n\
+                     New-Item -ItemType Directory -Force -Path $env:CARGO_TARGET_DIR | Out-Null\r\n\
+                     Set-Content -Path '{}' -Value $env:CARGO_TARGET_DIR\r\n\
+                     Set-Content -Path (Join-Path $out 'outcomes.json') -Value '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}'\r\n\
+                     [Console]::Error.WriteLine('FAKE_MUTANTS_STDERR_LINE')\r\n\
+                     $psi = New-Object System.Diagnostics.ProcessStartInfo\r\n\
+                     $psi.FileName = 'ping.exe'\r\n\
+                     $psi.Arguments = '-n 16 127.0.0.1'\r\n\
+                     $psi.UseShellExecute = $false\r\n\
+                     $p = [System.Diagnostics.Process]::Start($psi)\r\n\
+                     Set-Content -Path '{}' -Value $p.Id\r\n",
+                    out_dir.display(),
+                    root.join("target_dir.txt").display(),
+                    pid_file.display()
+                ),
+            )?;
+            fs::write(
+                &ok_cmd,
+                format!(
+                    "@echo off\r\npowershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"\r\n",
+                    ok_ps1.display()
+                ),
+            )?;
+
+            let miss_cmd = root.join("fake_mutants_missing.cmd");
+            fs::write(
+                &miss_cmd,
+                "@echo off\r\necho SIMULATED_MUTANTS_CRASH_LINE 1>&2\r\nexit /b 2\r\n",
+            )?;
+            (
+                ok_cmd.to_string_lossy().into_owned(),
+                miss_cmd.to_string_lossy().into_owned(),
+            )
+        };
+        #[cfg(not(windows))]
+        let (ok_prog, missing_prog) = {
+            use std::os::unix::fs::PermissionsExt;
+            let ok_sh = root.join("fake_mutants_ok.sh");
+            fs::write(
+                &ok_sh,
+                format!(
+                    "#!/bin/sh\nmkdir -p '{}' \"$CARGO_TARGET_DIR\"\nprintf '%s' \"$CARGO_TARGET_DIR\" > '{}'\nprintf '%s' '{{\"outcomes\":[{{\"scenario\":\"Baseline\",\"summary\":\"Success\"}},{{\"scenario\":{{\"Mutant\":{{\"package\":\"demo\",\"file\":\"crates/demo/src/lib.rs\",\"function\":{{\"function_name\":\"f\"}},\"replacement\":\"true\",\"span\":{{\"start\":{{\"line\":1,\"column\":1}},\"end\":{{\"line\":1,\"column\":5}}}}}}}},\"summary\":\"CaughtMutant\"}}]}}' > '{}/outcomes.json'\nsleep 15 & echo $! > '{}'\nexit 0\n",
+                    out_dir.display(),
+                    root.join("target_dir.txt").display(),
+                    out_dir.display(),
+                    pid_file.display()
+                ),
+            )?;
+            fs::set_permissions(&ok_sh, fs::Permissions::from_mode(0o755))?;
+            let miss_sh = root.join("fake_mutants_missing.sh");
+            fs::write(
+                &miss_sh,
+                "#!/bin/sh\necho SIMULATED_MUTANTS_CRASH_LINE >&2\nexit 2\n",
+            )?;
+            fs::set_permissions(&miss_sh, fs::Permissions::from_mode(0o755))?;
+            (
+                ok_sh.to_string_lossy().into_owned(),
+                miss_sh.to_string_lossy().into_owned(),
+            )
+        };
+
+        let opts = MutationInvocationOptions::default();
+        let started = Instant::now();
+        let eval = execute_cargo_mutants_once(
+            &root,
+            "WT-75C",
+            &ok_prog,
+            &patch_path,
+            &out_dir,
+            Some(&progress_path),
+            false,
+            false,
+            1,
+            1,
+            None,
+            &opts,
+            false,
+            &touched,
+        )?
+        .expect("fake mutants should produce valid evaluation");
+        let elapsed = started.elapsed();
+        if let Ok(raw_pid) = fs::read_to_string(&pid_file)
+            && !raw_pid.trim().is_empty()
+        {
+            if cfg!(windows) {
+                let _status = Command::new("taskkill")
+                    .args(["/PID", raw_pid.trim(), "/F"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            } else {
+                let _status = Command::new("kill")
+                    .args(["-9", raw_pid.trim()])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
+        }
+        assert!(eval.baseline_ok);
+        assert_eq!(eval.caught, 1);
+        assert!(
+            elapsed < Duration::from_secs(9),
+            "execute_cargo_mutants_once blocked {elapsed:?} waiting on grandchild handle"
+        );
+        let recorded_target = fs::read_to_string(root.join("target_dir.txt"))?;
+        assert!(
+            !PathBuf::from(recorded_target.trim()).exists(),
+            "TempDirCleanupGuard must remove isolated CARGO_TARGET_DIR `{}` on drop",
+            recorded_target.trim()
+        );
+
+        // 1b. run_single_acceptance_test_file must fail closed when Cargo.toml is absent.
+        let missing_manifest_err = run_single_acceptance_test_file(&root, "tests/missing.rs")
+            .unwrap_err()
+            .to_string();
+        assert!(missing_manifest_err.contains("[FREEZE_TEST_NO_CARGO_MANIFEST]"));
+
+        // 2. When outcomes.json is missing, stderr tail is surfaced in MUTATION_OUTCOMES_MISSING.
+        let missing_finding = execute_cargo_mutants_once(
+            &root,
+            "WT-75C",
+            &missing_prog,
+            &patch_path,
+            &out_dir,
+            Some(&progress_path),
+            false,
+            false,
+            1,
+            1,
+            None,
+            &opts,
+            false,
+            &touched,
+        )?
+        .expect_err("missing outcomes.json must return Blocked finding");
+        assert_eq!(missing_finding.rule_id, "MUTATION_OUTCOMES_MISSING");
+        assert!(
+            missing_finding
+                .message
+                .contains("SIMULATED_MUTANTS_CRASH_LINE"),
+            "missing stderr tail: {}",
+            missing_finding.message
+        );
+
+        let _cleanup = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt75c_verify_scoped_filter_covers_all_modules_cross_platform() -> Result<()> {
+        let root = make_temp_dir("wt75c_verify_scoped_filter");
+        #[cfg(windows)]
+        let (match_prog, empty_prog, fail_prog) = {
+            let match_cmd = root.join("fake_nextest_match.cmd");
+            fs::write(
+                &match_cmd,
+                "@echo off\r\necho {\"rust-suites\":{\"demo\":{\"testcases\":{\"alpha::tests::t1\":{\"ignored\":false,\"filter-match\":{\"status\":\"matches\"}}}}}}\r\nexit /b 0\r\n",
+            )?;
+            let empty_cmd = root.join("fake_nextest_empty.cmd");
+            fs::write(&empty_cmd, "@echo off\r\necho {}\r\nexit /b 0\r\n")?;
+            let fail_cmd = root.join("fake_nextest_fail.cmd");
+            fs::write(&fail_cmd, "@echo off\r\nexit /b 1\r\n")?;
+            (
+                match_cmd.to_string_lossy().into_owned(),
+                empty_cmd.to_string_lossy().into_owned(),
+                fail_cmd.to_string_lossy().into_owned(),
+            )
+        };
+        #[cfg(not(windows))]
+        let (match_prog, empty_prog, fail_prog) = {
+            use std::os::unix::fs::PermissionsExt;
+            let match_sh = root.join("fake_nextest_match.sh");
+            fs::write(
+                &match_sh,
+                "#!/bin/sh\nprintf '%s\\n' '{\"rust-suites\":{\"demo\":{\"testcases\":{\"alpha::tests::t1\":{\"ignored\":false,\"filter-match\":{\"status\":\"matches\"}}}}}}'\nexit 0\n",
+            )?;
+            fs::set_permissions(&match_sh, fs::Permissions::from_mode(0o755))?;
+            let empty_sh = root.join("fake_nextest_empty.sh");
+            fs::write(&empty_sh, "#!/bin/sh\nprintf '{}\\n'\nexit 0\n")?;
+            fs::set_permissions(&empty_sh, fs::Permissions::from_mode(0o755))?;
+            let fail_sh = root.join("fake_nextest_fail.sh");
+            fs::write(&fail_sh, "#!/bin/sh\nexit 1\n")?;
+            fs::set_permissions(&fail_sh, fs::Permissions::from_mode(0o755))?;
+            (
+                match_sh.to_string_lossy().into_owned(),
+                empty_sh.to_string_lossy().into_owned(),
+                fail_sh.to_string_lossy().into_owned(),
+            )
+        };
+
+        assert!(verify_scoped_filter_covers_all_modules(
+            &root,
+            &match_prog,
+            "test(alpha::) | test(beta::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            &match_prog,
+            "   ",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            &empty_prog,
+            "test(alpha::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            &fail_prog,
+            "test(alpha::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+        assert!(!verify_scoped_filter_covers_all_modules(
+            &root,
+            "nonexistent_wt75c_nextest_binary_xyz",
+            "test(alpha::)",
+            MutationCargoTargetFilter::LibOnly,
+        ));
+
+        let _cleanup = fs::remove_dir_all(&root);
         Ok(())
     }
 }

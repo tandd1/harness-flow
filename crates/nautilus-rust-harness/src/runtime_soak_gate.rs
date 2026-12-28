@@ -816,16 +816,22 @@ impl LiveSoakRunner<'_> {
 
 impl SoakRunner for LiveSoakRunner<'_> {
     fn execute_soak(&self, cfg: &SoakGateConfig) -> Result<SoakCapture> {
-        let out = Command::new("cargo")
-            .current_dir(self.wt_dir)
-            .args([
-                "build",
-                "--bin",
-                "nautilus-rust-node",
-                "--message-format=json-render-diagnostics",
-            ])
-            .output()
-            .context("[RUNTIME_SOAK_BUILD_SPAWN_FAIL] Failed spawning cargo build")?;
+        let mut build_cmd = Command::new("cargo");
+        build_cmd.current_dir(self.wt_dir).args([
+            "build",
+            "--bin",
+            "nautilus-rust-node",
+            "--message-format=json-render-diagnostics",
+        ]);
+        let out = crate::process_io::run_command_file_captured(
+            &mut build_cmd,
+            crate::process_io::FileCaptureOptions::simple(
+                crate::process_io::StreamCapture::File,
+                crate::process_io::StreamCapture::File,
+            ),
+            |_| {},
+        )
+        .context("[RUNTIME_SOAK_BUILD_SPAWN_FAIL] Failed spawning cargo build")?;
         if !out.status.success() {
             anyhow::bail!(
                 "[RUNTIME_SOAK_BUILD_FAIL] {}",
