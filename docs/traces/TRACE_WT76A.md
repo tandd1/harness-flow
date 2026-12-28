@@ -9,6 +9,7 @@
 
 ## [DEFECTS_AND_BUGS_FIXED]
 - Resolved audit #1 findings recorded in `docs/reports/defect_and_bug_registry.json`: removed unused `pub` on fixture function `bad_checks` (`UNWIRED_DEAD_ARTIFACT`), added non-`NotFound` & negative AST method-call tests plus removed logging-only `resolved > 0` branch to eliminate all 5 missed mutants (`MUTATION_SAFETY_BRANCH_MISSED` & `MUTATION_KILL_RATE_BELOW_THRESHOLD`), and added required `SKIPPED`/`UNCHECKED` accountability footer fields.
+- Resolved C3 Arbiter V2 Round #1 P1 finding (`learning_loop_engine.rs:4260`, `test_non_tautology_and_edge_cases`): hardened omitted-option `--log-defect` and audit/helper unit tests to assert exact canonical `detected_stage` (`LOCAL_AUDIT`/`PRE_COMMIT`/`PRE_SEAL`), exact `root_cause_bucket` (`FAIL_OPEN`/`SSOT_DRIFT`/`GOVERNANCE`), and direct `compute_shift_left_metrics` credit (`left_caught_defects == 1`, `unclassified_defects == 0`).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed cleanly (`Spec Hash: 659a3472f690a9da`, Graphify `5eded1c4` == HEAD `5eded1c`, CodeGraph synced, `0` duplicate symbols).

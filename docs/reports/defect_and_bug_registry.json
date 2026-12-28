@@ -2163,7 +2163,7 @@
     "attempt_count": 1,
     "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT76A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-76A/execution_contract.json`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-76A`)",
     "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-76A/execution_contract.json`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -2172,7 +2172,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `bad_checks` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/semantic_gates.rs:2679`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-76A`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/semantic_gates.rs:2679`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -2181,7 +2181,7 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_SAFETY_BRANCH_MISSED] [MUTATION_SAFETY_BRANCH_MISSED] 1 missed mutant(s) on L5_FAIL_CLOSED / safety guard branches (0 allowed): crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1183: replace `audit_c3_bundle_budget_precheck` -> `true`",
     "root_cause": "Quality gate `MUTATION_SAFETY_BRANCH_MISSED` failed at `crates/ (1 safety missed)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-76A`)",
     "lesson_candidate": "Resolve `MUTATION_SAFETY_BRANCH_MISSED` (`crates/ (1 safety missed)`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -2190,7 +2190,7 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_KILL_RATE_BELOW_THRESHOLD] [MUTATION_KILL_RATE_BELOW_THRESHOLD] Kill rate 84.8% < 85% required (caught=27, timeout=1, missed=5, unviable=4). Missed: crates/nautilus-rust-harness/src/lifecycle.rs:1787: replace `try_handle_fast_cli_command` -> `==` ; crates/nautilus-rust-harness/src/lifecycle.rs:1787: replace `try_handle_fast_cli_command` -> `<` ; crates/nautilus-rust-harness/src/lifecycle.rs:1787: replace `try_handle_fast_cli_command` -> `>=` ; crates/nautilus-rust-harness/src/semantic_gates.rs:1395: replace `audit_ast_fail_open_on_safety_domain::<impl Visit<'ast> for SafetyUnwrapVisitor<'_>>::visit_expr_method_call` -> `||` ; crates/nautilus-rust-harness/src/telemetry_soak_gate.rs:1183: replace `audit_c3_bundle_budget_precheck` -> `true`",
     "root_cause": "Quality gate `MUTATION_KILL_RATE_BELOW_THRESHOLD` failed at `crates/ (kill_rate=84.8%)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-76A`)",
     "lesson_candidate": "Resolve `MUTATION_KILL_RATE_BELOW_THRESHOLD` (`crates/ (kill_rate=84.8%)`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -2199,7 +2199,7 @@
     "attempt_count": 1,
     "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT76A.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `UNCHECKED`.",
     "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT76A.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-76A`)",
     "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT76A.md`) and document in `TRACE` before `--close-prepare`."
   },
   {
@@ -2208,7 +2208,18 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT76A.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT76A.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-76A`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT76A.md`) and document in `TRACE` before `--close-prepare`."
+  },
+  {
+    "wt_id": "WT-76A",
+    "failure_signature_hash": "d51b3f38ceb3f475",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The --log-defect test for omitted --stage and --bucket only asserts that both fields are Some. It does not verify the canonical stage and bucket values required by AC-WT76A-01, so incorrect non-empty classifications would pass. (crates/nautilus-rust-harness/src/learning_loop_engine.rs:4260)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/learning_loop_engine.rs:4260`: The --log-defect test for omitted --stage and --bucket only asserts that both fields are Some. It does not verify the canonical stage and bucket values required by AC-WT76A-01, so incorrect non-empty classifications would pass.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Assert the exact canonical detected_stage and root_cause_bucket for the omitted-option --log-defect case, and assert the resulting shift-left metric is credited.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

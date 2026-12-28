@@ -3026,12 +3026,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_loop_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4826,
-    "executable_code_lines": 4497,
+    "total_lines": 4838,
+    "executable_code_lines": 4509,
     "safety_guard_count": 96,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_loop_engine.rs::test_wt60a2_closed_loop_cli_pruning_feedback_and_trade_gate",
-    "test_assertion_count": 351,
+    "test_assertion_count": 355,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -4583,12 +4583,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3630,
-    "executable_code_lines": 3255,
+    "total_lines": 3641,
+    "executable_code_lines": 3266,
     "safety_guard_count": 61,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
-    "test_assertion_count": 116,
+    "test_assertion_count": 118,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -5514,8 +5514,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3111,
-    "executable_code_lines": 2859,
+    "total_lines": 3114,
+    "executable_code_lines": 2862,
     "safety_guard_count": 72,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",

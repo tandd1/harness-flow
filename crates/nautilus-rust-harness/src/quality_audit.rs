@@ -3584,10 +3584,22 @@ mod tests {
         assert_eq!(qa_entries[0].detected_stage.as_deref(), Some("PRE_COMMIT"));
         assert!(qa_entries[0].root_cause_bucket.is_some());
         assert_eq!(
+            qa_entries[0].root_cause_bucket.as_deref(),
+            Some("FAIL_OPEN")
+        );
+        assert_eq!(
             qa_entries[1].detected_stage.as_deref(),
             Some("MUTATION_GATE")
         );
+        assert_eq!(
+            qa_entries[1].root_cause_bucket.as_deref(),
+            Some("GOVERNANCE")
+        );
         assert_eq!(qa_entries[2].detected_stage.as_deref(), Some("LOCAL_AUDIT"));
+        assert_eq!(
+            qa_entries[2].root_cause_bucket.as_deref(),
+            Some("GOVERNANCE")
+        );
 
         let cp_entries = sync_audit_defects_to_registry(
             &tmp,
@@ -3602,6 +3614,7 @@ mod tests {
             .expect("pre_seal entry");
         assert_eq!(pre_seal.detected_stage.as_deref(), Some("PRE_SEAL"));
         assert!(pre_seal.root_cause_bucket.is_some());
+        assert_eq!(pre_seal.root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
 
         // Shift-Left metrics must credit PRE_COMMIT + LOCAL_AUDIT + PRE_SEAL (3/4 = 0.75)
         let metrics = crate::telemetry_soak_gate::compute_shift_left_metrics(&cp_entries);
@@ -3623,6 +3636,7 @@ mod tests {
         )?;
         assert_eq!(refreshed[0].detected_stage.as_deref(), Some("PRE_COMMIT"));
         assert!(refreshed[0].root_cause_bucket.is_some());
+        assert_eq!(refreshed[0].root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
 
         cleanup_temp_dir(&tmp);
         Ok(())

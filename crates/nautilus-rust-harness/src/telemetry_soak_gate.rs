@@ -1660,6 +1660,8 @@ mod tests {
         stamp_missing_defect_classification(&mut blank_entry);
         assert!(blank_entry.detected_stage.is_some());
         assert!(blank_entry.root_cause_bucket.is_some());
+        assert_eq!(blank_entry.detected_stage.as_deref(), Some("LOCAL_AUDIT"));
+        assert_eq!(blank_entry.root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
 
         let mut explicit_entry = t_mk("custom", Some("POST_SEAL_ESCAPE"), Some("ASYNC_IO"));
         stamp_missing_defect_classification(&mut explicit_entry);
@@ -1688,6 +1690,10 @@ mod tests {
             Some("LOCAL_AUDIT")
         );
         assert!(bucket_only_missing.root_cause_bucket.is_some());
+        assert_eq!(
+            bucket_only_missing.root_cause_bucket.as_deref(),
+            Some("FAIL_OPEN")
+        );
 
         let mut stage_missing = t_mk("gate fail", None, Some("GOVERNANCE"));
         assert!(stamp_audit_defect_stage_and_bucket(

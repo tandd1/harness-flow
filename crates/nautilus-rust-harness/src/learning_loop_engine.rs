@@ -4279,6 +4279,20 @@ mod tests {
             .context("WT-76A auto-classified defect missing")?;
         assert!(auto_classified.detected_stage.is_some());
         assert!(auto_classified.root_cause_bucket.is_some());
+        assert_eq!(
+            auto_classified.detected_stage.as_deref(),
+            Some("LOCAL_AUDIT")
+        );
+        assert_eq!(
+            auto_classified.root_cause_bucket.as_deref(),
+            Some("FAIL_OPEN")
+        );
+        let sl_metrics =
+            crate::telemetry_soak_gate::compute_shift_left_metrics(&[auto_classified.clone()]);
+        assert_eq!(sl_metrics.total_defects, 1);
+        assert_eq!(sl_metrics.left_caught_defects, 1);
+        assert_eq!(sl_metrics.unclassified_defects, 0);
+        assert!((sl_metrics.left_catch_ratio - 1.0).abs() < 1e-9);
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
