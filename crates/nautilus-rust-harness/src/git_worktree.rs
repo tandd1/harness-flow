@@ -9,6 +9,10 @@
 
 use crate::domain::{CommitSha, TreeDigest};
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -403,6 +407,10 @@ fn is_ancestor_of_head(git_dir: &Path, rev: &str) -> bool {
 }
 
 fn run_git_stdout(git_dir: &Path, args: &[&str]) -> Result<String> {
+    Ok(run_git_stdout_raw(git_dir, args)?.trim().to_string())
+}
+
+fn run_git_stdout_raw(git_dir: &Path, args: &[&str]) -> Result<String> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(git_dir);
     cmd.args(args);
@@ -421,7 +429,784 @@ fn run_git_stdout(git_dir: &Path, args: &[&str]) -> Result<String> {
             git_dir.display()
         );
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn is_code_or_sql_path(raw: &str) -> bool {
+    let lower = raw.trim().trim_matches('"').to_ascii_lowercase();
+    lower.ends_with(".rs") || lower.ends_with(".sql")
+}
+
+/// Returns `true` when `built_commit` is a verified ancestor of `HEAD` and ZERO `.rs` or `.sql`
+/// files changed between `built_commit..HEAD` or in the dirty working tree (`SPEC_WT77A` R1).
+pub(crate) fn is_graph_commit_topology_fresh(repo_root: &Path, built_commit: &str) -> bool {
+    let built = built_commit.trim();
+    if built.is_empty() || !is_ancestor_of_head(repo_root, built) {
+        return false;
+    }
+    let Ok(committed_diff) = changed_files_between(repo_root, built, "HEAD") else {
+        return false;
+    };
+    if committed_diff.iter().any(|p| is_code_or_sql_path(p)) {
+        return false;
+    }
+    let Ok(dirty_lines) = list_dirty_non_receipt_files(repo_root) else {
+        return false;
+    };
+    for line in &dirty_lines {
+        let path_part = line.get(2..).map(str::trim).unwrap_or(line.as_str());
+        for segment in path_part.split(" -> ") {
+            if is_code_or_sql_path(segment) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or is topology-fresh with 0 `.rs`/`.sql` drift since `built_commit`).
+pub(crate) fn inspect_graph_index_freshness_impl(repo_root: &Path) -> (bool, String) {
+    let main_root = if repo_root
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        == Some(".worktrees")
+    {
+        repo_root
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or(repo_root)
+    } else {
+        repo_root
+    };
+    let is_worktree = main_root != repo_root;
+    let has_codegraph =
+        repo_root.join(".codegraph").is_dir() || main_root.join(".codegraph").is_dir();
+    let has_graphify_dir =
+        repo_root.join("graphify-out").is_dir() || main_root.join("graphify-out").is_dir();
+    let local_report = repo_root.join("graphify-out").join("GRAPH_REPORT.md");
+    let main_report = main_root.join("graphify-out").join("GRAPH_REPORT.md");
+    let (report_path, used_main_fallback) = if local_report.exists() {
+        (local_report, false)
+    } else {
+        (main_report, is_worktree)
+    };
+    if !report_path.exists() {
+        if has_codegraph || has_graphify_dir {
+            return (
+                false,
+                format!(
+                    "[GRAPH_INDEX_MISSING] Graph index tooling is present (codegraph={has_codegraph}) but `graphify-out/GRAPH_REPORT.md` is missing; run `graphify update .`."
+                ),
+            );
+        }
+        return (
+            true,
+            "Graphify/CodeGraph unindexed fixture; freshness check skipped.".to_string(),
+        );
+    }
+    let Ok(report_raw) = fs::read_to_string(&report_path) else {
+        return (
+            false,
+            "[GRAPH_INDEX_STALE] Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
+        );
+    };
+    let built_commit = report_raw
+        .lines()
+        .find_map(|line| {
+            let trimmed = line.trim();
+            trimmed
+                .strip_prefix("- Built from commit:")
+                .map(|rest| rest.trim().trim_matches('`').to_string())
+        })
+        .unwrap_or_default();
+    if built_commit.is_empty() {
+        return (
+            false,
+            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
+                .to_string(),
+        );
+    }
+
+    let git_short_rev = |dir: &Path, rev: &str| -> String {
+        Command::new("git")
+            .args([
+                "-C",
+                dir.to_str().unwrap_or("."),
+                "rev-parse",
+                "--short",
+                rev,
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+
+    let head_short = git_short_rev(repo_root, "HEAD");
+    if head_short.is_empty() {
+        return (
+            true,
+            format!(
+                "Graphify built at `{built_commit}` (HEAD unavailable; codegraph={has_codegraph})."
+            ),
+        );
+    }
+    if built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit) {
+        return (
+            true,
+            format!(
+                "Graphify `{built_commit}` matches HEAD `{head_short}` (codegraph={has_codegraph})."
+            ),
+        );
+    }
+
+    if used_main_fallback {
+        let base_ref = crate::universal_gates::resolve_git_branch_base(repo_root)
+            .unwrap_or_else(|| "main".to_string());
+        let merge_base_short = Command::new("git")
+            .args([
+                "-C",
+                repo_root.to_str().unwrap_or("."),
+                "merge-base",
+                "HEAD",
+                &base_ref,
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| {
+                s.trim()
+                    .chars()
+                    .take(head_short.len().max(7))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        let diff_paths = crate::semantic_gates::collect_live_diff_paths(repo_root);
+        let has_code_or_sql_changes = diff_paths
+            .iter()
+            .any(|p| p.ends_with(".rs") || p.ends_with(".sql"));
+        if !has_code_or_sql_changes
+            && ((!merge_base_short.is_empty()
+                && (built_commit.starts_with(&merge_base_short)
+                    || merge_base_short.starts_with(&built_commit)))
+                || is_graph_commit_topology_fresh(repo_root, &built_commit))
+        {
+            return (
+                true,
+                format!(
+                    "Worktree pre-code: main Graphify `{built_commit}` matches merge-base `{merge_base_short}` (codegraph={has_codegraph})."
+                ),
+            );
+        }
+        return (
+            false,
+            format!(
+                "[GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`{built_commit}` vs HEAD `{head_short}` / base `{merge_base_short}`); run `graphify update .` in `{}` and `codegraph sync .`.",
+                repo_root.display()
+            ),
+        );
+    }
+
+    if is_graph_commit_topology_fresh(repo_root, &built_commit) {
+        return (
+            true,
+            format!(
+                "Graphify `{built_commit}` topology-fresh for HEAD `{head_short}` (0 .rs/.sql drift; codegraph={has_codegraph})."
+            ),
+        );
+    }
+
+    (
+        false,
+        format!(
+            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
+        ),
+    )
+}
+
+/// Machine-verified summary of whether a worktree diff touches zero production code lines (`SPEC_WT77A` R3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ZeroProdDiffReport {
+    /// `true` ONLY when >= 1 `.rs` file changed and 0 production lines / 0 governed non-Rust files changed.
+    pub is_zero_prod_diff: bool,
+    /// Human-readable fail-closed justification or disqualification reason.
+    pub reason: String,
+    /// Count of modified `.rs` files verified.
+    pub inspected_rs_files: usize,
+}
+
+/// Evaluates whether the entire worktree diff relative to its branch base is strictly test-only (`ZERO_PROD_DIFF`, `SPEC_WT77A` R3).
+/// Fail-closed: any production line edit, `#[cfg(test)]` header edit, new non-`/tests/` `.rs` file,
+/// or governed non-Rust file change returns `is_zero_prod_diff = false`.
+pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffReport> {
+    let merge_base =
+        if let Some(base_ref) = crate::universal_gates::resolve_git_branch_base(repo_root) {
+            match run_git_stdout(repo_root, &["merge-base", "HEAD", &base_ref]) {
+                Ok(mb) if !mb.is_empty() => mb,
+                _ => {
+                    return Ok(ZeroProdDiffReport {
+                        is_zero_prod_diff: false,
+                        reason: format!(
+                            "Unable to compute merge-base against `{base_ref}` (fail-closed)."
+                        ),
+                        inspected_rs_files: 0,
+                    });
+                }
+            }
+        } else if let Ok(head_sha) = current_head_sha(repo_root) {
+            head_sha.as_str().to_string()
+        } else {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: "Unable to resolve git branch base or HEAD (fail-closed).".to_string(),
+                inspected_rs_files: 0,
+            });
+        };
+    let changed = crate::universal_gates::collect_git_changed_paths_since_base(repo_root)?;
+    let mut inspected_rs_files = 0usize;
+    let empty_set = BTreeSet::new();
+
+    for (raw_path, is_untracked) in changed {
+        let norm = raw_path.trim().replace('\\', "/");
+        if norm.is_empty()
+            || is_ephemeral_harness_receipt_path(&norm)
+            || is_untracked_ephemeral_harness_artifact(&norm, is_untracked)
+        {
+            continue;
+        }
+        if harness_core_pure::mutation_policy::is_zero_prod_diff_governed_non_rust_path(&norm) {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Governed non-Rust file modified: `{norm}`."),
+                inspected_rs_files,
+            });
+        }
+        if norm == "task_contract.json" || norm.starts_with("docs/") {
+            continue;
+        }
+        if !norm.ends_with(".rs") {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Non-Rust file outside docs/ modified: `{norm}`."),
+                inspected_rs_files,
+            });
+        }
+
+        inspected_rs_files = inspected_rs_files.saturating_add(1);
+        let is_test_path = norm.contains("/tests/") || norm.starts_with("tests/");
+        if is_test_path {
+            if is_untracked {
+                if fs::read_to_string(repo_root.join(&norm)).is_err() {
+                    return Ok(ZeroProdDiffReport {
+                        is_zero_prod_diff: false,
+                        reason: format!("Unreadable/non-UTF-8 test file: `{norm}`."),
+                        inspected_rs_files,
+                    });
+                }
+            } else {
+                let diff_text = run_git_stdout_raw(
+                    repo_root,
+                    &["diff", "--unified=0", &merge_base, "--", &norm],
+                )
+                .unwrap_or_default();
+                if !harness_core_pure::mutation_policy::classify_zero_prod_diff_for_file(
+                    &diff_text, true, &empty_set, &empty_set,
+                ) {
+                    return Ok(ZeroProdDiffReport {
+                        is_zero_prod_diff: false,
+                        reason: format!("Binary or unsafe test diff in `{norm}`."),
+                        inspected_rs_files,
+                    });
+                }
+            }
+            continue;
+        }
+
+        if is_untracked {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Untracked non-`/tests/` Rust file added: `{norm}`."),
+                inspected_rs_files,
+            });
+        }
+        let Ok(base_content) =
+            run_git_stdout_raw(repo_root, &["show", &format!("{merge_base}:{norm}")])
+        else {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Newly added non-`/tests/` Rust file: `{norm}`."),
+                inspected_rs_files,
+            });
+        };
+        let Ok(head_content) = fs::read_to_string(repo_root.join(&norm)) else {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Deleted or unreadable Rust file: `{norm}`."),
+                inspected_rs_files,
+            });
+        };
+        let base_prod: BTreeSet<usize> =
+            crate::semantic_gates::extract_production_code_lines(&base_content)
+                .into_iter()
+                .map(|(ln, _, _)| ln)
+                .collect();
+        let head_prod: BTreeSet<usize> =
+            crate::semantic_gates::extract_production_code_lines(&head_content)
+                .into_iter()
+                .map(|(ln, _, _)| ln)
+                .collect();
+        let Ok(diff_text) = run_git_stdout_raw(
+            repo_root,
+            &["diff", "--unified=0", &merge_base, "--", &norm],
+        ) else {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Unable to compute unified diff for `{norm}`."),
+                inspected_rs_files,
+            });
+        };
+        if !harness_core_pure::mutation_policy::classify_zero_prod_diff_for_file(
+            &diff_text, false, &base_prod, &head_prod,
+        ) {
+            return Ok(ZeroProdDiffReport {
+                is_zero_prod_diff: false,
+                reason: format!("Production line or `#[cfg(test)]` boundary modified in `{norm}`."),
+                inspected_rs_files,
+            });
+        }
+    }
+
+    if inspected_rs_files == 0 {
+        return Ok(ZeroProdDiffReport {
+            is_zero_prod_diff: false,
+            reason: "No `.rs` files modified in worktree diff.".to_string(),
+            inspected_rs_files: 0,
+        });
+    }
+
+    Ok(ZeroProdDiffReport {
+        is_zero_prod_diff: true,
+        reason: format!(
+            "Verified 0 production lines and 0 governed non-Rust files modified across {inspected_rs_files} Rust file(s)."
+        ),
+        inspected_rs_files,
+    })
+}
+
+const AUDIT_REUSE_SCHEMA_VERSION: &str = "wt77a-audit-reuse-v1";
+
+/// Cryptographic receipt persisted under `<git-dir>/harness_state/` for attestation-only audit reuse (`SPEC_WT77A` R4).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifiedAuditReuseReceipt {
+    /// Fixed schema tag (`wt77a-audit-reuse-v1`).
+    pub schema_version: String,
+    /// Worktree identifier (`WT-77A`).
+    pub wt_id: String,
+    /// 40-char `HEAD` SHA when the cold audit passed.
+    pub audited_head_sha: String,
+    /// SHA-256 digest of all non-attestation, non-ephemeral workspace files.
+    pub non_attestation_digest_sha256: String,
+    /// Sorted required test names verified in the cached workspace test run.
+    pub required_test_names: Vec<String>,
+    /// SHA-256 of the verified workspace test stdout file stored in `<git-dir>/harness_state/`.
+    pub test_stdout_sha256: String,
+    /// Optional SHA-256 of `docs/reports/ac_behavior_<wt>.log` verified when present at cold audit.
+    #[serde(default)]
+    pub ac_behavior_log_sha256: Option<String>,
+    /// Whether strict Clippy passed during the cold audit.
+    pub clippy_strict_passed: bool,
+    /// Whether workspace tests passed during the cold audit.
+    pub workspace_test_passed: bool,
+}
+
+/// Verified cache hit returned to `quality_audit::execute_quality_audit_detailed` (`SPEC_WT77A` R4).
+#[derive(Debug, Clone)]
+pub(crate) struct VerifiedAuditReuseMatch {
+    pub audited_head_sha: String,
+    pub digest_short: String,
+    pub verified_test_stdout: String,
+}
+
+fn audit_reuse_state_paths(repo_root: &Path, wt_id: &str) -> Result<(PathBuf, PathBuf)> {
+    let raw_git_dir = run_git_stdout(repo_root, &["rev-parse", "--git-dir"])?;
+    let git_dir_path = PathBuf::from(&raw_git_dir);
+    let abs_git_dir = if git_dir_path.is_absolute() {
+        git_dir_path
+    } else {
+        repo_root.join(git_dir_path)
+    };
+    let state_dir = abs_git_dir.join("harness_state");
+    let wt_lower = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    Ok((
+        state_dir.join(format!("verified_audit_reuse_{wt_lower}.json")),
+        state_dir.join(format!("verified_audit_test_stdout_{wt_lower}.log")),
+    ))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut h = Sha256::new();
+    h.update(bytes);
+    format!("{:x}", h.finalize())
+}
+
+/// Computes a deterministic SHA-256 digest over every tracked and untracked non-ignored file in `repo_root`
+/// EXCLUDING ONLY `reviewer_attestation_<wt>.json`, pre-commit Living Doct auto-metadata, and ephemeral receipts (`SPEC_WT77A` R4).
+/// Any single-byte edit to Rust source, Cargo manifests, SQL, configs, hooks, specs, plans, or TRACE changes the digest.
+pub fn compute_non_attestation_audit_digest(repo_root: &Path, wt_id: &str) -> Result<String> {
+    let wt_lower = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let expected_att_rel = format!("docs/reports/reviewer_attestation_{wt_lower}.json");
+    let mut files: BTreeSet<(String, bool)> = BTreeSet::new();
+
+    for (args, is_untracked) in [
+        (&["ls-files", "-z"][..], false),
+        (
+            &["ls-files", "--others", "--exclude-standard", "-z"][..],
+            true,
+        ),
+    ] {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(repo_root)
+            .args(args)
+            .output()
+            .with_context(|| format!("Failed running `git {}`", args.join(" ")))?;
+        if !out.status.success() {
+            anyhow::bail!(
+                "git `{}` failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        for chunk in out.stdout.split(|b| *b == 0) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let rel = String::from_utf8_lossy(chunk).replace('\\', "/");
+            if is_permitted_attestation_commit_file(&rel, &expected_att_rel)
+                || is_ephemeral_harness_receipt_path(&rel)
+                || is_untracked_ephemeral_harness_artifact(&rel, is_untracked)
+            {
+                continue;
+            }
+            files.insert((rel, is_untracked));
+        }
+    }
+
+    let mut hasher = Sha256::new();
+    hasher.update(AUDIT_REUSE_SCHEMA_VERSION.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(wt_lower.as_bytes());
+    hasher.update(b"\0");
+    for (rel, _) in &files {
+        hasher.update(rel.as_bytes());
+        hasher.update(b"\0");
+        let full = repo_root.join(rel);
+        match fs::read(&full) {
+            Ok(bytes) => {
+                hasher.update(b"F");
+                hasher.update((bytes.len() as u64).to_le_bytes());
+                hasher.update(&bytes);
+                hasher.update(b"\0");
+            }
+            Err(_) => {
+                hasher.update(b"D\0");
+            }
+        }
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn is_env_truthy_local(name: &str) -> bool {
+    std::env::var(name)
+        .ok()
+        .map(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
+/// Attempts to load a cryptographically verified audit reuse receipt for an attestation-only transition (`SPEC_WT77A` R4).
+/// Fails closed (returns `None`) on `HARNESS_AUDIT_NO_CACHE=1`, digest mismatch, HEAD binding failure, or log tamper.
+pub(crate) fn try_load_verified_audit_reuse(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+) -> Option<VerifiedAuditReuseMatch> {
+    try_load_verified_audit_reuse_with_no_cache(
+        repo_root,
+        wt_id,
+        required_test_names,
+        is_env_truthy_local("HARNESS_AUDIT_NO_CACHE"),
+    )
+}
+
+/// Deterministic internal helper accepting an explicit `no_cache_override` flag for unit-testable `HARNESS_AUDIT_NO_CACHE` invalidation (`SPEC_WT77A` R4).
+pub(crate) fn try_load_verified_audit_reuse_with_no_cache(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+    no_cache_override: bool,
+) -> Option<VerifiedAuditReuseMatch> {
+    if no_cache_override {
+        return None;
+    }
+    let (receipt_path, stdout_path) = audit_reuse_state_paths(repo_root, wt_id).ok()?;
+    let raw = fs::read_to_string(&receipt_path).ok()?;
+    let receipt: VerifiedAuditReuseReceipt = serde_json::from_str(&raw).ok()?;
+    if receipt.schema_version != AUDIT_REUSE_SCHEMA_VERSION
+        || !receipt.wt_id.eq_ignore_ascii_case(wt_id.trim())
+        || !receipt.clippy_strict_passed
+        || !receipt.workspace_test_passed
+    {
+        return None;
+    }
+    let wt_lower = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let expected_att_rel = format!("docs/reports/reviewer_attestation_{wt_lower}.json");
+    if verify_reviewer_head_binding(repo_root, &receipt.audited_head_sha, &expected_att_rel)
+        .is_err()
+    {
+        return None;
+    }
+    let live_digest = compute_non_attestation_audit_digest(repo_root, wt_id).ok()?;
+    if live_digest != receipt.non_attestation_digest_sha256 {
+        return None;
+    }
+    if let Some(ref expected_ac_sha) = receipt.ac_behavior_log_sha256 {
+        let ac_log_path = repo_root.join(format!("docs/reports/ac_behavior_{wt_lower}.log"));
+        let ac_bytes = fs::read(&ac_log_path).ok()?;
+        if sha256_hex(&ac_bytes) != *expected_ac_sha {
+            return None;
+        }
+        let ac_text = String::from_utf8(ac_bytes).ok()?;
+        if !ac_text.contains("test result: ok.") || ac_text.contains("test result: FAILED") {
+            return None;
+        }
+    }
+    let stdout_bytes = fs::read(&stdout_path).ok()?;
+    if sha256_hex(&stdout_bytes) != receipt.test_stdout_sha256 {
+        return None;
+    }
+    let stdout_text = String::from_utf8(stdout_bytes).ok()?;
+    if !stdout_text.contains("test result: ok.") || stdout_text.contains("test result: FAILED") {
+        return None;
+    }
+    if required_test_names.iter().any(|t| {
+        let trimmed = t.trim();
+        !trimmed.is_empty() && !stdout_text.contains(trimmed)
+    }) {
+        return None;
+    }
+    let digest_short = live_digest.chars().take(12).collect();
+    Some(VerifiedAuditReuseMatch {
+        audited_head_sha: receipt.audited_head_sha,
+        digest_short,
+        verified_test_stdout: stdout_text,
+    })
+}
+
+/// Persists a cryptographic audit reuse receipt under `<git-dir>/harness_state/` after a clean cold audit (`SPEC_WT77A` R4).
+pub(crate) fn save_verified_audit_reuse(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+    verified_test_stdout: &str,
+) -> Result<()> {
+    if !verified_test_stdout.contains("test result: ok.")
+        || verified_test_stdout.contains("test result: FAILED")
+    {
+        return Ok(());
+    }
+    let head_sha = current_head_sha(repo_root)?;
+    let digest = compute_non_attestation_audit_digest(repo_root, wt_id)?;
+    let (receipt_path, stdout_path) = audit_reuse_state_paths(repo_root, wt_id)?;
+    if let Some(parent) = receipt_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&stdout_path, verified_test_stdout.as_bytes())?;
+    let wt_lower = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let ac_log_path = repo_root.join(format!("docs/reports/ac_behavior_{wt_lower}.log"));
+    let ac_behavior_log_sha256 = fs::read(&ac_log_path).ok().map(|b| sha256_hex(&b));
+    let mut sorted_req: Vec<String> = required_test_names
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    sorted_req.sort();
+    sorted_req.dedup();
+    let receipt = VerifiedAuditReuseReceipt {
+        schema_version: AUDIT_REUSE_SCHEMA_VERSION.to_string(),
+        wt_id: wt_id.trim().to_string(),
+        audited_head_sha: head_sha.as_str().to_string(),
+        non_attestation_digest_sha256: digest,
+        required_test_names: sorted_req,
+        test_stdout_sha256: sha256_hex(verified_test_stdout.as_bytes()),
+        ac_behavior_log_sha256,
+        clippy_strict_passed: true,
+        workspace_test_passed: true,
+    };
+    let json = serde_json::to_string_pretty(&receipt)?;
+    fs::write(&receipt_path, json)?;
+    Ok(())
+}
+
+/// Checks whether Layer 2 already executed a workspace-wide `cargo test --workspace` Behavioral AC
+/// and returns its verified stdout so Layer 3 can eliminate redundant `cargo test` (`SPEC_WT77A` R2).
+pub(crate) fn resolve_reusable_layer2_workspace_test_stdout(
+    repo_root: &Path,
+    wt_id: &str,
+) -> Option<String> {
+    let raw = fs::read_to_string(repo_root.join("task_contract.json")).ok()?;
+    let val: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let mut candidates = Vec::new();
+    for key in ["behavioral_acs", "acceptance_criteria"] {
+        if let Some(arr) = val.get(key).and_then(|v| v.as_array()) {
+            for item in arr {
+                let ac_id = item.get("ac_id").and_then(|v| v.as_str()).unwrap_or("");
+                let cmd = item
+                    .get("verification_command")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let ev = item
+                    .get("evidence_path")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let is_behavioral = key == "behavioral_acs" || ac_id.starts_with("AC-BEHAVIOR-");
+                let is_full_workspace_cargo_test = cmd.contains("cargo test")
+                    && cmd.contains("--workspace")
+                    && !cmd.contains(" -p ")
+                    && !cmd.contains("--package")
+                    && !cmd.contains("--bin")
+                    && !cmd.contains("--test ")
+                    && !cmd.contains("--lib")
+                    && !cmd.contains("--doc");
+                if is_behavioral && is_full_workspace_cargo_test && !ev.trim().is_empty() {
+                    candidates.push(ev.trim().to_string());
+                }
+            }
+        }
+    }
+    let _ = wt_id;
+    for rel in candidates {
+        let full = repo_root.join(&rel);
+        if let Ok(text) = fs::read_to_string(&full)
+            && !text.trim().is_empty()
+            && text.contains("test result: ok.")
+            && !text.contains("test result: FAILED")
+        {
+            return Some(text);
+        }
+    }
+    None
+}
+
+/// Runs Layer-3 Rust checks with intra-audit clippy/test deduplication (`REQ-WT77A-02`) and
+/// cryptographic attestation-only reuse (`REQ-WT77A-04`), returning verified workspace test stdout when available.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_layer3_rust_checks_dedup(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+    added_lines: &std::collections::BTreeMap<String, BTreeSet<usize>>,
+    untracked_rs: &BTreeSet<String>,
+    layer2_contract_ok: bool,
+    audit_reuse: Option<&VerifiedAuditReuseMatch>,
+    findings: &mut Vec<crate::universal_gates::AuditFinding>,
+) -> Result<Option<String>> {
+    use crate::universal_gates::{AuditFinding, FindingSeverity};
+
+    let (reuse_clippy_clean, reuse_stdout_opt) = if let Some(hit) = audit_reuse {
+        let short_head: String = hit.audited_head_sha.chars().take(12).collect();
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Verified,
+            rule_id: "AUDIT_ATTESTATION_ONLY_REUSE_VERIFIED".to_string(),
+            location: format!("docs/reports/reviewer_attestation_{}.json", wt_id.to_ascii_lowercase().replace('-', "")),
+            message: format!(
+                "Cryptographic attestation-only reuse HIT [sha256:{}] from audited HEAD `{short_head}` (0-byte non-attestation drift).",
+                hit.digest_short
+            ),
+            waiver_ticket: None,
+        });
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Verified,
+            rule_id: "CLIPPY_JSON_AST_DEAD_CODE_CLEAN".to_string(),
+            location: "Cargo.toml".to_string(),
+            message: format!(
+                "Reused verified strict Clippy AST pass [sha256:{}] (attestation-only commit).",
+                hit.digest_short
+            ),
+            waiver_ticket: None,
+        });
+        (true, Some(hit.verified_test_stdout.clone()))
+    } else {
+        let pre_clippy = findings.len();
+        crate::universal_gates::run_pure_rust_clippy_dead_code_audit(
+            repo_root,
+            added_lines,
+            untracked_rs,
+            findings,
+        )?;
+        let clippy_clean = findings[pre_clippy..]
+            .iter()
+            .any(|f| f.rule_id == "CLIPPY_JSON_AST_DEAD_CODE_CLEAN")
+            && !findings[pre_clippy..]
+                .iter()
+                .any(|f| f.severity == FindingSeverity::Blocked);
+        let l2_stdout = if layer2_contract_ok {
+            resolve_reusable_layer2_workspace_test_stdout(repo_root, wt_id)
+        } else {
+            None
+        };
+        (clippy_clean, l2_stdout)
+    };
+
+    crate::universal_gates::audit_unwired_new_pub_symbols(repo_root, added_lines, findings);
+    let contract_val_opt = fs::read_to_string(repo_root.join("task_contract.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    crate::semantic_gates::audit_syn_ast_semantic_gates(
+        repo_root,
+        added_lines,
+        untracked_rs,
+        contract_val_opt.as_ref(),
+        findings,
+    );
+
+    let (local_suite_ok, captured_stdout) =
+        crate::universal_gates::run_local_rust_verification_suite_dedup(
+            repo_root,
+            required_test_names,
+            reuse_clippy_clean,
+            reuse_stdout_opt.as_deref(),
+            findings,
+        );
+    if !local_suite_ok {
+        println!("  ❌ Local Rust verification suite reported blocking findings.");
+    }
+
+    let pre_mut_len = findings.len();
+    crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, findings)?;
+    if let Err(err) = crate::telemetry_soak_gate::record_mutation_gate_outcome(
+        repo_root,
+        wt_id,
+        &findings[pre_mut_len..],
+    ) {
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "GATE_HISTORY_PERSIST_FAILED".to_string(),
+            location: ".git/harness_state/".to_string(),
+            message: format!("Failed persisting mutation gate history: {err}"),
+            waiver_ticket: None,
+        });
+    }
+
+    Ok(captured_stdout.or(reuse_stdout_opt))
 }
 
 fn is_ephemeral_harness_receipt_path(raw_path: &str) -> bool {
@@ -490,7 +1275,6 @@ fn contains_token_boundary(haystack: &str, needle: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
     fn git(dir: &Path, args: &[&str]) -> Result<()> {
         let out = Command::new("git")
@@ -864,6 +1648,80 @@ mod tests {
         let dirty_modified = list_dirty_non_receipt_files(&root)?;
         assert_eq!(dirty_modified.len(), 1);
         assert!(dirty_modified[0].contains(".harness/session_verify_state.json"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77a_topology_fresh_zero_prod_diff_and_audit_reuse() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt77a_git_worktree_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(77)
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(root.join("crates/demo/src"))?;
+        fs::create_dir_all(root.join("docs/reports"))?;
+        git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "user.email", "wt77a@test"])?;
+        git(&root, &["config", "user.name", "WT77A"])?;
+        fs::write(
+            root.join("crates/demo/src/lib.rs"),
+            "pub fn add(a: f64, b: f64) -> f64 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert_eq!(add(1.0, 2.0), 3.0);\n    }\n}\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "init main"])?;
+        git(&root, &["checkout", "-b", "feat/wt77a-unit"])?;
+
+        // 1. Pure inline #[cfg(test)] edit -> ZERO_PROD_DIFF = true
+        fs::write(
+            root.join("crates/demo/src/lib.rs"),
+            "pub fn add(a: f64, b: f64) -> f64 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert!((add(1.0, 2.0) - 3.0).abs() < 1e-12);\n    }\n}\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "test: pure test-only edit"])?;
+        let built_sha = current_head_sha(&root)?;
+        let z_ok = evaluate_repo_zero_prod_diff(&root)?;
+        assert!(z_ok.is_zero_prod_diff, "expected zero-prod-diff: {z_ok:?}");
+        assert_eq!(z_ok.inspected_rs_files, 1);
+
+        // 2. Save cryptographic audit reuse receipt at built_sha, then commit ONLY reviewer_attestation -> topology fresh + reuse HIT
+        let fake_stdout =
+            "running 1 test\ntest t_add ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        save_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()], fake_stdout)?;
+        fs::write(
+            root.join("docs/reports/reviewer_attestation_wt77a.json"),
+            "{\"verdict\":\"APPROVED\"}\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "chore: commit attestation only"])?;
+        assert!(is_graph_commit_topology_fresh(&root, built_sha.as_str()));
+        let hit = try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]);
+        assert!(
+            hit.is_some(),
+            "attestation-only commit must hit audit reuse"
+        );
+
+        // 3. Single-byte edit in production code -> topology stale + reuse MISS + ZERO_PROD_DIFF = false
+        fs::write(
+            root.join("crates/demo/src/lib.rs"),
+            "pub fn add(a: f64, b: f64) -> f64 {\n    a + b + 0.0\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert!((add(1.0, 2.0) - 3.0).abs() < 1e-12);\n    }\n}\n",
+        )?;
+        assert!(!is_graph_commit_topology_fresh(&root, built_sha.as_str()));
+        assert!(
+            try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]).is_none(),
+            "single-byte code edit must immediately invalidate audit reuse"
+        );
+        let z_prod = evaluate_repo_zero_prod_diff(&root)?;
+        assert!(!z_prod.is_zero_prod_diff);
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");

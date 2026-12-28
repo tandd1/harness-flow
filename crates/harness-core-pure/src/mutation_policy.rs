@@ -1005,6 +1005,137 @@ pub fn merge_clippy_toml_preserving_disallowed_methods(
     Ok(out)
 }
 
+/// Hard cap on governed code files when a worktree diff is machine-verified as `ZERO_PROD_DIFF`
+/// (100% pure test-only mechanical refactor with `0` production lines and `0` governed non-Rust files changed; `SPEC_WT77A` R3).
+pub const MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT: usize = 50;
+
+/// Returns `true` when `rel_path` is a governed non-Rust file (SQL, Cargo manifest/lock, runtime config,
+/// workflow, hook, or script) whose modification immediately disqualifies `ZERO_PROD_DIFF` (`SPEC_WT77A` R3, `L5_FAIL_CLOSED`).
+pub fn is_zero_prod_diff_governed_non_rust_path(rel_path: &str) -> bool {
+    let norm = rel_path.trim().replace('\\', "/");
+    if norm.is_empty() || norm.ends_with(".rs") {
+        return false;
+    }
+    let lower = norm.to_ascii_lowercase();
+    lower.ends_with(".sql")
+        || lower.ends_with(".ps1")
+        || lower.ends_with(".cmd")
+        || lower.ends_with(".sh")
+        || lower.ends_with("/cargo.toml")
+        || lower == "cargo.toml"
+        || lower.ends_with("/cargo.lock")
+        || lower == "cargo.lock"
+        || lower == "clippy.toml"
+        || lower.ends_with("/clippy.toml")
+        || lower == "rust-toolchain.toml"
+        || lower.starts_with("configs/")
+        || lower.starts_with(".agents/")
+        || lower.starts_with(".github/")
+        || lower.starts_with("harness/config/")
+        || lower.starts_with(".config/")
+}
+
+fn is_cfg_test_attribute_line(raw_line: &str) -> bool {
+    let compact: String = raw_line.chars().filter(|c| !c.is_whitespace()).collect();
+    compact.contains("#[cfg(test)]") || compact.contains("#[cfg(all(test")
+}
+
+fn parse_unified_hunk_starts(header_line: &str) -> Option<(usize, usize)> {
+    let rest = header_line.strip_prefix("@@ -")?;
+    let mut parts = rest.split_whitespace();
+    let old_part = parts.next()?;
+    let new_part = parts.next()?.strip_prefix('+')?;
+    let old_start = old_part
+        .split(',')
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())?;
+    let new_start = new_part
+        .split(',')
+        .next()
+        .and_then(|s| s.parse::<usize>().ok())?;
+    Some((old_start, new_start))
+}
+
+/// Pure, fail-closed classifier returning `true` ONLY when every modified line in `diff_text`
+/// for a Rust file lies strictly inside test code (`is_test_path` or `#[cfg(test)]` blocks in BOTH
+/// base and head revisions), with zero production lines touched and zero `#[cfg(test)]` header tampering (`SPEC_WT77A` R3).
+pub fn classify_zero_prod_diff_for_file(
+    diff_text: &str,
+    is_test_path: bool,
+    base_prod_lines: &BTreeSet<usize>,
+    head_prod_lines: &BTreeSet<usize>,
+) -> bool {
+    if diff_text.trim().is_empty() {
+        return true;
+    }
+    if diff_text.contains("GIT binary patch") || diff_text.contains("Binary files ") {
+        return false;
+    }
+    if is_test_path {
+        return true;
+    }
+
+    let mut seen_hunk = false;
+    let mut old_cursor: usize = 0;
+    let mut new_cursor: usize = 0;
+
+    for line in diff_text.lines() {
+        if line == "--- /dev/null" {
+            // Newly created non-`/tests/` source file disqualifies zero-prod-diff fail-closed.
+            return false;
+        }
+        if line.starts_with("@@ -") {
+            let Some((old_start, new_start)) = parse_unified_hunk_starts(line) else {
+                return false;
+            };
+            seen_hunk = true;
+            old_cursor = old_start;
+            new_cursor = new_start;
+            continue;
+        }
+        if line.starts_with("diff --git ")
+            || line.starts_with("index ")
+            || line.starts_with("--- ")
+            || line.starts_with("+++ ")
+            || line.starts_with("\\ No newline")
+            || line.starts_with("old mode ")
+            || line.starts_with("new mode ")
+            || line.starts_with("rename ")
+            || line.starts_with("similarity ")
+        {
+            continue;
+        }
+        if !seen_hunk {
+            if line.starts_with('-') || line.starts_with('+') {
+                return false;
+            }
+            continue;
+        }
+        if let Some(removed) = line.strip_prefix('-') {
+            if old_cursor == 0
+                || base_prod_lines.contains(&old_cursor)
+                || is_cfg_test_attribute_line(removed)
+            {
+                return false;
+            }
+            old_cursor = old_cursor.saturating_add(1);
+        } else if let Some(added) = line.strip_prefix('+') {
+            if new_cursor == 0
+                || head_prod_lines.contains(&new_cursor)
+                || is_cfg_test_attribute_line(added)
+            {
+                return false;
+            }
+            new_cursor = new_cursor.saturating_add(1);
+        } else if line.starts_with(' ') {
+            old_cursor = old_cursor.saturating_add(1);
+            new_cursor = new_cursor.saturating_add(1);
+        }
+    }
+
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1607,5 +1738,133 @@ mod tests {
                 .unwrap_err()
                 .contains("Unclosed delimiter")
         );
+    }
+
+    #[test]
+    fn test_wt77a_zero_prod_diff_classifier_and_governed_paths() {
+        // 1. Governed non-Rust path classifier (L5_FAIL_CLOSED)
+        for governed in [
+            "sql/01_init.sql",
+            "Cargo.toml",
+            "crates/common-icd/Cargo.toml",
+            "Cargo.lock",
+            "clippy.toml",
+            "configs/symbols/xauusd.json",
+            ".agents/hooks/pre_tool_guard.ps1",
+            ".github/workflows/ci.yml",
+            "harness/config/lint_ssot_baseline.toml",
+            "scripts/deploy.sh",
+        ] {
+            assert!(
+                is_zero_prod_diff_governed_non_rust_path(governed),
+                "Expected `{governed}` to disqualify zero-prod-diff"
+            );
+        }
+        for non_governed in [
+            "crates/common-icd/src/lib.rs",
+            "docs/traces/TRACE_WT77A.md",
+            "docs/reports/audit_findings_wt77a.json",
+            "README.md",
+        ] {
+            assert!(
+                !is_zero_prod_diff_governed_non_rust_path(non_governed),
+                "Expected `{non_governed}` not to be flagged as governed non-Rust"
+            );
+        }
+
+        // 2. Pure inline #[cfg(test)] diff (prod lines = 1..=20, test lines = 22..=40) -> true
+        let prod: BTreeSet<usize> = (1..=20).collect();
+        let test_only_diff = "\
+diff --git a/crates/a/src/lib.rs b/crates/a/src/lib.rs
+--- a/crates/a/src/lib.rs
++++ b/crates/a/src/lib.rs
+@@ -25,3 +25,3 @@ mod tests {
+     let x = 1.0_f64;
+-    assert_eq!(x, 1.0);
++    assert_f64_bits_eq!(x, 1.0);
+ }
+";
+        assert!(classify_zero_prod_diff_for_file(
+            test_only_diff,
+            false,
+            &prod,
+            &prod
+        ));
+
+        // 3. Integration test path -> true
+        assert!(classify_zero_prod_diff_for_file(
+            "@@ -1,1 +1,1 @@\n-assert_eq!(a, 1.0);\n+assert_f64_bits_eq!(a, 1.0);\n",
+            true,
+            &prod,
+            &prod
+        ));
+
+        // 4. Single production line modified -> false
+        let prod_edit_diff = "\
+@@ -10,3 +10,3 @@ pub fn calc() {
+     let y = 2.0;
+-    let z = y + 1.0;
++    let z = y + 2.0;
+ }
+";
+        assert!(!classify_zero_prod_diff_for_file(
+            prod_edit_diff,
+            false,
+            &prod,
+            &prod
+        ));
+
+        // 5. Tampering with #[cfg(test)] header itself -> false
+        let cfg_tamper_diff = "\
+@@ -21,2 +21,2 @@
+-#[cfg(test)]
++#[cfg(not(test))]
+ mod tests {
+";
+        assert!(!classify_zero_prod_diff_for_file(
+            cfg_tamper_diff,
+            false,
+            &prod,
+            &prod
+        ));
+
+        // 6. Newly created non-tests .rs file -> false
+        let new_file_diff = "\
+--- /dev/null
++++ b/crates/a/src/new_mod.rs
+@@ -0,0 +1,2 @@
++#[cfg(test)]
++mod tests {}
+";
+        assert!(!classify_zero_prod_diff_for_file(
+            new_file_diff,
+            false,
+            &BTreeSet::new(),
+            &BTreeSet::new()
+        ));
+
+        // 7. Boundary cases: empty diff (true), binary patch (false), malformed hunk / stray +/- (false)
+        assert!(classify_zero_prod_diff_for_file(
+            "   \n", false, &prod, &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "GIT binary patch\nliteral 4\n",
+            true,
+            &prod,
+            &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "@@ -bad +bad @@\n+x\n",
+            false,
+            &prod,
+            &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "+stray_before_hunk\n",
+            false,
+            &prod,
+            &prod
+        ));
+        assert_eq!(MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT, 50);
     }
 }

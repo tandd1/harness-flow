@@ -1865,155 +1865,7 @@ pub fn count_identifier_occurrences(haystack: &str, ident: &str) -> usize {
 
 /// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.
 pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
-    let main_root = if repo_root
-        .parent()
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        == Some(".worktrees")
-    {
-        repo_root
-            .parent()
-            .and_then(|p| p.parent())
-            .unwrap_or(repo_root)
-    } else {
-        repo_root
-    };
-    let is_worktree = main_root != repo_root;
-    let has_codegraph =
-        repo_root.join(".codegraph").is_dir() || main_root.join(".codegraph").is_dir();
-    let has_graphify_dir =
-        repo_root.join("graphify-out").is_dir() || main_root.join("graphify-out").is_dir();
-    let local_report = repo_root.join("graphify-out").join("GRAPH_REPORT.md");
-    let main_report = main_root.join("graphify-out").join("GRAPH_REPORT.md");
-    let (report_path, used_main_fallback) = if local_report.exists() {
-        (local_report, false)
-    } else {
-        (main_report, is_worktree)
-    };
-    if !report_path.exists() {
-        if has_codegraph || has_graphify_dir {
-            return (
-                false,
-                format!(
-                    "[GRAPH_INDEX_MISSING] Graph index tooling is present (codegraph={has_codegraph}) but `graphify-out/GRAPH_REPORT.md` is missing; run `graphify update .`."
-                ),
-            );
-        }
-        return (
-            true,
-            "Graphify/CodeGraph unindexed fixture; freshness check skipped.".to_string(),
-        );
-    }
-    let Ok(report_raw) = fs::read_to_string(&report_path) else {
-        return (
-            false,
-            "[GRAPH_INDEX_STALE] Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
-        );
-    };
-    let built_commit = report_raw
-        .lines()
-        .find_map(|line| {
-            let trimmed = line.trim();
-            trimmed
-                .strip_prefix("- Built from commit:")
-                .map(|rest| rest.trim().trim_matches('`').to_string())
-        })
-        .unwrap_or_default();
-    if built_commit.is_empty() {
-        return (
-            false,
-            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
-                .to_string(),
-        );
-    }
-
-    let git_short_rev = |dir: &Path, rev: &str| -> String {
-        Command::new("git")
-            .args([
-                "-C",
-                dir.to_str().unwrap_or("."),
-                "rev-parse",
-                "--short",
-                rev,
-            ])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default()
-    };
-
-    let head_short = git_short_rev(repo_root, "HEAD");
-    if head_short.is_empty() {
-        return (
-            true,
-            format!(
-                "Graphify built at `{built_commit}` (HEAD unavailable; codegraph={has_codegraph})."
-            ),
-        );
-    }
-    if built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit) {
-        return (
-            true,
-            format!(
-                "Graphify `{built_commit}` matches HEAD `{head_short}` (codegraph={has_codegraph})."
-            ),
-        );
-    }
-
-    if used_main_fallback {
-        let base_ref = resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
-        let merge_base_short = Command::new("git")
-            .args([
-                "-C",
-                repo_root.to_str().unwrap_or("."),
-                "merge-base",
-                "HEAD",
-                &base_ref,
-            ])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| {
-                s.trim()
-                    .chars()
-                    .take(head_short.len().max(7))
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
-        let diff_paths = crate::semantic_gates::collect_live_diff_paths(repo_root);
-        let has_code_or_sql_changes = diff_paths
-            .iter()
-            .any(|p| p.ends_with(".rs") || p.ends_with(".sql"));
-        if !has_code_or_sql_changes
-            && !merge_base_short.is_empty()
-            && (built_commit.starts_with(&merge_base_short)
-                || merge_base_short.starts_with(&built_commit))
-        {
-            return (
-                true,
-                format!(
-                    "Worktree pre-code: main Graphify `{built_commit}` matches merge-base `{merge_base_short}` (codegraph={has_codegraph})."
-                ),
-            );
-        }
-        return (
-            false,
-            format!(
-                "[GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`{built_commit}` vs HEAD `{head_short}` / base `{merge_base_short}`); run `graphify update .` in `{}` and `codegraph sync .`.",
-                repo_root.display()
-            ),
-        );
-    }
-
-    (
-        false,
-        format!(
-            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
-        ),
-    )
+    crate::git_worktree::inspect_graph_index_freshness_impl(repo_root)
 }
 
 /// Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).
@@ -2280,6 +2132,19 @@ pub fn execute_local_rust_verification_suite(
     required_test_names: &[String],
     findings: &mut Vec<AuditFinding>,
 ) -> bool {
+    run_local_rust_verification_suite_dedup(repo_root, required_test_names, false, None, findings).0
+}
+
+/// Internal deduplicated suite runner (`SPEC_WT77A` R2/R4): always runs live `cargo fmt --check`,
+/// optionally reuses verified strict Layer-3 clippy and/or workspace test stdout, and fails closed
+/// if reused stdout lacks `test result: ok.` or any required test name.
+pub(crate) fn run_local_rust_verification_suite_dedup(
+    repo_root: &Path,
+    required_test_names: &[String],
+    reuse_clippy_clean: bool,
+    reuse_workspace_test_stdout: Option<&str>,
+    findings: &mut Vec<AuditFinding>,
+) -> (bool, Option<String>) {
     let manifest_path = repo_root.join("Cargo.toml");
     use FindingSeverity as Sev;
     let mut all_ok = true;
@@ -2302,11 +2167,10 @@ pub fn execute_local_rust_verification_suite(
             "Cargo.toml",
             "Cargo.toml missing; local CI parity unverified.".into(),
         );
-        return false;
+        return (false, None);
     }
 
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
-    // Never silently skip `cargo fmt --check` when Cargo.toml exists (`WT-54` R5 / GAP-H6).
     let (root_rustfmt, nested_rustfmt) = (
         repo_root.join("rustfmt.toml"),
         repo_root.join(".nautilus-engineering").join("rustfmt.toml"),
@@ -2343,8 +2207,10 @@ pub fn execute_local_rust_verification_suite(
             },
         ),
         Ok(o) => {
-            let out_s = String::from_utf8_lossy(&o.stdout);
-            let err_s = String::from_utf8_lossy(&o.stderr);
+            let (out_s, err_s) = (
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr),
+            );
             let detail = out_s
                 .lines()
                 .chain(err_s.lines())
@@ -2367,48 +2233,93 @@ pub fn execute_local_rust_verification_suite(
         ),
     }
 
-    let clippy_args = [
-        "clippy",
-        "--manifest-path",
-        manifest_str,
-        "--workspace",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-    ];
-    match run_command_file_captured(
-        Command::new("cargo")
-            .current_dir(repo_root)
-            .args(clippy_args),
-        IoOpts::simple(IoCap::Null, IoCap::File),
-        |_| {},
-    ) {
-        Ok(o) if o.status.success() => record(
-            Sev::Verified,
-            "LOCAL_CLIPPY_STRICT_PASS",
-            "Cargo.toml",
-            "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into(),
-        ),
-        Ok(o) => {
-            let tail = String::from_utf8_lossy(&o.stderr)
-                .lines()
-                .take(5)
-                .collect::<Vec<_>>()
-                .join(" | ");
+    if reuse_clippy_clean {
+        record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", "Cargo.toml", "Reused verified Layer-3 strict cargo clippy --workspace --all-targets -- -D warnings pass (dedup).".into());
+    } else {
+        let clippy_args = [
+            "clippy",
+            "--manifest-path",
+            manifest_str,
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ];
+        match run_command_file_captured(
+            Command::new("cargo")
+                .current_dir(repo_root)
+                .args(clippy_args),
+            IoOpts::simple(IoCap::Null, IoCap::File),
+            |_| {},
+        ) {
+            Ok(o) if o.status.success() => record(
+                Sev::Verified,
+                "LOCAL_CLIPPY_STRICT_PASS",
+                "Cargo.toml",
+                "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into(),
+            ),
+            Ok(o) => {
+                let tail = String::from_utf8_lossy(&o.stderr)
+                    .lines()
+                    .take(5)
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                record(
+                    Sev::Blocked,
+                    "LOCAL_CLIPPY_FAILED",
+                    "Cargo.toml",
+                    format!("cargo clippy failed: {tail}"),
+                );
+            }
+            Err(e) => record(
+                Sev::Unverified,
+                "LOCAL_CLIPPY_EXEC_ERR",
+                "Cargo.toml",
+                format!("Failed running cargo clippy: {e}"),
+            ),
+        }
+    }
+
+    let mut captured_stdout: Option<String> = None;
+    if let Some(reused) = reuse_workspace_test_stdout {
+        let missing: Vec<String> = required_test_names
+            .iter()
+            .filter(|f| !f.trim().is_empty() && !reused.contains(f.trim()))
+            .cloned()
+            .collect();
+        if reused.contains("test result: ok.")
+            && !reused.contains("test result: FAILED")
+            && missing.is_empty()
+        {
+            record(
+                Sev::Verified,
+                "LOCAL_CARGO_TEST_PASS",
+                "Cargo.toml",
+                format!(
+                    "Reused verified workspace cargo test output covering {} required protecting tests (dedup).",
+                    required_test_names.len()
+                ),
+            );
+            captured_stdout = Some(reused.to_string());
+        } else if !reused.contains("test result: ok.") || reused.contains("test result: FAILED") {
             record(
                 Sev::Blocked,
-                "LOCAL_CLIPPY_FAILED",
+                "LOCAL_CARGO_TEST_FAILED",
                 "Cargo.toml",
-                format!("cargo clippy failed: {tail}"),
+                "Reused workspace test stdout lacked `test result: ok.` or reported FAILED.".into(),
+            );
+        } else {
+            record(
+                Sev::Blocked,
+                "REQUIRED_TESTS_NOT_EXECUTED",
+                "Cargo.toml",
+                format!(
+                    "Required tests missing from reused `cargo test` execution output: {missing:?}"
+                ),
             );
         }
-        Err(e) => record(
-            Sev::Unverified,
-            "LOCAL_CLIPPY_EXEC_ERR",
-            "Cargo.toml",
-            format!("Failed running cargo clippy: {e}"),
-        ),
+        return (all_ok, captured_stdout);
     }
 
     let test_threads = resolve_workspace_test_threads(repo_root);
@@ -2423,7 +2334,7 @@ pub fn execute_local_rust_verification_suite(
     }
     match run_command_file_captured(&mut test_cmd, opts_both, |_| {}) {
         Ok(o) if o.status.success() => {
-            let stdout = String::from_utf8_lossy(&o.stdout);
+            let stdout = String::from_utf8_lossy(&o.stdout).to_string();
             let missing: Vec<String> = required_test_names
                 .iter()
                 .filter(|f| !f.trim().is_empty() && !stdout.contains(f.trim()))
@@ -2442,6 +2353,7 @@ pub fn execute_local_rust_verification_suite(
                         required_test_names.len()
                     ),
                 );
+                captured_stdout = Some(stdout);
             } else {
                 record(
                     Sev::Blocked,
@@ -2454,8 +2366,10 @@ pub fn execute_local_rust_verification_suite(
             }
         }
         Ok(o) => {
-            let out_s = String::from_utf8_lossy(&o.stdout);
-            let err_s = String::from_utf8_lossy(&o.stderr);
+            let (out_s, err_s) = (
+                String::from_utf8_lossy(&o.stdout),
+                String::from_utf8_lossy(&o.stderr),
+            );
             let fails: Vec<&str> = out_s
                 .lines()
                 .chain(err_s.lines())
@@ -2487,7 +2401,7 @@ pub fn execute_local_rust_verification_suite(
         ),
     }
 
-    all_ok
+    (all_ok, captured_stdout)
 }
 
 #[cfg(test)]
@@ -3648,5 +3562,129 @@ mod tests {
                 .iter()
                 .any(|f| f.rule_id == "REQUIRED_TESTS_NOT_EXECUTED")
         );
+    }
+
+    #[test]
+    fn test_wt77a_graph_topology_freshness_and_dedup_suite() {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt77a_ugates_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(77)
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join("graphify-out")).unwrap();
+        fs::create_dir_all(tmp.join("docs/reports")).unwrap();
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[package]\nname = \"wt77a_mini\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn one() -> usize {\n    1\n}\n",
+        )
+        .unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "wt77a@test"]);
+        run_git(&["config", "user.name", "WT77A"]);
+        run_git(&["add", "Cargo.toml", "src/lib.rs"]);
+        run_git(&["commit", "-m", "init code"]);
+        let built_short = String::from_utf8(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{built_short}`\n"),
+        )
+        .unwrap();
+
+        // 1. Non-code attestation commit keeps graph topology-fresh
+        fs::write(
+            tmp.join("docs/reports/reviewer_attestation_wt77a.json"),
+            "{}\n",
+        )
+        .unwrap();
+        run_git(&["add", "docs/reports/reviewer_attestation_wt77a.json"]);
+        run_git(&["commit", "-m", "chore: attestation only"]);
+        let (fresh_after_att, msg_att) = inspect_graph_index_freshness(&tmp);
+        assert!(
+            fresh_after_att,
+            "non-code commit must stay topology-fresh: {msg_att}"
+        );
+        assert!(msg_att.contains("topology-fresh"));
+
+        // 2. Code (.rs) commit invalidates graph freshness fail-closed
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn one() -> usize {\n    2\n}\n",
+        )
+        .unwrap();
+        run_git(&["add", "src/lib.rs"]);
+        run_git(&["commit", "-m", "feat: code change"]);
+        let (fresh_after_rs, msg_rs) = inspect_graph_index_freshness(&tmp);
+        assert!(!fresh_after_rs);
+        assert!(msg_rs.contains("GRAPH_INDEX_STALE"));
+
+        // 3. Dedup runner reuses verified clippy + test stdout and fails closed when required test missing
+        let good_stdout =
+            "running 1 test\ntest test_req_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        let mut ok_findings = Vec::new();
+        let (ok, cap) = run_local_rust_verification_suite_dedup(
+            &tmp,
+            &["test_req_ok".to_string()],
+            true,
+            Some(good_stdout),
+            &mut ok_findings,
+        );
+        assert!(ok, "expected dedup pass: {ok_findings:?}");
+        assert!(cap.is_some());
+        assert!(
+            ok_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_CLIPPY_STRICT_PASS")
+        );
+        assert!(
+            ok_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_CARGO_TEST_PASS")
+        );
+
+        let mut bad_findings = Vec::new();
+        let (bad_ok, _) = run_local_rust_verification_suite_dedup(
+            &tmp,
+            &["missing_test_name".to_string()],
+            true,
+            Some(good_stdout),
+            &mut bad_findings,
+        );
+        assert!(!bad_ok);
+        assert!(
+            bad_findings
+                .iter()
+                .any(|f| f.rule_id == "REQUIRED_TESTS_NOT_EXECUTED")
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -2018,8 +2018,15 @@ pub fn execute_quality_audit_detailed(
 
     // Layer 2: Execution Contract & Physical AC Evidence Hash Audit (No WT Fallback)
     println!("\n[Layer 2/5] Execution Contract & Physical AC Evidence Hash Audit (No Fallback)...");
+    let audit_reuse = if is_git_workspace && repo_root.join("Cargo.toml").exists() {
+        crate::git_worktree::try_load_verified_audit_reuse(repo_root, wt_id, required_test_names)
+    } else {
+        None
+    };
     let mut contract_errors = Vec::new();
-    let execute_real_behavioral = is_git_workspace && repo_root.join("Cargo.toml").exists();
+    let execute_real_behavioral =
+        is_git_workspace && repo_root.join("Cargo.toml").exists() && audit_reuse.is_none();
+    let mut layer2_contract_ok = false;
     match audit_execution_contract_and_evidence_executing(
         repo_root,
         wt_id,
@@ -2028,6 +2035,7 @@ pub fn execute_quality_audit_detailed(
         execute_real_behavioral,
     ) {
         Ok(true) => {
+            layer2_contract_ok = true;
             println!("  ✅ PASS: 100% Acceptance Criteria physical evidence & SHA-256 verified.");
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Verified,
@@ -2069,47 +2077,19 @@ pub fn execute_quality_audit_detailed(
         "\n[Layer 3/5] Pure-Rust Clippy JSON AST, Unwired Symbols & Universal Invariant Manifest..."
     );
 
+    let mut verified_test_stdout_opt: Option<String> = None;
     if crates_dir.exists() {
         if is_git_workspace && repo_root.join("Cargo.toml").exists() {
-            universal_gates::run_pure_rust_clippy_dead_code_audit(
-                repo_root,
-                &added_lines,
-                &untracked_rs,
-                &mut findings,
-            )?;
-            universal_gates::audit_unwired_new_pub_symbols(repo_root, &added_lines, &mut findings);
-            let contract_val_opt = fs::read_to_string(repo_root.join("task_contract.json"))
-                .ok()
-                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
-            crate::semantic_gates::audit_syn_ast_semantic_gates(
-                repo_root,
-                &added_lines,
-                &untracked_rs,
-                contract_val_opt.as_ref(),
-                &mut findings,
-            );
-            let local_suite_ok = universal_gates::execute_local_rust_verification_suite(
-                repo_root,
-                required_test_names,
-                &mut findings,
-            );
-            if !local_suite_ok {
-                println!("  ❌ Local Rust verification suite reported blocking findings.");
-            }
-            let pre_mut_len = findings.len();
-            crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, &mut findings)?;
-            if let Err(err) = crate::telemetry_soak_gate::record_mutation_gate_outcome(
+            verified_test_stdout_opt = crate::git_worktree::run_layer3_rust_checks_dedup(
                 repo_root,
                 wt_id,
-                &findings[pre_mut_len..],
-            ) {
-                findings.push(make_finding(
-                    universal_gates::FindingSeverity::Blocked,
-                    "GATE_HISTORY_PERSIST_FAILED",
-                    ".git/harness_state/",
-                    format!("Failed persisting mutation gate history: {err}"),
-                ));
-            }
+                required_test_names,
+                &added_lines,
+                &untracked_rs,
+                layer2_contract_ok,
+                audit_reuse.as_ref(),
+                &mut findings,
+            )?;
         } else {
             findings.push(make_finding(
                 universal_gates::FindingSeverity::Unverified,
@@ -2331,6 +2311,20 @@ pub fn execute_quality_audit_detailed(
     }
 
     let audit_pass = report.terminal_verdict != "BLOCKED";
+    if is_git_workspace
+        && audit_pass
+        && report.blocked_count == 0
+        && report.unverified_count == 0
+        && let Some(ref stdout_text) = verified_test_stdout_opt
+        && let Err(err) = crate::git_worktree::save_verified_audit_reuse(
+            repo_root,
+            wt_id,
+            required_test_names,
+            stdout_text,
+        )
+    {
+        eprintln!("  ⚠️ [AUDIT_REUSE_SAVE_WARN] {err}");
+    }
     println!("\n================================================================================");
     if audit_pass {
         println!(
@@ -3637,6 +3631,137 @@ mod tests {
         assert_eq!(refreshed[0].detected_stage.as_deref(), Some("PRE_COMMIT"));
         assert!(refreshed[0].root_cause_bucket.is_some());
         assert_eq!(refreshed[0].root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77a_attestation_only_audit_reuse_and_no_cache_invalidation() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt77a_audit_reuse_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(77)
+        ));
+        if tmp.exists() {
+            fs::remove_dir_all(&tmp)?;
+        }
+        fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        fs::create_dir_all(tmp.join("docs/traces"))?;
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "pub fn v() -> i32 { 1 }\n",
+        )?;
+        fs::write(tmp.join("docs/traces/TRACE_WT77A.md"), "# TRACE\n")?;
+        let ac_log = "running 1 test\ntest t_v ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        fs::write(tmp.join("docs/reports/ac_behavior_wt77a.log"), ac_log)?;
+
+        let run_git = |args: &[&str]| -> Result<()> {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(&tmp)
+                .args(args)
+                .output()?;
+            if !out.status.success() {
+                anyhow::bail!("git {args:?} failed");
+            }
+            Ok(())
+        };
+        run_git(&["init", "-b", "main"])?;
+        run_git(&["config", "user.email", "wt77a@test"])?;
+        run_git(&["config", "user.name", "WT77A"])?;
+        run_git(&[
+            "add",
+            "crates/demo/src/lib.rs",
+            "docs/traces/TRACE_WT77A.md",
+        ])?;
+        run_git(&["commit", "-m", "init code and trace"])?;
+
+        // Persist cold audit receipt at current HEAD
+        crate::git_worktree::save_verified_audit_reuse(
+            &tmp,
+            "WT-77A",
+            &["t_v".to_string()],
+            ac_log,
+        )?;
+
+        // 1. Commit ONLY reviewer_attestation_wt77a.json -> reuse HIT
+        fs::write(
+            tmp.join("docs/reports/reviewer_attestation_wt77a.json"),
+            "{\"verdict\":\"APPROVED\"}\n",
+        )?;
+        run_git(&["add", "docs/reports/reviewer_attestation_wt77a.json"])?;
+        run_git(&["commit", "-m", "chore: reviewer attestation only"])?;
+        assert!(
+            crate::git_worktree::try_load_verified_audit_reuse_with_no_cache(
+                &tmp,
+                "WT-77A",
+                &["t_v".to_string()],
+                false,
+            )
+            .is_some(),
+            "attestation-only commit must hit audit reuse"
+        );
+
+        // 2. HARNESS_AUDIT_NO_CACHE override -> cache MISS
+        assert!(
+            crate::git_worktree::try_load_verified_audit_reuse_with_no_cache(
+                &tmp,
+                "WT-77A",
+                &["t_v".to_string()],
+                true,
+            )
+            .is_none(),
+            "no_cache_override must force cold audit"
+        );
+
+        // 3. Single-byte tamper in docs/reports/ac_behavior_wt77a.log -> cache MISS, restore -> HIT
+        fs::write(tmp.join("docs/reports/ac_behavior_wt77a.log"), "tampered\n")?;
+        assert!(
+            crate::git_worktree::try_load_verified_audit_reuse_with_no_cache(
+                &tmp,
+                "WT-77A",
+                &["t_v".to_string()],
+                false,
+            )
+            .is_none(),
+            "ac_behavior log tamper must invalidate reuse"
+        );
+        fs::write(tmp.join("docs/reports/ac_behavior_wt77a.log"), ac_log)?;
+
+        // 4. Single-byte edit to TRACE_WT77A.md -> cache MISS, restore -> HIT
+        fs::write(tmp.join("docs/traces/TRACE_WT77A.md"), "# TRACE!\n")?;
+        assert!(
+            crate::git_worktree::try_load_verified_audit_reuse_with_no_cache(
+                &tmp,
+                "WT-77A",
+                &["t_v".to_string()],
+                false,
+            )
+            .is_none(),
+            "1-byte TRACE edit must invalidate reuse"
+        );
+        fs::write(tmp.join("docs/traces/TRACE_WT77A.md"), "# TRACE\n")?;
+
+        // 5. Single-byte edit to Rust source -> cache MISS
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            "pub fn v() -> i32 { 2 }\n",
+        )?;
+        assert!(
+            crate::git_worktree::try_load_verified_audit_reuse_with_no_cache(
+                &tmp,
+                "WT-77A",
+                &["t_v".to_string()],
+                false,
+            )
+            .is_none(),
+            "1-byte Rust source edit must invalidate reuse"
+        );
 
         cleanup_temp_dir(&tmp);
         Ok(())

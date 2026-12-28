@@ -57,6 +57,8 @@ pub const STANDARD_CRATE_MUTATION_THRESHOLD: f64 = 0.75;
 pub const ATOMIC_SCOPE_ADVISORY_LIMIT: usize = 10;
 /// Hard blocking ceiling for changed code/config/SQL files without an Owner mega-WT waiver (`GAP-H8`).
 pub const ATOMIC_SCOPE_BLOCK_LIMIT: usize = 15;
+/// Re-exported hard cap for machine-verified `ZERO_PROD_DIFF` mechanical test-only diffs (`SPEC_WT77A` R3).
+pub use harness_core_pure::mutation_policy::MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT;
 
 /// Single frozen acceptance test entry persisted under `task_contract.json.frozen_acceptance_tests`.
 /// Uses the exact `"path"` wire field consumed by `.agents/hooks/pre_tool_guard.ps1`.
@@ -1933,6 +1935,18 @@ fn run_diff_mutation_gate_with_control_plane(
         );
         return Ok(());
     }
+    if let Ok(zrep) = crate::git_worktree::evaluate_repo_zero_prod_diff(repo_root)
+        && zrep.is_zero_prod_diff
+    {
+        push_finding(
+            findings,
+            FindingSeverity::Verified,
+            "ZERO_PROD_DIFF_MUTATION_SKIPPED",
+            &format!("crates/ ({} test-only .rs)", zrep.inspected_rs_files),
+            format!("Skipped redundant diff mutation gate: {}", zrep.reason),
+        );
+        return Ok(());
+    }
 
     let cache_path = resolve_mutation_cache_path(repo_root, wt_id);
     let per_file_cache_path =
@@ -2402,6 +2416,22 @@ pub fn evaluate_atomic_scope_cap(
 
     let count = counted_files.len();
     if count > ATOMIC_SCOPE_BLOCK_LIMIT {
+        if count <= MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT
+            && let Ok(zrep) = crate::git_worktree::evaluate_repo_zero_prod_diff(repo_root)
+            && zrep.is_zero_prod_diff
+        {
+            findings.push(AuditFinding {
+                severity: FindingSeverity::Verified,
+                rule_id: "ATOMIC_SCOPE_ZERO_PROD_TEST_ONLY_FAST_LANE".to_string(),
+                location: format!("{wt_id} ({count} test-only .rs files)"),
+                message: format!(
+                    "Zero-prod-diff fast lane ({count} <= {MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT}): {}",
+                    zrep.reason
+                ),
+                waiver_ticket: None,
+            });
+            return 0;
+        }
         let has_waiver = contract_val
             .get("owner_mega_wt_waiver")
             .and_then(|v| v.as_bool())
@@ -4699,6 +4729,156 @@ mod tests {
             "test(alpha::)",
             MutationCargoTargetFilter::LibOnly,
         ));
+
+        let _cleanup = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77a_zero_prod_diff_mutation_skip_and_scope_fast_lane() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt77a_mut_scope_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(77)
+        ));
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(root.join("crates/demo/src"))?;
+        fs::write(
+            root.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/demo\"]\n",
+        )?;
+        fs::write(
+            root.join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        for i in 0..16 {
+            fs::write(
+                root.join(format!("crates/demo/src/m{i}.rs")),
+                format!(
+                    "pub fn f{i}(x: f64) -> f64 {{\n    x + {i}.0\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn t{i}() {{\n        assert_eq!(f{i}(1.0), {}.0);\n    }}\n}}\n",
+                    i + 1
+                ),
+            )?;
+        }
+
+        let run_git = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()?;
+            if !out.status.success() {
+                anyhow::bail!(
+                    "git {args:?} failed: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            Ok(())
+        };
+        run_git(&["init", "-b", "main"])?;
+        run_git(&["config", "user.email", "wt77a@test"])?;
+        run_git(&["config", "user.name", "WT77A"])?;
+        run_git(&["add", "."])?;
+        run_git(&["commit", "-m", "init 16 modules"])?;
+        run_git(&["checkout", "-b", "feat/wt77a-test-only"])?;
+
+        // Modify ONLY inline #[cfg(test)] lines across all 16 files
+        let mut dirty = Vec::new();
+        for i in 0..16 {
+            let rel = format!("crates/demo/src/m{i}.rs");
+            fs::write(
+                root.join(&rel),
+                format!(
+                    "pub fn f{i}(x: f64) -> f64 {{\n    x + {i}.0\n}}\n\n#[cfg(test)]\nmod tests {{\n    use super::*;\n    #[test]\n    fn t{i}() {{\n        assert!((f{i}(1.0) - {}.0).abs() < 1e-12);\n    }}\n}}\n",
+                    i + 1
+                ),
+            )?;
+            dirty.push((rel, false));
+        }
+
+        // 1. Mutation gate skips redundant cargo-mutants with ZERO_PROD_DIFF_MUTATION_SKIPPED
+        let mut mut_findings = Vec::new();
+        run_diff_mutation_gate_with_control_plane(
+            &root,
+            &root,
+            "WT-77A",
+            "nonexistent-nextest",
+            "nonexistent-mutants",
+            &mut mut_findings,
+        )?;
+        assert!(
+            mut_findings
+                .iter()
+                .any(|f| f.rule_id == "ZERO_PROD_DIFF_MUTATION_SKIPPED"
+                    && f.severity == FindingSeverity::Verified),
+            "expected ZERO_PROD_DIFF_MUTATION_SKIPPED: {mut_findings:?}"
+        );
+
+        // 2. Scope cap allows 16 pure test-only files (16 <= 50) under fast lane
+        let empty_contract = serde_json::json!({});
+        let allowed = vec!["crates/**".to_string()];
+        let mut scope_ok_findings = Vec::new();
+        let viol_ok = evaluate_atomic_scope_cap(
+            &root,
+            "WT-77A",
+            &dirty,
+            &allowed,
+            &empty_contract,
+            &mut scope_ok_findings,
+        );
+        assert_eq!(viol_ok, 0, "expected 0 violations: {scope_ok_findings:?}");
+        assert!(
+            scope_ok_findings
+                .iter()
+                .any(|f| f.rule_id == "ATOMIC_SCOPE_ZERO_PROD_TEST_ONLY_FAST_LANE")
+        );
+
+        // 3. Exceeding 50 files still blocks even when zero-prod-diff
+        let mut dirty_51 = dirty.clone();
+        for i in 16..51 {
+            dirty_51.push((format!("crates/demo/src/extra{i}.rs"), false));
+        }
+        let mut scope_51_findings = Vec::new();
+        let viol_51 = evaluate_atomic_scope_cap(
+            &root,
+            "WT-77A",
+            &dirty_51,
+            &allowed,
+            &empty_contract,
+            &mut scope_51_findings,
+        );
+        assert_eq!(viol_51, 1);
+        assert!(
+            scope_51_findings
+                .iter()
+                .any(|f| f.rule_id == "ATOMIC_SCOPE_CAP_EXCEEDED")
+        );
+
+        // 4. Touching 1 production line in m0.rs immediately revokes fast lane and blocks at 16 > 15
+        fs::write(
+            root.join("crates/demo/src/m0.rs"),
+            "pub fn f0(x: f64) -> f64 {\n    x + 0.0 + 0.0\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t0() {\n        assert!((f0(1.0) - 1.0).abs() < 1e-12);\n    }\n}\n",
+        )?;
+        let mut scope_prod_findings = Vec::new();
+        let viol_prod = evaluate_atomic_scope_cap(
+            &root,
+            "WT-77A",
+            &dirty,
+            &allowed,
+            &empty_contract,
+            &mut scope_prod_findings,
+        );
+        assert_eq!(viol_prod, 1);
+        assert!(
+            scope_prod_findings
+                .iter()
+                .any(|f| f.rule_id == "ATOMIC_SCOPE_CAP_EXCEEDED")
+        );
 
         let _cleanup = fs::remove_dir_all(&root);
         Ok(())
