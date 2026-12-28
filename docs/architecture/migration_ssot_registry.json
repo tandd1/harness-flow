@@ -3616,8 +3616,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3625,
-    "executable_code_lines": 3344,
+    "total_lines": 3623,
+    "executable_code_lines": 3342,
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -5216,8 +5216,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2737,
-    "executable_code_lines": 2529,
+    "total_lines": 2742,
+    "executable_code_lines": 2534,
     "safety_guard_count": 6,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/semantic_gates.rs::test_semantic_gates_core_invariants",
@@ -5514,12 +5514,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3092,
-    "executable_code_lines": 2844,
+    "total_lines": 3111,
+    "executable_code_lines": 2859,
     "safety_guard_count": 72,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/telemetry_soak_gate.rs::test_wt57_rubric_budget_and_watchdog_invariants",
-    "test_assertion_count": 268,
+    "test_assertion_count": 274,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

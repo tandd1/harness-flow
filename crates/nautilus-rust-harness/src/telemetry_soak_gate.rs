@@ -1836,6 +1836,25 @@ mod tests {
         audit_c3_bundle_budget_precheck(&tmp, "WT-76A", &mut pre_findings)?;
         assert!(pre_findings.is_empty());
 
+        // Non-NotFound metadata error (NUL byte -> InvalidInput) MUST fail closed (L5_FAIL_CLOSED)
+        let mut invalid_findings = Vec::new();
+        audit_c3_bundle_budget_precheck(
+            Path::new("invalid\0repo_root"),
+            "WT-76A",
+            &mut invalid_findings,
+        )?;
+        assert_eq!(invalid_findings.len(), 1);
+        assert_eq!(invalid_findings[0].severity, F::Blocked);
+        assert_eq!(invalid_findings[0].rule_id, "C3_BUNDLE_PRECHECK_FAILED");
+
+        // Corrupt/incomplete `.git` dir fails closed via C3_BUNDLE_PRECHECK_FAILED
+        fs::create_dir_all(tmp.join(".git"))?;
+        let mut broken_git_findings = Vec::new();
+        audit_c3_bundle_budget_precheck(&tmp, "WT-76A", &mut broken_git_findings)?;
+        assert_eq!(broken_git_findings.len(), 1);
+        assert_eq!(broken_git_findings[0].severity, F::Blocked);
+        assert_eq!(broken_git_findings[0].rule_id, "C3_BUNDLE_PRECHECK_FAILED");
+
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
         }

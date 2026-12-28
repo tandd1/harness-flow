@@ -2676,11 +2676,13 @@ fn bad_long_block_comment(p: &std::path::Path) -> String {
         let src = r#"use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub fn bad_checks(tombstone_path: &Path, transcript_path: &Path, vault_dir: &Path, normal_dir: &Path) -> u128 {
+fn bad_checks(tombstone_path: &Path, transcript_path: &Path, vault_dir: &Path, normal_dir: &Path) -> u128 {
     let _a = tombstone_path.exists();
     let _b = transcript_path.is_file();
     let _c = vault_dir.is_dir();
     let _ok = normal_dir.exists();
+    let _ok2 = tombstone_path.display();
+    let _ok3 = vault_dir.exists(1);
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
 }
 
@@ -2699,7 +2701,7 @@ mod tests {
         let mut added = BTreeMap::new();
         added.insert(
             "crates/demo/src/lib.rs".to_string(),
-            BTreeSet::from([5usize, 6, 7, 8, 9, 18]),
+            BTreeSet::from([5usize, 6, 7, 8, 9, 10, 11, 20]),
         );
         let mut findings = Vec::new();
         audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
@@ -2717,10 +2719,13 @@ mod tests {
         assert!(path_hits.iter().any(|f| f.location.ends_with(":6")));
         assert!(path_hits.iter().any(|f| f.location.ends_with(":7")));
         assert!(
-            !path_hits
-                .iter()
-                .any(|f| f.location.ends_with(":8") || f.location.ends_with(":18")),
-            "Non-safety path (line 8) and #[cfg(test)] (line 18) must not trigger"
+            !path_hits.iter().any(|f| {
+                f.location.ends_with(":8")
+                    || f.location.ends_with(":9")
+                    || f.location.ends_with(":10")
+                    || f.location.ends_with(":20")
+            }),
+            "Non-safety path (line 8), non-existence method (line 9), argful exists (line 10), and #[cfg(test)] (line 20) must not trigger"
         );
 
         let clock_hits: Vec<&AuditFinding> = findings
@@ -2728,8 +2733,8 @@ mod tests {
             .filter(|f| f.rule_id == "AST_FAIL_OPEN_SAFETY")
             .collect();
         assert!(
-            clock_hits.iter().any(|f| f.location.ends_with(":9")),
-            "Expected AST_FAIL_OPEN_SAFETY on duration_since(UNIX_EPOCH).unwrap_or(0) (line 9), got {clock_hits:?}"
+            clock_hits.iter().any(|f| f.location.ends_with(":11")),
+            "Expected AST_FAIL_OPEN_SAFETY on duration_since(UNIX_EPOCH).unwrap_or(0) (line 11), got {clock_hits:?}"
         );
 
         let _removed = fs::remove_dir_all(&root);

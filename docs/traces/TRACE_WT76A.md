@@ -8,7 +8,7 @@
 - **JIT_LESSONS_APPLIED**: Reviewed injected contract lessons `HL-012` (preserved fail-closed I/O semantics in `telemetry_soak_gate.rs` and kept gate history invisible to `git status`), `HL-013` (kept pure classification/budget helpers separate from I/O shells so unit tests kill mutants deterministically), and `HL-014` (`N/A` for WT-76A since no new child process pipe watchdogs were added; existing pipe draining in `runtime_soak_gate.rs` remains untouched).
 
 ## [DEFECTS_AND_BUGS_FIXED]
-- Resolved T7 production line-ceiling regression during local verification by extracting `stamp_audit_defect_stage_and_bucket` into `telemetry_soak_gate.rs` (bringing `quality_audit.rs` to `<= 2,500`) and placing WT-76A's `#[cfg(test)] mod tests` right after production code in `telemetry_soak_gate.rs` (`1,625 <= 2,500`).
+- Resolved audit #1 findings recorded in `docs/reports/defect_and_bug_registry.json`: removed unused `pub` on fixture function `bad_checks` (`UNWIRED_DEAD_ARTIFACT`), added non-`NotFound` & negative AST method-call tests plus removed logging-only `resolved > 0` branch to eliminate all 5 missed mutants (`MUTATION_SAFETY_BRANCH_MISSED` & `MUTATION_KILL_RATE_BELOW_THRESHOLD`), and added required `SKIPPED`/`UNCHECKED` accountability footer fields.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Pre-flight passed cleanly (`Spec Hash: 659a3472f690a9da`, Graphify `5eded1c4` == HEAD `5eded1c`, CodeGraph synced, `0` duplicate symbols).
@@ -28,6 +28,8 @@
 - **LIFECYCLE**: `IN_PROGRESS_VERIFICATION`
 - **SPEC**: `docs/specs/SPEC_WT76A_LEARNING_LOOP_AND_PRE_C3_SHIFT_LEFT_GUARDS.md`
 - **PLAN**: `docs/plans/PLAN_WT76A_LEARNING_LOOP_AND_PRE_C3_SHIFT_LEFT_GUARDS.md`
-- **TESTS**: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace`, `--audit-quality WT-76A`, `--dbtest-verify WT-76A`, independent C3 Arbiter V2 review
+- **TESTS**: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo nextest run --workspace`, `cargo test --workspace`, `--audit-quality WT-76A`, `--dbtest-verify WT-76A`, independent C3 Arbiter V2 review
+- **SKIPPED**: None — all workspace unit, E2E, diff-mutation, DB schema canary, and Living Doct gates executed without skips.
+- **UNCHECKED**: None — all 4 `SPEC_WT76A` requirements (`REQ-WT76A-01..04`) verified with direct fail-closed unit tests and live audit runs.
 - **RISKS**: Low residual risk; all AST path-existence and clock-fallback checks are strictly diff-scoped outside `#[cfg(test)]` to prevent legacy false positives, and C3 bundle precheck skips cleanly only on `ErrorKind::NotFound` for non-git unit test fixtures while failing closed on any other metadata or git error.
 - **OWNER_SIGNOFF**: Pending `\vault\sign WT-76A` after `--close-prepare WT-76A`.
