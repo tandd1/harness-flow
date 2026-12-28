@@ -569,11 +569,12 @@ pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffRepo
                     return deny(inspected, format!("Unreadable test file: `{norm}`."));
                 }
             } else {
-                let diff = run_git_stdout_raw(
+                let Ok(diff) = run_git_stdout_raw(
                     repo_root,
                     &["diff", "--unified=0", &merge_base, "--", &norm],
-                )
-                .unwrap_or_default();
+                ) else {
+                    return deny(inspected, format!("Diff failed for `{norm}`."));
+                };
                 if !classify_zero_prod_diff_for_file(&diff, true, &empty, &empty) {
                     return deny(inspected, format!("Unsafe test diff in `{norm}`."));
                 }
@@ -782,16 +783,14 @@ pub(crate) fn try_load_verified_audit_reuse_with_no_cache(
     if live_digest != receipt.non_attestation_digest_sha256 {
         return None;
     }
-    if let Some(ref ac_sha) = receipt.ac_behavior_log_sha256 {
-        let bytes =
-            fs::read(repo_root.join(format!("docs/reports/ac_behavior_{slug}.log"))).ok()?;
-        let txt = String::from_utf8(bytes.clone()).ok()?;
-        if sha256_hex(&bytes) != *ac_sha
-            || !txt.contains("test result: ok.")
-            || txt.contains("test result: FAILED")
-        {
-            return None;
-        }
+    let ac_sha = receipt.ac_behavior_log_sha256.as_ref()?;
+    let bytes = fs::read(repo_root.join(format!("docs/reports/ac_behavior_{slug}.log"))).ok()?;
+    let txt = String::from_utf8(bytes.clone()).ok()?;
+    if sha256_hex(&bytes) != *ac_sha
+        || !txt.contains("test result: ok.")
+        || txt.contains("test result: FAILED")
+    {
+        return None;
     }
     let out_bytes = fs::read(&stdout_path).ok()?;
     if sha256_hex(&out_bytes) != receipt.test_stdout_sha256 {
@@ -835,6 +834,18 @@ pub(crate) fn save_verified_audit_reuse(
     {
         return Ok(());
     }
+    let slug = wt_slug(wt_id);
+    let Ok(ac_bytes) = fs::read(repo_root.join(format!("docs/reports/ac_behavior_{slug}.log")))
+    else {
+        return Ok(());
+    };
+    let Ok(ac_txt) = String::from_utf8(ac_bytes.clone()) else {
+        return Ok(());
+    };
+    if !ac_txt.contains("test result: ok.") || ac_txt.contains("test result: FAILED") {
+        return Ok(());
+    }
+    let ac_sha = Some(sha256_hex(&ac_bytes));
     let head_sha = current_head_sha(repo_root)?;
     let digest = compute_non_attestation_audit_digest(repo_root, wt_id)?;
     let (receipt_path, stdout_path) = audit_reuse_state_paths(repo_root, wt_id)?;
@@ -842,10 +853,6 @@ pub(crate) fn save_verified_audit_reuse(
         fs::create_dir_all(parent)?;
     }
     fs::write(&stdout_path, verified_test_stdout.as_bytes())?;
-    let slug = wt_slug(wt_id);
-    let ac_sha = fs::read(repo_root.join(format!("docs/reports/ac_behavior_{slug}.log")))
-        .ok()
-        .map(|b| sha256_hex(&b));
     let mut sorted_req: Vec<String> = required_test_names
         .iter()
         .map(|s| s.trim().to_string())
@@ -1595,6 +1602,7 @@ mod tests {
             |r| r.wt_id = "WT-99".into(),
             |r| r.clippy_strict_passed = false,
             |r| r.workspace_test_passed = false,
+            |r| r.ac_behavior_log_sha256 = None,
         ] {
             let mut r = orig_receipt.clone();
             mutator(&mut r);
@@ -1780,13 +1788,23 @@ mod tests {
         save_verified_audit_reuse(&root, "WT-77A", &[], "no ok line\n")?;
         assert!(!rcpt_path.exists());
         let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        // Fail-closed: missing or failing ac_behavior log prevents saving reuse receipt
+        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log)?;
+        assert!(!rcpt_path.exists());
+        fs::write(
+            root.join("docs/reports/ac_behavior_wt77a.log"),
+            "test result: ok.\ntest result: FAILED.\n",
+        )?;
+        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log)?;
+        assert!(!rcpt_path.exists());
+        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), good_log)?;
         save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into(), "  ".into()], good_log)?;
         let saved: VerifiedAuditReuseReceipt =
             serde_json::from_str(&fs::read_to_string(&rcpt_path)?)?;
+        assert!(saved.ac_behavior_log_sha256.is_some());
         assert_eq!(saved.required_test_names, vec!["t_ok".to_string()]);
 
         // resolve_reusable_layer2_workspace_test_stdout matrix
-        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), good_log)?;
         fs::write(
             root.join("task_contract.json"),
             r#"{"behavioral_acs":[{"ac_id":"AC-B1","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,

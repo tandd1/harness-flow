@@ -10,6 +10,8 @@
 - `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4745`): replaced `duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(77)` with explicit `?` propagation (`L5_FAIL_CLOSED`).
 - `C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/git_worktree.rs`): compacted Tier-0 diff footprint across `git_worktree.rs` and `universal_gates.rs` so the full production diff fits within the 120KB C3 Clean Context Bundle with zero truncation.
 - `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77A.md`): reconciled `## [DEFECTS_AND_BUGS_FIXED]` with `docs/reports/defect_and_bug_registry.json`.
+- `C3_P1_AC_LOG_FAIL_CLOSED` (`crates/nautilus-rust-harness/src/git_worktree.rs`): required `docs/reports/ac_behavior_<wt>.log` to exist, parse UTF-8, and pass (`test result: ok.`, no `FAILED`) before saving an audit reuse receipt, rejected `ac_behavior_log_sha256 == None` in `try_load_verified_audit_reuse_with_no_cache`, and removed `.unwrap_or_default()` on `is_test_path` git diff.
+- `C3_P1_GOVERNED_DIR_RS_AND_EMPTY_DIFF` (`crates/harness-core-pure/src/mutation_policy.rs`): checked governed directory prefixes (`configs/`, `sql/`, `.agents/`, `.github/`, `harness/config/`, `.config/`) before `.rs` exemption and failed closed (`false`) on empty or zero-hunk diffs in `classify_zero_prod_diff_for_file`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - **Scope**: 5 Rust files (`mutation_policy.rs`, `git_worktree.rs`, `universal_gates.rs`, `mutation_freeze_gate.rs`, `quality_audit.rs`), 0 new crates, 0 `unsafe`, 0 SQL DDL.

@@ -1013,10 +1013,22 @@ pub const MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT: usize = 50;
 /// workflow, hook, or script) whose modification immediately disqualifies `ZERO_PROD_DIFF` (`SPEC_WT77A` R3, `L5_FAIL_CLOSED`).
 pub fn is_zero_prod_diff_governed_non_rust_path(rel_path: &str) -> bool {
     let norm = rel_path.trim().replace('\\', "/");
-    if norm.is_empty() || norm.ends_with(".rs") {
+    if norm.is_empty() {
         return false;
     }
     let lower = norm.to_ascii_lowercase();
+    if lower.starts_with("configs/")
+        || lower.starts_with("sql/")
+        || lower.starts_with(".agents/")
+        || lower.starts_with(".github/")
+        || lower.starts_with("harness/config/")
+        || lower.starts_with(".config/")
+    {
+        return true;
+    }
+    if lower.ends_with(".rs") {
+        return false;
+    }
     lower.ends_with(".sql")
         || lower.ends_with(".ps1")
         || lower.ends_with(".cmd")
@@ -1028,11 +1040,6 @@ pub fn is_zero_prod_diff_governed_non_rust_path(rel_path: &str) -> bool {
         || lower == "clippy.toml"
         || lower.ends_with("/clippy.toml")
         || lower == "rust-toolchain.toml"
-        || lower.starts_with("configs/")
-        || lower.starts_with(".agents/")
-        || lower.starts_with(".github/")
-        || lower.starts_with("harness/config/")
-        || lower.starts_with(".config/")
 }
 
 fn is_cfg_test_attribute_line(raw_line: &str) -> bool {
@@ -1066,13 +1073,15 @@ pub fn classify_zero_prod_diff_for_file(
     head_prod_lines: &BTreeSet<usize>,
 ) -> bool {
     if diff_text.trim().is_empty() {
-        return true;
+        return false;
     }
     if diff_text.contains("GIT binary patch") || diff_text.contains("Binary files ") {
         return false;
     }
     if is_test_path {
-        return true;
+        return diff_text
+            .lines()
+            .any(|l| l.starts_with("@@ -") && parse_unified_hunk_starts(l).is_some());
     }
 
     let mut seen_hunk = false;
@@ -1135,7 +1144,7 @@ pub fn classify_zero_prod_diff_for_file(
         }
     }
 
-    true
+    seen_hunk
 }
 
 #[cfg(test)]
@@ -1858,10 +1867,19 @@ similarity index 99%
             &BTreeSet::new()
         ));
 
-        // 7. Boundary cases: empty diff (true), binary patch (false), malformed hunk / stray +/- (false),
-        //    added-only prod line, deleted-only prod line, added #[cfg(test)], zero cursor boundary
-        assert!(classify_zero_prod_diff_for_file(
+        // 7. Boundary cases: empty diff (false), zero-hunk header (false), binary patch (false),
+        //    malformed hunk / stray +/- (false), prod/cfg edits, zero cursor boundary, governed dirs w/ .rs
+        assert!(!classify_zero_prod_diff_for_file(
             "   \n", false, &prod, &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "   \n", true, &prod, &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "diff --git a/crates/a/src/lib.rs b/crates/a/src/lib.rs\n",
+            false,
+            &prod,
+            &prod
         ));
         assert!(!classify_zero_prod_diff_for_file(
             "GIT binary patch\nliteral 4\n",
@@ -1911,8 +1929,10 @@ similarity index 99%
             &BTreeSet::new(),
             &BTreeSet::new()
         ));
-        assert!(!is_zero_prod_diff_governed_non_rust_path("configs/foo.rs"));
-        assert!(!is_zero_prod_diff_governed_non_rust_path(".agents/x.rs"));
+        assert!(is_zero_prod_diff_governed_non_rust_path("configs/foo.rs"));
+        assert!(is_zero_prod_diff_governed_non_rust_path(".agents/x.rs"));
+        assert!(is_zero_prod_diff_governed_non_rust_path(".github/x.rs"));
+        assert!(is_zero_prod_diff_governed_non_rust_path("sql/x.rs"));
         assert_eq!(MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT, 50);
     }
 }

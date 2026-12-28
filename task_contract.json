@@ -1,116 +1,131 @@
 {
-  "acceptance_criteria": [
-    {
-      "ac_id": "AC-TRACE-WT77A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-77A",
-      "evidence_path": "docs/traces/TRACE_WT77A.md",
-      "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT77A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-77A"
-    },
-    {
-      "ac_id": "AC-DOCT-SSOT-WT77A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-77A",
-      "evidence_path": "docs/reports/migration_audit_summary.json",
-      "evidence_sha256": null,
-      "target_file": "docs/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
-    },
-    {
-      "ac_id": "AC-SQL-CANARY-WT77A",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-77A",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt77a.json",
-      "evidence_sha256": null,
-      "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-77A"
-    }
-  ],
-  "allowed_paths": [
-    "task_contract.json",
-    "crates/**",
-    "docs/**"
-  ],
-  "allowed_source_files": [
-    "crates/**"
-  ],
-  "approved_ssot_version_bumps": [],
-  "behavioral_acs": [
-    {
-      "ac_id": "AC-BEHAVIOR-WT77A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-77A",
-      "evidence_path": "docs/reports/ac_behavior_wt77a.log",
-      "evidence_sha256": null,
-      "expected_exit_code": 0,
-      "target_file": "crates/**",
-      "verification_command": "cargo test --workspace"
-    }
-  ],
-  "branch_name": "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
-  "created_epoch_secs": 1798469558,
-  "forbidden_paths": [
-    "bin/releases/**"
-  ],
-  "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-77A SPEC"
-  },
-  "jit_lessons": [
-    {
-      "anchors": [
-        "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
-        "build_cargo_mutants_invocation"
-      ],
-      "lesson_id": "HL-057",
-      "rule_summary": "Luôn dùng `CARGO_TARGET_DIR=target` tương đối khi `jobs > 1` trong `build_cargo_mutants_invocation` (`mutation_freeze_gate.rs`) để mỗi worker biên dịch tách biệt.",
-      "title": "Use Relative CARGO_TARGET_DIR=target for Parallel Mutants"
-    },
-    {
-      "anchors": [
-        "sync_lessons_and_handover_from_trace",
-        "docs/traces/HARNESS_INBOX_ESCALATIONS.md"
-      ],
-      "lesson_id": "HL-051",
-      "rule_summary": "Luôn ghi chính xác `- NONE` (không kèm bình luận trong ngoặc) dưới `## [HARNESS_ESCALATION]` khi worktree không có yêu cầu nâng cấp Harness.",
-      "title": "Write Exact - NONE Under HARNESS_ESCALATION When Idle"
-    },
-    {
-      "anchors": [
-        "collect_intra_project_targets",
-        "crates/nautilus-rust-harness/src/learning_release.rs"
-      ],
-      "lesson_id": "HL-003",
-      "rule_summary": "Dùng hàm `collect_intra_project_targets` để đồng bộ nội bộ giữa `<PROJECT_ROOT>` và `<PROJECT_ROOT>\\.worktrees\\wt*`, cấm ghi state project vào `D:\\harness-flow`.",
-      "title": "Isolate Intra-Project State Sync Across Worktrees"
-    }
-  ],
-  "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
-  "regression_or_parity_test": null,
-  "required_sql_objects": [
-    "worktree_cards",
-    "trace_registry",
-    "task_execution_ledger",
-    "defect_registry",
-    "otel_trace_summaries",
-    "session_handovers"
-  ],
-  "requires_db_test": true,
-  "requires_independent_reviewer": true,
-  "risk_lane": "high_risk",
-  "risk_lane_approval": {
-    "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798469558,
-    "selected_lane": "high_risk"
-  },
-  "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
-  "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-77A",
-  "work_package_id": "WT-77A",
-  "worktree": "wt77A-audit-speed-and-zero-prod-diff-fast-lane",
-  "worktree_binding": {
-    "base_commit_sha": "c8bb503b4dc7ff8f0204568cb9faf83eb1bd85e4",
-    "branch_name": "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
-    "worktree_root": "D:/harness-flow/.worktrees/wt77A-audit-speed-and-zero-prod-diff-fast-lane"
-  },
-  "wt_kind": "feature"
+    "acceptance_criteria":  [
+                                {
+                                    "ac_id":  "AC-TRACE-WT77A",
+                                    "description":  "Maintain DO-178C 6-section execution trace for WT-77A",
+                                    "evidence_path":  "docs/traces/TRACE_WT77A.md",
+                                    "evidence_sha256":  null,
+                                    "target_file":  "docs/traces/TRACE_WT77A.md",
+                                    "verification_command":  "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-77A"
+                                },
+                                {
+                                    "ac_id":  "AC-DOCT-SSOT-WT77A",
+                                    "description":  "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-77A",
+                                    "evidence_path":  "docs/reports/migration_audit_summary.json",
+                                    "evidence_sha256":  null,
+                                    "target_file":  "docs/",
+                                    "verification_command":  "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+                                },
+                                {
+                                    "ac_id":  "AC-SQL-CANARY-WT77A",
+                                    "description":  "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-77A",
+                                    "evidence_path":  "docs/reports/dbtest_canary_receipt_wt77a.json",
+                                    "evidence_sha256":  null,
+                                    "target_file":  "sql/",
+                                    "verification_command":  "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-77A"
+                                }
+                            ],
+    "allowed_paths":  [
+                          "task_contract.json",
+                          "crates/**",
+                          "docs/**"
+                      ],
+    "allowed_source_files":  [
+                                 "crates/**"
+                             ],
+    "approved_ssot_version_bumps":  [
+                                        {
+                                            "to":  "assert!(!classify_zero_prod_diff_for_file(",
+                                            "from":  "assert!(classify_zero_prod_diff_for_file("
+                                        },
+                                        {
+                                            "to":  "assert!(is_zero_prod_diff_governed_non_rust_path(\"configs/foo.rs\"));",
+                                            "from":  "assert!(!is_zero_prod_diff_governed_non_rust_path(\"configs/foo.rs\"));"
+                                        },
+                                        {
+                                            "to":  "assert!(is_zero_prod_diff_governed_non_rust_path(\".agents/x.rs\"));",
+                                            "from":  "assert!(!is_zero_prod_diff_governed_non_rust_path(\".agents/x.rs\"));"
+                                        }
+                                    ],
+    "behavioral_acs":  [
+                           {
+                               "ac_id":  "AC-BEHAVIOR-WT77A",
+                               "description":  "Execute Pure-Rust workspace tests \u0026 clippy parity for WT-77A",
+                               "evidence_path":  "docs/reports/ac_behavior_wt77a.log",
+                               "evidence_sha256":  null,
+                               "expected_exit_code":  0,
+                               "target_file":  "crates/**",
+                               "verification_command":  "cargo test --workspace"
+                           }
+                       ],
+    "branch_name":  "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
+    "created_epoch_secs":  1798469558,
+    "forbidden_paths":  [
+                            "bin/releases/**"
+                        ],
+    "impacted_binaries":  {
+                              "nautilus-rust-harness":  "Primary workspace binary updated per WT-77A SPEC"
+                          },
+    "jit_lessons":  [
+                        {
+                            "anchors":  [
+                                            "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+                                            "build_cargo_mutants_invocation"
+                                        ],
+                            "lesson_id":  "HL-057",
+                            "rule_summary":  "Luôn dùng `CARGO_TARGET_DIR=target` tương đối khi `jobs \u003e 1` trong `build_cargo_mutants_invocation` (`mutation_freeze_gate.rs`) để mỗi worker biên dịch tách biệt.",
+                            "title":  "Use Relative CARGO_TARGET_DIR=target for Parallel Mutants"
+                        },
+                        {
+                            "anchors":  [
+                                            "sync_lessons_and_handover_from_trace",
+                                            "docs/traces/HARNESS_INBOX_ESCALATIONS.md"
+                                        ],
+                            "lesson_id":  "HL-051",
+                            "rule_summary":  "Luôn ghi chính xác `- NONE` (không kèm bình luận trong ngoặc) dưới `## [HARNESS_ESCALATION]` khi worktree không có yêu cầu nâng cấp Harness.",
+                            "title":  "Write Exact - NONE Under HARNESS_ESCALATION When Idle"
+                        },
+                        {
+                            "anchors":  [
+                                            "collect_intra_project_targets",
+                                            "crates/nautilus-rust-harness/src/learning_release.rs"
+                                        ],
+                            "lesson_id":  "HL-003",
+                            "rule_summary":  "Dùng hàm `collect_intra_project_targets` để đồng bộ nội bộ giữa `\u003cPROJECT_ROOT\u003e` và `\u003cPROJECT_ROOT\u003e\\.worktrees\\wt*`, cấm ghi state project vào `D:\\harness-flow`.",
+                            "title":  "Isolate Intra-Project State Sync Across Worktrees"
+                        }
+                    ],
+    "permitted_dependencies":  [
+
+                               ],
+    "plan_path":  "docs/plans/PLAN_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
+    "regression_or_parity_test":  null,
+    "required_sql_objects":  [
+                                 "worktree_cards",
+                                 "trace_registry",
+                                 "task_execution_ledger",
+                                 "defect_registry",
+                                 "otel_trace_summaries",
+                                 "session_handovers"
+                             ],
+    "requires_db_test":  true,
+    "requires_independent_reviewer":  true,
+    "risk_lane":  "high_risk",
+    "risk_lane_approval":  {
+                               "approved_by":  "owner_via_prepare_wt",
+                               "epoch_secs":  1798469558,
+                               "selected_lane":  "high_risk"
+                           },
+    "schema_version":  "1.0.0",
+    "spec_path":  "docs/specs/SPEC_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
+    "status":  "PREPARED_AUTO_CONTRACT",
+    "task_id":  "WT-77A",
+    "work_package_id":  "WT-77A",
+    "worktree":  "wt77A-audit-speed-and-zero-prod-diff-fast-lane",
+    "worktree_binding":  {
+                             "base_commit_sha":  "c8bb503b4dc7ff8f0204568cb9faf83eb1bd85e4",
+                             "branch_name":  "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
+                             "worktree_root":  "D:/harness-flow/.worktrees/wt77A-audit-speed-and-zero-prod-diff-fast-lane"
+                         },
+    "wt_kind":  "feature"
 }
