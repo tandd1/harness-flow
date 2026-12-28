@@ -453,12 +453,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/lib.rs",
     "taxonomy_scope": "CRATE_ROOT",
-    "total_lines": 3699,
-    "executable_code_lines": 3305,
+    "total_lines": 3826,
+    "executable_code_lines": 3422,
     "safety_guard_count": 65,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants",
-    "test_assertion_count": 315,
+    "test_assertion_count": 361,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -816,114 +816,128 @@
         "is_associated_item": false
       },
       {
+        "kind": "const",
+        "name": "CANONICAL_TEST_ASSERTION_MACROS",
+        "line": 1193,
+        "doc_summary": "Closed allowlist of canonical Rust and NautilusTrader-aligned float SSOT test assertion macro calls (`SPEC_WT76B` REQ-WT76B-01).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "line_contains_test_assertion_macro",
+        "line": 1204,
+        "doc_summary": "Returns `true` when `line` contains any canonical Rust or float SSOT test assertion macro call (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
         "kind": "fn",
         "name": "is_approved_ssot_version_bump_hunk",
-        "line": 1194,
+        "line": 1212,
         "doc_summary": "Returns `true` ONLY when a deleted test assertion line (`-`) is replaced in the same diff hunk by a `+` line",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_rust_test_file_path",
-        "line": 1220,
+        "line": 1236,
         "doc_summary": "Returns `true` when `file` is a Rust integration test path (`tests/...` or `.../tests/...`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "find_disallowed_test_assertion_mutations",
-        "line": 1226,
+        "line": 1242,
         "doc_summary": "Scans unified `-U0` diff output for disallowed test assertion mutations, allowing only exact",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_yaml_approved_ssot_bumps_from_spec_str",
-        "line": 1300,
+        "line": 1313,
         "doc_summary": "Extracts optional `approved_ssot_version_bumps` (`from` / `to` pairs) from a SPEC Markdown YAML frontmatter block (`SPEC_WT62B` R4).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_REQUIRED_COOLDOWN_DAYS",
-        "line": 1377,
+        "line": 1390,
         "doc_summary": "Minimum permitted supply-chain cooldown window in days (`SPEC_WT62B` R1 / `L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "LintLevel",
-        "line": 1381,
+        "line": 1394,
         "doc_summary": "Strict workspace lint enforcement level.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse",
-        "line": 1390,
+        "line": 1403,
         "doc_summary": "Parses `\"deny\"` or `\"warn\"` fail-closed.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 1401,
+        "line": 1414,
         "doc_summary": "Canonical lowercase name.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "satisfies",
-        "line": 1409,
+        "line": 1422,
         "doc_summary": "Returns `true` when `self` is at least as strict as `required` (`deny >= warn`).",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "LintSsotBaseline",
-        "line": 1420,
+        "line": 1433,
         "doc_summary": "Parsed central SSOT baseline loaded from `harness/config/lint_ssot_baseline.toml`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RepoLintSsotInputs",
-        "line": 1477,
+        "line": 1490,
         "doc_summary": "In-memory file contents loaded for a target repository to verify against [`LintSsotBaseline`].",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LintSsotReport",
-        "line": 1496,
+        "line": 1509,
         "doc_summary": "Summary emitted when a repository satisfies 100% of [`LintSsotBaseline`].",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "requires_v110_lint_ssot_sections",
-        "line": 1620,
+        "line": 1633,
         "doc_summary": "Returns `true` when `schema_version` parses as semantic version `>= 1.1.0` (`major > 1 || (major == 1 && minor >= 1)`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_lint_ssot_baseline",
-        "line": 1636,
+        "line": 1649,
         "doc_summary": "Strictly parses `harness/config/lint_ssot_baseline.toml` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_repo_lint_ssot_contents",
-        "line": 2006,
+        "line": 2019,
         "doc_summary": "Verifies a repository's `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_deny_toml_preserving_advisories_ignore",
-        "line": 2403,
+        "line": 2416,
         "doc_summary": "Synchronizes SSOT `deny.toml` (`licenses`, `bans`, `sources`, `advisories.yanked`) while strictly",
         "is_associated_item": false
       }
@@ -935,7 +949,8 @@
       "test_wt62a_halt_gate_rules_release_and_ssot_bump",
       "test_wt62b_lint_ssot_baseline_verify_and_deny_merge",
       "test_wt65_single_parser_v110_and_linker_drift",
-      "test_wt66_schema_version_semver_and_v120_forward_compat"
+      "test_wt66_schema_version_semver_and_v120_forward_compat",
+      "test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity"
     ]
   },
   {
@@ -2692,12 +2707,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/doct_scanner.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3311,
-    "executable_code_lines": 2965,
-    "safety_guard_count": 33,
+    "total_lines": 3360,
+    "executable_code_lines": 3011,
+    "safety_guard_count": 35,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/doct_scanner.rs::test_run_doct_sync_and_verify_outcome_metrics",
-    "test_assertion_count": 98,
+    "test_assertion_count": 104,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2714,98 +2729,98 @@
       {
         "kind": "const",
         "name": "REQUIRED_FILE_TAGS",
-        "line": 25,
+        "line": 26,
         "doc_summary": "Mandatory architectural metadata tags required at the top of every `.rs` source file.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "ALLOWED_ROOT_DIRS",
-        "line": 37,
+        "line": 38,
         "doc_summary": "Allowed top-level directories at the root of governed repositories.",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "ALLOWED_DOCS_SUBDIRS",
-        "line": 59,
+        "line": 60,
         "doc_summary": "Allowed canonical subdirectories inside `docs/`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "SymbolMetadata",
-        "line": 70,
+        "line": 71,
         "doc_summary": "Extracted metadata for a single public Rust symbol (`pub struct`, `pub enum`, `pub fn`, `pub const`).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LegacyPythonOriginEvidence",
-        "line": 86,
+        "line": 87,
         "doc_summary": "Physical evidence extracted directly from a legacy Python file in `legacy_python_root`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "RustFileDoctRecord",
-        "line": 101,
+        "line": 102,
         "doc_summary": "Extracted architectural Doct & DO-178C RTM record for a single `.rs` source file.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "LivingAtlasStatusReport",
-        "line": 132,
+        "line": 133,
         "doc_summary": "Complete machine-readable status report emitted to `docs/architecture/living_atlas_status.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "DoctScanOutcome",
-        "line": 180,
+        "line": 181,
         "doc_summary": "Unified Living Doct scan outcome returned to `lifecycle.rs` and `main.rs` with real Tier-3 and `C_h` metrics.",
         "is_associated_item": false
       },
       {
         "kind": "type",
         "name": "DoctScanSummary",
-        "line": 200,
+        "line": 201,
         "doc_summary": "Type alias preserving compatibility with callers expecting `DoctScanSummary`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "should_persist_doct_reports",
-        "line": 203,
+        "line": 204,
         "doc_summary": "Returns `true` when CLI arguments authorize persisting Living Doct JSON/Markdown/HTML reports (`--sync` or default empty invocation).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "should_verify_doct_links",
-        "line": 208,
+        "line": 209,
         "doc_summary": "Returns `true` when CLI arguments require verifying Markdown links across `docs/`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_doct_sync_and_verify",
-        "line": 225,
+        "line": 226,
         "doc_summary": "Executes the full Living Architecture Doct scan, optional Atlas/Dossier/Archify sync, and optional Markdown link verification/healing.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_doct_report_summary",
-        "line": 478,
+        "line": 479,
         "doc_summary": "Prints a concise human-readable Living Architecture Doct audit summary to stdout/stderr.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "classify_file_taxonomy_scope",
-        "line": 920,
+        "line": 921,
         "doc_summary": "Classifies a Rust file into its canonical pipeline layer and Filter/Gate execution order.",
         "is_associated_item": false
       }
@@ -2825,7 +2840,8 @@
       "test_run_doct_sync_and_verify_outcome_metrics",
       "test_wt59_allowed_root_dirs_includes_dot_config",
       "test_wt66_write_doct_status_reports_normalizes_elapsed_ms_to_zero",
-      "test_wt75a_master_atlas_4_markers_fail_closed_and_sync_roundtrip"
+      "test_wt75a_master_atlas_4_markers_fail_closed_and_sync_roundtrip",
+      "test_wt76b_verify_protecting_test_counts_canonical_float_macros"
     ]
   },
   {
@@ -3616,12 +3632,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3623,
-    "executable_code_lines": 3342,
+    "total_lines": 3708,
+    "executable_code_lines": 3423,
     "safety_guard_count": 60,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
-    "test_assertion_count": 87,
+    "test_assertion_count": 95,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

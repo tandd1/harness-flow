@@ -2753,6 +2753,91 @@ mod tests {
                     .contains("RED_LINE_2_TEST_ASSERTION_REMOVAL")
             );
 
+            // 3b. WT-76B: 1:1 migration assert_eq!/assert! -> assert_f64_bits_eq!/assert_f64_approx_eq! is ALLOWED
+            let p_float_migrate = serde_json::json!({
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": {
+                    "name": "edit_file",
+                    "args": {
+                        "Path": src_file.to_string_lossy(),
+                        "Target": "        assert_eq!(1, 1);\n        assert!(true);",
+                        "Replacement": "        assert_f64_bits_eq!(1.0, 1.0);\n        assert_f64_approx_eq!(1.0, 1.0);"
+                    }
+                }
+            });
+            let mut cmd_f_ok = Command::new("powershell");
+            cmd_f_ok
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    pre_script.to_str().unwrap_or(""),
+                    "-TaskContractPath",
+                    fake_wt.join("task_contract.json").to_str().unwrap_or(""),
+                    "-RepoRoot",
+                    fake_wt.to_str().unwrap_or(""),
+                    "-AntigravityJson",
+                ])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped());
+            let mut ch_f_ok = cmd_f_ok.spawn()?;
+            if let Some(mut stdin) = ch_f_ok.stdin.take() {
+                std::io::Write::write_all(&mut stdin, p_float_migrate.to_string().as_bytes())?;
+            }
+            let out_f_ok = ch_f_ok.wait_with_output()?;
+            let resp_f_ok: serde_json::Value =
+                serde_json::from_str(String::from_utf8_lossy(&out_f_ok.stdout).trim())?;
+            assert_eq!(resp_f_ok["decision"], "allow");
+
+            // 3c. WT-76B: Deleting assert_f64_bits_eq! inside inline #[cfg(test)] is DENIED fail-closed
+            let float_src_file = fake_wt.join("crates/demo/src/float_guard.rs");
+            fs::write(
+                &float_src_file,
+                "//! @module: M\n//! @pillar: P\n//! @icd_layers: L1\n//! @python_origin: N\n//! @q1_owner: O\n//! @q2_coupling: C\n//! @q3_bounds: B\n//! @q4_test: T\npub fn y() -> f64 { 1.0 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t_float() {\n        assert_f64_bits_eq!(1.0, 1.0);\n        assert_f64_approx_eq!(1.0, 1.0);\n    }\n}\n",
+            )?;
+            let p_float_del = serde_json::json!({
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": {
+                    "name": "edit_file",
+                    "args": {
+                        "Path": float_src_file.to_string_lossy(),
+                        "Target": "        assert_f64_bits_eq!(1.0, 1.0);\n        assert_f64_approx_eq!(1.0, 1.0);",
+                        "Replacement": "        assert_f64_approx_eq!(1.0, 1.0);"
+                    }
+                }
+            });
+            let mut cmd_f_del = Command::new("powershell");
+            cmd_f_del
+                .args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    pre_script.to_str().unwrap_or(""),
+                    "-TaskContractPath",
+                    fake_wt.join("task_contract.json").to_str().unwrap_or(""),
+                    "-RepoRoot",
+                    fake_wt.to_str().unwrap_or(""),
+                    "-AntigravityJson",
+                ])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped());
+            let mut ch_f_del = cmd_f_del.spawn()?;
+            if let Some(mut stdin) = ch_f_del.stdin.take() {
+                std::io::Write::write_all(&mut stdin, p_float_del.to_string().as_bytes())?;
+            }
+            let out_f_del = ch_f_del.wait_with_output()?;
+            let resp_f_del: serde_json::Value =
+                serde_json::from_str(String::from_utf8_lossy(&out_f_del.stdout).trim())?;
+            assert_eq!(resp_f_del["decision"], "deny");
+            assert!(
+                resp_f_del["reason"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("RED_LINE_2_TEST_ASSERTION_REMOVAL")
+            );
+
             // 4. post_tool_lint.ps1: clean file emits {} and writes session_verify_state.json; forbidden macro emits overwriteResult
             let p_post = serde_json::json!({
                 "conversationId": "conv-wt54-post",

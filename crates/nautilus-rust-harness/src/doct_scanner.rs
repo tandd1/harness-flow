@@ -15,6 +15,7 @@ use anyhow::{Context, Result};
 use harness_core_pure::architecture_ssot::{
     ArchitectureEdge, ArchitectureNode, render_topology_mermaid_td,
 };
+use harness_core_pure::halt_gate_rules::line_contains_test_assertion_macro;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -1105,7 +1106,7 @@ fn verify_protecting_test(
         if t.starts_with("//") {
             continue;
         }
-        if t.contains("assert!(") || t.contains("assert_eq!(") || t.contains("assert_ne!(") {
+        if line_contains_test_assertion_macro(t) {
             assertion_count += 1;
         }
     }
@@ -3302,6 +3303,54 @@ mod tests {
         assert!(df_html.contains("harness-flow"));
         assert!(df_html.contains("nautilus-rust-harness"));
         assert_eq!(ok.report.archived_tombstones_count, 0);
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("[WARN] temp cleanup skipped: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt76b_verify_protecting_test_counts_canonical_float_macros() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt76b_doct_float_macros_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .context("System clock before UNIX_EPOCH")?
+                .as_nanos()
+        ));
+        let crate_dir = tmp.join("crates").join("common-icd").join("src");
+        fs::create_dir_all(&crate_dir)?;
+        fs::write(
+            crate_dir.join("float_sample.rs"),
+            concat!(
+                "#[cfg(test)]\n",
+                "mod tests {\n",
+                "    #[test]\n",
+                "    fn test_float_macros() {\n",
+                "        // assert_f64_bits_eq!(0.0, 0.0);\n",
+                "        assert_f64_bits_eq!(0.0, 0.0);\n",
+                "        assert_f64_bits_ne!(0.0, 1.0);\n",
+                "        assert_f64_approx_eq!(1.0, 1.0 + 1e-15);\n",
+                "        approx_eq!(f64, 1.0, 1.0, epsilon = 1e-12);\n",
+                "        assert_unrecognized!(1.0, 1.0);\n",
+                "    }\n",
+                "}\n",
+            ),
+        )?;
+
+        let mut directives = Vec::new();
+        let count = verify_protecting_test(
+            &tmp,
+            "crates/common-icd/src/float_sample.rs",
+            "crates/common-icd/src/float_sample.rs::test_float_macros",
+            &mut directives,
+        );
+        assert_eq!(count, 4);
+        assert!(
+            directives.is_empty(),
+            "Unexpected directives: {directives:?}"
+        );
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("[WARN] temp cleanup skipped: {err}");
