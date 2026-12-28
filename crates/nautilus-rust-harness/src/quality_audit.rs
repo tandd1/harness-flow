@@ -1389,6 +1389,7 @@ pub fn sync_audit_defects_to_registry(
 
     for (sig, rule_id, location, symptom) in candidates {
         active_sigs.insert(sig.clone());
+        let is_gate = scope == DefectAuditScope::GateAudit;
         if let Some(existing) = defects
             .iter_mut()
             .find(|d| d.wt_id == wt_id && d.failure_signature_hash == sig)
@@ -1402,8 +1403,13 @@ pub fn sync_audit_defects_to_registry(
                 existing.symptom = symptom;
                 changed = true;
             }
+            if crate::telemetry_soak_gate::stamp_audit_defect_stage_and_bucket(
+                existing, is_gate, &rule_id,
+            ) {
+                changed = true;
+            }
         } else {
-            defects.push(DefectRegistryEntry {
+            let mut entry = DefectRegistryEntry {
                 wt_id: wt_id.to_string(),
                 failure_signature_hash: sig,
                 attempt_count: 1,
@@ -1415,7 +1421,11 @@ pub fn sync_audit_defects_to_registry(
                 ),
                 detected_stage: None,
                 root_cause_bucket: None,
-            });
+            };
+            crate::telemetry_soak_gate::stamp_audit_defect_stage_and_bucket(
+                &mut entry, is_gate, &rule_id,
+            );
+            defects.push(entry);
             changed = true;
         }
     }
@@ -2127,6 +2137,7 @@ pub fn execute_quality_audit_detailed(
     }
 
     crate::ast_policy_gate::evaluate_ast_policy_rules(repo_root, &mut findings)?;
+    crate::telemetry_soak_gate::audit_c3_bundle_budget_precheck(repo_root, wt_id, &mut findings)?;
 
     let (graph_fresh, graph_msg) = universal_gates::inspect_graph_index_freshness(repo_root);
     if graph_fresh {
@@ -3526,6 +3537,106 @@ mod tests {
         );
         fs::remove_file(rel_dir.join("nautilus-rust-harness.exe"))?;
         assert!(!is_verified_main_release_commit(&tmp, &rel_files));
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt76a_sync_audit_defects_stamps_stage_and_bucket_for_shift_left() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "harness_wt76a_qa_stage_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+
+        let findings = vec![
+            make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "AST_FAIL_OPEN_SAFETY",
+                "crates/a/src/lib.rs:10",
+                "fail open unwrap".to_string(),
+            ),
+            make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "MUTATION_KILL_RATE_BELOW_THRESHOLD",
+                "crates/",
+                "kill rate 70%".to_string(),
+            ),
+            make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "CONTRACT_EVIDENCE_FAILED",
+                "reports/ac.json",
+                "ac failed".to_string(),
+            ),
+        ];
+        let qa_entries = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-76A",
+            DefectAuditScope::QualityAudit,
+            &findings,
+            &[],
+        )?;
+        assert_eq!(qa_entries.len(), 3);
+        assert_eq!(qa_entries[0].detected_stage.as_deref(), Some("PRE_COMMIT"));
+        assert!(qa_entries[0].root_cause_bucket.is_some());
+        assert_eq!(
+            qa_entries[0].root_cause_bucket.as_deref(),
+            Some("FAIL_OPEN")
+        );
+        assert_eq!(
+            qa_entries[1].detected_stage.as_deref(),
+            Some("MUTATION_GATE")
+        );
+        assert_eq!(
+            qa_entries[1].root_cause_bucket.as_deref(),
+            Some("GOVERNANCE")
+        );
+        assert_eq!(qa_entries[2].detected_stage.as_deref(), Some("LOCAL_AUDIT"));
+        assert_eq!(
+            qa_entries[2].root_cause_bucket.as_deref(),
+            Some("GOVERNANCE")
+        );
+
+        let cp_entries = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-76A",
+            DefectAuditScope::GateAudit,
+            &[],
+            &["[PREFLIGHT_SPEC_HASH_DRIFT] spec changed".to_string()],
+        )?;
+        let pre_seal = cp_entries
+            .iter()
+            .find(|d| d.symptom.contains("PREFLIGHT_SPEC_HASH_DRIFT"))
+            .expect("pre_seal entry");
+        assert_eq!(pre_seal.detected_stage.as_deref(), Some("PRE_SEAL"));
+        assert!(pre_seal.root_cause_bucket.is_some());
+        assert_eq!(pre_seal.root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
+
+        // Shift-Left metrics must credit PRE_COMMIT + LOCAL_AUDIT + PRE_SEAL (3/4 = 0.75)
+        let metrics = crate::telemetry_soak_gate::compute_shift_left_metrics(&cp_entries);
+        assert_eq!(metrics.unclassified_defects, 0);
+        assert_eq!(metrics.left_caught_defects, 3);
+        assert!((metrics.left_catch_ratio - 0.75).abs() < 1e-9);
+
+        // Legacy entry with None stage/bucket gets backfilled when re-observed
+        let mut legacy = load_defect_registry(&tmp);
+        legacy[0].detected_stage = None;
+        legacy[0].root_cause_bucket = None;
+        save_defect_registry(&tmp, &legacy)?;
+        let refreshed = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-76A",
+            DefectAuditScope::QualityAudit,
+            &findings[..1],
+            &[],
+        )?;
+        assert_eq!(refreshed[0].detected_stage.as_deref(), Some("PRE_COMMIT"));
+        assert!(refreshed[0].root_cause_bucket.is_some());
+        assert_eq!(refreshed[0].root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
 
         cleanup_temp_dir(&tmp);
         Ok(())

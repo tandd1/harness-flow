@@ -1780,6 +1780,15 @@ pub fn try_handle_fast_cli_command(
                 config,
                 &res.receipt.known_debt_candidates,
             )?;
+            if opts.output_override.is_none() {
+                let resolved = crate::telemetry_soak_gate::resolve_c3_defects_on_approval(
+                    config, store, &wt_id, &wt_dir, res.round,
+                )?;
+                println!(
+                    "✅ [C3_DEFECTS_RESOLVED] Transitioned {resolved} PENDING_C3_REMEDIATION defect(s) to RESOLVED_ON_C3_APPROVED (Round #{}).",
+                    res.round
+                );
+            }
         } else if opts.output_override.is_none() {
             let val_err = validation.as_ref().err().map(|(_, e)| e.as_str());
             let logged = crate::telemetry_soak_gate::record_c3_rejection_defects(
