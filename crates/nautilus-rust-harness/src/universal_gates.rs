@@ -1341,9 +1341,7 @@ pub fn evaluate_invariant_manifest(
         &["json", "yaml", "yml"],
         &mut cfg_files,
     );
-
     let mut violation_count = 0usize;
-
     // 1. Generic Forbidden Pattern Rules
     for rule in &manifest.forbidden_patterns {
         let files_for_scope: Vec<&PathBuf> = match rule.scope.as_str() {
@@ -1356,7 +1354,6 @@ pub fn evaluate_invariant_manifest(
                 .collect(),
             _ => rs_files.iter().collect(),
         };
-
         for file in files_for_scope {
             let rel = file
                 .strip_prefix(repo_root)
@@ -1416,7 +1413,6 @@ pub fn evaluate_invariant_manifest(
             }
         }
     }
-
     // 2. Generic Required Production Call-Edge Rules
     for edge in &manifest.required_call_edges {
         let src_path = repo_root.join(&edge.source_path);
@@ -1454,7 +1450,6 @@ pub fn evaluate_invariant_manifest(
             });
         }
     }
-
     // 3. Generic JSON Config Numeric Bounds Rules
     for bound in &manifest.config_bounds {
         for cfg in &cfg_files {
@@ -1483,7 +1478,6 @@ pub fn evaluate_invariant_manifest(
                 });
                 continue;
             };
-
             let check_obj = |obj: &serde_json::Value,
                              lhs_p: &str,
                              rhs_p: &str,
@@ -1520,7 +1514,6 @@ pub fn evaluate_invariant_manifest(
                     }
                 }
             };
-
             check_obj(
                 &json_val,
                 &bound.lhs_key,
@@ -1529,7 +1522,6 @@ pub fn evaluate_invariant_manifest(
                 findings,
                 &mut violation_count,
             );
-
             if let Some(ref map_key) = bound.override_map_key
                 && let Some(map_obj) = json_val.get(map_key).and_then(|v| v.as_object())
             {
@@ -1555,7 +1547,6 @@ pub fn evaluate_invariant_manifest(
             }
         }
     }
-
     // 4. Generic Required Key Separation Rules
     for sep in &manifest.required_key_separations {
         let cfg_path = repo_root.join(&sep.file_path);
@@ -1590,7 +1581,6 @@ pub fn evaluate_invariant_manifest(
             });
         }
     }
-
     if violation_count == 0 {
         findings.push(AuditFinding {
             severity: FindingSeverity::Verified,
@@ -1606,7 +1596,6 @@ pub fn evaluate_invariant_manifest(
             waiver_ticket: None,
         });
     }
-
     Ok(())
 }
 
@@ -1617,7 +1606,6 @@ pub fn discover_workspace_binaries(repo_root: &Path) -> Vec<(String, String)> {
     let Ok(root_raw) = fs::read_to_string(&root_cargo) else {
         return bins;
     };
-
     let mut crate_dirs = Vec::new();
     let mut in_members = false;
     for line in root_raw.lines() {
@@ -1644,7 +1632,6 @@ pub fn discover_workspace_binaries(repo_root: &Path) -> Vec<(String, String)> {
     if crate_dirs.is_empty() {
         crate_dirs.push(repo_root.to_path_buf());
     }
-
     for crate_dir in crate_dirs {
         let rel_crate = crate_dir
             .strip_prefix(repo_root)
@@ -1719,7 +1706,6 @@ fn audit_multi_binary_impact_matrix_with_opts(
     if binaries.len() <= 1 {
         return;
     }
-
     let touches_shared = dirty_paths.iter().any(|(p, _)| {
         p.starts_with("configs/")
             || (p.starts_with("crates/")
@@ -1731,11 +1717,9 @@ fn audit_multi_binary_impact_matrix_with_opts(
     if !touches_shared {
         return;
     }
-
     let impacted_map = contract_json
         .get("impacted_binaries")
         .and_then(|v| v.as_object());
-
     let mut missing_bins = Vec::new();
     for (bin_name, _) in &binaries {
         let has_valid = impacted_map
@@ -1753,7 +1737,6 @@ fn audit_multi_binary_impact_matrix_with_opts(
             missing_bins.push(bin_name.clone());
         }
     }
-
     if !missing_bins.is_empty() {
         findings.push(AuditFinding {
             severity: FindingSeverity::Blocked,
@@ -1768,7 +1751,6 @@ fn audit_multi_binary_impact_matrix_with_opts(
         });
         return;
     }
-
     if run_cargo_check && repo_root.join("Cargo.toml").is_file() {
         let manifest_path = repo_root.join("Cargo.toml");
         let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
@@ -1820,7 +1802,6 @@ fn audit_multi_binary_impact_matrix_with_opts(
             return;
         }
     }
-
     findings.push(AuditFinding {
         severity: FindingSeverity::Verified,
         rule_id: "MULTI_BINARY_IMPACT_COMPLETE".to_string(),
@@ -1865,7 +1846,160 @@ pub fn count_identifier_occurrences(haystack: &str, ident: &str) -> usize {
 
 /// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or worktree `merge-base` when pre-code) and reports `.codegraph/` presence.
 pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
-    crate::git_worktree::inspect_graph_index_freshness_impl(repo_root)
+    let main_root = if repo_root
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        == Some(".worktrees")
+    {
+        repo_root
+            .parent()
+            .and_then(|p| p.parent())
+            .unwrap_or(repo_root)
+    } else {
+        repo_root
+    };
+    let is_worktree = main_root != repo_root;
+    let has_codegraph =
+        repo_root.join(".codegraph").is_dir() || main_root.join(".codegraph").is_dir();
+    let has_graphify_dir =
+        repo_root.join("graphify-out").is_dir() || main_root.join("graphify-out").is_dir();
+    let local_report = repo_root.join("graphify-out").join("GRAPH_REPORT.md");
+    let main_report = main_root.join("graphify-out").join("GRAPH_REPORT.md");
+    let (report_path, used_main_fallback) = if local_report.exists() {
+        (local_report, false)
+    } else {
+        (main_report, is_worktree)
+    };
+    if !report_path.exists() {
+        if has_codegraph || has_graphify_dir {
+            return (
+                false,
+                format!(
+                    "[GRAPH_INDEX_MISSING] Graph index tooling is present (codegraph={has_codegraph}) but `graphify-out/GRAPH_REPORT.md` is missing; run `graphify update .`."
+                ),
+            );
+        }
+        return (
+            true,
+            "Graphify/CodeGraph unindexed fixture; freshness check skipped.".to_string(),
+        );
+    }
+    let Ok(report_raw) = fs::read_to_string(&report_path) else {
+        return (
+            false,
+            "[GRAPH_INDEX_STALE] Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
+        );
+    };
+    let built_commit = report_raw
+        .lines()
+        .find_map(|line| {
+            let trimmed = line.trim();
+            trimmed
+                .strip_prefix("- Built from commit:")
+                .map(|rest| rest.trim().trim_matches('`').to_string())
+        })
+        .unwrap_or_default();
+    if built_commit.is_empty() {
+        return (
+            false,
+            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
+                .to_string(),
+        );
+    }
+    let git_short_rev = |dir: &Path, rev: &str| -> String {
+        Command::new("git")
+            .args([
+                "-C",
+                dir.to_str().unwrap_or("."),
+                "rev-parse",
+                "--short",
+                rev,
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+    let head_short = git_short_rev(repo_root, "HEAD");
+    if head_short.is_empty() {
+        return (
+            true,
+            format!(
+                "Graphify built at `{built_commit}` (HEAD unavailable; codegraph={has_codegraph})."
+            ),
+        );
+    }
+    if built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit) {
+        return (
+            true,
+            format!(
+                "Graphify `{built_commit}` matches HEAD `{head_short}` (codegraph={has_codegraph})."
+            ),
+        );
+    }
+    if used_main_fallback {
+        let base_ref = resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
+        let merge_base_short = Command::new("git")
+            .args([
+                "-C",
+                repo_root.to_str().unwrap_or("."),
+                "merge-base",
+                "HEAD",
+                &base_ref,
+            ])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| {
+                s.trim()
+                    .chars()
+                    .take(head_short.len().max(7))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
+        let diff_paths = crate::semantic_gates::collect_live_diff_paths(repo_root);
+        let has_code_or_sql_changes = diff_paths
+            .iter()
+            .any(|p| p.ends_with(".rs") || p.ends_with(".sql"));
+        if !has_code_or_sql_changes
+            && ((!merge_base_short.is_empty()
+                && (built_commit.starts_with(&merge_base_short)
+                    || merge_base_short.starts_with(&built_commit)))
+                || crate::git_worktree::is_graph_commit_topology_fresh(repo_root, &built_commit))
+        {
+            return (
+                true,
+                format!(
+                    "Worktree pre-code: main Graphify `{built_commit}` matches merge-base `{merge_base_short}` (codegraph={has_codegraph})."
+                ),
+            );
+        }
+        return (
+            false,
+            format!(
+                "[GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`{built_commit}` vs HEAD `{head_short}` / base `{merge_base_short}`); run `graphify update .` in `{}` and `codegraph sync .`.",
+                repo_root.display()
+            ),
+        );
+    }
+    if crate::git_worktree::is_graph_commit_topology_fresh(repo_root, &built_commit) {
+        return (
+            true,
+            format!(
+                "Graphify `{built_commit}` topology-fresh for HEAD `{head_short}` (0 .rs/.sql drift; codegraph={has_codegraph})."
+            ),
+        );
+    }
+    (
+        false,
+        format!(
+            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
+        ),
+    )
 }
 
 /// Detects newly added `pub fn`/`pub struct`/`pub enum` items in library crates that have 0 production callers (`U6`).
@@ -1876,7 +2010,6 @@ pub fn audit_unwired_new_pub_symbols(
 ) {
     let mut rs_files = Vec::new();
     collect_ext_files(&repo_root.join("crates"), &["rs"], &mut rs_files);
-
     let mut prod_corpus: Vec<(String, String)> = Vec::new();
     for f in &rs_files {
         let rel = f
@@ -1891,7 +2024,6 @@ pub fn audit_unwired_new_pub_symbols(
             prod_corpus.push((rel, extract_production_code(&raw)));
         }
     }
-
     let mut new_candidates: Vec<(String, usize, String)> = Vec::new();
     for (rel, line_set) in added_lines {
         if !rel.starts_with("crates/")
@@ -1929,7 +2061,6 @@ pub fn audit_unwired_new_pub_symbols(
             }
         }
     }
-
     for (def_rel, ln, sym) in new_candidates {
         let mut total_occurrences = 0usize;
         for (_, body) in &prod_corpus {
@@ -1960,7 +2091,6 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     };
-
     if binding.schema_version != "1" {
         return Err(format!(
             "INVALID_VALUE: schema_version must be '1', got '{}'",
@@ -2046,7 +2176,6 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
             ));
         }
     }
-
     // Canonical RFC-8785 deterministic digest of all fields except `binding_sha256`.
     let canonical = serde_json::json!({
         "binary_artifact_id": binding.binary_artifact_id,
@@ -2085,7 +2214,6 @@ pub fn validate_execution_binding(binding: &ExecutionBinding) -> std::result::Re
             binding.binding_sha256
         ));
     }
-
     Ok(())
 }
 
@@ -2136,8 +2264,7 @@ pub fn execute_local_rust_verification_suite(
 }
 
 /// Internal deduplicated suite runner (`SPEC_WT77A` R2/R4): always runs live `cargo fmt --check`,
-/// optionally reuses verified strict Layer-3 clippy and/or workspace test stdout, and fails closed
-/// if reused stdout lacks `test result: ok.` or any required test name.
+/// optionally reuses verified strict Layer-3 clippy and/or workspace test stdout.
 pub(crate) fn run_local_rust_verification_suite_dedup(
     repo_root: &Path,
     required_test_names: &[String],
@@ -2154,8 +2281,8 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
         }
         findings.push(AuditFinding {
             severity: sev,
-            rule_id: id.to_string(),
-            location: loc.to_string(),
+            rule_id: id.into(),
+            location: loc.into(),
             message: msg,
             waiver_ticket: None,
         });
@@ -2169,13 +2296,9 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
         );
         return (false, None);
     }
-
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
-    let (root_rustfmt, nested_rustfmt) = (
-        repo_root.join("rustfmt.toml"),
-        repo_root.join(".nautilus-engineering").join("rustfmt.toml"),
-    );
-    let (fmt_loc, fmt_cfg) = if root_rustfmt.is_file() {
+    let nested_rustfmt = repo_root.join(".nautilus-engineering").join("rustfmt.toml");
+    let (fmt_loc, fmt_cfg) = if repo_root.join("rustfmt.toml").is_file() {
         ("rustfmt.toml", None)
     } else if nested_rustfmt.is_file() {
         (".nautilus-engineering/rustfmt.toml", Some(nested_rustfmt))
@@ -2207,13 +2330,9 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             },
         ),
         Ok(o) => {
-            let (out_s, err_s) = (
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr),
-            );
-            let detail = out_s
+            let detail = String::from_utf8_lossy(&o.stdout)
                 .lines()
-                .chain(err_s.lines())
+                .chain(String::from_utf8_lossy(&o.stderr).lines())
                 .filter(|l| !l.trim().is_empty())
                 .take(5)
                 .collect::<Vec<_>>()
@@ -2232,7 +2351,6 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             format!("Failed running cargo fmt: {e}"),
         ),
     }
-
     if reuse_clippy_clean {
         record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", "Cargo.toml", "Reused verified Layer-3 strict cargo clippy --workspace --all-targets -- -D warnings pass (dedup).".into());
     } else {
@@ -2259,19 +2377,19 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
                 "Cargo.toml",
                 "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into(),
             ),
-            Ok(o) => {
-                let tail = String::from_utf8_lossy(&o.stderr)
-                    .lines()
-                    .take(5)
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                record(
-                    Sev::Blocked,
-                    "LOCAL_CLIPPY_FAILED",
-                    "Cargo.toml",
-                    format!("cargo clippy failed: {tail}"),
-                );
-            }
+            Ok(o) => record(
+                Sev::Blocked,
+                "LOCAL_CLIPPY_FAILED",
+                "Cargo.toml",
+                format!(
+                    "cargo clippy failed: {}",
+                    String::from_utf8_lossy(&o.stderr)
+                        .lines()
+                        .take(5)
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                ),
+            ),
             Err(e) => record(
                 Sev::Unverified,
                 "LOCAL_CLIPPY_EXEC_ERR",
@@ -2280,48 +2398,15 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             ),
         }
     }
-
-    let mut captured_stdout: Option<String> = None;
     if let Some(reused) = reuse_workspace_test_stdout {
-        let missing: Vec<String> = required_test_names
-            .iter()
-            .filter(|f| !f.trim().is_empty() && !reused.contains(f.trim()))
-            .cloned()
-            .collect();
-        if reused.contains("test result: ok.")
-            && !reused.contains("test result: FAILED")
-            && missing.is_empty()
-        {
-            record(
-                Sev::Verified,
-                "LOCAL_CARGO_TEST_PASS",
-                "Cargo.toml",
-                format!(
-                    "Reused verified workspace cargo test output covering {} required protecting tests (dedup).",
-                    required_test_names.len()
-                ),
-            );
-            captured_stdout = Some(reused.to_string());
-        } else if !reused.contains("test result: ok.") || reused.contains("test result: FAILED") {
-            record(
-                Sev::Blocked,
-                "LOCAL_CARGO_TEST_FAILED",
-                "Cargo.toml",
-                "Reused workspace test stdout lacked `test result: ok.` or reported FAILED.".into(),
-            );
-        } else {
-            record(
-                Sev::Blocked,
-                "REQUIRED_TESTS_NOT_EXECUTED",
-                "Cargo.toml",
-                format!(
-                    "Required tests missing from reused `cargo test` execution output: {missing:?}"
-                ),
-            );
-        }
-        return (all_ok, captured_stdout);
+        let (reused_ok, cap) = crate::git_worktree::verify_reused_workspace_test_stdout(
+            reused,
+            required_test_names,
+            findings,
+        );
+        return (all_ok && reused_ok, cap);
     }
-
+    let mut captured_stdout: Option<String> = None;
     let test_threads = resolve_workspace_test_threads(repo_root);
     let test_args = build_cargo_test_args(manifest_str, test_threads);
     let mut test_cmd = Command::new("cargo");
@@ -2400,7 +2485,6 @@ pub(crate) fn run_local_rust_verification_suite_dedup(
             format!("Failed running cargo test: {e}"),
         ),
     }
-
     (all_ok, captured_stdout)
 }
 

@@ -1093,16 +1093,18 @@ pub fn classify_zero_prod_diff_for_file(
             new_cursor = new_start;
             continue;
         }
-        if line.starts_with("diff --git ")
-            || line.starts_with("index ")
-            || line.starts_with("--- ")
-            || line.starts_with("+++ ")
-            || line.starts_with("\\ No newline")
-            || line.starts_with("old mode ")
-            || line.starts_with("new mode ")
-            || line.starts_with("rename ")
-            || line.starts_with("similarity ")
-        {
+        const DIFF_HEADER_PREFIXES: &[&str] = &[
+            "diff --git ",
+            "index ",
+            "--- ",
+            "+++ ",
+            "\\ No newline",
+            "old mode ",
+            "new mode ",
+            "rename ",
+            "similarity ",
+        ];
+        if DIFF_HEADER_PREFIXES.iter().any(|p| line.starts_with(p)) {
             continue;
         }
         if !seen_hunk {
@@ -1748,12 +1750,17 @@ mod tests {
             "Cargo.toml",
             "crates/common-icd/Cargo.toml",
             "Cargo.lock",
+            "crates/common-icd/Cargo.lock",
             "clippy.toml",
+            "crates/common-icd/clippy.toml",
+            "rust-toolchain.toml",
             "configs/symbols/xauusd.json",
             ".agents/hooks/pre_tool_guard.ps1",
             ".github/workflows/ci.yml",
             "harness/config/lint_ssot_baseline.toml",
+            ".config/nextest.toml",
             "scripts/deploy.sh",
+            "scripts/run.cmd",
         ] {
             assert!(
                 is_zero_prod_diff_governed_non_rust_path(governed),
@@ -1761,6 +1768,8 @@ mod tests {
             );
         }
         for non_governed in [
+            "",
+            "   ",
             "crates/common-icd/src/lib.rs",
             "docs/traces/TRACE_WT77A.md",
             "docs/reports/audit_findings_wt77a.json",
@@ -1776,12 +1785,18 @@ mod tests {
         let prod: BTreeSet<usize> = (1..=20).collect();
         let test_only_diff = "\
 diff --git a/crates/a/src/lib.rs b/crates/a/src/lib.rs
+index 1111111..2222222 100644
+old mode 100644
+new mode 100644
+rename from crates/a/src/lib.rs
+similarity index 99%
 --- a/crates/a/src/lib.rs
 +++ b/crates/a/src/lib.rs
 @@ -25,3 +25,3 @@ mod tests {
      let x = 1.0_f64;
 -    assert_eq!(x, 1.0);
 +    assert_f64_bits_eq!(x, 1.0);
+\\ No newline at end of file
  }
 ";
         assert!(classify_zero_prod_diff_for_file(
@@ -1843,7 +1858,8 @@ diff --git a/crates/a/src/lib.rs b/crates/a/src/lib.rs
             &BTreeSet::new()
         ));
 
-        // 7. Boundary cases: empty diff (true), binary patch (false), malformed hunk / stray +/- (false)
+        // 7. Boundary cases: empty diff (true), binary patch (false), malformed hunk / stray +/- (false),
+        //    added-only prod line, deleted-only prod line, added #[cfg(test)], zero cursor boundary
         assert!(classify_zero_prod_diff_for_file(
             "   \n", false, &prod, &prod
         ));
@@ -1864,6 +1880,36 @@ diff --git a/crates/a/src/lib.rs b/crates/a/src/lib.rs
             false,
             &prod,
             &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "@@ -25,0 +10,1 @@\n+let prod_added = 1;\n",
+            false,
+            &prod,
+            &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "@@ -10,1 +25,0 @@\n-let prod_removed = 1;\n",
+            false,
+            &prod,
+            &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "@@ -25,0 +25,1 @@\n+#[cfg(test)]\n",
+            false,
+            &prod,
+            &prod
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "@@ -0,1 +25,1 @@\n-deleted_at_zero\n",
+            false,
+            &BTreeSet::new(),
+            &BTreeSet::new()
+        ));
+        assert!(!classify_zero_prod_diff_for_file(
+            "@@ -25,1 +0,1 @@\n+added_at_zero\n",
+            false,
+            &BTreeSet::new(),
+            &BTreeSet::new()
         ));
         assert_eq!(MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT, 50);
     }

@@ -464,168 +464,56 @@ pub(crate) fn is_graph_commit_topology_fresh(repo_root: &Path, built_commit: &st
     true
 }
 
-/// Checks whether `graphify-out/GRAPH_REPORT.md` matches the current Git `HEAD` (or is topology-fresh with 0 `.rs`/`.sql` drift since `built_commit`).
-pub(crate) fn inspect_graph_index_freshness_impl(repo_root: &Path) -> (bool, String) {
-    let main_root = if repo_root
-        .parent()
-        .and_then(|p| p.file_name())
-        .and_then(|n| n.to_str())
-        == Some(".worktrees")
+/// Validates reused workspace test stdout against `test result: ok.`, absence of `test result: FAILED`,
+/// and presence of all `required_test_names` (`SPEC_WT77A` R2/R4, `L5_FAIL_CLOSED`).
+pub(crate) fn verify_reused_workspace_test_stdout(
+    reused: &str,
+    required_test_names: &[String],
+    findings: &mut Vec<crate::universal_gates::AuditFinding>,
+) -> (bool, Option<String>) {
+    use crate::universal_gates::{AuditFinding, FindingSeverity};
+    let missing: Vec<String> = required_test_names
+        .iter()
+        .filter(|f| !f.trim().is_empty() && !reused.contains(f.trim()))
+        .cloned()
+        .collect();
+    if reused.contains("test result: ok.")
+        && !reused.contains("test result: FAILED")
+        && missing.is_empty()
     {
-        repo_root
-            .parent()
-            .and_then(|p| p.parent())
-            .unwrap_or(repo_root)
-    } else {
-        repo_root
-    };
-    let is_worktree = main_root != repo_root;
-    let has_codegraph =
-        repo_root.join(".codegraph").is_dir() || main_root.join(".codegraph").is_dir();
-    let has_graphify_dir =
-        repo_root.join("graphify-out").is_dir() || main_root.join("graphify-out").is_dir();
-    let local_report = repo_root.join("graphify-out").join("GRAPH_REPORT.md");
-    let main_report = main_root.join("graphify-out").join("GRAPH_REPORT.md");
-    let (report_path, used_main_fallback) = if local_report.exists() {
-        (local_report, false)
-    } else {
-        (main_report, is_worktree)
-    };
-    if !report_path.exists() {
-        if has_codegraph || has_graphify_dir {
-            return (
-                false,
-                format!(
-                    "[GRAPH_INDEX_MISSING] Graph index tooling is present (codegraph={has_codegraph}) but `graphify-out/GRAPH_REPORT.md` is missing; run `graphify update .`."
-                ),
-            );
-        }
-        return (
-            true,
-            "Graphify/CodeGraph unindexed fixture; freshness check skipped.".to_string(),
-        );
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Verified,
+            rule_id: "LOCAL_CARGO_TEST_PASS".to_string(),
+            location: "Cargo.toml".to_string(),
+            message: format!(
+                "Reused verified workspace cargo test output covering {} required protecting tests (dedup).",
+                required_test_names.len()
+            ),
+            waiver_ticket: None,
+        });
+        return (true, Some(reused.to_string()));
     }
-    let Ok(report_raw) = fs::read_to_string(&report_path) else {
-        return (
-            false,
-            "[GRAPH_INDEX_STALE] Unable to read graphify-out/GRAPH_REPORT.md".to_string(),
-        );
-    };
-    let built_commit = report_raw
-        .lines()
-        .find_map(|line| {
-            let trimmed = line.trim();
-            trimmed
-                .strip_prefix("- Built from commit:")
-                .map(|rest| rest.trim().trim_matches('`').to_string())
-        })
-        .unwrap_or_default();
-    if built_commit.is_empty() {
-        return (
-            false,
-            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md lacks `Built from commit:` header; run `graphify update .`."
+    if !reused.contains("test result: ok.") || reused.contains("test result: FAILED") {
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "LOCAL_CARGO_TEST_FAILED".to_string(),
+            location: "Cargo.toml".to_string(),
+            message: "Reused workspace test stdout lacked `test result: ok.` or reported FAILED."
                 .to_string(),
-        );
-    }
-
-    let git_short_rev = |dir: &Path, rev: &str| -> String {
-        Command::new("git")
-            .args([
-                "-C",
-                dir.to_str().unwrap_or("."),
-                "rev-parse",
-                "--short",
-                rev,
-            ])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default()
-    };
-
-    let head_short = git_short_rev(repo_root, "HEAD");
-    if head_short.is_empty() {
-        return (
-            true,
-            format!(
-                "Graphify built at `{built_commit}` (HEAD unavailable; codegraph={has_codegraph})."
+            waiver_ticket: None,
+        });
+    } else {
+        findings.push(AuditFinding {
+            severity: FindingSeverity::Blocked,
+            rule_id: "REQUIRED_TESTS_NOT_EXECUTED".to_string(),
+            location: "Cargo.toml".to_string(),
+            message: format!(
+                "Required tests missing from reused `cargo test` execution output: {missing:?}"
             ),
-        );
+            waiver_ticket: None,
+        });
     }
-    if built_commit.starts_with(&head_short) || head_short.starts_with(&built_commit) {
-        return (
-            true,
-            format!(
-                "Graphify `{built_commit}` matches HEAD `{head_short}` (codegraph={has_codegraph})."
-            ),
-        );
-    }
-
-    if used_main_fallback {
-        let base_ref = crate::universal_gates::resolve_git_branch_base(repo_root)
-            .unwrap_or_else(|| "main".to_string());
-        let merge_base_short = Command::new("git")
-            .args([
-                "-C",
-                repo_root.to_str().unwrap_or("."),
-                "merge-base",
-                "HEAD",
-                &base_ref,
-            ])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|s| {
-                s.trim()
-                    .chars()
-                    .take(head_short.len().max(7))
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
-        let diff_paths = crate::semantic_gates::collect_live_diff_paths(repo_root);
-        let has_code_or_sql_changes = diff_paths
-            .iter()
-            .any(|p| p.ends_with(".rs") || p.ends_with(".sql"));
-        if !has_code_or_sql_changes
-            && ((!merge_base_short.is_empty()
-                && (built_commit.starts_with(&merge_base_short)
-                    || merge_base_short.starts_with(&built_commit)))
-                || is_graph_commit_topology_fresh(repo_root, &built_commit))
-        {
-            return (
-                true,
-                format!(
-                    "Worktree pre-code: main Graphify `{built_commit}` matches merge-base `{merge_base_short}` (codegraph={has_codegraph})."
-                ),
-            );
-        }
-        return (
-            false,
-            format!(
-                "[GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`{built_commit}` vs HEAD `{head_short}` / base `{merge_base_short}`); run `graphify update .` in `{}` and `codegraph sync .`.",
-                repo_root.display()
-            ),
-        );
-    }
-
-    if is_graph_commit_topology_fresh(repo_root, &built_commit) {
-        return (
-            true,
-            format!(
-                "Graphify `{built_commit}` topology-fresh for HEAD `{head_short}` (0 .rs/.sql drift; codegraph={has_codegraph})."
-            ),
-        );
-    }
-
-    (
-        false,
-        format!(
-            "[GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `{built_commit}`, HEAD is `{head_short}`; run `graphify update .` and `codegraph sync .`."
-        ),
-    )
+    (false, None)
 }
 
 /// Machine-verified summary of whether a worktree diff touches zero production code lines (`SPEC_WT77A` R3).
@@ -646,8 +534,8 @@ pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffRepo
     let merge_base =
         if let Some(base_ref) = crate::universal_gates::resolve_git_branch_base(repo_root) {
             match run_git_stdout(repo_root, &["merge-base", "HEAD", &base_ref]) {
-                Ok(mb) if !mb.is_empty() => mb,
-                _ => {
+                Ok(mb) => mb,
+                Err(_) => {
                     return Ok(ZeroProdDiffReport {
                         is_zero_prod_diff: false,
                         reason: format!(
@@ -920,16 +808,18 @@ pub fn compute_non_attestation_audit_digest(repo_root: &Path, wt_id: &str) -> Re
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+fn parse_env_truthy_value(raw: Option<&str>) -> bool {
+    raw.map(|v| {
+        matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        )
+    })
+    .unwrap_or(false)
+}
+
 fn is_env_truthy_local(name: &str) -> bool {
-    std::env::var(name)
-        .ok()
-        .map(|v| {
-            matches!(
-                v.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
+    parse_env_truthy_value(std::env::var(name).ok().as_deref())
 }
 
 /// Attempts to load a cryptographically verified audit reuse receipt for an attestation-only transition (`SPEC_WT77A` R4).
@@ -1681,27 +1571,71 @@ mod tests {
         git(&root, &["commit", "-m", "init main"])?;
         git(&root, &["checkout", "-b", "feat/wt77a-unit"])?;
 
-        // 1. Pure inline #[cfg(test)] edit -> ZERO_PROD_DIFF = true
+        // 1. Pure inline #[cfg(test)] edit + docs/task_contract/ephemeral -> ZERO_PROD_DIFF = true
+        fs::create_dir_all(root.join("docs/traces"))?;
+        fs::create_dir_all(root.join(".harness"))?;
         fs::write(
             root.join("crates/demo/src/lib.rs"),
             "pub fn add(a: f64, b: f64) -> f64 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert!((add(1.0, 2.0) - 3.0).abs() < 1e-12);\n    }\n}\n",
         )?;
+        fs::write(root.join("docs/traces/TRACE_WT77A.md"), "# trace\n")?;
+        fs::write(root.join("task_contract.json"), "{}\n")?;
         git(&root, &["add", "."])?;
         git(&root, &["commit", "-m", "test: pure test-only edit"])?;
-        let built_sha = current_head_sha(&root)?;
+        fs::write(root.join(".harness/scratch.json"), "{}\n")?;
+        fs::write(root.join("docs/reports/audit_findings_wt77a.json"), "{}\n")?;
         let z_ok = evaluate_repo_zero_prod_diff(&root)?;
         assert!(z_ok.is_zero_prod_diff, "expected zero-prod-diff: {z_ok:?}");
         assert_eq!(z_ok.inspected_rs_files, 1);
 
+        // Also cover integration `tests/` path while preserving the 1-file assertion above
+        fs::create_dir_all(root.join("tests"))?;
+        fs::write(root.join("tests/int_test.rs"), "#[test]\nfn t_int() {}\n")?;
+        git(&root, &["add", "tests/int_test.rs"])?;
+        git(&root, &["commit", "-m", "test: add integration test file"])?;
+        let built_sha = current_head_sha(&root)?;
+        let z_ok_with_tests = evaluate_repo_zero_prod_diff(&root)?;
+        assert!(
+            z_ok_with_tests.is_zero_prod_diff,
+            "expected zero-prod-diff with tests/: {z_ok_with_tests:?}"
+        );
+        assert_eq!(z_ok_with_tests.inspected_rs_files, 2);
+
+        // Kill sha256_hex, parse_env_truthy_value, empty built_commit, and ephemeral digest invariance mutants
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert!(parse_env_truthy_value(Some("1")));
+        assert!(parse_env_truthy_value(Some("TRUE")));
+        assert!(!parse_env_truthy_value(Some("0")));
+        assert!(!parse_env_truthy_value(None));
+        assert!(!is_graph_commit_topology_fresh(&root, ""));
+
+        let digest_with_ephemeral = compute_non_attestation_audit_digest(&root, "WT-77A")?;
+        fs::write(
+            root.join("docs/reports/audit_findings_wt77a.json"),
+            "{\"x\":1}\n",
+        )?;
+        fs::write(root.join(".harness/scratch.json"), "{\"y\":2}\n")?;
+        assert_eq!(
+            digest_with_ephemeral,
+            compute_non_attestation_audit_digest(&root, "WT-77A")?
+        );
+
         // 2. Save cryptographic audit reuse receipt at built_sha, then commit ONLY reviewer_attestation -> topology fresh + reuse HIT
         let fake_stdout =
             "running 1 test\ntest t_add ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), fake_stdout)?;
         save_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()], fake_stdout)?;
         fs::write(
             root.join("docs/reports/reviewer_attestation_wt77a.json"),
             "{\"verdict\":\"APPROVED\"}\n",
         )?;
-        git(&root, &["add", "."])?;
+        git(
+            &root,
+            &["add", "docs/reports/reviewer_attestation_wt77a.json"],
+        )?;
         git(&root, &["commit", "-m", "chore: commit attestation only"])?;
         assert!(is_graph_commit_topology_fresh(&root, built_sha.as_str()));
         let hit = try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]);
@@ -1709,6 +1643,86 @@ mod tests {
             hit.is_some(),
             "attestation-only commit must hit audit reuse"
         );
+
+        // Verify fail-closed rejection on missing required test, FAILED stdout, and tampered receipt fields
+        assert!(
+            try_load_verified_audit_reuse(&root, "WT-77A", &["missing_test".to_string()]).is_none()
+        );
+        let mut reuse_findings = Vec::new();
+        assert!(
+            verify_reused_workspace_test_stdout(
+                fake_stdout,
+                &["t_add".to_string()],
+                &mut reuse_findings
+            )
+            .0
+        );
+        assert!(
+            !verify_reused_workspace_test_stdout(
+                "test result: FAILED.",
+                &["t_add".to_string()],
+                &mut reuse_findings
+            )
+            .0
+        );
+        assert!(
+            !verify_reused_workspace_test_stdout(
+                fake_stdout,
+                &["missing_t".to_string()],
+                &mut reuse_findings
+            )
+            .0
+        );
+
+        let (receipt_path, stdout_path) = audit_reuse_state_paths(&root, "WT-77A")?;
+        let orig_receipt_raw = fs::read_to_string(&receipt_path)?;
+        let orig_receipt: VerifiedAuditReuseReceipt = serde_json::from_str(&orig_receipt_raw)?;
+        for mut tampered in [
+            {
+                let mut r = orig_receipt.clone();
+                r.schema_version = "old".into();
+                r
+            },
+            {
+                let mut r = orig_receipt.clone();
+                r.wt_id = "WT-99".into();
+                r
+            },
+            {
+                let mut r = orig_receipt.clone();
+                r.clippy_strict_passed = false;
+                r
+            },
+            {
+                let mut r = orig_receipt.clone();
+                r.workspace_test_passed = false;
+                r
+            },
+        ] {
+            tampered.required_test_names.sort();
+            fs::write(&receipt_path, serde_json::to_string_pretty(&tampered)?)?;
+            assert!(
+                try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]).is_none()
+            );
+        }
+        fs::write(&receipt_path, &orig_receipt_raw)?;
+        let fail_stdout = "test result: ok.\ntest result: FAILED.\n";
+        fs::write(&stdout_path, fail_stdout)?;
+        let mut fail_receipt = orig_receipt.clone();
+        fail_receipt.test_stdout_sha256 = sha256_hex(fail_stdout.as_bytes());
+        fs::write(&receipt_path, serde_json::to_string_pretty(&fail_receipt)?)?;
+        assert!(try_load_verified_audit_reuse(&root, "WT-77A", &[]).is_none());
+        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), fail_stdout)?;
+        let mut fail_ac_receipt = orig_receipt.clone();
+        fail_ac_receipt.ac_behavior_log_sha256 = Some(sha256_hex(fail_stdout.as_bytes()));
+        fs::write(&stdout_path, fake_stdout)?;
+        fs::write(
+            &receipt_path,
+            serde_json::to_string_pretty(&fail_ac_receipt)?,
+        )?;
+        assert!(try_load_verified_audit_reuse(&root, "WT-77A", &[]).is_none());
+        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), fake_stdout)?;
+        fs::write(&receipt_path, &orig_receipt_raw)?;
 
         // 3. Single-byte edit in production code -> topology stale + reuse MISS + ZERO_PROD_DIFF = false
         fs::write(
