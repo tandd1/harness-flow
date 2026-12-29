@@ -1174,18 +1174,19 @@ fn contains_token_boundary(haystack: &str, needle: &str) -> bool {
 /// Hard Stage 1 byte ceiling for `task_contract.json` matching C3 inline budget (`REQ-WT77B-01`).
 pub const STAGE1_TASK_CONTRACT_MAX_BYTES: usize = 6 * 1024;
 
-fn strip_yaml_scalar_quotes(raw: &str) -> std::result::Result<&str, &'static str> {
+fn strip_yaml_scalar_quotes<'a>(rel: &str, raw: &'a str) -> std::result::Result<&'a str, String> {
     let t = raw.trim();
+    let e = |m: &str| format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel}` {m}");
     for q in ['"', '\''] {
         if let Some(rest) = t.strip_prefix(q) {
             return rest
                 .strip_suffix(q)
                 .map(str::trim)
-                .ok_or("has unclosed quoted YAML scalar");
+                .ok_or_else(|| e("unclosed YAML quote"));
         }
     }
     if t.starts_with('{') || t.starts_with('[') {
-        return Err("uses unsupported nested YAML collection");
+        return Err(e("nested YAML collection"));
     }
     Ok(t)
 }
@@ -1194,26 +1195,21 @@ fn strip_yaml_scalar_quotes(raw: &str) -> std::result::Result<&str, &'static str
 pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::Result<(), String> {
     let text = content.strip_prefix('\u{feff}').unwrap_or(content);
     let mut lines = text.lines();
-    let fail = |msg: &str| {
+    let fail = |m: &str| {
         Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {msg}"
+            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {m}"
         ))
     };
     let Some(first_line) = lines.next() else {
-        return fail("is empty and lacks YAML frontmatter `---`.");
+        return fail("empty; missing `---`.");
     };
     if first_line.trim_end_matches('\r') != "---" {
-        return fail(
-            "must start with YAML frontmatter `---` (Antigravity silently drops rules without valid frontmatter).",
-        );
+        return fail("must start with `---`.");
     }
 
-    let mut closed = false;
+    let (mut closed, mut seen_desc, mut desc_ok, mut seen_globs, mut globs_ok) =
+        (false, false, false, false, false);
     let mut trigger: Option<String> = None;
-    let mut seen_description = false;
-    let mut description_non_empty = false;
-    let mut seen_globs = false;
-    let mut globs_non_empty = false;
     let mut active_field: Option<&str> = None;
 
     for raw_line in lines {
@@ -1230,127 +1226,90 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
             match active_field {
                 Some("globs") => {
                     let Some(item) = trimmed.strip_prefix('-') else {
-                        return fail("has non-list indented line under `globs:`.");
+                        return fail("non-list indent under `globs:`.");
                     };
-                    let cleaned = strip_yaml_scalar_quotes(item).map_err(|e| {
-                        format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
-                    })?;
-                    if cleaned.is_empty() {
-                        return fail("has empty list item under `globs:`.");
+                    if strip_yaml_scalar_quotes(rel_path, item)?.is_empty() {
+                        return fail("empty list item under `globs:`.");
                     }
-                    globs_non_empty = true;
+                    globs_ok = true;
                 }
                 Some("description") => {
                     if trimmed.starts_with('-') || trimmed.contains(": ") {
-                        return fail("has malformed indented YAML under `description:`.");
+                        return fail("invalid indent under `description:`.");
                     }
-                    description_non_empty = true;
+                    desc_ok = true;
                 }
-                _ => return fail("has unexpected indented YAML line in frontmatter."),
+                _ => return fail("unexpected YAML indent."),
             }
             continue;
         }
         let Some((raw_key, raw_val)) = line.split_once(':') else {
-            return fail("has malformed YAML frontmatter line missing `:`.");
+            return fail("malformed YAML line missing `:`.");
         };
-        let key = raw_key.trim();
-        let raw_val_t = raw_val.trim();
+        let (key, val_t) = (raw_key.trim(), raw_val.trim());
         match key {
             "trigger" => {
                 if trigger.is_some() {
-                    return fail("declares duplicate `trigger:` key in YAML frontmatter.");
+                    return fail("duplicate `trigger:`.");
                 }
-                let val = strip_yaml_scalar_quotes(raw_val_t).map_err(|e| {
-                    format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
-                })?;
-                trigger = Some(val.to_string());
+                trigger = Some(strip_yaml_scalar_quotes(rel_path, val_t)?.to_string());
                 active_field = None;
             }
             "description" => {
-                if seen_description {
-                    return fail("declares duplicate `description:` key in YAML frontmatter.");
+                if seen_desc {
+                    return fail("duplicate `description:`.");
                 }
-                seen_description = true;
-                let val = strip_yaml_scalar_quotes(raw_val_t).map_err(|e| {
-                    format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
-                })?;
-                if !val.is_empty() {
-                    description_non_empty = true;
+                seen_desc = true;
+                if !strip_yaml_scalar_quotes(rel_path, val_t)?.is_empty() {
+                    desc_ok = true;
                 }
                 active_field = Some("description");
             }
             "globs" => {
                 if seen_globs {
-                    return fail("declares duplicate `globs:` key in YAML frontmatter.");
+                    return fail("duplicate `globs:`.");
                 }
                 seen_globs = true;
-                if raw_val_t.is_empty() {
+                if val_t.is_empty() {
                     active_field = Some("globs");
-                } else if let Some(inner) = raw_val_t.strip_prefix('[') {
+                } else if let Some(inner) = val_t.strip_prefix('[') {
                     let Some(body) = inner.strip_suffix(']') else {
-                        return fail("has unclosed `[` in `globs:` YAML array.");
+                        return fail("unclosed `[` in `globs:`.");
                     };
                     for elem in body.split(',') {
-                        let cleaned = strip_yaml_scalar_quotes(elem).map_err(|e| {
-                            format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
-                        })?;
-                        if !cleaned.is_empty() {
-                            globs_non_empty = true;
+                        if !strip_yaml_scalar_quotes(rel_path, elem)?.is_empty() {
+                            globs_ok = true;
                         }
                     }
                     active_field = None;
                 } else {
-                    let cleaned = strip_yaml_scalar_quotes(raw_val_t).map_err(|e| {
-                        format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
-                    })?;
-                    if !cleaned.is_empty() {
-                        globs_non_empty = true;
+                    if !strip_yaml_scalar_quotes(rel_path, val_t)?.is_empty() {
+                        globs_ok = true;
                     }
                     active_field = None;
                 }
             }
-            other => {
-                return fail(&format!(
-                    "declares unsupported YAML frontmatter key `{other}` (allowed: trigger, description, globs)."
-                ));
-            }
+            other => return fail(&format!("unsupported key `{other}`.")),
         }
     }
 
     if !closed {
-        return fail("has unclosed YAML frontmatter (missing closing `---`).");
+        return fail("missing closing `---`.");
     }
-
     let Some(trig) = trigger.filter(|t| !t.is_empty()) else {
-        return fail(
-            "frontmatter is missing required `trigger:` field (allowed: always_on, model_decision, glob, manual).",
-        );
+        return fail("missing `trigger:`.");
     };
-
     match trig.as_str() {
         "always_on" | "manual" => Ok(()),
-        "model_decision" => {
-            if description_non_empty {
-                Ok(())
-            } else {
-                fail("uses `trigger: model_decision` without a non-empty `description:`.")
-            }
-        }
-        "glob" => {
-            if globs_non_empty {
-                Ok(())
-            } else {
-                fail("uses `trigger: glob` without non-empty `globs:`.")
-            }
-        }
-        other => fail(&format!(
-            "uses unsupported `trigger: {other}` (allowed: always_on, model_decision, glob, manual)."
-        )),
+        "model_decision" if desc_ok => Ok(()),
+        "model_decision" => fail("`model_decision` needs non-empty `description:`."),
+        "glob" if globs_ok => Ok(()),
+        "glob" => fail("`glob` needs non-empty `globs:`."),
+        other => fail(&format!("unsupported `trigger: {other}`.")),
     }
 }
 
-/// Scans `.agents/rules/*.md` in `< 100ms` and returns all Silent-Drop frontmatter violations (`REQ-WT77B-07`).
-/// Fails closed if `.agents` exists as a governed directory while `.agents/rules` is missing or unreadable.
+/// Scans `.agents/rules/*.md` for Silent-Drop frontmatter violations (`REQ-WT77B-07`).
 pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<String>> {
     let agents_dir = repo_root.join(".agents");
     if !crate::architecture_db_sync::classify_optional_path_stat(
@@ -1364,16 +1323,15 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
     let rules_dir = agents_dir.join("rules");
     let entries = fs::read_dir(&rules_dir).with_context(|| {
         format!(
-            "[RULE_SILENT_DROP_SCAN_ERROR] Governed `.agents` exists but `{}` is missing or unreadable",
+            "[RULE_SILENT_DROP_SCAN_ERROR] Missing/unreadable `{}`",
             rules_dir.display()
         )
     })?;
-
     let mut md_paths = Vec::new();
     for entry in entries {
         let entry = entry.with_context(|| {
             format!(
-                "[RULE_SILENT_DROP_SCAN_ERROR] Failed iterating `{}`",
+                "[RULE_SILENT_DROP_SCAN_ERROR] Iter error `{}`",
                 rules_dir.display()
             )
         })?;
@@ -1388,7 +1346,6 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
         }
     }
     md_paths.sort();
-
     let mut violations = Vec::new();
     for path in md_paths {
         let rel = path
@@ -1398,7 +1355,7 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
             .replace('\\', "/");
         let content = fs::read_to_string(&path).with_context(|| {
             format!(
-                "[RULE_SILENT_DROP_SCAN_ERROR] Failed reading rule file `{}`",
+                "[RULE_SILENT_DROP_SCAN_ERROR] Read error `{}`",
                 path.display()
             )
         })?;
@@ -1409,7 +1366,7 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
     Ok(violations)
 }
 
-/// Convenience wrapper reading `task_contract.json` (if present) and evaluating all Stage 1 Shift-Left gates.
+/// Reads `task_contract.json` (if present) and evaluates Stage 1 Shift-Left gates.
 pub(crate) fn evaluate_stage1_shift_left_from_repo(
     repo_root: &Path,
 ) -> Result<Option<(&'static str, Vec<String>)>> {
@@ -1417,8 +1374,7 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
     let (contract_bytes_opt, contract_wt_id) = match fs::read_to_string(&contract_path) {
         Ok(raw) => {
             let val: serde_json::Value = serde_json::from_str(&raw)
-                .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
-            // Always pass Some(wt_id) when task_contract.json exists so missing/blank IDs fail closed with STAGE1_INVALID_WT_ID.
+                .context("[CONTRACT_SCHEMA_INVALID] task_contract.json invalid JSON")?;
             let wt_id = val
                 .get("task_id")
                 .or_else(|| val.get("work_package_id"))
@@ -1430,7 +1386,7 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, None),
         Err(err) => {
-            return Err(err).context("[CONTRACT_READ_ERROR] Failed to read task_contract.json");
+            return Err(err).context("[CONTRACT_READ_ERROR] Failed reading task_contract.json");
         }
     };
     evaluate_stage1_shift_left_halt_details(
@@ -1445,12 +1401,10 @@ fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usi
         .current_dir(repo_root)
         .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
         .output()
-        .with_context(|| {
-            format!("[STAGE1_GIT_DIFF_FAILED] Failed spawning `git diff {base_oid}`")
-        })?;
+        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] spawn `git diff {base_oid}`"))?;
     if !diff_out.status.success() {
         anyhow::bail!(
-            "[STAGE1_GIT_DIFF_FAILED] `git diff {base_oid}` exited non-zero: {}",
+            "[STAGE1_GIT_DIFF_FAILED] `git diff {base_oid}` failed: {}",
             String::from_utf8_lossy(&diff_out.stderr).trim()
         );
     }
@@ -1466,7 +1420,7 @@ fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
             .current_dir(repo_root)
             .args(["merge-base", base_ref, "HEAD"])
             .output()
-            .context("[STAGE1_GIT_DIFF_FAILED] Failed spawning `git merge-base`")?;
+            .context("[STAGE1_GIT_DIFF_FAILED] spawn `git merge-base`")?;
         if out.status.success() {
             let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
             if !oid.is_empty() {
@@ -1474,9 +1428,7 @@ fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
             }
         }
     }
-    anyhow::bail!(
-        "[STAGE1_GIT_DIFF_FAILED] Unable to resolve git merge-base against main/master/origin/main/origin/master."
-    )
+    anyhow::bail!("[STAGE1_GIT_DIFF_FAILED] No merge-base against main/master.")
 }
 
 /// Evaluates Stage 1 (`< 2s`) Shift-Left gates (`REQ-WT77B-01`, `REQ-WT77B-02`, `REQ-WT77B-07`).
@@ -1485,17 +1437,16 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
     contract_bytes_opt: Option<usize>,
     contract_wt_id: Option<&str>,
 ) -> Result<Option<(&'static str, Vec<String>)>> {
-    if let Some(contract_bytes) = contract_bytes_opt
-        && contract_bytes > STAGE1_TASK_CONTRACT_MAX_BYTES
+    if let Some(b) = contract_bytes_opt
+        && b > STAGE1_TASK_CONTRACT_MAX_BYTES
     {
         return Ok(Some((
             "STAGE 1 - CONTRACT SIZE EXCEEDED",
             vec![format!(
-                "[STAGE1_CONTRACT_SIZE_EXCEEDED] `task_contract.json` is {contract_bytes} bytes (limit: {STAGE1_TASK_CONTRACT_MAX_BYTES} bytes for C3 inline preservation). Compact `task_contract.json` before committing."
+                "[STAGE1_CONTRACT_SIZE_EXCEEDED] `task_contract.json` is {b}B (limit {STAGE1_TASK_CONTRACT_MAX_BYTES}B)."
             )],
         )));
     }
-
     let fm_violations = audit_rules_frontmatter_silent_drop(repo_root)?;
     if !fm_violations.is_empty() {
         return Ok(Some((
@@ -1503,50 +1454,44 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
             fm_violations,
         )));
     }
-
     if let Some((manifest_path, manifest)) =
         crate::universal_gates::load_repo_invariant_manifest(repo_root)?
     {
-        let rel_manifest = manifest_path
+        let rel = manifest_path
             .strip_prefix(repo_root)
             .unwrap_or(&manifest_path)
             .to_string_lossy()
             .replace('\\', "/");
-        let mut inv_findings = Vec::new();
+        let mut findings = Vec::new();
         crate::universal_gates::evaluate_invariant_manifest(
             repo_root,
-            &rel_manifest,
+            &rel,
             &manifest,
-            &mut inv_findings,
+            &mut findings,
         )?;
-        let blocked_msgs: Vec<String> = inv_findings
+        let blocked: Vec<String> = findings
             .into_iter()
             .filter(|f| f.severity == crate::universal_gates::FindingSeverity::Blocked)
             .map(|f| format!("[{}] {} ({})", f.rule_id, f.message, f.location))
             .collect();
-        if !blocked_msgs.is_empty() {
-            return Ok(Some((
-                "STAGE 1 - HARNESS INVARIANT VIOLATION",
-                blocked_msgs,
-            )));
+        if !blocked.is_empty() {
+            return Ok(Some(("STAGE 1 - HARNESS INVARIANT VIOLATION", blocked)));
         }
     }
-
     if let Some(wt_id) = contract_wt_id {
         if !is_valid_stage1_wt_id(wt_id) {
             return Ok(Some((
                 "STAGE 1 - INVALID WORKTREE CONTRACT ID",
                 vec![format!(
-                    "[STAGE1_INVALID_WT_ID] `task_contract.json` declares invalid worktree ID `{wt_id}` (expected `WT-<alnum>`)."
+                    "[STAGE1_INVALID_WT_ID] Invalid `task_id` `{wt_id}` (expected `WT-<alnum>`)."
                 )],
             )));
         }
-        // Accept both primary repo `.git` directories and linked worktree `.git` files fail-closed.
         let git_entry = repo_root.join(".git");
         if crate::architecture_db_sync::classify_optional_path_stat(
             fs::metadata(&git_entry).map(|_| true),
             &git_entry,
-            "a git directory or worktree file",
+            "a git dir/file",
             "STAGE1_GIT_METADATA_ERROR",
         )? {
             match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
@@ -1561,15 +1506,13 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                             vec![err.to_string()],
                         )));
                     }
+                    let cap = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES;
                     match stage1_live_prod_diff_bytes(repo_root) {
-                        Ok(live_bytes)
-                            if live_bytes > crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES =>
-                        {
+                        Ok(n) if n > cap => {
                             return Ok(Some((
                                 "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
                                 vec![format!(
-                                    "[C3_BUNDLE_PROD_TRUNCATED] Live working/staged production diff under `crates/` is {live_bytes} bytes (> {} byte C3 bundle cap) for `{wt_id}`. Split the WT before committing.",
-                                    crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+                                    "[C3_BUNDLE_PROD_TRUNCATED] Live `crates/` diff {n}B > {cap}B for `{wt_id}`."
                                 )],
                             )));
                         }
@@ -1586,14 +1529,13 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                     return Ok(Some((
                         "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
                         vec![format!(
-                            "[C3_BUNDLE_PRECHECK_FAILED] Stage 1 C3 bundle budget check failed for `{wt_id}`: {err}"
+                            "[C3_BUNDLE_PRECHECK_FAILED] Stage 1 C3 check failed for `{wt_id}`: {err}"
                         )],
                     )));
                 }
             }
         }
     }
-
     Ok(None)
 }
 
