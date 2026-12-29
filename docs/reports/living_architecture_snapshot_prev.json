@@ -17,7 +17,7 @@
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
       "executable_code_lines": 3422,
       "safety_guard_count": 65,
-      "test_assertion_count": 338
+      "test_assertion_count": 361
     },
     "crates/harness-core-pure/src/mutation_offload.rs": {
       "file": "crates/harness-core-pure/src/mutation_offload.rs",
@@ -33,7 +33,7 @@
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
       "executable_code_lines": 1714,
       "safety_guard_count": 32,
-      "test_assertion_count": 169
+      "test_assertion_count": 170
     },
     "crates/harness-core-pure/src/policy_graduation.rs": {
       "file": "crates/harness-core-pure/src/policy_graduation.rs",
@@ -89,7 +89,7 @@
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
       "executable_code_lines": 3083,
       "safety_guard_count": 37,
-      "test_assertion_count": 108
+      "test_assertion_count": 113
     },
     "crates/nautilus-rust-harness/src/domain.rs": {
       "file": "crates/nautilus-rust-harness/src/domain.rs",
@@ -145,7 +145,7 @@
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
       "executable_code_lines": 3488,
       "safety_guard_count": 60,
-      "test_assertion_count": 102
+      "test_assertion_count": 106
     },
     "crates/nautilus-rust-harness/src/main.rs": {
       "file": "crates/nautilus-rust-harness/src/main.rs",
