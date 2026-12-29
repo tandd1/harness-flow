@@ -1179,9 +1179,7 @@ fn fm_err(rel: &str, m: &str) -> String {
 }
 
 fn check_yaml_trailing(rel: &str, tail: &str) -> std::result::Result<(), String> {
-    if tail.is_empty()
-        || (tail.starts_with(char::is_whitespace) && tail.trim_start().starts_with('#'))
-    {
+    if tail.is_empty() || (tail.starts_with(' ') && tail.trim_start().starts_with('#')) {
         return Ok(());
     }
     Err(fm_err(rel, "trailing YAML tokens"))
@@ -1229,7 +1227,7 @@ fn parse_yaml_scalar<'a>(rel: &str, raw: &'a str) -> std::result::Result<&'a str
             end = i;
             break;
         }
-        prev_ws = ch.is_ascii_whitespace();
+        prev_ws = ch == ' ';
     }
     let plain = t[..end].trim_end();
     if plain.starts_with(['{', '[', '&', '*', '!', '|', '>']) {
@@ -1291,12 +1289,12 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
             closed = true;
             break;
         }
+        if line.contains('\t') {
+            return fail("tab forbidden.");
+        }
         let tr = line.trim();
         if tr.is_empty() || tr.starts_with('#') {
             continue;
-        }
-        if line.trim_start_matches(' ').starts_with('\t') {
-            return fail("tab indent forbidden.");
         }
         if line.starts_with(' ') {
             match active {
@@ -1536,47 +1534,53 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
             )));
         }
         let ge = repo_root.join(".git");
-        if crate::architecture_db_sync::classify_optional_path_stat(
-            fs::metadata(&ge).map(|_| true),
+        if !crate::architecture_db_sync::classify_optional_path_stat(
+            fs::metadata(&ge).map(|m| m.is_dir() || m.is_file()),
             &ge,
             "a git dir/file",
             "STAGE1_GIT_METADATA_ERROR",
         )? {
-            match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
-                Ok(b) => {
-                    if let Err(err) =
-                        crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b, wt_id)
-                    {
+            return Ok(Some((
+                "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
+                vec![format!(
+                    "[STAGE1_GIT_METADATA_MISSING] Missing `.git` metadata for `{wt_id}`."
+                )],
+            )));
+        }
+        match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
+            Ok(b) => {
+                if let Err(err) =
+                    crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b, wt_id)
+                {
+                    return Ok(Some((
+                        "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
+                        vec![err.to_string()],
+                    )));
+                }
+                let cap = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES;
+                match stage1_live_prod_diff_bytes(repo_root) {
+                    Ok(n) if n > cap => {
                         return Ok(Some((
                             "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
+                            vec![format!(
+                                "[C3_BUNDLE_PROD_TRUNCATED] Live `crates/` diff {n}B > {cap}B (`{wt_id}`)."
+                            )],
+                        )));
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        return Ok(Some((
+                            "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
                             vec![err.to_string()],
                         )));
                     }
-                    let cap = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES;
-                    match stage1_live_prod_diff_bytes(repo_root) {
-                        Ok(n) if n > cap => {
-                            return Ok(Some((
-                                "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
-                                vec![format!(
-                                    "[C3_BUNDLE_PROD_TRUNCATED] Live `crates/` diff {n}B > {cap}B (`{wt_id}`)."
-                                )],
-                            )));
-                        }
-                        Ok(_) => {}
-                        Err(err) => {
-                            return Ok(Some((
-                                "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
-                                vec![err.to_string()],
-                            )));
-                        }
-                    }
                 }
-                Err(err) => {
-                    return Ok(Some((
-                        "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
-                        vec![format!("[C3_BUNDLE_PRECHECK_FAILED] `{wt_id}`: {err}")],
-                    )));
-                }
+            }
+            Err(err) => {
+                return Ok(Some((
+                    "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
+                    vec![format!("[C3_BUNDLE_PRECHECK_FAILED] `{wt_id}`: {err}")],
+                )));
             }
         }
     }
@@ -2639,7 +2643,7 @@ mod tests {
         let fm = |b: &str| format!("---\n{b}\n---\n");
         for ok_yaml in [
             "trigger: always_on # inline comment",
-            "trigger: \"always_on\"\t# tab comment",
+            "trigger: \"always_on\" # quoted comment",
             "trigger: 'always_on' # single-quoted",
             "trigger: model_decision\ndescription: \"escaped \\\"q\\\"\" # ok",
             "trigger: model_decision\ndescription: ''''",
@@ -2701,6 +2705,8 @@ mod tests {
             "trigger: glob\nglobs: ['a', ]",
             "trigger: glob\nglobs: ['a'] trailing",
             "trigger: model_decision\ndescription: # empty only",
+            "trigger: \"always_on\"\t# tab comment",
+            "\t# tab comment",
         ] {
             let err =
                 validate_rule_frontmatter(".agents/rules/bad.md", &fm(bad_b)).expect_err("bad");
@@ -2945,7 +2951,10 @@ mod tests {
         let (title_id, msgs_id) = eval(Some(128), Some("../evil"))?.expect("id");
         assert_eq!(title_id, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
         assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
-        assert!(eval(Some(128), Some("WT-77B"))?.is_none());
+        assert!(eval(Some(128), Some("WT-77B"))?.is_some());
+        let (title_ng, msgs_ng) = eval(Some(128), Some("WT-77B"))?.expect("no_git");
+        assert_eq!(title_ng, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
+        assert!(msgs_ng[0].contains("STAGE1_GIT_METADATA_MISSING"));
 
         let init_git = |p: &Path, br: &str| -> Result<()> {
             for a in [

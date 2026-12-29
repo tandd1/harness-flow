@@ -47,6 +47,14 @@
     {
       "to": "assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_some());",
       "from": "assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());"
+    },
+    {
+      "to": "assert!(eval(Some(128), Some(\"WT-77B\"))?.is_some());",
+      "from": "assert!(eval(Some(128), Some(\"WT-77B\"))?.is_none());"
+    },
+    {
+      "to": "evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some(\"WT-77B\"))?.is_some()",
+      "from": "evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some(\"WT-77B\"))?.is_none()"
     }
   ],
   "behavioral_acs": [

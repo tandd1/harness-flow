@@ -3855,7 +3855,7 @@ mod tests {
         assert_eq!(blk_rep.terminal_verdict, "BLOCKED");
 
         assert!(
-            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_none()
+            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_some()
         );
         assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-"))?.is_some());
         assert!(

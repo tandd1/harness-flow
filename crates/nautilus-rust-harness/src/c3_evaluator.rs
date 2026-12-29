@@ -2190,11 +2190,11 @@ fn resolve_provider_model_label(provider: C3Provider, default_label: &str) -> St
     }
 }
 
-/// Stage 2 (`0.1s`) fail-closed pre-check before invoking any external C3 LLM provider (`REQ-WT71-04`).
+/// Stage 2 (`0.1s`) fail-closed pre-check exclusively for `--run-c3-review` (`REQ-WT71-04`/`REQ-WT77B-03`).
 ///
 /// Rejects worktrees with uncommitted non-receipt changes (including dirty Living Doct metadata)
 /// or a missing, corrupt, blocked, or stale `docs/reports/audit_findings_<wt_slug>.json`.
-pub fn verify_c3_preconditions_before_invocation(
+fn verify_c3_preconditions_before_invocation(
     wt_dir: &Path,
     wt_id: &str,
     head_tree_oid: &str,

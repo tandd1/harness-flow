@@ -822,7 +822,8 @@ pub fn run_pre_sign_audit(
 
     let quality_outcome =
         execute_quality_audit_detailed(&target_git_dir, wt_id, &req_tests, runtime_finding)?;
-    let quality_pass = quality_outcome.passed;
+    let quality_pass =
+        is_close_seal_accepted_verdict(quality_outcome.passed, &quality_outcome.terminal_verdict);
     if !quality_pass {
         audit_errors.push(format!(
             "[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed 5-Layer Quality & Local CI Audit!"
@@ -2278,6 +2279,14 @@ fn format_dbtest_seal_status(
     } else {
         "UNVERIFIED".to_string()
     }
+}
+
+fn is_close_seal_accepted_verdict(passed: bool, verdict: &str) -> bool {
+    passed
+        && matches!(
+            verdict.trim().to_ascii_uppercase().as_str(),
+            "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS"
+        )
 }
 
 /// Validates a `TreeDigest` proof helper for test assertions.
@@ -3753,5 +3762,18 @@ mod tests {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_close_seal_rejects_pre_c3_fast_passed() {
+        assert!(is_close_seal_accepted_verdict(true, "ACCEPTED"));
+        assert!(is_close_seal_accepted_verdict(
+            true,
+            "ACCEPTED_WITH_DEFERRED_FINDINGS"
+        ));
+        assert!(!is_close_seal_accepted_verdict(true, "PRE_C3_FAST_PASSED"));
+        assert!(!is_close_seal_accepted_verdict(false, "ACCEPTED"));
+        assert!(!is_close_seal_accepted_verdict(true, "BLOCKED"));
+        assert!(!is_close_seal_accepted_verdict(true, ""));
     }
 }
