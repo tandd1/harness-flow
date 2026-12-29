@@ -740,17 +740,36 @@ fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", h.finalize())
 }
 
-/// Deterministic SHA-256 over all non-ignored files excluding attestation receipt, doct metadata, and ephemeral receipts (`SPEC_WT77A` R4).
+/// Deterministic SHA-256 over all workspace files (tracked, untracked, and ignored outside build/cache dirs) excluding attestation receipt, doct metadata, and ephemeral receipts (`SPEC_WT77A` R4).
 pub fn compute_non_attestation_audit_digest(repo_root: &Path, wt_id: &str) -> Result<String> {
     let slug = wt_slug(wt_id);
     let att_rel = format!("docs/reports/reviewer_attestation_{slug}.json");
     let mut files: BTreeSet<(String, bool)> = BTreeSet::new();
+    let ignored_args: &[&str] = &[
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ".",
+        ":(exclude)target",
+        ":(exclude).worktrees",
+        ":(exclude).harness",
+        ":(exclude)graphify-out",
+        ":(exclude).codegraph",
+        ":(exclude)data",
+        ":(exclude).venv",
+        ":(exclude)node_modules",
+        ":(exclude)**/mutants.out*",
+    ];
     for (args, is_untracked) in [
         (&["ls-files", "-z"][..], false),
         (
             &["ls-files", "--others", "--exclude-standard", "-z"][..],
             true,
         ),
+        (ignored_args, true),
     ] {
         let out = Command::new("git")
             .arg("-C")
@@ -1673,6 +1692,19 @@ mod tests {
         assert!(try_load_verified_audit_reuse(&root, "WT-77A", &[]).is_none());
         wr(ac_rel, fake_stdout)?;
         fs::write(&rp, &orig_raw)?;
+
+        // Ignored build-affecting file (`.cargo/config.toml`) must be hashed & invalidate reuse on 1-byte drift
+        wr(".gitignore", ".cargo/\n")?;
+        fs::create_dir_all(root.join(".cargo"))?;
+        wr(".cargo/config.toml", "[build]\njobs = 1\n")?;
+        git(&root, &["add", ".gitignore"])?;
+        git(&root, &["commit", "-m", "ignore .cargo"])?;
+        save_verified_audit_reuse(&root, "WT-77A", &["t_add".into()], fake_stdout)?;
+        assert!(try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".into()]).is_some());
+        wr(".cargo/config.toml", "[build]\njobs = 2\n")?;
+        assert!(try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".into()]).is_none());
+        wr(".cargo/config.toml", "[build]\njobs = 1\n")?;
+        assert!(try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".into()]).is_some());
 
         wr(
             "crates/demo/src/lib.rs",

@@ -15,6 +15,7 @@
 - `C3_P1_ZERO_PROD_DIFF_WT_METADATA_BOUNDARY` (`crates/nautilus-rust-harness/src/git_worktree.rs`, `SPEC_WT77A` R3): narrowed `ZERO_PROD_DIFF` non-Rust metadata exemptions from blanket `docs/` to active-WT lifecycle metadata only (`task_contract.json` with valid `task_id`, `SPEC_<WT>`, `PLAN_<WT>`, `TRACE_<WT>`, `reviewer_attestation_<wt>.json`) while failing closed on ADRs, other WTs' docs, `docs/*.rs`, arbitrary JSON, and contract-less diffs; clarified boundary in `SPEC_WT77A` REQ-WT77A-03 and refreshed `--preflight-wt WT-77A`.
 - `C3_P1_AUDIT_REUSE_ACCEPTED_ONLY` (`crates/nautilus-rust-harness/src/git_worktree.rs`): tightened `should_persist_audit_reuse_receipt` from `terminal_verdict != "BLOCKED"` to `terminal_verdict == "ACCEPTED"` per `SPEC_WT77A` R4 and added negative assertions for `"VERIFIED"` and `"ACCEPTED_WITH_DEFERRED_FINDINGS"`.
 - `C3_P1_CONTRACT_TASK_ID_BRANCH_BINDING` (`crates/nautilus-rust-harness/src/git_worktree.rs`): added `is_valid_wt_slug` format validation and active git branch binding in `load_active_wt_slug` plus `.filter(|s| is_valid_wt_slug(s))` in `is_zero_prod_diff_allowed_wt_metadata_path`, failing closed on malformed JSON, invalid `task_id`, or cross-WT `task_id` mismatch.
+- `C3_P1_DIGEST_IGNORED_BUILD_FILES` (`crates/nautilus-rust-harness/src/git_worktree.rs`): extended `compute_non_attestation_audit_digest` to enumerate ignored workspace files outside build/cache dirs (`target/`, `.worktrees/`, `.harness/`, `graphify-out/`, `.codegraph/`, `data/`, `.venv/`, `node_modules/`, `mutants.out*`) and added regression test proving 1-byte drift in ignored `.cargo/config.toml` invalidates reuse.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - **Scope**: 5 Rust files (`mutation_policy.rs`, `git_worktree.rs`, `universal_gates.rs`, `mutation_freeze_gate.rs`, `quality_audit.rs`), 0 new crates, 0 `unsafe`, 0 SQL DDL.
@@ -25,6 +26,7 @@
 
 ## [LESSON_CANDIDATES]
 - Never relocate large pre-existing functions across modules during a diff-mutated WT; keep pre-existing functions in-place and place only newly authored helpers in sibling modules.
+- Before pushing a `high_risk` WT for CI mutation offload + C3 review, perform a single full 6-axis fail-closed self-audit over all new helpers (exact allowlists vs `!=`, JSON/CLI format + context binding, ignored workspace files in digests, negative tests, and 120KB C3 bundle / 6KB contract cap) to avoid multi-round C3 churn.
 
 ## [HARNESS_ESCALATION]
 - NONE
