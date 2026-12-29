@@ -520,6 +520,39 @@ pub struct ZeroProdDiffReport {
     pub inspected_rs_files: usize,
 }
 
+fn load_active_wt_slug(repo_root: &Path) -> Option<String> {
+    let val: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(repo_root.join("task_contract.json")).ok()?)
+            .ok()?;
+    val.get("task_id")
+        .and_then(|v| v.as_str())
+        .map(wt_slug)
+        .filter(|s| !s.is_empty())
+}
+
+fn is_zero_prod_diff_allowed_wt_metadata_path(norm: &str, active_slug: Option<&str>) -> bool {
+    let Some(slug) = active_slug else {
+        return false;
+    };
+    if norm == "task_contract.json" {
+        return true;
+    }
+    let lower = norm.to_ascii_lowercase();
+    if lower == format!("docs/traces/trace_{slug}.md")
+        || lower == format!("docs/reports/reviewer_attestation_{slug}.json")
+    {
+        return true;
+    }
+    let is_wt_doc = |dir: &str, pfx: &str| {
+        lower.strip_prefix(dir).is_some_and(|rest| {
+            !rest.contains('/')
+                && rest.ends_with(".md")
+                && (rest == format!("{pfx}{slug}.md") || rest.starts_with(&format!("{pfx}{slug}_")))
+        })
+    };
+    is_wt_doc("docs/specs/", "spec_") || is_wt_doc("docs/plans/", "plan_")
+}
+
 /// Evaluates whether the worktree diff since branch base is strictly test-only (`SPEC_WT77A` R3, fail-closed).
 pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffReport> {
     use crate::semantic_gates::extract_production_code_lines;
@@ -544,6 +577,7 @@ pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffRepo
     } else {
         return deny(0, "Unable to resolve git branch base or HEAD.".into());
     };
+    let active_slug = load_active_wt_slug(repo_root);
     let changed = collect_git_changed_paths_since_base(repo_root)?;
     let (mut inspected, empty) = (0usize, BTreeSet::new());
     for (raw_path, is_untracked) in changed {
@@ -557,7 +591,13 @@ pub fn evaluate_repo_zero_prod_diff(repo_root: &Path) -> Result<ZeroProdDiffRepo
             return deny(inspected, format!("Governed non-Rust modified: `{norm}`."));
         }
         if norm == "task_contract.json" || norm.starts_with("docs/") {
-            continue;
+            if is_zero_prod_diff_allowed_wt_metadata_path(&norm, active_slug.as_deref()) {
+                continue;
+            }
+            return deny(
+                inspected,
+                format!("Non-allowed metadata/docs modified: `{norm}`."),
+            );
         }
         if !norm.ends_with(".rs") {
             return deny(inspected, format!("Non-Rust outside docs/: `{norm}`."));
@@ -1467,7 +1507,7 @@ mod tests {
     #[test]
     fn test_wt77a_topology_fresh_zero_prod_diff_and_audit_reuse() -> Result<()> {
         let root = std::env::temp_dir().join(format!(
-            "harness_wt77a_git_worktree_{}_{}",
+            "wt77a_gw_{}_{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1477,41 +1517,42 @@ mod tests {
         if root.exists() {
             fs::remove_dir_all(&root)?;
         }
-        fs::create_dir_all(root.join("crates/demo/src"))?;
-        fs::create_dir_all(root.join("docs/reports"))?;
-        git(&root, &["init", "-b", "main"])?;
-        git(&root, &["config", "user.email", "wt77a@test"])?;
-        git(&root, &["config", "user.name", "WT77A"])?;
-        fs::write(
-            root.join("crates/demo/src/lib.rs"),
+        for d in ["crates/demo/src", "docs/reports", "docs/traces", ".harness"] {
+            fs::create_dir_all(root.join(d))?;
+        }
+        let wr = |p: &str, s: &str| fs::write(root.join(p), s);
+        for a in [
+            &["init", "-b", "main"][..],
+            &["config", "user.email", "w@t"],
+            &["config", "user.name", "W"],
+        ] {
+            git(&root, a)?;
+        }
+        wr(
+            "crates/demo/src/lib.rs",
             "pub fn add(a: f64, b: f64) -> f64 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert_eq!(add(1.0, 2.0), 3.0);\n    }\n}\n",
         )?;
         git(&root, &["add", "."])?;
-        git(&root, &["commit", "-m", "init main"])?;
+        git(&root, &["commit", "-m", "init"])?;
         git(&root, &["checkout", "-b", "feat/wt77a-unit"])?;
-
-        // 1. Pure inline #[cfg(test)] edit + docs/task_contract/ephemeral -> ZERO_PROD_DIFF = true
-        fs::create_dir_all(root.join("docs/traces"))?;
-        fs::create_dir_all(root.join(".harness"))?;
-        fs::write(
-            root.join("crates/demo/src/lib.rs"),
+        wr(
+            "crates/demo/src/lib.rs",
             "pub fn add(a: f64, b: f64) -> f64 {\n    a + b\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert!((add(1.0, 2.0) - 3.0).abs() < 1e-12);\n    }\n}\n",
         )?;
-        fs::write(root.join("docs/traces/TRACE_WT77A.md"), "# trace\n")?;
-        fs::write(root.join("task_contract.json"), "{}\n")?;
+        wr("docs/traces/TRACE_WT77A.md", "# t\n")?;
+        wr("task_contract.json", "{\"task_id\":\"WT-77A\"}\n")?;
         git(&root, &["add", "."])?;
-        git(&root, &["commit", "-m", "test: pure test-only edit"])?;
-        fs::write(root.join(".harness/scratch.json"), "{}\n")?;
-        fs::write(root.join("docs/reports/audit_findings_wt77a.json"), "{}\n")?;
+        git(&root, &["commit", "-m", "test: pure"])?;
+        wr(".harness/scratch.json", "{}\n")?;
+        wr("docs/reports/audit_findings_wt77a.json", "{}\n")?;
         let z_ok = evaluate_repo_zero_prod_diff(&root)?;
         assert!(z_ok.is_zero_prod_diff, "expected zero-prod-diff: {z_ok:?}");
         assert_eq!(z_ok.inspected_rs_files, 1);
 
-        // Also cover integration `tests/` path while preserving the 1-file assertion above
         fs::create_dir_all(root.join("tests"))?;
-        fs::write(root.join("tests/int_test.rs"), "#[test]\nfn t_int() {}\n")?;
+        wr("tests/int_test.rs", "#[test]\nfn t_int() {}\n")?;
         git(&root, &["add", "tests/int_test.rs"])?;
-        git(&root, &["commit", "-m", "test: add integration test file"])?;
+        git(&root, &["commit", "-m", "test: int"])?;
         let built_sha = current_head_sha(&root)?;
         let z_ok_with_tests = evaluate_repo_zero_prod_diff(&root)?;
         assert!(
@@ -1520,7 +1561,6 @@ mod tests {
         );
         assert_eq!(z_ok_with_tests.inspected_rs_files, 2);
 
-        // Kill sha256_hex, parse_env_truthy_value, empty built_commit, and ephemeral digest invariance mutants
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -1532,38 +1572,28 @@ mod tests {
         assert!(!is_graph_commit_topology_fresh(&root, ""));
 
         let digest_with_ephemeral = compute_non_attestation_audit_digest(&root, "WT-77A")?;
-        fs::write(
-            root.join("docs/reports/audit_findings_wt77a.json"),
-            "{\"x\":1}\n",
-        )?;
-        fs::write(root.join(".harness/scratch.json"), "{\"y\":2}\n")?;
+        wr("docs/reports/audit_findings_wt77a.json", "{\"x\":1}\n")?;
+        wr(".harness/scratch.json", "{\"y\":2}\n")?;
         assert_eq!(
             digest_with_ephemeral,
             compute_non_attestation_audit_digest(&root, "WT-77A")?
         );
 
-        // 2. Save cryptographic audit reuse receipt at built_sha, then commit ONLY reviewer_attestation -> topology fresh + reuse HIT
         let fake_stdout =
             "running 1 test\ntest t_add ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
-        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), fake_stdout)?;
+        let ac_rel = "docs/reports/ac_behavior_wt77a.log";
+        let att_rel = "docs/reports/reviewer_attestation_wt77a.json";
+        wr(ac_rel, fake_stdout)?;
         save_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()], fake_stdout)?;
-        fs::write(
-            root.join("docs/reports/reviewer_attestation_wt77a.json"),
-            "{\"verdict\":\"APPROVED\"}\n",
-        )?;
-        git(
-            &root,
-            &["add", "docs/reports/reviewer_attestation_wt77a.json"],
-        )?;
-        git(&root, &["commit", "-m", "chore: commit attestation only"])?;
+        wr(att_rel, "{\"verdict\":\"APPROVED\"}\n")?;
+        git(&root, &["add", att_rel])?;
+        git(&root, &["commit", "-m", "chore: att"])?;
         assert!(is_graph_commit_topology_fresh(&root, built_sha.as_str()));
         let hit = try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]);
         assert!(
             hit.is_some(),
             "attestation-only commit must hit audit reuse"
         );
-
-        // Verify fail-closed rejection on missing required test, FAILED stdout, and tampered receipt fields
         assert!(
             try_load_verified_audit_reuse(&root, "WT-77A", &["missing_test".to_string()]).is_none()
         );
@@ -1593,62 +1623,51 @@ mod tests {
             .0
         );
 
-        let (receipt_path, stdout_path) = audit_reuse_state_paths(&root, "WT-77A")?;
-        let orig_receipt_raw = fs::read_to_string(&receipt_path)?;
-        let orig_receipt: VerifiedAuditReuseReceipt = serde_json::from_str(&orig_receipt_raw)?;
-        let mut bad_receipts = Vec::new();
-        for mutator in [
+        let (rp, sp) = audit_reuse_state_paths(&root, "WT-77A")?;
+        let orig_raw = fs::read_to_string(&rp)?;
+        let orig: VerifiedAuditReuseReceipt = serde_json::from_str(&orig_raw)?;
+        for m in [
             (|r: &mut VerifiedAuditReuseReceipt| r.schema_version = "old".into()) as fn(&mut _),
             |r| r.wt_id = "WT-99".into(),
             |r| r.clippy_strict_passed = false,
             |r| r.workspace_test_passed = false,
             |r| r.ac_behavior_log_sha256 = None,
         ] {
-            let mut r = orig_receipt.clone();
-            mutator(&mut r);
-            bad_receipts.push(r);
-        }
-        for mut tampered in bad_receipts {
-            tampered.required_test_names.sort();
-            fs::write(&receipt_path, serde_json::to_string_pretty(&tampered)?)?;
+            let mut r = orig.clone();
+            m(&mut r);
+            fs::write(&rp, serde_json::to_string(&r)?)?;
             assert!(
                 try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]).is_none()
             );
         }
-        fs::write(&receipt_path, &orig_receipt_raw)?;
-        let fail_stdout = "test result: ok.\ntest result: FAILED.\n";
-        fs::write(&stdout_path, fail_stdout)?;
-        let mut fail_receipt = orig_receipt.clone();
-        fail_receipt.test_stdout_sha256 = sha256_hex(fail_stdout.as_bytes());
-        fs::write(&receipt_path, serde_json::to_string_pretty(&fail_receipt)?)?;
+        let fail_out = "test result: ok.\ntest result: FAILED.\n";
+        fs::write(&sp, fail_out)?;
+        let mut fr = orig.clone();
+        fr.test_stdout_sha256 = sha256_hex(fail_out.as_bytes());
+        fs::write(&rp, serde_json::to_string(&fr)?)?;
         assert!(try_load_verified_audit_reuse(&root, "WT-77A", &[]).is_none());
-        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), fail_stdout)?;
-        let mut fail_ac_receipt = orig_receipt.clone();
-        fail_ac_receipt.ac_behavior_log_sha256 = Some(sha256_hex(fail_stdout.as_bytes()));
-        fs::write(&stdout_path, fake_stdout)?;
-        fs::write(
-            &receipt_path,
-            serde_json::to_string_pretty(&fail_ac_receipt)?,
-        )?;
+        wr(ac_rel, fail_out)?;
+        let mut far = orig.clone();
+        far.ac_behavior_log_sha256 = Some(sha256_hex(fail_out.as_bytes()));
+        fs::write(&sp, fake_stdout)?;
+        fs::write(&rp, serde_json::to_string(&far)?)?;
         assert!(try_load_verified_audit_reuse(&root, "WT-77A", &[]).is_none());
-        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), fake_stdout)?;
-        fs::write(&receipt_path, &orig_receipt_raw)?;
+        wr(ac_rel, fake_stdout)?;
+        fs::write(&rp, &orig_raw)?;
 
-        // 3. Single-byte edit in production code -> topology stale + reuse MISS + ZERO_PROD_DIFF = false
-        fs::write(
-            root.join("crates/demo/src/lib.rs"),
+        wr(
+            "crates/demo/src/lib.rs",
             "pub fn add(a: f64, b: f64) -> f64 {\n    a + b + 0.0\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    #[test]\n    fn t_add() {\n        assert!((add(1.0, 2.0) - 3.0).abs() < 1e-12);\n    }\n}\n",
         )?;
         assert!(!is_graph_commit_topology_fresh(&root, built_sha.as_str()));
         assert!(
-            try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()]).is_none(),
+            try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".into()]).is_none(),
             "single-byte code edit must immediately invalidate audit reuse"
         );
         let z_prod = evaluate_repo_zero_prod_diff(&root)?;
         assert!(!z_prod.is_zero_prod_diff);
-
-        if let Err(err) = fs::remove_dir_all(&root) {
-            eprintln!("cleanup warn: {err}");
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
         }
         Ok(())
     }
@@ -1721,10 +1740,8 @@ mod tests {
             Some("REQUIRED_TESTS_NOT_EXECUTED")
         );
 
-        // 3. Temp git workspace for resolve_reusable_layer2_workspace_test_stdout, save_verified_audit_reuse,
-        //    ephemeral receipt outside docs/, non-ancestor sibling commit, and run_layer3_rust_checks_dedup
         let root = std::env::temp_dir().join(format!(
-            "harness_wt77a_l2_l3_{}_{}",
+            "wt77a_l2_{}_{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1734,49 +1751,99 @@ mod tests {
         if root.exists() {
             fs::remove_dir_all(&root)?;
         }
-        fs::create_dir_all(root.join("crates/mini/src"))?;
-        fs::create_dir_all(root.join("docs/reports"))?;
-        fs::create_dir_all(root.join(".agents"))?;
-        git(&root, &["init", "-b", "main"])?;
-        git(&root, &["config", "user.email", "wt77a@test"])?;
-        git(&root, &["config", "user.name", "WT77A"])?;
-        fs::write(
-            root.join("Cargo.toml"),
+        for d in [
+            "crates/mini/src",
+            "docs/reports",
+            "docs/decisions",
+            "docs/traces",
+            ".agents",
+        ] {
+            fs::create_dir_all(root.join(d))?;
+        }
+        let wr = |p: &str, s: &str| fs::write(root.join(p), s);
+        for a in [
+            &["init", "-b", "main"][..],
+            &["config", "user.email", "w@t"],
+            &["config", "user.name", "W"],
+        ] {
+            git(&root, a)?;
+        }
+        wr(
+            "Cargo.toml",
             "[workspace]\nmembers = [\"crates/mini\"]\nresolver = \"2\"\n",
         )?;
-        fs::write(
-            root.join("crates/mini/Cargo.toml"),
+        wr(
+            "crates/mini/Cargo.toml",
             "[package]\nname = \"mini\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
         )?;
-        fs::write(
-            root.join("crates/mini/src/lib.rs"),
+        wr(
+            "crates/mini/src/lib.rs",
             "pub fn f() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t_ok() {}\n}\n",
         )?;
         git(&root, &["add", "."])?;
         git(&root, &["commit", "-m", "init"])?;
-
-        // Sibling non-ancestor branch with 0 .rs/.sql diff -> is_graph_commit_topology_fresh MUST be false
-        git(&root, &["checkout", "-b", "sibling-branch"])?;
-        fs::write(root.join("docs/note.md"), "sibling\n")?;
+        git(&root, &["checkout", "-b", "sib"])?;
+        wr("docs/note.md", "s\n")?;
         git(&root, &["add", "."])?;
-        git(&root, &["commit", "-m", "sibling doc"])?;
+        git(&root, &["commit", "-m", "s"])?;
         let sibling_sha = current_head_sha(&root)?;
         git(&root, &["checkout", "-b", "feat/wt77a-l2", "main"])?;
         assert!(!is_graph_commit_topology_fresh(&root, sibling_sha.as_str()));
 
-        // Ephemeral receipt outside docs/ (.agents/harness_runtime_lock.json) must not disqualify ZERO_PROD_DIFF
-        fs::write(
-            root.join("crates/mini/src/lib.rs"),
+        wr(
+            "crates/mini/src/lib.rs",
             "pub fn f() -> u32 {\n    1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t_ok() { assert_eq!(1, 1); }\n}\n",
         )?;
-        fs::write(root.join(".agents/harness_runtime_lock.json"), "{}\n")?;
+        wr(".agents/harness_runtime_lock.json", "{}\n")?;
         let z_ephem = evaluate_repo_zero_prod_diff(&root)?;
         assert!(
             z_ephem.is_zero_prod_diff,
-            "ephemeral .agents lock must be ignored: {z_ephem:?}"
+            "ephemeral lock ignored: {z_ephem:?}"
         );
+        assert!(!is_zero_prod_diff_allowed_wt_metadata_path(
+            "task_contract.json",
+            None
+        ));
+        for p in [
+            "task_contract.json",
+            "docs/specs/SPEC_WT77A_F.md",
+            "docs/specs/SPEC_WT77A.md",
+            "docs/plans/PLAN_WT77A_F.md",
+            "docs/plans/PLAN_WT77A.md",
+            "docs/traces/TRACE_WT77A.md",
+            "docs/reports/reviewer_attestation_wt77a.json",
+        ] {
+            assert!(is_zero_prod_diff_allowed_wt_metadata_path(p, Some("wt77a")));
+        }
+        for p in [
+            "docs/specs/SPEC_WT99_X.md",
+            "docs/specs/SPEC_WT77A/s.md",
+            "docs/specs/SPEC_WT77A.rs",
+            "docs/plans/PLAN_WT99.md",
+            "docs/traces/TRACE_WT99.md",
+            "docs/reports/reviewer_attestation_wt99.json",
+            "docs/decisions/ADR_001.md",
+            "docs/reports/x.json",
+            "docs/foo.rs",
+        ] {
+            assert!(!is_zero_prod_diff_allowed_wt_metadata_path(
+                p,
+                Some("wt77a")
+            ));
+        }
+        wr("task_contract.json", r#"{"task_id":"WT-77A"}"#)?;
+        wr("docs/traces/TRACE_WT77A.md", "t\n")?;
+        assert!(evaluate_repo_zero_prod_diff(&root)?.is_zero_prod_diff);
+        wr("docs/decisions/ADR_001.md", "a\n")?;
+        let z_prod = evaluate_repo_zero_prod_diff(&root)?;
+        assert!(!z_prod.is_zero_prod_diff);
+        fs::remove_file(root.join("docs/decisions/ADR_001.md"))?;
+        wr("task_contract.json", "{}")?;
+        let z_prod = evaluate_repo_zero_prod_diff(&root)?;
+        assert!(!z_prod.is_zero_prod_diff);
+        fs::remove_file(root.join("docs/traces/TRACE_WT77A.md"))?;
+        fs::remove_file(root.join("task_contract.json"))?;
 
-        // save_verified_audit_reuse rejects mixed ok+FAILED and missing ok, and filters blank required_test_names
         let (rcpt_path, _) = audit_reuse_state_paths(&root, "WT-77A")?;
         save_verified_audit_reuse(
             &root,
@@ -1785,97 +1852,84 @@ mod tests {
             "test result: ok.\ntest result: FAILED.\n",
         )?;
         assert!(!rcpt_path.exists());
-        save_verified_audit_reuse(&root, "WT-77A", &[], "no ok line\n")?;
+        save_verified_audit_reuse(&root, "WT-77A", &[], "no ok\n")?;
         assert!(!rcpt_path.exists());
         let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
-        // Fail-closed: missing or failing ac_behavior log prevents saving reuse receipt
         save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log)?;
         assert!(!rcpt_path.exists());
-        fs::write(
-            root.join("docs/reports/ac_behavior_wt77a.log"),
+        wr(
+            "docs/reports/ac_behavior_wt77a.log",
             "test result: ok.\ntest result: FAILED.\n",
         )?;
         save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log)?;
         assert!(!rcpt_path.exists());
-        fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), good_log)?;
+        wr("docs/reports/ac_behavior_wt77a.log", good_log)?;
         save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into(), "  ".into()], good_log)?;
         let saved: VerifiedAuditReuseReceipt =
             serde_json::from_str(&fs::read_to_string(&rcpt_path)?)?;
         assert!(saved.ac_behavior_log_sha256.is_some());
         assert_eq!(saved.required_test_names, vec!["t_ok".to_string()]);
 
-        // resolve_reusable_layer2_workspace_test_stdout matrix
-        fs::write(
-            root.join("task_contract.json"),
-            r#"{"behavioral_acs":[{"ac_id":"AC-B1","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
-        )?;
-        assert_eq!(
-            resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").as_deref(),
-            Some(good_log)
-        );
-        fs::write(
-            root.join("task_contract.json"),
-            r#"{"acceptance_criteria":[{"ac_id":"AC-BEHAVIOR-WT77A","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
-        )?;
-        assert_eq!(
-            resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").as_deref(),
-            Some(good_log)
-        );
         let ev = "docs/reports/ac_behavior_wt77a.log";
+        let ws = "cargo test --workspace";
         let mk_c = |k: &str, id: &str, cmd: &str, p: &str| {
             format!(
                 r#"{{"{k}":[{{"ac_id":"{id}","verification_command":"{cmd}","evidence_path":"{p}"}}]}}"#
             )
         };
-        let ws = "cargo test --workspace";
-        for bad_contract in [
-            mk_c("acceptance_criteria", "AC-OTHER", ws, ev),
-            mk_c("behavioral_acs", "AC-B", "cargo check --workspace", ev),
-            mk_c("behavioral_acs", "AC-B", "cargo test", ev),
-            mk_c(
-                "behavioral_acs",
-                "AC-B",
-                "cargo test --workspace -p mini",
-                ev,
-            ),
-            mk_c(
-                "behavioral_acs",
-                "AC-B",
-                "cargo test --workspace --package mini",
-                ev,
-            ),
-            mk_c(
-                "behavioral_acs",
-                "AC-B",
-                "cargo test --workspace --bin mini",
-                ev,
-            ),
-            mk_c(
-                "behavioral_acs",
-                "AC-B",
-                "cargo test --workspace --test t",
-                ev,
-            ),
-            mk_c("behavioral_acs", "AC-B", "cargo test --workspace --lib", ev),
-            mk_c("behavioral_acs", "AC-B", "cargo test --workspace --doc", ev),
-            mk_c("behavioral_acs", "AC-B", ws, "   "),
+        wr(
+            "task_contract.json",
+            &mk_c("behavioral_acs", "AC-B1", ws, ev),
+        )?;
+        assert_eq!(
+            resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").as_deref(),
+            Some(good_log)
+        );
+        wr(
+            "task_contract.json",
+            &mk_c("acceptance_criteria", "AC-BEHAVIOR-WT77A", ws, ev),
+        )?;
+        assert_eq!(
+            resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").as_deref(),
+            Some(good_log)
+        );
+        for (k, id, cmd, p) in [
+            ("acceptance_criteria", "AC-OTHER", ws, ev),
+            ("behavioral_acs", "AC-B", "cargo check --workspace", ev),
+            ("behavioral_acs", "AC-B", "cargo test", ev),
+            ("behavioral_acs", "AC-B", ws, "   "),
         ] {
-            fs::write(root.join("task_contract.json"), &bad_contract)?;
+            let bad = mk_c(k, id, cmd, p);
+            wr("task_contract.json", &bad)?;
             assert!(
                 resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").is_none(),
-                "must reject contract: {bad_contract}"
+                "bad: {bad}"
             );
         }
-        fs::write(
-            root.join("task_contract.json"),
-            r#"{"behavioral_acs":[{"ac_id":"AC-B1","verification_command":"cargo test --workspace","evidence_path":"docs/reports/ac_behavior_wt77a.log"}]}"#,
+        for fl in [
+            "-p m",
+            "--package m",
+            "--bin m",
+            "--test t",
+            "--lib",
+            "--doc",
+        ] {
+            wr(
+                "task_contract.json",
+                &mk_c("behavioral_acs", "AC-B", &format!("{ws} {fl}"), ev),
+            )?;
+            assert!(resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").is_none());
+        }
+        wr(
+            "task_contract.json",
+            &mk_c("behavioral_acs", "AC-B1", ws, ev),
         )?;
         for bad_log in [
             "   \n",
             "no ok\n",
             "test result: ok.\ntest result: FAILED.\n",
         ] {
-            fs::write(root.join("docs/reports/ac_behavior_wt77a.log"), bad_log)?;
+            wr(ev, bad_log)?;
             assert!(resolve_reusable_layer2_workspace_test_stdout(&root, "WT-77A").is_none());
         }
 
