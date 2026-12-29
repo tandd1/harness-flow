@@ -12,6 +12,7 @@
 ## [DEFECTS_AND_BUGS_FIXED]
 - `T7_LINE_CEILING` (`crates/nautilus-rust-harness/src/c3_evaluator.rs`): compacted repeated `req_u64`/`req_str` field parsing inside `verify_c3_preconditions_before_invocation` so `c3_evaluator.rs` remains below the `<= 2500` production line ceiling (`2487` lines).
 - `STAGE1_LIVE_STAGED_C3_PRECHECK` (`crates/nautilus-rust-harness/src/quality_audit.rs`, `doct_scanner.rs`, `learning_release.rs`): hardened Stage 1 pre-commit C3 budget check to inspect live `git diff <merge_base>` under `crates/`, failed closed on invalid `task_id` in `evaluate_stage1_shift_left_halt_details`, rejected whitespace-only `globs: [  ]` in `validate_rule_frontmatter`, and supported both flat and nested `Stop[*].hooks[*]` schemas in `plan_agents_hooks_stop_timeout_sync`.
+- `MUTATION_CI_GATE_FAILED` (GHA run `52465820909`, commit `092638b`, initial `kill_rate=78.1%`, `safety_branch_missed=8`): added targeted unit tests in `git_worktree.rs` and `learning_release.rs` killing all 8 safety-branch mutants (`STAGE1_TASK_CONTRACT_MAX_BYTES == 6144`, `validate_rule_frontmatter` blank/comment/tab/indented-without-globs branches, `audit_rules_frontmatter_silent_drop` non-directory `NotFound` guard, `finalize_quality_audit_verdict` all 3 isolated failure axes) plus `evaluate_stage1_shift_left_from_repo`, exact `C3_CLEAN_BUNDLE_MAX_BYTES` boundary, `is_valid_stage1_wt_id` `-`/`_`/invalid chars, `finalize_quality_audit_and_reuse`, and downstream worktree `hooks.json` sync.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - **Scope**: 7 Rust source files (`architecture_db_sync.rs`, `c3_evaluator.rs`, `doct_scanner.rs`, `git_worktree.rs`, `learning_release.rs`, `lifecycle.rs`, `quality_audit.rs`), 1 SQL view (`sql/08_unified_living_architecture_ssot.sql`), 2 PowerShell hooks (`pre_tool_guard.ps1`, `post_tool_lint.ps1`), 7 `.agents/rules/*.md` frontmatter headers; 0 new crates, 0 `unsafe`.
@@ -29,7 +30,7 @@
 
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-77B
-- Lifecycle: IMPLEMENTED_PENDING_OWNER_IMMUTABLE_RULES_AND_AUDIT
-- SKIPPED: NONE (all 7 `SPEC_WT77B` requirements implemented and unit-tested; 2 Owner-immutable rules queued for Owner terminal prepend before commit, `--dbtest-verify`, `--audit-quality`, and C3 review).
-- UNCHECKED: Live `--dbtest-verify WT-77B`, `--audit-quality WT-77B`, `--run-c3-review WT-77B`, Owner `\vault\sign WT-77B`, and unified `NRH-2.0.12` release packaging (follow in lifecycle order).
+- Lifecycle: VERIFYING_MUTATION_AND_AUDIT
+- SKIPPED: NONE (all 7 `SPEC_WT77B` requirements implemented, Owner-immutable rules updated, unit tests expanded to kill surviving mutants from GHA run `52465820909`).
+- UNCHECKED: Re-verified GHA mutation offload, `--audit-quality WT-77B`, `--run-c3-review WT-77B`, Owner `\vault\sign WT-77B`, and unified `NRH-2.0.12` release packaging (follow in lifecycle order).
 - RISKS: Once `NRH-2.0.12` activates the Stage 1 Silent-Drop Rule Gate on `D:\nautilus-rust-v2`, existing rules missing YAML frontmatter (`graphify.md`, `zero-synthetic-formula-and-engine-parity.md`) will fail `--verify` until `WT-71` adds their frontmatter.

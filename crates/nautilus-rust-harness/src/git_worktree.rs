@@ -1547,6 +1547,21 @@ pub(crate) fn finalize_quality_audit_verdict(
     ))
 }
 
+fn format_non_verified_finding_lines(
+    findings: &[crate::universal_gates::AuditFinding],
+) -> Vec<String> {
+    findings
+        .iter()
+        .filter(|item| item.severity != crate::universal_gates::FindingSeverity::Verified)
+        .map(|item| {
+            format!(
+                "    - [{:?}] {} ({}): {}",
+                item.severity, item.rule_id, item.location, item.message
+            )
+        })
+        .collect()
+}
+
 /// Finalizes terminal verdict and persists verified audit reuse when full audit passes cleanly.
 pub(crate) fn finalize_quality_audit_and_reuse(
     repo_root: &Path,
@@ -1563,13 +1578,8 @@ pub(crate) fn finalize_quality_audit_and_reuse(
         "  • Findings Ledger : docs/reports/audit_findings_{wt_lower}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
         report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
     );
-    for item in &report.findings {
-        if item.severity != crate::universal_gates::FindingSeverity::Verified {
-            println!(
-                "    - [{:?}] {} ({}): {}",
-                item.severity, item.rule_id, item.location, item.message
-            );
-        }
+    for line in format_non_verified_finding_lines(&report.findings) {
+        println!("{line}");
     }
     if !pre_c3_fast
         && should_persist_audit_reuse_receipt(
@@ -2515,7 +2525,14 @@ mod tests {
         assert!(
             validate_rule_frontmatter(
                 ".agents/rules/c.md",
-                "---\ntrigger: glob\nglobs:\n  - \"crates/**/*.rs\"\n---\n# Body\n"
+                "---\ntrigger: glob\nglobs:\n\n  # keep list open\n  - \"crates/**/*.rs\"\n---\n# Body\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/c_tab.md",
+                "---\ntrigger: glob\nglobs:\n\t- \"crates/**/*.rs\"\n---\n# Body\n"
             )
             .is_ok()
         );
@@ -2533,6 +2550,7 @@ mod tests {
             "---\ntrigger: model_decision\n---\n",
             "---\ntrigger: glob\nglobs: []\n---\n",
             "---\ntrigger: glob\nglobs: [  ]\n---\n",
+            "---\ntrigger: glob\ndescription: missing globs key\n  - \"crates/**/*.rs\"\n---\n",
         ] {
             let err = validate_rule_frontmatter(".agents/rules/bad.md", bad)
                 .expect_err("Expected invalid frontmatter to fail closed");
@@ -2549,6 +2567,18 @@ mod tests {
                 .context("System clock before UNIX_EPOCH")?
                 .as_nanos()
         ));
+        assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
+        let file_collision = tmp.join("file_collision");
+        fs::create_dir_all(file_collision.join(".agents"))?;
+        fs::write(file_collision.join(".agents/rules"), "not a directory")?;
+        let scan_err = audit_rules_frontmatter_silent_drop(&file_collision)
+            .expect_err("Non-directory .agents/rules must fail closed")
+            .to_string();
+        assert!(
+            scan_err.contains("RULE_SILENT_DROP_SCAN_ERROR"),
+            "{scan_err}"
+        );
+
         let rules_dir = tmp.join(".agents/rules");
         fs::create_dir_all(&rules_dir)?;
         fs::write(
@@ -2583,7 +2613,8 @@ mod tests {
         fs::create_dir_all(tmp.join("crates/demo/src"))?;
         fs::create_dir_all(tmp.join("docs/reports"))?;
 
-        // 1. Contract byte size boundary: 6144 passes, 6145 fails closed
+        // 1. Contract byte size boundary: exact 6144 passes, 6145 fails closed
+        assert_eq!(STAGE1_TASK_CONTRACT_MAX_BYTES, 6144);
         assert!(
             evaluate_stage1_shift_left_halt_details(
                 &tmp,
@@ -2600,6 +2631,29 @@ mod tests {
         .expect("Oversized task_contract.json must fail closed at Stage 1");
         assert_eq!(title_sz, "STAGE 1 - CONTRACT SIZE EXCEEDED");
         assert!(msgs_sz[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
+
+        // 1b. evaluate_stage1_shift_left_from_repo direct coverage (missing, blank task_id, bad work_package_id, oversized)
+        assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());
+        fs::write(tmp.join("task_contract.json"), r#"{"task_id": "   "}"#)?;
+        assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());
+        fs::write(
+            tmp.join("task_contract.json"),
+            r#"{"work_package_id": "../evil"}"#,
+        )?;
+        let (from_id_title, from_id_msgs) = evaluate_stage1_shift_left_from_repo(&tmp)?
+            .expect("Bad work_package_id in task_contract.json must fail closed");
+        assert_eq!(from_id_title, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
+        assert!(from_id_msgs[0].contains("STAGE1_INVALID_WT_ID"));
+        let big_contract = format!(
+            r#"{{"task_id":"WT-77B","pad":"{}"}}"#,
+            "x".repeat(STAGE1_TASK_CONTRACT_MAX_BYTES)
+        );
+        fs::write(tmp.join("task_contract.json"), big_contract)?;
+        let (from_sz_title, from_sz_msgs) = evaluate_stage1_shift_left_from_repo(&tmp)?
+            .expect("Oversized task_contract.json must fail closed via from_repo");
+        assert_eq!(from_sz_title, "STAGE 1 - CONTRACT SIZE EXCEEDED");
+        assert!(from_sz_msgs[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
+        fs::remove_file(tmp.join("task_contract.json"))?;
 
         // 2. Silent-Drop rule frontmatter gate at Stage 1
         fs::write(tmp.join(".agents/rules/bad.md"), "# Missing frontmatter\n")?;
@@ -2663,13 +2717,22 @@ mod tests {
         let mut blk_rep = crate::universal_gates::finalize_and_write_findings_report(
             &tmp,
             "WT-77B",
-            vec![crate::universal_gates::AuditFinding {
-                severity: crate::universal_gates::FindingSeverity::Blocked,
-                rule_id: "SOME_ERR".to_string(),
-                location: "crates/demo/src/lib.rs".to_string(),
-                message: "blocked".to_string(),
-                waiver_ticket: None,
-            }],
+            vec![
+                crate::universal_gates::AuditFinding {
+                    severity: crate::universal_gates::FindingSeverity::Verified,
+                    rule_id: "OK_CHECK".to_string(),
+                    location: "crates/demo/src/lib.rs".to_string(),
+                    message: "ok".to_string(),
+                    waiver_ticket: None,
+                },
+                crate::universal_gates::AuditFinding {
+                    severity: crate::universal_gates::FindingSeverity::Blocked,
+                    rule_id: "SOME_ERR".to_string(),
+                    location: "crates/demo/src/lib.rs".to_string(),
+                    message: "blocked".to_string(),
+                    waiver_ticket: None,
+                },
+            ],
         )?;
         assert!(!finalize_quality_audit_verdict(
             &tmp,
@@ -2678,10 +2741,63 @@ mod tests {
             &mut blk_rep
         )?);
         assert_eq!(blk_rep.terminal_verdict, "BLOCKED");
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            false,
+            &mut blk_rep
+        )?);
+        let non_ver_lines = format_non_verified_finding_lines(&blk_rep.findings);
+        assert_eq!(non_ver_lines.len(), 1);
+        assert!(non_ver_lines[0].contains("SOME_ERR"));
 
-        // 5. Stage 1 WT-ID validator fails closed on malformed IDs
+        let mut unv_rep = crate::universal_gates::finalize_and_write_findings_report(
+            &tmp,
+            "WT-77B",
+            vec![
+                crate::universal_gates::AuditFinding {
+                    severity: crate::universal_gates::FindingSeverity::Verified,
+                    rule_id: "OK_CHECK".to_string(),
+                    location: "crates/demo/src/lib.rs".to_string(),
+                    message: "ok".to_string(),
+                    waiver_ticket: None,
+                },
+                crate::universal_gates::AuditFinding {
+                    severity: crate::universal_gates::FindingSeverity::Unverified,
+                    rule_id: "UNV_ERR".to_string(),
+                    location: "crates/demo/src/lib.rs".to_string(),
+                    message: "unverified".to_string(),
+                    waiver_ticket: None,
+                },
+            ],
+        )?;
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut unv_rep
+        )?);
+        assert_eq!(unv_rep.terminal_verdict, "BLOCKED");
+
+        let mut empty_rep =
+            crate::universal_gates::finalize_and_write_findings_report(&tmp, "WT-77B", vec![])?;
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut empty_rep
+        )?);
+        assert_eq!(empty_rep.terminal_verdict, "BLOCKED");
+
+        // 5. Stage 1 WT-ID validator fails closed on malformed IDs and permits `-` / `_`
         assert!(is_valid_stage1_wt_id("WT-77B"));
+        assert!(is_valid_stage1_wt_id("WT-77B-1"));
+        assert!(is_valid_stage1_wt_id("WT-77B_1"));
+        assert!(is_valid_stage1_wt_id("wt-77b"));
         assert!(!is_valid_stage1_wt_id("WT-"));
+        assert!(!is_valid_stage1_wt_id("WT-77B/bad"));
+        assert!(!is_valid_stage1_wt_id("WT-77B bad"));
+        assert!(!is_valid_stage1_wt_id(&format!("WT-{}", "A".repeat(25))));
         assert!(!is_valid_stage1_wt_id("../evil"));
         let (title_id, msgs_id) =
             evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("../evil"))?
@@ -2689,17 +2805,92 @@ mod tests {
         assert_eq!(title_id, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
         assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
 
-        // 6. Real git repo with oversized staged prod diff fails closed at Stage 1
+        // 6. Real git repo: exact C3 cap passes, +1 byte fails closed, and finalize_quality_audit_and_reuse persists only when !pre_c3_fast
         git(&tmp, &["init", "-b", "main"])?;
         git(&tmp, &["config", "user.email", "test@example.com"])?;
         git(&tmp, &["config", "user.name", "Test"])?;
         git(&tmp, &["add", "."])?;
         git(&tmp, &["commit", "-m", "init"])?;
         git(&tmp, &["checkout", "-b", "feat/wt77b-oversized"])?;
-        let huge_rs: String = (0..2600)
-            .map(|i| format!("pub fn fn_stage1_overflow_{i:04}() -> usize {{ {i} }}\n"))
-            .collect();
-        fs::write(tmp.join("crates/demo/src/lib.rs"), &huge_rs)?;
+
+        let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        fs::write(tmp.join("docs/reports/ac_behavior_wt77b.log"), good_log)?;
+        let (reuse_path, _) = audit_reuse_state_paths(&tmp, "WT-77B")?;
+        let mut reuse_rep_fast = crate::universal_gates::finalize_and_write_findings_report(
+            &tmp,
+            "WT-77B",
+            vec![crate::universal_gates::AuditFinding {
+                severity: crate::universal_gates::FindingSeverity::Verified,
+                rule_id: "OK_CHECK".to_string(),
+                location: "WT:WT-77B".to_string(),
+                message: "ok".to_string(),
+                waiver_ticket: None,
+            }],
+        )?;
+        assert!(finalize_quality_audit_and_reuse(
+            &tmp,
+            "WT-77B",
+            true,
+            true,
+            &[],
+            Some(good_log),
+            &mut reuse_rep_fast,
+        )?);
+        assert!(!reuse_path.exists());
+        let mut reuse_rep_full = crate::universal_gates::finalize_and_write_findings_report(
+            &tmp,
+            "WT-77B",
+            vec![crate::universal_gates::AuditFinding {
+                severity: crate::universal_gates::FindingSeverity::Verified,
+                rule_id: "OK_CHECK".to_string(),
+                location: "WT:WT-77B".to_string(),
+                message: "ok".to_string(),
+                waiver_ticket: None,
+            }],
+        )?;
+        assert!(finalize_quality_audit_and_reuse(
+            &tmp,
+            "WT-77B",
+            false,
+            true,
+            &[],
+            Some(good_log),
+            &mut reuse_rep_full,
+        )?);
+        assert!(reuse_path.exists());
+
+        let probe_len = 122_000usize;
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            format!("// {}\n", "a".repeat(probe_len)),
+        )?;
+        git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
+        let probe_diff = Command::new("git")
+            .current_dir(&tmp)
+            .args(["diff", "main", "--", "crates/", ":(exclude)**/tests/**"])
+            .output()?;
+        let pad = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES - probe_diff.stdout.len();
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            format!("// {}\n", "a".repeat(probe_len + pad)),
+        )?;
+        git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
+        let exact_diff = Command::new("git")
+            .current_dir(&tmp)
+            .args(["diff", "main", "--", "crates/", ":(exclude)**/tests/**"])
+            .output()?;
+        assert_eq!(
+            exact_diff.stdout.len(),
+            crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+        );
+        assert!(
+            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_none()
+        );
+
+        fs::write(
+            tmp.join("crates/demo/src/lib.rs"),
+            format!("// {}\n", "a".repeat(probe_len + pad + 1)),
+        )?;
         git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
         let (title_c3, msgs_c3) =
             evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?

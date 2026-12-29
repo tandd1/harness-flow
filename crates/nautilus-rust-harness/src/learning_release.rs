@@ -4163,6 +4163,66 @@ mod tests {
             "{bad_err}"
         );
 
+        // 5. sync_governance_to_all_projects normalizes downstream worktree hooks.json but NOT harness-flow worktree
+        let hf_root = root.join("harness-flow");
+        let ds_root = root.join("nautilus-downstream");
+        fs::create_dir_all(hf_root.join(".agents/rules"))?;
+        fs::create_dir_all(hf_root.join("harness/config"))?;
+        fs::create_dir_all(hf_root.join(".worktrees/wt99/.agents"))?;
+        fs::create_dir_all(ds_root.join(".agents"))?;
+        fs::create_dir_all(ds_root.join(".worktrees/wt99/.agents"))?;
+        fs::write(
+            hf_root.join(".agents/rules/sample.md"),
+            "---\ntrigger: always_on\n---\n# rule\n",
+        )?;
+        let low_timeout_hooks =
+            r#"{"g":{"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#;
+        fs::write(
+            hf_root.join(".worktrees/wt99/.agents/hooks.json"),
+            low_timeout_hooks,
+        )?;
+        fs::write(
+            ds_root.join(".worktrees/wt99/.agents/hooks.json"),
+            low_timeout_hooks,
+        )?;
+        let reg_val = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.11".to_string(),
+            active_version: "NRH-2.0.11".to_string(),
+            binary_fnv1a64: "1111222233334444".to_string(),
+            source_code_fnv1a64: "5555666677778888".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.11/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                hf_root.to_string_lossy().replace('\\', "/"),
+                ds_root.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            hf_root.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string_pretty(&reg_val)?,
+        )?;
+        let hf_ctx = RepoContext {
+            repo_root: hf_root.clone(),
+            main_root: hf_root.clone(),
+            project_id: "harness-flow".to_string(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: root.join("nautilus-v2"),
+            harness_flow_root: hf_root.clone(),
+            nautilus_rust_root: root.join("nautilus-rust-v2"),
+            vault_root: root.join("vault"),
+        };
+        sync_governance_to_all_projects(&hf_ctx)?;
+        let ds_wt_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+            ds_root.join(".worktrees/wt99/.agents/hooks.json"),
+        )?)?;
+        assert_eq!(ds_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(10));
+        let hf_wt_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+            hf_root.join(".worktrees/wt99/.agents/hooks.json"),
+        )?)?;
+        assert_eq!(hf_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(2));
+
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
         }
