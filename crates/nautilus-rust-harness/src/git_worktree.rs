@@ -1174,32 +1174,107 @@ fn contains_token_boundary(haystack: &str, needle: &str) -> bool {
 /// Hard Stage 1 byte ceiling for `task_contract.json` matching C3 inline budget (`REQ-WT77B-01`).
 pub const STAGE1_TASK_CONTRACT_MAX_BYTES: usize = 6 * 1024;
 
-fn strip_yaml_scalar_quotes<'a>(rel: &str, raw: &'a str) -> std::result::Result<&'a str, String> {
-    let t = raw.trim();
-    let e = |m: &str| format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel}` {m}");
-    for q in ['"', '\''] {
-        if let Some(rest) = t.strip_prefix(q) {
-            return rest
-                .strip_suffix(q)
-                .map(str::trim)
-                .ok_or_else(|| e("unclosed YAML quote"));
-        }
-    }
-    if t.starts_with('{') || t.starts_with('[') {
-        return Err(e("nested YAML collection"));
-    }
-    Ok(t)
+fn fm_err(rel: &str, m: &str) -> String {
+    format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel}` {m}")
 }
 
-/// Validates Antigravity YAML frontmatter on `.agents/rules/*.md` against Silent-Drop (`REQ-WT77B-07`).
+fn check_yaml_trailing(rel: &str, tail: &str) -> std::result::Result<(), String> {
+    if tail.is_empty()
+        || (tail.starts_with(char::is_whitespace) && tail.trim_start().starts_with('#'))
+    {
+        return Ok(());
+    }
+    Err(fm_err(rel, "trailing YAML tokens"))
+}
+
+fn parse_yaml_scalar<'a>(rel: &str, raw: &'a str) -> std::result::Result<&'a str, String> {
+    let t = raw.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return Ok("");
+    }
+    if let Some(rest) = t.strip_prefix('"') {
+        let mut esc = false;
+        for (i, ch) in rest.char_indices() {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                check_yaml_trailing(rel, &rest[i + 1..])?;
+                return Ok(rest[..i].trim());
+            }
+        }
+        return Err(fm_err(rel, "unclosed quote"));
+    }
+    if let Some(rest) = t.strip_prefix('\'') {
+        let b = rest.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\'' {
+                if b.get(i + 1) == Some(&b'\'') {
+                    i += 2;
+                    continue;
+                }
+                check_yaml_trailing(rel, &rest[i + 1..])?;
+                return Ok(rest[..i].trim());
+            }
+            i += 1;
+        }
+        return Err(fm_err(rel, "unclosed quote"));
+    }
+    let mut end = t.len();
+    let mut prev_ws = false;
+    for (i, ch) in t.char_indices() {
+        if ch == '#' && prev_ws {
+            end = i;
+            break;
+        }
+        prev_ws = ch.is_ascii_whitespace();
+    }
+    let plain = t[..end].trim_end();
+    if plain.starts_with(['{', '[', '&', '*', '!', '|', '>']) {
+        return Err(fm_err(rel, "unsupported YAML"));
+    }
+    Ok(plain)
+}
+
+fn parse_yaml_flow_list<'a>(
+    rel: &str,
+    val_t: &'a str,
+) -> std::result::Result<Vec<&'a str>, String> {
+    let inner = &val_t[1..];
+    let (mut items, mut start, mut quote, mut esc) = (Vec::new(), 0usize, None, false);
+    for (i, ch) in inner.char_indices() {
+        if let Some(q) = quote {
+            if q == '"' && esc {
+                esc = false;
+            } else if q == '"' && ch == '\\' {
+                esc = true;
+            } else if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == ',' {
+            items.push(parse_yaml_scalar(rel, &inner[start..i])?);
+            start = i + 1;
+        } else if ch == ']' {
+            check_yaml_trailing(rel, &inner[i + 1..])?;
+            let tail = &inner[start..i];
+            if !(items.is_empty() && tail.trim().is_empty()) {
+                items.push(parse_yaml_scalar(rel, tail)?);
+            }
+            return Ok(items);
+        }
+    }
+    Err(fm_err(rel, "unclosed `[` in `globs:`"))
+}
+
+/// Validates Antigravity YAML frontmatter subset on `.agents/rules/*.md` against Silent-Drop (`REQ-WT77B-07`).
 pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::Result<(), String> {
     let text = content.strip_prefix('\u{feff}').unwrap_or(content);
     let mut lines = text.lines();
-    let fail = |m: &str| {
-        Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {m}"
-        ))
-    };
+    let fail = |m: &str| Err(fm_err(rel_path, m));
     let Some(first_line) = lines.next() else {
         return fail("empty; missing `---`.");
     };
@@ -1231,7 +1306,7 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
                     let Some(item) = trimmed.strip_prefix("- ") else {
                         return fail("invalid list item under `globs:`.");
                     };
-                    if strip_yaml_scalar_quotes(rel_path, item)?.is_empty() {
+                    if parse_yaml_scalar(rel_path, item)?.is_empty() {
                         return fail("empty list item under `globs:`.");
                     }
                     globs_ok = true;
@@ -1240,7 +1315,9 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
                     if trimmed.starts_with('-') || trimmed.contains(": ") {
                         return fail("invalid indent under `description:`.");
                     }
-                    desc_ok = true;
+                    if !parse_yaml_scalar(rel_path, trimmed)?.is_empty() {
+                        desc_ok = true;
+                    }
                 }
                 _ => return fail("unexpected YAML indent."),
             }
@@ -1258,7 +1335,7 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
                 if trigger.is_some() {
                     return fail("duplicate `trigger:`.");
                 }
-                trigger = Some(strip_yaml_scalar_quotes(rel_path, val_t)?.to_string());
+                trigger = Some(parse_yaml_scalar(rel_path, val_t)?.to_string());
                 active_field = None;
             }
             "description" => {
@@ -1266,7 +1343,7 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
                     return fail("duplicate `description:`.");
                 }
                 seen_desc = true;
-                if !strip_yaml_scalar_quotes(rel_path, val_t)?.is_empty() {
+                if !parse_yaml_scalar(rel_path, val_t)?.is_empty() {
                     desc_ok = true;
                 }
                 active_field = Some("description");
@@ -1276,20 +1353,17 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
                     return fail("duplicate `globs:`.");
                 }
                 seen_globs = true;
-                if val_t.is_empty() {
+                if val_t.is_empty() || val_t.starts_with('#') {
                     active_field = Some("globs");
-                } else if let Some(inner) = val_t.strip_prefix('[') {
-                    let Some(body) = inner.strip_suffix(']') else {
-                        return fail("unclosed `[` in `globs:`.");
-                    };
-                    for elem in body.split(',') {
-                        if !strip_yaml_scalar_quotes(rel_path, elem)?.is_empty() {
-                            globs_ok = true;
-                        }
+                } else if val_t.starts_with('[') {
+                    let items = parse_yaml_flow_list(rel_path, val_t)?;
+                    if items.iter().any(|s| s.is_empty()) {
+                        return fail("empty item in `globs:`.");
                     }
+                    globs_ok = !items.is_empty();
                     active_field = None;
                 } else {
-                    if !strip_yaml_scalar_quotes(rel_path, val_t)?.is_empty() {
+                    if !parse_yaml_scalar(rel_path, val_t)?.is_empty() {
                         globs_ok = true;
                     }
                     active_field = None;
@@ -1327,26 +1401,16 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
         return Ok(Vec::new());
     }
     let rules_dir = agents_dir.join("rules");
-    let entries = fs::read_dir(&rules_dir).with_context(|| {
-        format!(
-            "[RULE_SILENT_DROP_SCAN_ERROR] Missing/unreadable `{}`",
-            rules_dir.display()
-        )
-    })?;
+    let e = |m: &str, p: &Path| format!("[RULE_SILENT_DROP_SCAN_ERROR] {m} `{}`", p.display());
+    let entries = fs::read_dir(&rules_dir).with_context(|| e("Unreadable", &rules_dir))?;
     let mut md_paths = Vec::new();
     for entry in entries {
-        let entry = entry.with_context(|| {
-            format!(
-                "[RULE_SILENT_DROP_SCAN_ERROR] Iter error `{}`",
-                rules_dir.display()
-            )
-        })?;
-        let path = entry.path();
+        let path = entry.with_context(|| e("Iter", &rules_dir))?.path();
         if path.is_file()
             && path
                 .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| x.eq_ignore_ascii_case("md"))
         {
             md_paths.push(path);
         }
@@ -1359,12 +1423,7 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        let content = fs::read_to_string(&path).with_context(|| {
-            format!(
-                "[RULE_SILENT_DROP_SCAN_ERROR] Read error `{}`",
-                path.display()
-            )
-        })?;
+        let content = fs::read_to_string(&path).with_context(|| e("Read", &path))?;
         if let Err(msg) = validate_rule_frontmatter(&rel, &content) {
             violations.push(msg);
         }
@@ -1376,55 +1435,49 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
 pub(crate) fn evaluate_stage1_shift_left_from_repo(
     repo_root: &Path,
 ) -> Result<Option<(&'static str, Vec<String>)>> {
-    let contract_path = repo_root.join("task_contract.json");
-    let (contract_bytes_opt, contract_wt_id) = match fs::read_to_string(&contract_path) {
+    let p = repo_root.join("task_contract.json");
+    let (sz, wt) = match fs::read_to_string(&p) {
         Ok(raw) => {
-            let val: serde_json::Value = serde_json::from_str(&raw)
-                .context("[CONTRACT_SCHEMA_INVALID] task_contract.json invalid JSON")?;
-            let wt_id = val
+            let v: serde_json::Value = serde_json::from_str(&raw)
+                .context("[CONTRACT_SCHEMA_INVALID] invalid task_contract.json")?;
+            let id = v
                 .get("task_id")
-                .or_else(|| val.get("work_package_id"))
-                .and_then(|v| v.as_str())
+                .or_else(|| v.get("work_package_id"))
+                .and_then(|x| x.as_str())
                 .map(str::trim)
                 .unwrap_or("")
                 .to_string();
-            (Some(raw.len()), Some(wt_id))
+            (Some(raw.len()), Some(id))
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, None),
-        Err(err) => {
-            return Err(err).context("[CONTRACT_READ_ERROR] Failed reading task_contract.json");
-        }
+        Err(err) => return Err(err).context("[CONTRACT_READ_ERROR] read task_contract.json"),
     };
-    evaluate_stage1_shift_left_halt_details(
-        repo_root,
-        contract_bytes_opt,
-        contract_wt_id.as_deref(),
-    )
+    evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())
 }
 
 fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usize> {
-    let diff_out = Command::new("git")
+    let out = Command::new("git")
         .current_dir(repo_root)
         .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
         .output()
         .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] spawn `git diff {base_oid}`"))?;
-    if !diff_out.status.success() {
+    if !out.status.success() {
         anyhow::bail!(
-            "[STAGE1_GIT_DIFF_FAILED] `git diff {base_oid}` failed: {}",
-            String::from_utf8_lossy(&diff_out.stderr).trim()
+            "[STAGE1_GIT_DIFF_FAILED] `git diff {base_oid}`: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(diff_out.stdout.len())
+    Ok(out.stdout.len())
 }
 
 fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
     if let Some(oid) = crate::universal_gates::resolve_git_branch_base(repo_root) {
         return run_stage1_prod_diff_for_base(repo_root, &oid);
     }
-    for base_ref in ["main", "master", "origin/main", "origin/master"] {
+    for r in ["main", "master", "origin/main", "origin/master"] {
         let out = Command::new("git")
             .current_dir(repo_root)
-            .args(["merge-base", base_ref, "HEAD"])
+            .args(["merge-base", r, "HEAD"])
             .output()
             .context("[STAGE1_GIT_DIFF_FAILED] spawn `git merge-base`")?;
         if out.status.success() {
@@ -1443,42 +1496,33 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
     contract_bytes_opt: Option<usize>,
     contract_wt_id: Option<&str>,
 ) -> Result<Option<(&'static str, Vec<String>)>> {
+    use crate::universal_gates as ug;
     if let Some(b) = contract_bytes_opt
         && b > STAGE1_TASK_CONTRACT_MAX_BYTES
     {
         return Ok(Some((
             "STAGE 1 - CONTRACT SIZE EXCEEDED",
             vec![format!(
-                "[STAGE1_CONTRACT_SIZE_EXCEEDED] `task_contract.json` is {b}B (limit {STAGE1_TASK_CONTRACT_MAX_BYTES}B)."
+                "[STAGE1_CONTRACT_SIZE_EXCEEDED] `task_contract.json` {b}B > {STAGE1_TASK_CONTRACT_MAX_BYTES}B."
             )],
         )));
     }
-    let fm_violations = audit_rules_frontmatter_silent_drop(repo_root)?;
-    if !fm_violations.is_empty() {
-        return Ok(Some((
-            "STAGE 1 - RULE SILENT-DROP FRONTMATTER INVALID",
-            fm_violations,
-        )));
+    let fm = audit_rules_frontmatter_silent_drop(repo_root)?;
+    if !fm.is_empty() {
+        return Ok(Some(("STAGE 1 - RULE SILENT-DROP FRONTMATTER INVALID", fm)));
     }
-    if let Some((manifest_path, manifest)) =
-        crate::universal_gates::load_repo_invariant_manifest(repo_root)?
-    {
-        let rel = manifest_path
+    if let Some((mp, m)) = ug::load_repo_invariant_manifest(repo_root)? {
+        let rel = mp
             .strip_prefix(repo_root)
-            .unwrap_or(&manifest_path)
+            .unwrap_or(&mp)
             .to_string_lossy()
             .replace('\\', "/");
-        let mut findings = Vec::new();
-        crate::universal_gates::evaluate_invariant_manifest(
-            repo_root,
-            &rel,
-            &manifest,
-            &mut findings,
-        )?;
-        let blocked: Vec<String> = findings
+        let mut f = Vec::new();
+        ug::evaluate_invariant_manifest(repo_root, &rel, &m, &mut f)?;
+        let blocked: Vec<String> = f
             .into_iter()
-            .filter(|f| f.severity == crate::universal_gates::FindingSeverity::Blocked)
-            .map(|f| format!("[{}] {} ({})", f.rule_id, f.message, f.location))
+            .filter(|x| x.severity == ug::FindingSeverity::Blocked)
+            .map(|x| format!("[{}] {} ({})", x.rule_id, x.message, x.location))
             .collect();
         if !blocked.is_empty() {
             return Ok(Some(("STAGE 1 - HARNESS INVARIANT VIOLATION", blocked)));
@@ -1489,23 +1533,21 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
             return Ok(Some((
                 "STAGE 1 - INVALID WORKTREE CONTRACT ID",
                 vec![format!(
-                    "[STAGE1_INVALID_WT_ID] Invalid `task_id` `{wt_id}` (expected `WT-<alnum>`)."
+                    "[STAGE1_INVALID_WT_ID] Invalid `task_id` `{wt_id}`."
                 )],
             )));
         }
-        let git_entry = repo_root.join(".git");
+        let ge = repo_root.join(".git");
         if crate::architecture_db_sync::classify_optional_path_stat(
-            fs::metadata(&git_entry).map(|_| true),
-            &git_entry,
+            fs::metadata(&ge).map(|_| true),
+            &ge,
             "a git dir/file",
             "STAGE1_GIT_METADATA_ERROR",
         )? {
             match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
-                Ok(bundle) => {
+                Ok(b) => {
                     if let Err(err) =
-                        crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(
-                            &bundle, wt_id,
-                        )
+                        crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b, wt_id)
                     {
                         return Ok(Some((
                             "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
@@ -1518,7 +1560,7 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                             return Ok(Some((
                                 "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
                                 vec![format!(
-                                    "[C3_BUNDLE_PROD_TRUNCATED] Live `crates/` diff {n}B > {cap}B for `{wt_id}`."
+                                    "[C3_BUNDLE_PROD_TRUNCATED] Live `crates/` diff {n}B > {cap}B (`{wt_id}`)."
                                 )],
                             )));
                         }
@@ -1534,9 +1576,7 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                 Err(err) => {
                     return Ok(Some((
                         "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
-                        vec![format!(
-                            "[C3_BUNDLE_PRECHECK_FAILED] Stage 1 C3 check failed for `{wt_id}`: {err}"
-                        )],
+                        vec![format!("[C3_BUNDLE_PRECHECK_FAILED] `{wt_id}`: {err}")],
                     )));
                 }
             }
@@ -1546,22 +1586,17 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
 }
 
 fn is_valid_stage1_wt_id(raw: &str) -> bool {
-    let trimmed = raw.trim();
-    let Some(rest) = trimmed
-        .strip_prefix("WT-")
-        .or_else(|| trimmed.strip_prefix("wt-"))
-    else {
+    let t = raw.trim();
+    let Some(r) = t.strip_prefix("WT-").or_else(|| t.strip_prefix("wt-")) else {
         return false;
     };
-    !rest.is_empty()
-        && rest.len() <= 24
-        && rest
-            .bytes()
+    !r.is_empty()
+        && r.len() <= 24
+        && r.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Finalizes terminal verdict for `--audit-quality` (overriding to `PRE_C3_FAST_PASSED` / `BLOCKED`
-/// when `pre_c3_fast == true` so `--pre-c3-fast` NEVER emits `ACCEPTED` or unlocks close/seal).
+/// Finalizes terminal verdict for `--audit-quality` (`PRE_C3_FAST_PASSED` / `BLOCKED` on `--pre-c3-fast`).
 pub(crate) fn finalize_quality_audit_verdict(
     repo_root: &Path,
     wt_id: &str,
@@ -1577,18 +1612,15 @@ pub(crate) fn finalize_quality_audit_verdict(
         } else {
             "PRE_C3_FAST_PASSED".to_string()
         };
-        let wt_lower = wt_id.to_ascii_lowercase().replace('-', "");
-        let target_file = if repo_root.join("docs").join("reports").exists() {
-            repo_root
-                .join("docs")
-                .join("reports")
-                .join(format!("audit_findings_{wt_lower}.json"))
+        let wl = wt_id.to_ascii_lowercase().replace('-', "");
+        let target = if repo_root.join("docs/reports").exists() {
+            repo_root.join(format!("docs/reports/audit_findings_{wl}.json"))
         } else {
-            let out_dir = repo_root.join("reports").join(wt_id);
-            fs::create_dir_all(&out_dir)?;
-            out_dir.join("audit_findings.json")
+            let d = repo_root.join("reports").join(wt_id);
+            fs::create_dir_all(&d)?;
+            d.join("audit_findings.json")
         };
-        fs::write(&target_file, serde_json::to_string_pretty(report)?)?;
+        fs::write(&target, serde_json::to_string_pretty(report)?)?;
         return Ok(report.terminal_verdict == "PRE_C3_FAST_PASSED");
     }
     Ok(matches!(
@@ -1597,16 +1629,13 @@ pub(crate) fn finalize_quality_audit_verdict(
     ))
 }
 
-fn format_non_verified_finding_lines(
-    findings: &[crate::universal_gates::AuditFinding],
-) -> Vec<String> {
-    findings
-        .iter()
-        .filter(|item| item.severity != crate::universal_gates::FindingSeverity::Verified)
-        .map(|item| {
+fn format_non_verified_finding_lines(f: &[crate::universal_gates::AuditFinding]) -> Vec<String> {
+    f.iter()
+        .filter(|x| x.severity != crate::universal_gates::FindingSeverity::Verified)
+        .map(|x| {
             format!(
                 "    - [{:?}] {} ({}): {}",
-                item.severity, item.rule_id, item.location, item.message
+                x.severity, x.rule_id, x.location, x.message
             )
         })
         .collect()
@@ -1622,14 +1651,14 @@ pub(crate) fn finalize_quality_audit_and_reuse(
     verified_test_stdout_opt: Option<&str>,
     report: &mut crate::universal_gates::AuditFindingsReport,
 ) -> Result<bool> {
-    let audit_pass = finalize_quality_audit_verdict(repo_root, wt_id, pre_c3_fast, report)?;
-    let wt_lower = wt_id.to_ascii_lowercase().replace('-', "");
+    let pass = finalize_quality_audit_verdict(repo_root, wt_id, pre_c3_fast, report)?;
+    let wl = wt_id.to_ascii_lowercase().replace('-', "");
     println!(
-        "  • Findings Ledger : docs/reports/audit_findings_{wt_lower}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
+        "  • Findings Ledger : docs/reports/audit_findings_{wl}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
         report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
     );
-    for line in format_non_verified_finding_lines(&report.findings) {
-        println!("{line}");
+    for l in format_non_verified_finding_lines(&report.findings) {
+        println!("{l}");
     }
     if !pre_c3_fast
         && should_persist_audit_reuse_receipt(
@@ -1638,13 +1667,12 @@ pub(crate) fn finalize_quality_audit_and_reuse(
             report.blocked_count,
             report.unverified_count,
         )
-        && let Some(stdout_text) = verified_test_stdout_opt
-        && let Err(err) =
-            save_verified_audit_reuse(repo_root, wt_id, required_test_names, stdout_text)
+        && let Some(out) = verified_test_stdout_opt
+        && let Err(e) = save_verified_audit_reuse(repo_root, wt_id, required_test_names, out)
     {
-        eprintln!("  ⚠️ [AUDIT_REUSE_SAVE_WARN] {err}");
+        eprintln!("  ⚠️ [AUDIT_REUSE_SAVE_WARN] {e}");
     }
-    let verdict_banner = if audit_pass {
+    let b = if pass {
         format!(
             "🎉 [QUALITY AUDIT VERDICT: {}] Worktree `{wt_id}` eligible to proceed.",
             report.terminal_verdict
@@ -1656,9 +1684,9 @@ pub(crate) fn finalize_quality_audit_and_reuse(
         )
     };
     println!(
-        "\n================================================================================\n{verdict_banner}\n================================================================================"
+        "\n================================================================================\n{b}\n================================================================================"
     );
-    Ok(audit_pass)
+    Ok(pass)
 }
 
 #[cfg(test)]
@@ -2610,41 +2638,74 @@ mod tests {
             )
             .is_ok()
         );
+        let fm = |b: &str| format!("---\n{b}\n---\n");
+        for ok_yaml in [
+            "trigger: always_on # inline comment",
+            "trigger: \"always_on\"\t# tab comment",
+            "trigger: 'always_on' # single-quoted",
+            "trigger: model_decision\ndescription: \"escaped \\\"q\\\"\" # ok",
+            "trigger: model_decision\ndescription: ''''",
+            "trigger: glob\nglobs: # block comment\n  - \"crates/**/*.rs\" # item",
+            "trigger: glob\nglobs: ['a,b', \"c]d\", 'e''f', \"g\\\"h\"] # list",
+        ] {
+            assert!(
+                validate_rule_frontmatter(".agents/rules/ok.md", &fm(ok_yaml)).is_ok(),
+                "{ok_yaml}"
+            );
+        }
 
         for bad in [
             "",
             "# Missing frontmatter\n",
             "---\ntrigger: always_on\n# unclosed\n",
-            "---\ndescription: no trigger\n---\n",
-            "---\ntrigger: on_demand\n---\n",
-            "---\ntrigger: always_on\ntrigger: manual\n---\n",
-            "---\ntrigger: model_decision\n---\n",
-            "---\ntrigger: glob\nglobs: []\n---\n",
-            "---\ntrigger: glob\nglobs: [  ]\n---\n",
-            "---\ntrigger: glob\ndescription: missing globs key\n  - \"crates/**/*.rs\"\n---\n",
-            "---\ntrigger: always_on\nnot_valid_yaml_line\n---\n",
-            "---\ntrigger: always_on\nunknown_key: [bad\n---\n",
-            "---\ntrigger: always_on\n  indented_under_trigger\n---\n",
-            "---\ntrigger: model_decision\ndescription: \"unclosed\n---\n",
-            "---\ntrigger: model_decision\ndescription: 'unclosed\n---\n",
-            "---\ntrigger: model_decision\ndescription: ok\ndescription: dup\n---\n",
-            "---\ntrigger: model_decision\ndescription: {nested: map}\n---\n",
-            "---\ntrigger: model_decision\ndescription: line1\n  bad: nested\n---\n",
-            "---\ntrigger: glob\nglobs: [\"crates/**/*.rs\"\n---\n",
-            "---\ntrigger: glob\nglobs: [\"unclosed]\n---\n",
-            "---\ntrigger: glob\nglobs: \"unclosed\n---\n",
-            "---\ntrigger: glob\nglobs: [\"a\"]\nglobs: [\"b\"]\n---\n",
-            "---\ntrigger: glob\nglobs:\n  not_a_list_item\n---\n",
-            "---\ntrigger: glob\nglobs:\n  -\n---\n",
-            "---\ntrigger: glob\nglobs:\n  - \"\"\n---\n",
-            "---\ntrigger: glob\nglobs:\n  -\"crates/**/*.rs\"\n---\n",
-            "---\ntrigger: glob\nglobs:\n  \t- \"crates/**/*.rs\"\n---\n",
-            "---\ntrigger:always_on\n---\n",
-            "---\ntrigger: glob\nglobs:\n  - \"unclosed\n---\n",
-            "---\ntrigger: [always_on]\n---\n",
         ] {
-            let err = validate_rule_frontmatter(".agents/rules/bad.md", bad)
-                .expect_err("Expected invalid frontmatter to fail closed");
+            let err = validate_rule_frontmatter(".agents/rules/bad.md", bad).expect_err("bad");
+            assert!(
+                err.contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"),
+                "{err}"
+            );
+        }
+        for bad_b in [
+            "description: no trigger",
+            "trigger: on_demand",
+            "trigger: always_on\ntrigger: manual",
+            "trigger: model_decision",
+            "trigger: glob\nglobs: []",
+            "trigger: glob\nglobs: [  ]",
+            "trigger: glob\ndescription: missing globs\n  - \"crates/**/*.rs\"",
+            "trigger: always_on\nnot_valid_yaml_line",
+            "trigger: always_on\nunknown_key: [bad",
+            "trigger: always_on\n  indented_under_trigger",
+            "trigger: model_decision\ndescription: \"unclosed",
+            "trigger: model_decision\ndescription: 'unclosed",
+            "trigger: model_decision\ndescription: ok\ndescription: dup",
+            "trigger: model_decision\ndescription: {nested: map}",
+            "trigger: model_decision\ndescription: line1\n  bad: nested",
+            "trigger: glob\nglobs: [\"crates/**/*.rs\"",
+            "trigger: glob\nglobs: [\"unclosed]",
+            "trigger: glob\nglobs: \"unclosed",
+            "trigger: glob\nglobs: [\"a\"]\nglobs: [\"b\"]",
+            "trigger: glob\nglobs:\n  not_a_list_item",
+            "trigger: glob\nglobs:\n  -",
+            "trigger: glob\nglobs:\n  - \"\"",
+            "trigger: glob\nglobs:\n  -\"crates/**/*.rs\"",
+            "trigger: glob\nglobs:\n  \t- \"crates/**/*.rs\"",
+            "trigger:always_on",
+            "trigger: glob\nglobs:\n  - \"unclosed",
+            "trigger: [always_on]",
+            "trigger: \"always_on\" trailing",
+            "trigger: \"always_on\"#no-space",
+            "trigger: always_on#no-space",
+            "trigger: ''",
+            "trigger: 'always_on' trailing",
+            "trigger: |",
+            "trigger: &anchor",
+            "trigger: glob\nglobs: ['a', ]",
+            "trigger: glob\nglobs: ['a'] trailing",
+            "trigger: model_decision\ndescription: # empty only",
+        ] {
+            let err =
+                validate_rule_frontmatter(".agents/rules/bad.md", &fm(bad_b)).expect_err("bad");
             assert!(
                 err.contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"),
                 "{err}"
@@ -2891,16 +2952,20 @@ mod tests {
         assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
         assert!(eval(Some(128), Some("WT-77B"))?.is_none());
 
-        for args in [
-            &["init", "-b", "main"][..],
-            &["config", "user.email", "t@e.com"],
-            &["config", "user.name", "T"],
-            &["add", "."],
-            &["commit", "-m", "init"],
-            &["checkout", "-b", "feat/wt77b-oversized"],
-        ] {
-            git(&tmp, args)?;
-        }
+        let init_git = |p: &Path, br: &str| -> Result<()> {
+            for a in [
+                &["init", "-b", br][..],
+                &["config", "user.email", "t@e.com"],
+                &["config", "user.name", "T"],
+                &["add", "."],
+                &["commit", "-m", "init"],
+            ] {
+                git(p, a)?;
+            }
+            Ok(())
+        };
+        init_git(&tmp, "main")?;
+        git(&tmp, &["checkout", "-b", "feat/wt77b-oversized"])?;
         let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
         wr("docs/reports/ac_behavior_wt77b.log", good_log)?;
         let (reuse_path, _) = audit_reuse_state_paths(&tmp, "WT-77B")?;
@@ -3013,17 +3078,9 @@ mod tests {
         let orphan_repo = std::env::temp_dir().join(format!("wt77b_orphan_{ns}"));
         fs::create_dir_all(orphan_repo.join(".agents/rules"))?;
         fs::write(orphan_repo.join("README.md"), "orphan\n")?;
-        for a in [
-            &["init", "-b", "orphan_only"][..],
-            &["config", "user.email", "t@e.com"],
-            &["config", "user.name", "T"],
-            &["add", "."],
-            &["commit", "-m", "init"],
-        ] {
-            git(&orphan_repo, a)?;
-        }
+        init_git(&orphan_repo, "orphan_only")?;
         let orphan_err = stage1_live_prod_diff_bytes(&orphan_repo)
-            .expect_err("missing base ref must fail closed")
+            .expect_err("missing base")
             .to_string();
         assert!(
             orphan_err.contains("STAGE1_GIT_DIFF_FAILED"),
@@ -3031,18 +3088,13 @@ mod tests {
         );
         let (orp_title, orp_msgs) =
             evaluate_stage1_shift_left_halt_details(&orphan_repo, Some(128), Some("WT-77B"))?
-                .expect("orphan repo must halt Stage 1 fail-closed");
+                .expect("orphan");
         assert_eq!(orp_title, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
         assert!(orp_msgs[0].contains("STAGE1_GIT_DIFF_FAILED"));
-        if let Err(e) = fs::remove_dir_all(&orphan_repo) {
-            eprintln!("{e}");
-        }
-        if let Err(e) = fs::remove_dir_all(&linked_wt) {
-            eprintln!("{e}");
-        }
-
-        if let Err(e) = fs::remove_dir_all(&tmp) {
-            eprintln!("{e}");
+        for p in [&orphan_repo, &linked_wt, &tmp] {
+            if let Err(e) = fs::remove_dir_all(p) {
+                eprintln!("{e}");
+            }
         }
         Ok(())
     }

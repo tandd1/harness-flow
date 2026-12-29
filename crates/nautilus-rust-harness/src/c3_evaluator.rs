@@ -2223,47 +2223,49 @@ pub fn verify_c3_preconditions_before_invocation(
     let val: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
         format!("🛑 [C3_PRECHECK_AUDIT_CORRUPT] Invalid JSON in `{audit_rel}` before C3 review")
     })?;
-    let req_u64 = |k: &str| -> Result<u64> {
-        val.get(k)
-            .and_then(serde_json::Value::as_u64)
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `{k}`."
-                )
-            })
-    };
-    let req_str = |k: &str| -> Result<&str> {
-        val.get(k)
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                anyhow::anyhow!(
-                    "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing non-empty string `{k}`."
-                )
-            })
-    };
-    let (blocked_count, unverified_count, verified_count) = (
-        req_u64("blocked_count")?,
-        req_u64("unverified_count")?,
-        req_u64("verified_count")?,
-    );
-    let verdict_raw = req_str("terminal_verdict")?;
+    let blocked_count = val
+        .get("blocked_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `blocked_count`."
+            )
+        })?;
+    let unverified_count = val
+        .get("unverified_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `unverified_count`."
+            )
+        })?;
+    let verified_count = val
+        .get("verified_count")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `verified_count`."
+            )
+        })?;
+    let verdict_raw = val
+        .get("terminal_verdict")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing non-empty string `terminal_verdict`."
+            )
+        })?;
     let verdict_upper = verdict_raw.to_ascii_uppercase();
-    // Enforce verified_count > 0, blocked_count == 0, unverified_count == 0 for all verdicts (including PRE_C3_FAST_PASSED).
-    if verdict_upper == "BLOCKED"
-        || blocked_count > 0
-        || unverified_count > 0
-        || verified_count == 0
-    {
+    let bad_counts = blocked_count > 0 || unverified_count > 0 || verified_count == 0;
+    if verdict_upper == "BLOCKED" || bad_counts {
         anyhow::bail!(
             "🛑 [C3_PRECHECK_AUDIT_BLOCKED] `{audit_rel}` reports blocked_count={blocked_count}, unverified_count={unverified_count}, verified_count={verified_count}, verdict={verdict_upper}. Resolve all findings and re-run `--audit-quality {wt_id}` before `--run-c3-review {wt_id}`."
         );
     }
-    if !matches!(
-        verdict_upper.as_str(),
-        "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS" | "PRE_C3_FAST_PASSED"
-    ) {
+    let v = verdict_upper.as_str();
+    if v != "ACCEPTED" && v != "ACCEPTED_WITH_DEFERRED_FINDINGS" && v != "PRE_C3_FAST_PASSED" {
         anyhow::bail!(
             "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` has unrecognized `terminal_verdict` `{verdict_raw}` (expected `ACCEPTED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, or `PRE_C3_FAST_PASSED`). Re-run `--audit-quality {wt_id}`."
         );

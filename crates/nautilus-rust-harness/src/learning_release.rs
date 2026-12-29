@@ -1005,12 +1005,19 @@ fn plan_agents_hooks_stop_timeout_sync(target_root: &Path) -> Result<Option<(Pat
             hooks_path.display()
         );
     };
+    let bad = |m: &str| {
+        anyhow::anyhow!(
+            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` {m}",
+            hooks_path.display()
+        )
+    };
     let mut changed = false;
-    let mut bump_timeout = |obj: &mut serde_json::Map<String, serde_json::Value>| {
+    let mut bump_timeout = |obj: &mut serde_json::Map<String, serde_json::Value>| -> Result<()> {
         let current = obj
             .get("timeout")
             .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0);
+            .filter(|&v| v > 0)
+            .ok_or_else(|| bad("Stop hook requires positive integer `timeout`."))?;
         if current < MIN_STOP_HOOK_TIMEOUT_SECS {
             obj.insert(
                 "timeout".to_string(),
@@ -1018,28 +1025,31 @@ fn plan_agents_hooks_stop_timeout_sync(target_root: &Path) -> Result<Option<(Pat
             );
             changed = true;
         }
+        Ok(())
     };
     for group in root_obj.values_mut() {
-        let Some(stop_arr) = group
-            .get_mut("Stop")
-            .and_then(serde_json::Value::as_array_mut)
-        else {
+        let Some(stop_val) = group.get_mut("Stop") else {
             continue;
         };
+        let stop_arr = stop_val
+            .as_array_mut()
+            .ok_or_else(|| bad("`Stop` must be an array."))?;
         for entry in stop_arr {
-            if let Some(entry_obj) = entry.as_object_mut() {
-                if let Some(nested_hooks) = entry_obj
-                    .get_mut("hooks")
-                    .and_then(serde_json::Value::as_array_mut)
-                {
-                    for nested in nested_hooks {
-                        if let Some(nested_obj) = nested.as_object_mut() {
-                            bump_timeout(nested_obj);
-                        }
-                    }
-                } else {
-                    bump_timeout(entry_obj);
+            let entry_obj = entry
+                .as_object_mut()
+                .ok_or_else(|| bad("`Stop` entry must be an object."))?;
+            if let Some(hooks_val) = entry_obj.get_mut("hooks") {
+                let nested_hooks = hooks_val
+                    .as_array_mut()
+                    .ok_or_else(|| bad("`Stop[].hooks` must be an array."))?;
+                for nested in nested_hooks {
+                    let nested_obj = nested
+                        .as_object_mut()
+                        .ok_or_else(|| bad("`Stop[].hooks[]` must be an object."))?;
+                    bump_timeout(nested_obj)?;
                 }
+            } else {
+                bump_timeout(entry_obj)?;
             }
         }
     }
@@ -4152,6 +4162,25 @@ mod tests {
             bad_err.contains("SYNC_GOVERNANCE_HOOKS_JSON_ERROR"),
             "{bad_err}"
         );
+        for corrupt_hooks in [
+            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1"}]}}"#,
+            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1","timeout":"2"}]}}"#,
+            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1","timeout":0}]}}"#,
+            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1","timeout":-2}]}}"#,
+            r#"{"g":{"Stop":{}}}"#,
+            r#"{"g":{"Stop":["bad"]}}"#,
+            r#"{"g":{"Stop":[{"hooks":"bad"}]}}"#,
+            r#"{"g":{"Stop":[{"hooks":["bad"]}]}}"#,
+        ] {
+            fs::write(&hooks_path, corrupt_hooks)?;
+            let err = plan_agents_hooks_stop_timeout_sync(&proj)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("SYNC_GOVERNANCE_HOOKS_JSON_ERROR"),
+                "{corrupt_hooks} => {err}"
+            );
+        }
 
         let (hf_root, ds_root) = (root.join("harness-flow"), root.join("nautilus-downstream"));
         for d in [

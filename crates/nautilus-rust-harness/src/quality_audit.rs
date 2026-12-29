@@ -1890,14 +1890,11 @@ pub(crate) fn execute_quality_audit_with_mode(
     runtime_probe_finding: Option<universal_gates::AuditFinding>,
     pre_c3_fast: bool,
 ) -> Result<QualityAuditOutcome> {
-    println!(
-        "================================================================================\n\
-         🛡️ [5-LAYER FAIL-CLOSED RUST QUALITY AUDIT] (Universal Quality Audit)\n\
-         • Worktree ID : {wt_id}\n\
-         • Repo Root   : {}\n\
-         ================================================================================",
-        repo_root.display()
-    );
+    println!("================================================================================");
+    println!("🛡️ [5-LAYER FAIL-CLOSED RUST QUALITY AUDIT] (Universal Quality Audit)");
+    println!("• Worktree ID : {wt_id}");
+    println!("• Repo Root   : {}", repo_root.display());
+    println!("================================================================================");
 
     let mut findings: Vec<universal_gates::AuditFinding> = Vec::new();
     let is_git_workspace = repo_root.join(".git").exists();
