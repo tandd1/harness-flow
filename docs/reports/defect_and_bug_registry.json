@@ -2562,5 +2562,38 @@
     "lesson_candidate": "Keep PRE_C3_FAST_PASSED accepted only for the `--run-c3-review` path; require ACCEPTED or ACCEPTED_WITH_DEFERRED_FINDINGS at close/seal call sites.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "43b54cc0e6f2be26",
+    "attempt_count": 1,
+    "symptom": "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt=0c27f3b49f5a5dad, current=327fd5f35b9a2abb); re-run `--preflight-wt WT-77B`.",
+    "root_cause": "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `PREFLIGHT_SPEC_HASH_DRIFT` (`close-prepare`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_SEAL",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "abbde72ce7e4c68b",
+    "attempt_count": 1,
+    "symptom": "[UNRESOLVED_SPEC_AMBIGUITY] Section `[ASSUMPTIONS_AND_OPEN_QUESTIONS]` missing required axis `Cross-Domain Impact`.",
+    "root_cause": "Lifecycle gate `UNRESOLVED_SPEC_AMBIGUITY` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNRESOLVED_SPEC_AMBIGUITY` (`close-prepare`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_SEAL",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "49c7404915a86623",
+    "attempt_count": 1,
+    "symptom": "`D:\\harness-flow\\.worktrees\\wt77B-shift-left-stage1-and-hook-hardening\\docs\\reports\\reviewer_attestation_wt77b.json`: [AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD] [REVIEWER_ATTESTATION_STALE_HEAD] Commit above reviewed_head_sha `dc00ac6fb81d04ac43cb6dcae6cb3b0826003689` modified non-attestation files: [\"docs/reports/defect_and_bug_registry.json\", \"docs/reports/reviewer_attestation_wt77b.json\"] (only `docs/reports/reviewer_attestation_wt77b.json` and pre-commit Living Doct metadata permitted).",
+    "root_cause": "Lifecycle gate `AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD` failed at `close-prepare`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD` (`close-prepare`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_SEAL",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

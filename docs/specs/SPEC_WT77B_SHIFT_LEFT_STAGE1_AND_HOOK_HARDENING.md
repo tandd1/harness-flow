@@ -45,11 +45,11 @@ Plan: [`PLAN_WT77B`](../plans/PLAN_WT77B_SHIFT_LEFT_STAGE1_AND_HOOK_HARDENING.md
 ## [ASSUMPTIONS_AND_OPEN_QUESTIONS]
 | Axis | Declaration | Status |
 | :--- | :--- | :---: |
-| 1.Origin | Owner `NRH-2.0.12`. | `RESOLVED` |
-| 2.Bounds | `7` `.rs`; `<=6144B`; `<=120KB`; `<=3500` tok; Stop `10s`. | `RESOLVED` |
-| 3.Fail | Hooks->`GUARD_INTERNAL_ERROR`; rules->`RULE_SILENT_DROP_*`; fast!=seal. | `RESOLVED` |
-| 4.Auth | Zero weakening of MakerChecker/mutation/Red Lines/Vault/CI. | `RESOLVED` |
-| 5.Sync | `NRH-2.0.12` syncs binary, hooks, `maker_checker_policy.md`, Stop `10s`. | `RESOLVED` |
+| 1. Origin | Owner `NRH-2.0.12`. | `RESOLVED` |
+| 2. Units & Bounds | `7` `.rs`; `<=6144B`; `<=120KB`; `<=3500` tok; Stop `10s`. | `RESOLVED` |
+| 3. Failure Behavior (IF) | Hooks->`GUARD_INTERNAL_ERROR`; rules->`RULE_SILENT_DROP_*`; fast!=seal. | `RESOLVED` |
+| 4. Auth / Risk Boundary | Zero weakening of MakerChecker/mutation/Red Lines/Vault/CI. | `RESOLVED` |
+| 5. Cross-Domain Impact | `NRH-2.0.12` syncs binary, hooks, `maker_checker_policy.md`, Stop `10s`. | `RESOLVED` |
 
 ## ACs
 - **AC-WT77B-01..04**: Stage 1, `--pre-c3-fast`, PG `:5442`, zero-dep YAML frontmatter subset, hooks, fail-closed Stop `10s`.
