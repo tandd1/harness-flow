@@ -43,7 +43,12 @@
   "allowed_source_files": [
     "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [],
+  "approved_ssot_version_bumps": [
+    {
+      "to": "assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_some());",
+      "from": "assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());"
+    }
+  ],
   "behavioral_acs": [
     {
       "ac_id": "AC-BEHAVIOR-WT77B",

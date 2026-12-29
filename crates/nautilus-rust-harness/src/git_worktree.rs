@@ -1362,14 +1362,15 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
         Ok(raw) => {
             let val: serde_json::Value = serde_json::from_str(&raw)
                 .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
+            // Always pass Some(wt_id) when task_contract.json exists so missing/blank IDs fail closed with STAGE1_INVALID_WT_ID.
             let wt_id = val
                 .get("task_id")
                 .or_else(|| val.get("work_package_id"))
                 .and_then(|v| v.as_str())
                 .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-            (Some(raw.len()), wt_id)
+                .unwrap_or("")
+                .to_string();
+            (Some(raw.len()), Some(wt_id))
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, None),
         Err(err) => {
@@ -2711,7 +2712,11 @@ mod tests {
         assert!(dir_err.contains("CONTRACT_READ_ERROR"), "{dir_err}");
         fs::remove_dir_all(tmp.join("task_contract.json"))?;
         wr("task_contract.json", r#"{"task_id": "   "}"#)?;
-        assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());
+        assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_some());
+        wr("task_contract.json", r#"{}"#)?;
+        let (blank_t, blank_m) = evaluate_stage1_shift_left_from_repo(&tmp)?.expect("missing_id");
+        assert_eq!(blank_t, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
+        assert!(blank_m[0].contains("STAGE1_INVALID_WT_ID"));
         wr("task_contract.json", r#"{"work_package_id": "../evil"}"#)?;
         let (from_id_title, from_id_msgs) =
             evaluate_stage1_shift_left_from_repo(&tmp)?.expect("id");

@@ -2452,5 +2452,38 @@
     "lesson_candidate": "Propagate merge-base and diff execution failures as a Stage 1 halt with a specific error code; do not substitute `main` or continue without a successful diff result.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "23ee216b5fb9f4c9",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] C3 preconditions do not reject verified_count == 0. A report marked PRE_C3_FAST_PASSED with zero blocked and unverified findings can pass this check, contrary to REQ-WT77B-03. (crates/nautilus-rust-harness/src/c3_evaluator.rs:2260)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:2260`: C3 preconditions do not reject verified_count == 0. A report marked PRE_C3_FAST_PASSED with zero blocked and unverified findings can pass this check, contrary to REQ-WT77B-03.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add verified_count == 0 to the blocking condition before accepting any terminal verdict, and retain a regression test that verifies the rejection.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "b1521394eedb319b",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The Rust query filters on node_project_id and lesson_project_id, but the SQL diff only adds n.project_id AS project_id. Those referenced view columns are not established by the shown SQL change, so the query and canary can fail against the view schema. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:638)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:638`: The Rust query filters on node_project_id and lesson_project_id, but the SQL diff only adds n.project_id AS project_id. Those referenced view columns are not established by the shown SQL change, so the query and canary can fail against the view schema.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Define the view columns explicitly as node_project_id and lesson_project_id, preserving the required project filter, then run the live PostgreSQL canary against that view.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "8c8c4bee4e46c123",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A missing, empty, or whitespace-only task_id/work_package_id is converted to None. Stage 1 validates WT syntax and runs the Git/C3 checks only inside `if let Some(wt_id)`, so a malformed contract can bypass both required gates. (crates/nautilus-rust-harness/src/git_worktree.rs:1340)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1340`: A missing, empty, or whitespace-only task_id/work_package_id is converted to None. Stage 1 validates WT syntax and runs the Git/C3 checks only inside `if let Some(wt_id)`, so a malformed contract can bypass both required gates.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When task_contract.json exists, require a non-empty task_id or work_package_id and halt with STAGE1_INVALID_WT_ID if it is absent or invalid; only skip WT-bound checks when the contract file itself is absent.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
