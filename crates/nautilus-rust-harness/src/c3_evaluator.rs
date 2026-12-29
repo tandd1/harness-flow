@@ -2250,6 +2250,7 @@ pub fn verify_c3_preconditions_before_invocation(
     );
     let verdict_raw = req_str("terminal_verdict")?;
     let verdict_upper = verdict_raw.to_ascii_uppercase();
+    // Enforce verified_count > 0, blocked_count == 0, unverified_count == 0 for all verdicts (including PRE_C3_FAST_PASSED).
     if verdict_upper == "BLOCKED"
         || blocked_count > 0
         || unverified_count > 0
@@ -4363,15 +4364,21 @@ mod tests {
             .trim()
             .to_string();
         let audit_path = tmp.join("docs/reports/audit_findings_wt77b.json");
-        let wr_audit = |tree: &str, verdict: &str, blk: usize| -> Result<()> {
-            let body = serde_json::json!({"wt_id":"WT-77B","head_tree_oid":tree,"terminal_verdict":verdict,"blocked_count":blk,"unverified_count":0,"degraded_count":0,"verified_count":5,"findings":[]}).to_string();
+        let wr_audit = |tree: &str, verdict: &str, blk: usize, ver: usize| -> Result<()> {
+            let body = serde_json::json!({"wt_id":"WT-77B","head_tree_oid":tree,"terminal_verdict":verdict,"blocked_count":blk,"unverified_count":0,"degraded_count":0,"verified_count":ver,"findings":[]}).to_string();
             Ok(fs::write(&audit_path, body)?)
         };
 
-        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 0)?;
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 0, 5)?;
         assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree).is_ok());
 
-        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 1)?;
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 0, 0)?;
+        let zero_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(zero_err.contains("C3_PRECHECK_AUDIT_BLOCKED"), "{zero_err}");
+
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 1, 5)?;
         let blk_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
             .unwrap_err()
             .to_string();
@@ -4381,13 +4388,14 @@ mod tests {
             "0000000000000000000000000000000000000000",
             "PRE_C3_FAST_PASSED",
             0,
+            5,
         )?;
         let stale_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
             .unwrap_err()
             .to_string();
         assert!(stale_err.contains("C3_PRECHECK_AUDIT_STALE"), "{stale_err}");
 
-        wr_audit(&head_tree, "FAST_BYPASS", 0)?;
+        wr_audit(&head_tree, "FAST_BYPASS", 0, 5)?;
         let bad_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
             .unwrap_err()
             .to_string();

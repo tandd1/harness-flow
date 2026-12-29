@@ -2382,9 +2382,31 @@
     "attempt_count": 1,
     "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-77B` exceeds C3 120KB Clean Context Bundle cap (truncated: .agents/rules/anti-patchwork-and-symmetry.md (0/629B), .agents/rules/credential-safety.md (0/585B), .agents/rules/graphify.md (0/401B), .agents/rules/living-architecture-doct.md (0/486B), .agents/rules/maker_checker_policy.md (0/469B), .agents/rules/ssot-and-atlas-governance.md (0/727B), .agents/rules/token-efficiency.md (0/599B)). Compact diff or split WT before invoking `--run-c3-review`.",
     "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `.agents/rules/anti-patchwork-and-symmetry.md (0/629B), .agents/rules/credential-safety.md (0/585B), .agents/rules/graphify.md (0/401B), .agents/rules/living-architecture-doct.md (0/486B), .agents/rules/maker_checker_policy.md (0/469B), .agents/rules/ssot-and-atlas-governance.md (0/727B), .agents/rules/token-efficiency.md (0/599B)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-77B`)",
     "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`.agents/rules/anti-patchwork-and-symmetry.md (0/629B), .agents/rules/credential-safety.md (0/585B), .agents/rules/graphify.md (0/401B), .agents/rules/living-architecture-doct.md (0/486B), .agents/rules/maker_checker_policy.md (0/469B), .agents/rules/ssot-and-atlas-governance.md (0/727B), .agents/rules/token-efficiency.md (0/599B)`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "23f1b06b5fbd1d9d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The pre-C3 precondition accepts PRE_C3_FAST_PASSED without requiring verified_count > 0. A report with zero verified checks, zero blocked checks, and zero unverified checks can therefore pass this boundary, contrary to REQ-WT77B-03. (crates/nautilus-rust-harness/src/c3_evaluator.rs:2259)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:2259`: The pre-C3 precondition accepts PRE_C3_FAST_PASSED without requiring verified_count > 0. A report with zero verified checks, zero blocked checks, and zero unverified checks can therefore pass this boundary, contrary to REQ-WT77B-03.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Require verified_count > 0 when verdict_upper is PRE_C3_FAST_PASSED, and add a test proving a zero-verified report is rejected.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "8f44f8ff68da3b35",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The outer catch interpolates the raw exception message into GUARD_INTERNAL_ERROR without sanitizing it. An exception containing sensitive input can be emitted in the JSON denial reason. (.agents/hooks/pre_tool_guard.ps1:809)",
+    "root_cause": "C3 Round #1 P1 on `.agents/hooks/pre_tool_guard.ps1:809`: The outer catch interpolates the raw exception message into GUARD_INTERNAL_ERROR without sanitizing it. An exception containing sensitive input can be emitted in the JSON denial reason.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Sanitize the exception detail before passing it to Exit-GuardDeny, using a secret-safe sanitizer and a bounded message length.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

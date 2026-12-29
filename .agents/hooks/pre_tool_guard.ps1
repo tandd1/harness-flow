@@ -35,6 +35,28 @@ param(
 $ErrorActionPreference = "Stop"
 $jsonMode = [bool]$AntigravityJson
 
+function Sanitize-GuardMessage {
+    param(
+        [string]$RawMessage,
+        [int]$MaxChars = 500
+    )
+    if ([string]::IsNullOrEmpty($RawMessage) -or $MaxChars -le 0) { return "" }
+    $s = $RawMessage
+    $s = [regex]::Replace($s, '(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)', '[REDACTED_PEM_KEY]')
+    $s = [regex]::Replace($s, '(?i)((?:postgresql|postgres|rediss?|mysql|amqps?|mongodb(?:\+srv)?|https?)://[^/\s:@]+):[^@\s/]+@', '$1:[REDACTED]@')
+    $s = [regex]::Replace($s, '(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._\-+/=]+', '$1 [REDACTED]')
+    $s = [regex]::Replace($s, '(?i)\bbot\d{5,}:[A-Za-z0-9._\-+/=]{8,}', 'bot[REDACTED]')
+    $s = [regex]::Replace($s, '\b(?:AIza|AQ\.|ya29\.|gh[pousr]_|glpat-|sk-|xoxb-)[A-Za-z0-9._\-+/=]{8,}', '[REDACTED]')
+    $s = [regex]::Replace($s, '\bAKIA[A-Z0-9]{12,}', '[REDACTED]')
+    $s = [regex]::Replace($s, '(?i)\b(client_secret|access_token|refresh_token|private_key|auth_token|signature|password|api_key|apikey|secret|token|key)=[^\s&"'',;)\]\}>]+', '$1=[REDACTED]')
+    if ($s.Length -gt $MaxChars) {
+        $suffix = " ...[TRUNCATED]"
+        if ($MaxChars -le $suffix.Length) { return $s.Substring(0, $MaxChars) }
+        return $s.Substring(0, $MaxChars - $suffix.Length) + $suffix
+    }
+    return $s
+}
+
 function Exit-GuardDeny {
     param(
         [string]$Code,
@@ -811,5 +833,6 @@ Exit-GuardAllow -JsonMode $jsonMode
     } else {
         "Unhandled PowerShell exception in pre_tool_guard.ps1"
     }
-    Exit-GuardDeny -Code "GUARD_INTERNAL_ERROR" -Reason "Fail-closed pre-tool guard exception: $errDetail" -CliExitCode 1 -JsonMode ([bool]$AntigravityJson -or [bool]$jsonMode)
+    $safeErr = Sanitize-GuardMessage -RawMessage $errDetail -MaxChars 500
+    Exit-GuardDeny -Code "GUARD_INTERNAL_ERROR" -Reason "Fail-closed pre-tool guard exception: $safeErr" -CliExitCode 1 -JsonMode ([bool]$AntigravityJson -or [bool]$jsonMode)
 }
