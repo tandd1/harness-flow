@@ -1874,7 +1874,7 @@ mod tests {
         let ws = "cargo test --workspace";
         let mk_c = |k: &str, id: &str, cmd: &str, p: &str| {
             format!(
-                r#"{{"{k}":[{{"ac_id":"{id}","verification_command":"{cmd}","evidence_path":"{p}"}}]}}"#
+                r#"{{"task_id":"WT-77A","{k}":[{{"ac_id":"{id}","verification_command":"{cmd}","evidence_path":"{p}"}}]}}"#
             )
         };
         wr(
