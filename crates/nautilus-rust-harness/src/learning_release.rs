@@ -4110,27 +4110,21 @@ mod tests {
 
     #[test]
     fn test_wt77b_sync_governance_normalizes_downstream_stop_timeout_to_10s() -> Result<()> {
-        let root = std::env::temp_dir().join(format!(
-            "wt77b_hooks_stop_timeout_{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .context("System clock before UNIX_EPOCH")?
-                .as_nanos()
-        ));
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("wt77b_hooks_stop_timeout_{ns}"));
         let proj = root.join("downstream");
         fs::create_dir_all(proj.join(".agents"))?;
 
-        // 1. Missing hooks.json -> None (no-op)
         assert!(plan_agents_hooks_stop_timeout_sync(&proj)?.is_none());
 
-        // 2. Stop timeout = 2 -> upgraded to 10
         let hooks_path = proj.join(".agents/hooks.json");
         fs::write(
             &hooks_path,
             r#"{"harness-v2-lifecycle-gates":{"enabled":true,"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#,
         )?;
-        let (out_path, out_body) = plan_agents_hooks_stop_timeout_sync(&proj)?
-            .expect("Expected Stop timeout 2 -> 10 rewrite");
+        let (out_path, out_body) = plan_agents_hooks_stop_timeout_sync(&proj)?.expect("2->10");
         assert_eq!(out_path, hooks_path);
         let parsed: serde_json::Value = serde_json::from_str(&out_body)?;
         assert_eq!(
@@ -4138,22 +4132,18 @@ mod tests {
             Some(10)
         );
 
-        // 3. Already >= 10 -> None (idempotent)
         fs::write(&hooks_path, &out_body)?;
         assert!(plan_agents_hooks_stop_timeout_sync(&proj)?.is_none());
 
-        // 3b. Nested Stop[*].hooks[*] schema also normalized without polluting outer wrapper
         fs::write(
             &hooks_path,
             r#"{"g":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"x.ps1","timeout":3}]}]}}"#,
         )?;
-        let (_, nested_body) = plan_agents_hooks_stop_timeout_sync(&proj)?
-            .expect("Expected Stop.hooks timeout 3 -> 10");
+        let (_, nested_body) = plan_agents_hooks_stop_timeout_sync(&proj)?.expect("3->10");
         let nested_val: serde_json::Value = serde_json::from_str(&nested_body)?;
         assert_eq!(nested_val["g"]["Stop"][0]["hooks"][0]["timeout"], 10);
         assert!(nested_val["g"]["Stop"][0].get("timeout").is_none());
 
-        // 4. Corrupt JSON -> fail-closed Err
         fs::write(&hooks_path, "{broken")?;
         let bad_err = plan_agents_hooks_stop_timeout_sync(&proj)
             .unwrap_err()
@@ -4163,36 +4153,30 @@ mod tests {
             "{bad_err}"
         );
 
-        // 5. sync_governance_to_all_projects normalizes downstream worktree hooks.json but NOT harness-flow worktree
-        let hf_root = root.join("harness-flow");
-        let ds_root = root.join("nautilus-downstream");
-        fs::create_dir_all(hf_root.join(".agents/rules"))?;
-        fs::create_dir_all(hf_root.join("harness/config"))?;
-        fs::create_dir_all(hf_root.join(".worktrees/wt99/.agents"))?;
-        fs::create_dir_all(ds_root.join(".agents"))?;
-        fs::create_dir_all(ds_root.join(".worktrees/wt99/.agents"))?;
+        let (hf_root, ds_root) = (root.join("harness-flow"), root.join("nautilus-downstream"));
+        for d in [
+            hf_root.join(".agents/rules"),
+            hf_root.join("harness/config"),
+            hf_root.join(".worktrees/wt99/.agents"),
+            ds_root.join(".agents"),
+            ds_root.join(".worktrees/wt99/.agents"),
+        ] {
+            fs::create_dir_all(d)?;
+        }
         fs::write(
             hf_root.join(".agents/rules/sample.md"),
             "---\ntrigger: always_on\n---\n# rule\n",
         )?;
-        let low_timeout_hooks =
-            r#"{"g":{"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#;
-        fs::write(
-            hf_root.join(".worktrees/wt99/.agents/hooks.json"),
-            low_timeout_hooks,
-        )?;
-        fs::write(
-            ds_root.join(".worktrees/wt99/.agents/hooks.json"),
-            low_timeout_hooks,
-        )?;
+        let low = r#"{"g":{"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#;
+        fs::write(hf_root.join(".worktrees/wt99/.agents/hooks.json"), low)?;
+        fs::write(ds_root.join(".worktrees/wt99/.agents/hooks.json"), low)?;
         let reg_val = RustRuntimeRegistry {
-            schema_version: "1.0.0".to_string(),
-            latest_active_runtime: "NRH-2.0.11".to_string(),
-            active_version: "NRH-2.0.11".to_string(),
-            binary_fnv1a64: "1111222233334444".to_string(),
-            source_code_fnv1a64: "5555666677778888".to_string(),
-            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.11/nautilus-rust-harness.exe"
-                .to_string(),
+            schema_version: "1.0.0".into(),
+            latest_active_runtime: "NRH-2.0.11".into(),
+            active_version: "NRH-2.0.11".into(),
+            binary_fnv1a64: "1111222233334444".into(),
+            source_code_fnv1a64: "5555666677778888".into(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.11/nautilus-rust-harness.exe".into(),
             registered_projects: vec![
                 hf_root.to_string_lossy().replace('\\', "/"),
                 ds_root.to_string_lossy().replace('\\', "/"),
@@ -4205,7 +4189,7 @@ mod tests {
         let hf_ctx = RepoContext {
             repo_root: hf_root.clone(),
             main_root: hf_root.clone(),
-            project_id: "harness-flow".to_string(),
+            project_id: "harness-flow".into(),
             is_harness_flow: true,
             is_worktree: false,
             legacy_python_root: root.join("nautilus-v2"),
@@ -4222,9 +4206,8 @@ mod tests {
             hf_root.join(".worktrees/wt99/.agents/hooks.json"),
         )?)?;
         assert_eq!(hf_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(2));
-
-        if let Err(err) = fs::remove_dir_all(&root) {
-            eprintln!("cleanup warn: {err}");
+        if let Err(e) = fs::remove_dir_all(&root) {
+            eprintln!("{e}");
         }
         Ok(())
     }

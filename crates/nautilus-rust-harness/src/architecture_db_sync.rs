@@ -1528,6 +1528,7 @@ mod tests {
         }
         probe.context("Live PostgreSQL :5442 must be reachable for WT-75A SQL-08 canary")?;
 
+        let hsm8_query_sql = build_hsm8_tombstone_stale_query_sql("harness-flow");
         let canary_sql = format!(
             "BEGIN;\n\
              SELECT pg_advisory_xact_lock(75001);\n\
@@ -1645,6 +1646,7 @@ mod tests {
                      RAISE EXCEPTION 'chk_arch_nodes_retired_wt_fail_closed failed to block ARCHIVED node with NULL retired_wt';\n\
                  END IF;\n\
              END $$;\n\
+             {hsm8_query_sql}\n\
              SELECT 'WT75A_SQL08_CANARY_PASS';\n\
              ROLLBACK;\n"
         );
@@ -1654,6 +1656,10 @@ mod tests {
         assert!(
             out.contains("WT75A_SQL08_CANARY_PASS"),
             "Expected WT75A_SQL08_CANARY_PASS marker from live PG canary, got: {out}"
+        );
+        assert!(
+            out.lines().any(|l| l.trim().starts_with('[')),
+            "Expected JSON array output from live build_hsm8_tombstone_stale_query_sql execution, got: {out}"
         );
         Ok(())
     }

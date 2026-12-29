@@ -2408,5 +2408,38 @@
     "lesson_candidate": "Sanitize the exception detail before passing it to Exit-GuardDeny, using a secret-safe sanitizer and a bounded message length.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "8e5cbeb27e8ce493",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The rule scanner treats a missing `.agents/rules` directory as a successful empty scan. That lets both Stage 1 and `--verify` pass when the governed rules directory is absent, masking missing policy inputs. (crates/nautilus-rust-harness/src/git_worktree.rs:1171)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1171`: The rule scanner treats a missing `.agents/rules` directory as a successful empty scan. That lets both Stage 1 and `--verify` pass when the governed rules directory is absent, masking missing policy inputs.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return a `[RULE_SILENT_DROP_SCAN_ERROR]` error when `.agents/rules` is missing, and add a test that verifies both gates fail closed for that case.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "8faca12b2b645637",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The live PostgreSQL canary selects the view columns directly, but does not execute `build_hsm8_tombstone_stale_query_sql`; the builder is only checked with string assertions. AC-WT77B-03 therefore lacks evidence that the generated query executes against PostgreSQL. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:1557)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:1557`: The live PostgreSQL canary selects the view columns directly, but does not execute `build_hsm8_tombstone_stale_query_sql`; the builder is only checked with string assertions. AC-WT77B-03 therefore lacks evidence that the generated query executes against PostgreSQL.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Execute the SQL returned by `build_hsm8_tombstone_stale_query_sql` inside the canary transaction and assert the view's `project_id` is selectable before rollback.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "3e81c67655391091",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The `task_contract.json` size check uses `raw.len()`, which measures UTF-8 bytes in Rust, as required, but Stage 1 C3 checking is conditional on `.git` being a directory and skips the bundle check otherwise. A repository with a valid contract and git worktree metadata represented by a `.git` file can bypass the required Stage 1 C3 gate. (crates/nautilus-rust-harness/src/git_worktree.rs:1171)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1171`: The `task_contract.json` size check uses `raw.len()`, which measures UTF-8 bytes in Rust, as required, but Stage 1 C3 checking is conditional on `.git` being a directory and skips the bundle check otherwise. A repository with a valid contract and git worktree metadata represented by a `.git` file can bypass the required Stage 1 C3 gate.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Detect Git workspaces by accepting both `.git` directories and `.git` files, then run the Stage 1 C3 bundle check for either form.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

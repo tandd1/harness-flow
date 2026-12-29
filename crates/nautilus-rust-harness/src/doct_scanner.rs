@@ -3432,6 +3432,17 @@ mod tests {
         assert_eq!(errs.len(), 1);
         assert!(errs[0].contains("silent_drop.md"));
 
+        let missing_repo = tmp.join("missing_rules_repo");
+        fs::create_dir_all(missing_repo.join(".agents"))?;
+        let mut tax_dirs = Vec::new();
+        let tax_err = audit_context_and_skill_taxonomy(
+            &RepoContext::from_repo_root(missing_repo),
+            &mut tax_dirs,
+        )
+        .expect_err("Missing .agents/rules under .agents must fail --verify closed")
+        .to_string();
+        assert!(tax_err.contains("RULE_SILENT_DROP_SCAN_ERROR"), "{tax_err}");
+
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("[WARN] temp cleanup skipped: {err}");
         }

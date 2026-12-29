@@ -1294,20 +1294,34 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
 }
 
 /// Scans `.agents/rules/*.md` in `< 100ms` and returns all Silent-Drop frontmatter violations (`REQ-WT77B-07`).
+/// Fails closed if `.agents` exists as a governed directory while `.agents/rules` is missing or unreadable.
 pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<String>> {
-    let rules_dir = repo_root.join(".agents").join("rules");
-    let entries = match fs::read_dir(&rules_dir) {
-        Ok(rd) => rd,
+    let agents_dir = repo_root.join(".agents");
+    match fs::metadata(&agents_dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            anyhow::bail!(
+                "[RULE_SILENT_DROP_SCAN_ERROR] `{}` exists but is not a directory.",
+                agents_dir.display()
+            );
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => {
             return Err(err).with_context(|| {
                 format!(
-                    "[RULE_SILENT_DROP_SCAN_ERROR] Failed reading `{}`",
-                    rules_dir.display()
+                    "[RULE_SILENT_DROP_SCAN_ERROR] Failed inspecting `{}`",
+                    agents_dir.display()
                 )
             });
         }
-    };
+    }
+    let rules_dir = agents_dir.join("rules");
+    let entries = fs::read_dir(&rules_dir).with_context(|| {
+        format!(
+            "[RULE_SILENT_DROP_SCAN_ERROR] Governed `.agents` exists but `{}` is missing or unreadable",
+            rules_dir.display()
+        )
+    })?;
 
     let mut md_paths = Vec::new();
     for entry in entries {
@@ -1441,7 +1455,21 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                 )],
             )));
         }
-        if repo_root.join(".git").exists() {
+        // Accept both primary repo `.git` directories and linked worktree `.git` files fail-closed.
+        let git_entry = repo_root.join(".git");
+        let has_git_workspace = match fs::metadata(&git_entry) {
+            Ok(_) => true,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => {
+                return Err(err).with_context(|| {
+                    format!(
+                        "[STAGE1_GIT_METADATA_ERROR] Failed inspecting `{}`",
+                        git_entry.display()
+                    )
+                });
+            }
+        };
+        if has_git_workspace {
             match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
                 Ok(bundle) => {
                     if let Err(err) =
@@ -2569,7 +2597,29 @@ mod tests {
         assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
         let file_collision = tmp.join("file_collision");
         fs::create_dir_all(file_collision.join(".agents"))?;
+        let missing_rules_err = audit_rules_frontmatter_silent_drop(&file_collision)
+            .expect_err("missing rules")
+            .to_string();
+        assert!(
+            missing_rules_err.contains("RULE_SILENT_DROP_SCAN_ERROR"),
+            "{missing_rules_err}"
+        );
+        let stage1_missing_err =
+            evaluate_stage1_shift_left_halt_details(&file_collision, Some(128), None)
+                .expect_err("stage1 missing rules")
+                .to_string();
+        assert!(
+            stage1_missing_err.contains("RULE_SILENT_DROP_SCAN_ERROR"),
+            "{stage1_missing_err}"
+        );
         fs::write(file_collision.join(".agents/rules"), "not a directory")?;
+        let agents_file = tmp.join("agents_file");
+        fs::create_dir_all(&agents_file)?;
+        fs::write(agents_file.join(".agents"), "not a dir")?;
+        let af_err = audit_rules_frontmatter_silent_drop(&agents_file)
+            .expect_err("agents file")
+            .to_string();
+        assert!(af_err.contains("RULE_SILENT_DROP_SCAN_ERROR"), "{af_err}");
         let scan_err = audit_rules_frontmatter_silent_drop(&file_collision)
             .expect_err("non-dir")
             .to_string();
@@ -2774,6 +2824,7 @@ mod tests {
         let (title_id, msgs_id) = eval(Some(128), Some("../evil"))?.expect("id");
         assert_eq!(title_id, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
         assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
+        assert!(eval(Some(128), Some("WT-77B"))?.is_none());
 
         for args in [
             &["init", "-b", "main"][..],
@@ -2856,6 +2907,34 @@ mod tests {
         let (title_c3, msgs_c3) = eval(Some(128), Some("WT-77B"))?.expect("c3");
         assert_eq!(title_c3, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
         assert!(msgs_c3[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
+
+        let linked_wt = std::env::temp_dir().join(format!("wt77b_linked_{ns}"));
+        git(
+            &tmp,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/wt77b-linked",
+                &linked_wt.to_string_lossy(),
+                "main",
+            ],
+        )?;
+        assert!(linked_wt.join(".git").is_file());
+        fs::create_dir_all(linked_wt.join(".agents/rules"))?;
+        fs::write(
+            linked_wt.join("crates/demo/src/lib.rs"),
+            format!("// {}\n", "a".repeat(probe_len + pad + 1)),
+        )?;
+        git(&linked_wt, &["add", "crates/demo/src/lib.rs"])?;
+        let (lw_title, lw_msgs) =
+            evaluate_stage1_shift_left_halt_details(&linked_wt, Some(128), Some("WT-77B"))?
+                .expect("linked c3");
+        assert_eq!(lw_title, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
+        assert!(lw_msgs[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
+        if let Err(e) = fs::remove_dir_all(&linked_wt) {
+            eprintln!("{e}");
+        }
 
         if let Err(e) = fs::remove_dir_all(&tmp) {
             eprintln!("{e}");
