@@ -2393,7 +2393,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The pre-C3 precondition accepts PRE_C3_FAST_PASSED without requiring verified_count > 0. A report with zero verified checks, zero blocked checks, and zero unverified checks can therefore pass this boundary, contrary to REQ-WT77B-03. (crates/nautilus-rust-harness/src/c3_evaluator.rs:2259)",
     "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:2259`: The pre-C3 precondition accepts PRE_C3_FAST_PASSED without requiring verified_count > 0. A report with zero verified checks, zero blocked checks, and zero unverified checks can therefore pass this boundary, contrary to REQ-WT77B-03.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Require verified_count > 0 when verdict_upper is PRE_C3_FAST_PASSED, and add a test proving a zero-verified report is rejected.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2404,7 +2404,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The outer catch interpolates the raw exception message into GUARD_INTERNAL_ERROR without sanitizing it. An exception containing sensitive input can be emitted in the JSON denial reason. (.agents/hooks/pre_tool_guard.ps1:809)",
     "root_cause": "C3 Round #1 P1 on `.agents/hooks/pre_tool_guard.ps1:809`: The outer catch interpolates the raw exception message into GUARD_INTERNAL_ERROR without sanitizing it. An exception containing sensitive input can be emitted in the JSON denial reason.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Sanitize the exception detail before passing it to Exit-GuardDeny, using a secret-safe sanitizer and a bounded message length.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2415,7 +2415,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The rule scanner treats a missing `.agents/rules` directory as a successful empty scan. That lets both Stage 1 and `--verify` pass when the governed rules directory is absent, masking missing policy inputs. (crates/nautilus-rust-harness/src/git_worktree.rs:1171)",
     "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1171`: The rule scanner treats a missing `.agents/rules` directory as a successful empty scan. That lets both Stage 1 and `--verify` pass when the governed rules directory is absent, masking missing policy inputs.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Return a `[RULE_SILENT_DROP_SCAN_ERROR]` error when `.agents/rules` is missing, and add a test that verifies both gates fail closed for that case.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
@@ -2426,7 +2426,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The live PostgreSQL canary selects the view columns directly, but does not execute `build_hsm8_tombstone_stale_query_sql`; the builder is only checked with string assertions. AC-WT77B-03 therefore lacks evidence that the generated query executes against PostgreSQL. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:1557)",
     "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:1557`: The live PostgreSQL canary selects the view columns directly, but does not execute `build_hsm8_tombstone_stale_query_sql`; the builder is only checked with string assertions. AC-WT77B-03 therefore lacks evidence that the generated query executes against PostgreSQL.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Execute the SQL returned by `build_hsm8_tombstone_stale_query_sql` inside the canary transaction and assert the view's `project_id` is selectable before rollback.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2437,7 +2437,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The `task_contract.json` size check uses `raw.len()`, which measures UTF-8 bytes in Rust, as required, but Stage 1 C3 checking is conditional on `.git` being a directory and skips the bundle check otherwise. A repository with a valid contract and git worktree metadata represented by a `.git` file can bypass the required Stage 1 C3 gate. (crates/nautilus-rust-harness/src/git_worktree.rs:1171)",
     "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1171`: The `task_contract.json` size check uses `raw.len()`, which measures UTF-8 bytes in Rust, as required, but Stage 1 C3 checking is conditional on `.git` being a directory and skips the bundle check otherwise. A repository with a valid contract and git worktree metadata represented by a `.git` file can bypass the required Stage 1 C3 gate.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Detect Git workspaces by accepting both `.git` directories and `.git` files, then run the Stage 1 C3 bundle check for either form.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2448,7 +2448,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Stage 1 silently skips the required live production diff cap when merge-base resolution or `git diff` fails: merge-base errors fall back to `main`, and diff errors or unsuccessful statuses are ignored. A Git workspace can therefore pass Stage 1 without proving the live diff is under the C3 cap. (crates/nautilus-rust-harness/src/git_worktree.rs:1430)",
     "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1430`: Stage 1 silently skips the required live production diff cap when merge-base resolution or `git diff` fails: merge-base errors fall back to `main`, and diff errors or unsuccessful statuses are ignored. A Git workspace can therefore pass Stage 1 without proving the live diff is under the C3 cap.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Propagate merge-base and diff execution failures as a Stage 1 halt with a specific error code; do not substitute `main` or continue without a successful diff result.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2459,7 +2459,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] C3 preconditions do not reject verified_count == 0. A report marked PRE_C3_FAST_PASSED with zero blocked and unverified findings can pass this check, contrary to REQ-WT77B-03. (crates/nautilus-rust-harness/src/c3_evaluator.rs:2260)",
     "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:2260`: C3 preconditions do not reject verified_count == 0. A report marked PRE_C3_FAST_PASSED with zero blocked and unverified findings can pass this check, contrary to REQ-WT77B-03.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Add verified_count == 0 to the blocking condition before accepting any terminal verdict, and retain a regression test that verifies the rejection.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2470,7 +2470,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The Rust query filters on node_project_id and lesson_project_id, but the SQL diff only adds n.project_id AS project_id. Those referenced view columns are not established by the shown SQL change, so the query and canary can fail against the view schema. (crates/nautilus-rust-harness/src/architecture_db_sync.rs:638)",
     "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/architecture_db_sync.rs:638`: The Rust query filters on node_project_id and lesson_project_id, but the SQL diff only adds n.project_id AS project_id. Those referenced view columns are not established by the shown SQL change, so the query and canary can fail against the view schema.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Define the view columns explicitly as node_project_id and lesson_project_id, preserving the required project filter, then run the live PostgreSQL canary against that view.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -2481,7 +2481,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A missing, empty, or whitespace-only task_id/work_package_id is converted to None. Stage 1 validates WT syntax and runs the Git/C3 checks only inside `if let Some(wt_id)`, so a malformed contract can bypass both required gates. (crates/nautilus-rust-harness/src/git_worktree.rs:1340)",
     "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1340`: A missing, empty, or whitespace-only task_id/work_package_id is converted to None. Stage 1 validates WT syntax and runs the Git/C3 checks only inside `if let Some(wt_id)`, so a malformed contract can bypass both required gates.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "When task_contract.json exists, require a non-empty task_id or work_package_id and halt with STAGE1_INVALID_WT_ID if it is absent or invalid; only skip WT-bound checks when the contract file itself is absent.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2492,7 +2492,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The frontmatter checker is a permissive line parser, not a YAML validity check. It accepts malformed frontmatter such as `trigger: always_on` followed by invalid YAML and an unknown malformed field, because unrecognized lines are ignored. The silent-drop gate can therefore pass a rule Antigravity may reject. (crates/nautilus-rust-harness/src/git_worktree.rs:1200)",
     "root_cause": "C3 Round #6 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1200`: The frontmatter checker is a permissive line parser, not a YAML validity check. It accepts malformed frontmatter such as `trigger: always_on` followed by invalid YAML and an unknown malformed field, because unrecognized lines are ignored. The silent-drop gate can therefore pass a rule Antigravity may reject.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Parse the entire frontmatter with a YAML parser and fail closed on parse errors, duplicate keys, or invalid field shapes; add tests using malformed YAML that currently passes.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2503,8 +2503,63 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The frontmatter validator accepts tab-indented YAML list items as valid, and the added test explicitly blesses that input. YAML indentation cannot use tabs, so malformed rule frontmatter can pass the new fail-closed silent-drop gate. (crates/nautilus-rust-harness/src/git_worktree.rs:1238)",
     "root_cause": "C3 Round #7 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1238`: The frontmatter validator accepts tab-indented YAML list items as valid, and the added test explicitly blesses that input. YAML indentation cannot use tabs, so malformed rule frontmatter can pass the new fail-closed silent-drop gate.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
     "lesson_candidate": "Reject tabs in indentation and require space-indented list entries; change the tab-indentation test to assert RULE_SILENT_DROP_FRONTMATTER_INVALID.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "0b91b09d3ef73e97",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The rule frontmatter validator is a custom line parser, not a strict YAML 1.2 validator. It interprets scalar contents directly and does not implement YAML comments or scalar rules, so valid YAML such as `trigger: always_on # comment` is rejected, while the gate cannot establish general YAML 1.2 validity as required by REQ-WT77B-06/07. (crates/nautilus-rust-harness/src/git_worktree.rs:1185)",
+    "root_cause": "C3 Round #8 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1185`: The rule frontmatter validator is a custom line parser, not a strict YAML 1.2 validator. It interprets scalar contents directly and does not implement YAML comments or scalar rules, so valid YAML such as `trigger: always_on # comment` is rejected, while the gate cannot establish general YAML 1.2 validity as required by REQ-WT77B-06/07.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
+    "lesson_candidate": "Parse frontmatter with a strict YAML 1.2 parser, then validate the allowed keys, trigger values, and required description/globs against the parsed structure.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "59499b834ad76b05",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Stop timeout normalization converts a missing, non-numeric, or otherwise invalid timeout to zero via `unwrap_or(0)`, silently treating malformed hook configuration as a short timeout and rewriting it to 10 seconds instead of surfacing corrupt input. (crates/nautilus-rust-harness/src/learning_release.rs:1007)",
+    "root_cause": "C3 Round #8 P1 on `crates/nautilus-rust-harness/src/learning_release.rs:1007`: Stop timeout normalization converts a missing, non-numeric, or otherwise invalid timeout to zero via `unwrap_or(0)`, silently treating malformed hook configuration as a short timeout and rewriting it to 10 seconds instead of surfacing corrupt input.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
+    "lesson_candidate": "Require an integer timeout for each Stop hook entry and return `SYNC_GOVERNANCE_HOOKS_JSON_ERROR` for missing or invalid values before planning a write.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "72ffe0ee3fedd70b",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] When a contract WT ID is present but `.git` is absent, the Stage 1 gate skips C3 bundle and live diff checks and returns success. This makes missing Git metadata a fail-open path despite the requirement for a fail-closed git diff check. (crates/nautilus-rust-harness/src/git_worktree.rs:1450)",
+    "root_cause": "C3 Round #9 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1450`: When a contract WT ID is present but `.git` is absent, the Stage 1 gate skips C3 bundle and live diff checks and returns success. This makes missing Git metadata a fail-open path despite the requirement for a fail-closed git diff check.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
+    "lesson_candidate": "When a valid contract WT ID is present, return a Stage 1 halt if `.git` is absent; run the bundle and diff checks only after positively confirming `.git` is a directory or file.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "FAIL_OPEN"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "1beff19d47f74fe6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The frontmatter parser accepts tabs in scalar trailing whitespace, and the added test explicitly treats a tab before an inline comment as valid. REQ-WT77B-06/07 requires rejecting tabs and unsupported YAML, so invalid frontmatter can pass the silent-drop gate. (crates/nautilus-rust-harness/src/git_worktree.rs:1300)",
+    "root_cause": "C3 Round #9 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1300`: The frontmatter parser accepts tabs in scalar trailing whitespace, and the added test explicitly treats a tab before an inline comment as valid. REQ-WT77B-06/07 requires rejecting tabs and unsupported YAML, so invalid frontmatter can pass the silent-drop gate.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
+    "lesson_candidate": "Reject any tab in the frontmatter block before parsing, and change the tab-comment test to assert rejection.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "7f686b0d065884c8",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The shared C3 precondition verifier accepts PRE_C3_FAST_PASSED. The SPEC says close/seal require ACCEPTED, and this verifier does not distinguish a pre-C3 invocation from any other caller that uses the same precondition check. (crates/nautilus-rust-harness/src/c3_evaluator.rs:2267)",
+    "root_cause": "C3 Round #9 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:2267`: The shared C3 precondition verifier accepts PRE_C3_FAST_PASSED. The SPEC says close/seal require ACCEPTED, and this verifier does not distinguish a pre-C3 invocation from any other caller that uses the same precondition check.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #10 APPROVED for `WT-77B`)",
+    "lesson_candidate": "Keep PRE_C3_FAST_PASSED accepted only for the `--run-c3-review` path; require ACCEPTED or ACCEPTED_WITH_DEFERRED_FINDINGS at close/seal call sites.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
   }
