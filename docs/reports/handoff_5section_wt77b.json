@@ -1,0 +1,27 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-77B",
+  "config_pin_hash": "5fbd03ffce29fd03",
+  "verified_outcomes": [
+    "tier3_verified_files=25",
+    "defects_logged=27",
+    "c_h_score=0.2000"
+  ],
+  "failed_approaches": [
+    "`T7_LINE_CEILING`: Compacted `verify_c3_preconditions_before_invocation` (`c3_evaluator.rs <= 2500` prod lines).",
+    "`STAGE1_LIVE_STAGED_C3_PRECHECK`: Added live `git diff <merge_base>` check, invalid `task_id` halt, empty flow-list rejection, nested `Stop[*].hooks[*]` sync.",
+    "`MUTATION_CI_GATE_FAILED` (`52465820909` -> `52469116334`, `98.29%`, `0` safety missed): Added boundary/negative tests in `git_worktree.rs` and `learning_release.rs`.",
+    "`AST_FAIL_OPEN_PATH_EXISTENCE`: Replaced `.exists()` in `evaluate_stage1_shift_left_from_repo` with explicit `NotFound` match.",
+    "`C3_ROUND1..ROUND3`: Sanitized outer guard catch; tested `PRE_C3_FAST_PASSED` `verified_count=0` rejection; failed closed on missing `.agents/rules`, linked-worktree `.git` file, a",
+    "`C3_ROUND5..ROUND8`: Failed closed on blank/missing `task_id` (Owner bump); hardened strict zero-dep YAML frontmatter parser (quotes, escapes, inline `#` comments, flow lists, wrap",
+    "`C3_ROUND9`: Failed closed with `[STAGE1_GIT_METADATA_MISSING]` when `.git` is missing for contract WTs and checked `m.is_dir() || m.is_file()` (Owner bump); forbade `\\t` anywhere ",
+    "`IMMUTABLE_RULE_OWNER_HANDOFF`: `.agents/rules/credential-safety.md` and `ssot-and-atlas-governance.md` updated by Owner without bypassing hooks."
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}

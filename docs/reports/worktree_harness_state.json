@@ -2210,6 +2210,44 @@
     "monotonic_budget": 5800
   },
   {
+    "wt_id": "WT-77B",
+    "worktree_dir_name": "wt77B-shift-left-stage1-and-hook-hardening",
+    "branch_name": "feat/wt77B-shift-left-stage1-and-hook-hardening",
+    "allowed_crate_prefix": "task_contract.json,crates/nautilus-rust-harness/**,sql/**,.agents/hooks/pre_tool_guard.ps1,.agents/hooks/post_tool_lint.ps1,.agents/rules/anti-patchwork-and-symmetry.md,.agents/rules/credential-safety.md,.agents/rules/graphify.md,.agents/rules/living-architecture-doct.md,.agents/rules/maker_checker_policy.md,.agents/rules/ssot-and-atlas-governance.md,.agents/rules/token-efficiency.md,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 27,
+    "owner_signature_hash": "fbf8e758cdecba8267ce87089460ee235fa3c4fb8d37bfc465cd5117ebf4c9dc796b97700e57560a1e0ce23f4a88eddfc7384b72ffdb04ff7c3a54cf86e8eb0a",
+    "merged_main_sha": "94a69667b41e16c2160016c33d15f11040d3e2cd",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "SHIFT_LEFT_STAGE1_AND_HOOK_HARDENING",
+    "spec_path": "docs/specs/SPEC_WT77B_SHIFT_LEFT_STAGE1_AND_HOOK_HARDENING.md",
+    "plan_path": "docs/plans/PLAN_WT77B_SHIFT_LEFT_STAGE1_AND_HOOK_HARDENING.md",
+    "trace_path": "docs/traces/TRACE_WT77B.md",
+    "rubric_score": 0,
+    "decisions_count": 7,
+    "dbtest_proof": {
+      "tree_digest": "fe0334c490cbd667b18756ae2bd38e2de52d7abd",
+      "head_sha": "8b020190d181e53a5070d5fef343c7ab9591a2f8",
+      "verified_at": "timestamp-1798546067"
+    },
+    "ci_proof": {
+      "tree_digest": "fe0334c490cbd667b18756ae2bd38e2de52d7abd",
+      "head_sha": "8b020190d181e53a5070d5fef343c7ab9591a2f8",
+      "verified_at": "timestamp-1798548907"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "fe0334c490cbd667b18756ae2bd38e2de52d7abd",
+    "preflight_spec_hash": "ec08a6be01b754bc",
+    "owner_signed_tree_hash": "fe0334c490cbd667b18756ae2bd38e2de52d7abd",
+    "sealed_head_sha": "8b020190d181e53a5070d5fef343c7ab9591a2f8",
+    "config_pin_hash": "5fbd03ffce29fd03",
+    "monotonic_budget": 5800
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
