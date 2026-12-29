@@ -4339,27 +4339,23 @@ mod tests {
 
     #[test]
     fn test_wt77b_c3_preconditions_accept_pre_c3_fast_and_reject_blocked_or_stale() -> Result<()> {
-        let tmp = std::env::temp_dir().join(format!(
-            "wt77b_c3_precheck_{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .context("System clock before UNIX_EPOCH")?
-                .as_nanos()
-        ));
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt77b_c3_precheck_{ns}"));
         fs::create_dir_all(tmp.join("docs/reports"))?;
         let run_git = |args: &[&str]| -> Result<()> {
             let out = Command::new("git").current_dir(&tmp).args(args).output()?;
-            anyhow::ensure!(
-                out.status.success(),
-                "git {:?} failed: {}",
-                args,
-                String::from_utf8_lossy(&out.stderr)
-            );
+            anyhow::ensure!(out.status.success(), "git {args:?} failed");
             Ok(())
         };
-        run_git(&["init", "-q"])?;
-        run_git(&["config", "user.email", "wt77b@test"])?;
-        run_git(&["config", "user.name", "WT77B"])?;
+        for a in [
+            &["init", "-q"][..],
+            &["config", "user.email", "wt77b@test"],
+            &["config", "user.name", "WT77B"],
+        ] {
+            run_git(a)?;
+        }
         fs::write(tmp.join("README.md"), "wt77b\n")?;
         run_git(&["add", "README.md"])?;
         run_git(&["commit", "-q", "-m", "init"])?;
@@ -4367,86 +4363,38 @@ mod tests {
             .trim()
             .to_string();
         let audit_path = tmp.join("docs/reports/audit_findings_wt77b.json");
+        let wr_audit = |tree: &str, verdict: &str, blk: usize| -> Result<()> {
+            let body = serde_json::json!({"wt_id":"WT-77B","head_tree_oid":tree,"terminal_verdict":verdict,"blocked_count":blk,"unverified_count":0,"degraded_count":0,"verified_count":5,"findings":[]}).to_string();
+            Ok(fs::write(&audit_path, body)?)
+        };
 
-        // 1. Clean PRE_C3_FAST_PASSED matching HEAD^{tree} unlocks C3 review
-        fs::write(
-            &audit_path,
-            serde_json::json!({
-                "wt_id": "WT-77B",
-                "head_tree_oid": head_tree,
-                "terminal_verdict": "PRE_C3_FAST_PASSED",
-                "blocked_count": 0,
-                "unverified_count": 0,
-                "degraded_count": 0,
-                "verified_count": 5,
-                "findings": []
-            })
-            .to_string(),
-        )?;
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 0)?;
         assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree).is_ok());
 
-        // 2. PRE_C3_FAST_PASSED with blocked_count > 0 fails closed
-        fs::write(
-            &audit_path,
-            serde_json::json!({
-                "wt_id": "WT-77B",
-                "head_tree_oid": head_tree,
-                "terminal_verdict": "PRE_C3_FAST_PASSED",
-                "blocked_count": 1,
-                "unverified_count": 0,
-                "degraded_count": 0,
-                "verified_count": 5,
-                "findings": []
-            })
-            .to_string(),
-        )?;
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 1)?;
         let blk_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
             .unwrap_err()
             .to_string();
         assert!(blk_err.contains("C3_PRECHECK_AUDIT_BLOCKED"), "{blk_err}");
 
-        // 3. Stale tree OID fails closed
-        fs::write(
-            &audit_path,
-            serde_json::json!({
-                "wt_id": "WT-77B",
-                "head_tree_oid": "0000000000000000000000000000000000000000",
-                "terminal_verdict": "PRE_C3_FAST_PASSED",
-                "blocked_count": 0,
-                "unverified_count": 0,
-                "degraded_count": 0,
-                "verified_count": 5,
-                "findings": []
-            })
-            .to_string(),
+        wr_audit(
+            "0000000000000000000000000000000000000000",
+            "PRE_C3_FAST_PASSED",
+            0,
         )?;
         let stale_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
             .unwrap_err()
             .to_string();
         assert!(stale_err.contains("C3_PRECHECK_AUDIT_STALE"), "{stale_err}");
 
-        // 4. Unrecognized verdict token fails closed
-        fs::write(
-            &audit_path,
-            serde_json::json!({
-                "wt_id": "WT-77B",
-                "head_tree_oid": head_tree,
-                "terminal_verdict": "FAST_BYPASS",
-                "blocked_count": 0,
-                "unverified_count": 0,
-                "degraded_count": 0,
-                "verified_count": 5,
-                "findings": []
-            })
-            .to_string(),
-        )?;
+        wr_audit(&head_tree, "FAST_BYPASS", 0)?;
         let bad_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
             .unwrap_err()
             .to_string();
         assert!(bad_err.contains("C3_PRECHECK_AUDIT_CORRUPT"), "{bad_err}");
 
-        if let Err(err) = fs::remove_dir_all(&tmp) {
-            eprintln!("cleanup warn: {err}");
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("{e}");
         }
         Ok(())
     }

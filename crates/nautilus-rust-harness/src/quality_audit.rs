@@ -3765,12 +3765,17 @@ mod tests {
             finalize_quality_audit_verdict,
         };
         let tmp = unique_temp_dir("qa_wt77b_stage1");
-        fs::create_dir_all(tmp.join(".agents/rules"))?;
-        fs::create_dir_all(tmp.join("configs/gates"))?;
-        fs::create_dir_all(tmp.join("crates/demo/src"))?;
-        fs::create_dir_all(tmp.join("docs/reports"))?;
+        for d in [
+            ".agents/rules",
+            "configs/gates",
+            "crates/demo/src",
+            "docs/reports",
+        ] {
+            fs::create_dir_all(tmp.join(d))?;
+        }
+        let wr = |p: &str, b: &str| fs::write(tmp.join(p), b);
+        let eval = |sz, wt| evaluate_stage1_shift_left_halt_details(&tmp, sz, wt);
 
-        // 1. Contract byte size boundary: 6144 passes, 6145 fails closed
         assert!(
             evaluate_stage1_shift_left_halt_details(
                 &tmp,
@@ -3779,47 +3784,35 @@ mod tests {
             )?
             .is_none()
         );
-        let (title_sz, msgs_sz) = evaluate_stage1_shift_left_halt_details(
-            &tmp,
-            Some(STAGE1_TASK_CONTRACT_MAX_BYTES + 1),
-            None,
-        )?
-        .expect("Oversized task_contract.json must fail closed at Stage 1");
+        let (title_sz, msgs_sz) =
+            eval(Some(STAGE1_TASK_CONTRACT_MAX_BYTES + 1), None)?.expect("sz");
         assert_eq!(title_sz, "STAGE 1 - CONTRACT SIZE EXCEEDED");
         assert!(msgs_sz[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
 
-        // 2. Silent-Drop rule frontmatter gate at Stage 1
-        fs::write(tmp.join(".agents/rules/bad.md"), "# Missing frontmatter\n")?;
-        let (title_fm, msgs_fm) = evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?
-            .expect("Rule missing YAML frontmatter must fail closed at Stage 1");
+        wr(".agents/rules/bad.md", "# Missing frontmatter\n")?;
+        let (title_fm, msgs_fm) = eval(Some(128), None)?.expect("fm");
         assert_eq!(title_fm, "STAGE 1 - RULE SILENT-DROP FRONTMATTER INVALID");
         assert!(msgs_fm[0].contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"));
-        fs::write(
-            tmp.join(".agents/rules/bad.md"),
+        wr(
+            ".agents/rules/bad.md",
             "---\ntrigger: always_on\n---\n# Valid\n",
         )?;
         assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?.is_none());
 
-        // 3. Hot-policy harness_invariants.json evaluated at Stage 1
-        fs::write(
-            tmp.join("configs/gates/harness_invariants.json"),
+        wr(
+            "configs/gates/harness_invariants.json",
             r#"{"schema_version":"1.0.0","forbidden_patterns":[{"rule_id":"STAGE1-TEST-BAN","scope":"production_only","file_path_contains":[],"exclude_path_contains":[],"contains_all_tokens":["FORBIDDEN_TOKEN_77B"],"severity":"BLOCKED","waiver_ticket":null,"message":"No forbidden token"}]}"#,
         )?;
-        fs::write(
-            tmp.join("crates/demo/src/lib.rs"),
+        wr(
+            "crates/demo/src/lib.rs",
             "pub fn bad() { let _ = \"FORBIDDEN_TOKEN_77B\"; }\n",
         )?;
-        let (title_inv, msgs_inv) = evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?
-            .expect("harness_invariants.json violation must fail closed at Stage 1");
+        let (title_inv, msgs_inv) = eval(Some(128), None)?.expect("inv");
         assert_eq!(title_inv, "STAGE 1 - HARNESS INVARIANT VIOLATION");
         assert!(msgs_inv[0].contains("STAGE1-TEST-BAN"));
-        fs::write(
-            tmp.join("crates/demo/src/lib.rs"),
-            "pub fn clean() -> i32 { 42 }\n",
-        )?;
+        wr("crates/demo/src/lib.rs", "pub fn clean() -> i32 { 42 }\n")?;
         assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?.is_none());
 
-        // 4. Pre-C3 fast verdict override NEVER emits ACCEPTED and NEVER unlocks audit_reuse
         let mut ok_rep = universal_gates::finalize_and_write_findings_report(
             &tmp,
             "WT-77B",
@@ -3864,7 +3857,6 @@ mod tests {
         )?);
         assert_eq!(blk_rep.terminal_verdict, "BLOCKED");
 
-        // 5. Stage 1 WT-ID validator fails closed on malformed IDs
         assert!(
             evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_none()
         );
@@ -3872,27 +3864,26 @@ mod tests {
         assert!(
             evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("../evil"))?.is_some()
         );
-        let (title_id, msgs_id) =
-            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("../evil"))?
-                .expect("Invalid WT-ID must fail closed at Stage 1");
+        let (title_id, msgs_id) = eval(Some(128), Some("../evil"))?.expect("id");
         assert_eq!(title_id, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
         assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
 
-        // 6. Real git repo with oversized staged/committed prod diff fails closed at Stage 1
-        run_git_checked(&tmp, &["init", "-b", "main"])?;
-        run_git_checked(&tmp, &["config", "user.email", "test@example.com"])?;
-        run_git_checked(&tmp, &["config", "user.name", "Test"])?;
-        run_git_checked(&tmp, &["add", "."])?;
-        run_git_checked(&tmp, &["commit", "-m", "init"])?;
-        run_git_checked(&tmp, &["checkout", "-b", "feat/wt77b-oversized"])?;
+        for a in [
+            &["init", "-b", "main"][..],
+            &["config", "user.email", "t@e.com"],
+            &["config", "user.name", "T"],
+            &["add", "."],
+            &["commit", "-m", "init"],
+            &["checkout", "-b", "feat/wt77b-oversized"],
+        ] {
+            run_git_checked(&tmp, a)?;
+        }
         let huge_rs: String = (0..2600)
             .map(|i| format!("pub fn fn_stage1_overflow_{i:04}() -> usize {{ {i} }}\n"))
             .collect();
-        fs::write(tmp.join("crates/demo/src/lib.rs"), &huge_rs)?;
+        wr("crates/demo/src/lib.rs", &huge_rs)?;
         run_git_checked(&tmp, &["add", "crates/demo/src/lib.rs"])?;
-        let (title_c3, msgs_c3) =
-            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?
-                .expect("Oversized staged prod diff must fail closed at Stage 1");
+        let (title_c3, msgs_c3) = eval(Some(128), Some("WT-77B"))?.expect("c3");
         assert_eq!(title_c3, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
         assert!(msgs_c3[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
 

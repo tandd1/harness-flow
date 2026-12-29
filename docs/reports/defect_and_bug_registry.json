@@ -2305,7 +2305,7 @@
     "attempt_count": 1,
     "symptom": "[AST_FAIL_OPEN_PATH_EXISTENCE] [AST_FAIL_OPEN_PATH_EXISTENCE] Fail-open path check `contract_path.exists()` swallows permission/I/O errors outside `#[cfg(test)]`. Use `fs::metadata(...)` matching only `ErrorKind::NotFound` explicitly (`L5_FAIL_CLOSED`).",
     "root_cause": "Quality gate `AST_FAIL_OPEN_PATH_EXISTENCE` failed at `crates/nautilus-rust-harness/src/git_worktree.rs:1357`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-77B`)",
     "lesson_candidate": "Resolve `AST_FAIL_OPEN_PATH_EXISTENCE` (`crates/nautilus-rust-harness/src/git_worktree.rs:1357`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "FAIL_OPEN"
@@ -2316,7 +2316,7 @@
     "attempt_count": 1,
     "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `092638b9`, HEAD is `a630885`; run `graphify update .` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-77B`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2327,7 +2327,7 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT77B.md` documents 3 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT77B.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-77B`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77B.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2375,5 +2375,16 @@
     "lesson_candidate": "Never call .exists() outside #[cfg(test)]; match ErrorKind::NotFound directly on fs operations",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "FAIL_OPEN"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "5e00759468af17a5",
+    "attempt_count": 1,
+    "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-77B` exceeds C3 120KB Clean Context Bundle cap (truncated: .agents/rules/anti-patchwork-and-symmetry.md (0/629B), .agents/rules/credential-safety.md (0/585B), .agents/rules/graphify.md (0/401B), .agents/rules/living-architecture-doct.md (0/486B), .agents/rules/maker_checker_policy.md (0/469B), .agents/rules/ssot-and-atlas-governance.md (0/727B), .agents/rules/token-efficiency.md (0/599B)). Compact diff or split WT before invoking `--run-c3-review`.",
+    "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `.agents/rules/anti-patchwork-and-symmetry.md (0/629B), .agents/rules/credential-safety.md (0/585B), .agents/rules/graphify.md (0/401B), .agents/rules/living-architecture-doct.md (0/486B), .agents/rules/maker_checker_policy.md (0/469B), .agents/rules/ssot-and-atlas-governance.md (0/727B), .agents/rules/token-efficiency.md (0/599B)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`.agents/rules/anti-patchwork-and-symmetry.md (0/629B), .agents/rules/credential-safety.md (0/585B), .agents/rules/graphify.md (0/401B), .agents/rules/living-architecture-doct.md (0/486B), .agents/rules/maker_checker_policy.md (0/469B), .agents/rules/ssot-and-atlas-governance.md (0/727B), .agents/rules/token-efficiency.md (0/599B)`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
