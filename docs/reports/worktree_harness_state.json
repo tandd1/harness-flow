@@ -2172,6 +2172,44 @@
     "monotonic_budget": 5800
   },
   {
+    "wt_id": "WT-77A",
+    "worktree_dir_name": "wt77A-audit-speed-and-zero-prod-diff-fast-lane",
+    "branch_name": "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
+    "allowed_crate_prefix": "task_contract.json,crates/**,docs/**",
+    "requires_db_test": true,
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
+    "dbtest_verified": true,
+    "cicd_verified": true,
+    "defects_logged": 15,
+    "owner_signature_hash": "703517c73f53e3a077cc30e3178cb8ebdd3aa59051464912e295747efc093ce063a1f8b1719f4c9e3b27c1f5ffda4465832dbf126193e45ddd26ccd89d6fe408",
+    "merged_main_sha": "6449cff831476af86d6afa387edd5f1b8ad473d7",
+    "project_id": "harness-flow",
+    "epoch": "epoch_04_wt61_wt80",
+    "topic": "AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE",
+    "spec_path": "docs/specs/SPEC_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
+    "plan_path": "docs/plans/PLAN_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
+    "trace_path": "docs/traces/TRACE_WT77A.md",
+    "rubric_score": 0,
+    "decisions_count": 5,
+    "dbtest_proof": {
+      "tree_digest": "8e159a88fdd2fb629c1acfe9ac4b9f9a66796443",
+      "head_sha": "c9f46a3e1465511580db09387bf1a8f73061f367",
+      "verified_at": "timestamp-1798517387"
+    },
+    "ci_proof": {
+      "tree_digest": "8e159a88fdd2fb629c1acfe9ac4b9f9a66796443",
+      "head_sha": "c9f46a3e1465511580db09387bf1a8f73061f367",
+      "verified_at": "timestamp-1798517866"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "8e159a88fdd2fb629c1acfe9ac4b9f9a66796443",
+    "preflight_spec_hash": "dea1e8e014b21149",
+    "owner_signed_tree_hash": "8e159a88fdd2fb629c1acfe9ac4b9f9a66796443",
+    "sealed_head_sha": "c9f46a3e1465511580db09387bf1a8f73061f367",
+    "config_pin_hash": "4c55a10433ca34fd",
+    "monotonic_budget": 5800
+  },
+  {
     "wt_id": "WT-60A2",
     "worktree_dir_name": "wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",
     "branch_name": "feat/wt60A2-closed-loop-cli-pruning-feedback-and-trade-gate",

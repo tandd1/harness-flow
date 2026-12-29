@@ -10,3 +10,4 @@
 | **`WT-75B`** | `17` defects (`TRACE_WT75B.md`). | `0` lạ (`28` Tier-3). | `C_h=0.1200`. | NO_NEW_LESSON_CANDIDATES |
 | **`WT-76A`** | `7` defects (`TRACE_WT76A.md`). | `0` lạ (`29` Tier-3). | `C_h=0.1200`. | NO_NEW_LESSON_CANDIDATES |
 | **`WT-76B`** | `4` defects (`TRACE_WT76B.md`). | `0` lạ (`29` Tier-3). | `C_h=0.0500`. | **LC-WT76B-01 (Deduplicate Case-Insensitive PowerShell `PSObject.Properties.Match` Lists)**: In Windows PowerShell 5.1 hooks (`.agents/hooks/*.ps1`), `PSObject.Properties.Match($name)` matches property names case-insensitively. Never include both `"Target"` and `"target"` (or `"Replacement"` and `"replacement"`) inside an additive `foreach` collector without `break`/dedup, or `Target` snippets will be duplicated and fail exact substring matching in `Test-EditTouchesInlineRustTest`. |
+| **`WT-77A`** | `15` defects (`TRACE_WT77A.md`). | `0` lạ (`29` Tier-3). | `C_h=0.1200`. | NO_NEW_LESSON_CANDIDATES |

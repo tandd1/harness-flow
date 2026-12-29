@@ -1,0 +1,29 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-77A",
+  "config_pin_hash": "4c55a10433ca34fd",
+  "verified_outcomes": [
+    "tier3_verified_files=29",
+    "defects_logged=15",
+    "c_h_score=0.1200"
+  ],
+  "failed_approaches": [
+    "`AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4745`): replaced `duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(77)` with explicit `?",
+    "`C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/git_worktree.rs`): compacted Tier-0 diff footprint across `git_worktree.rs` and `universal_gates.rs` so the full produ",
+    "`DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77A.md`): reconciled `## [DEFECTS_AND_BUGS_FIXED]` with `docs/reports/defect_and_bug_registry.json`.",
+    "`C3_P1_AC_LOG_FAIL_CLOSED` (`crates/nautilus-rust-harness/src/git_worktree.rs`): required `docs/reports/ac_behavior_<wt>.log` to exist, parse UTF-8, and pass (`test result: ok.`, n",
+    "`C3_P1_GOVERNED_DIR_RS_AND_EMPTY_DIFF` (`crates/harness-core-pure/src/mutation_policy.rs`): checked governed directory prefixes (`configs/`, `sql/`, `.agents/`, `.github/`, `harnes",
+    "`C3_P1_ZERO_PROD_DIFF_WT_METADATA_BOUNDARY` (`crates/nautilus-rust-harness/src/git_worktree.rs`, `SPEC_WT77A` R3): narrowed `ZERO_PROD_DIFF` non-Rust metadata exemptions from blank",
+    "`C3_P1_AUDIT_REUSE_ACCEPTED_ONLY` (`crates/nautilus-rust-harness/src/git_worktree.rs`): tightened `should_persist_audit_reuse_receipt` from `terminal_verdict != \"BLOCKED\"` to `term",
+    "`C3_P1_CONTRACT_TASK_ID_BRANCH_BINDING` (`crates/nautilus-rust-harness/src/git_worktree.rs`): added `is_valid_wt_slug` format validation and active git branch binding in `load_acti",
+    "`C3_P1_DIGEST_IGNORED_BUILD_FILES` (`crates/nautilus-rust-harness/src/git_worktree.rs`): extended `compute_non_attestation_audit_digest` to enumerate ignored workspace files outsid",
+    "`T7_LINE_CEILING`: Keeping `inspect_graph_index_freshness` in-place inside `universal_gates.rs` avoided ~80 spurious moved-code diff mutants while keeping all modules `<= 2500` pro"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}
