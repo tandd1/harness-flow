@@ -1431,11 +1431,10 @@ pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<Strin
 pub(crate) fn evaluate_stage1_shift_left_from_repo(
     repo_root: &Path,
 ) -> Result<Option<(&'static str, Vec<String>)>> {
-    let p = repo_root.join("task_contract.json");
-    let (sz, wt) = match fs::read_to_string(&p) {
+    let (sz, wt) = match fs::read_to_string(repo_root.join("task_contract.json")) {
         Ok(raw) => {
             let v: serde_json::Value = serde_json::from_str(&raw)
-                .context("[CONTRACT_SCHEMA_INVALID] invalid task_contract.json")?;
+                .context("[CONTRACT_SCHEMA_INVALID] bad task_contract.json")?;
             let id = v
                 .get("task_id")
                 .or_else(|| v.get("work_package_id"))
@@ -1445,8 +1444,8 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
                 .to_string();
             (Some(raw.len()), Some(id))
         }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, None),
-        Err(err) => return Err(err).context("[CONTRACT_READ_ERROR] read task_contract.json"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(e) => return Err(e).context("[CONTRACT_READ_ERROR] task_contract.json"),
     };
     evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())
 }
@@ -1456,10 +1455,10 @@ fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usi
         .current_dir(repo_root)
         .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
         .output()
-        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] spawn `git diff {base_oid}`"))?;
+        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] git diff {base_oid}"))?;
     if !out.status.success() {
         anyhow::bail!(
-            "[STAGE1_GIT_DIFF_FAILED] `git diff {base_oid}`: {}",
+            "[STAGE1_GIT_DIFF_FAILED] {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
@@ -1475,15 +1474,13 @@ fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
             .current_dir(repo_root)
             .args(["merge-base", r, "HEAD"])
             .output()
-            .context("[STAGE1_GIT_DIFF_FAILED] spawn `git merge-base`")?;
-        if out.status.success() {
-            let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !oid.is_empty() {
-                return run_stage1_prod_diff_for_base(repo_root, &oid);
-            }
+            .context("[STAGE1_GIT_DIFF_FAILED] merge-base")?;
+        let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !oid.is_empty() {
+            return run_stage1_prod_diff_for_base(repo_root, &oid);
         }
     }
-    anyhow::bail!("[STAGE1_GIT_DIFF_FAILED] No merge-base against main/master.")
+    anyhow::bail!("[STAGE1_GIT_DIFF_FAILED] no merge-base.")
 }
 
 /// Evaluates Stage 1 (`< 2s`) Shift-Left gates (`REQ-WT77B-01`, `REQ-WT77B-02`, `REQ-WT77B-07`).
@@ -1656,7 +1653,7 @@ pub(crate) fn finalize_quality_audit_and_reuse(
     let pass = finalize_quality_audit_verdict(repo_root, wt_id, pre_c3_fast, report)?;
     let wl = wt_id.to_ascii_lowercase().replace('-', "");
     println!(
-        "  • Findings Ledger : docs/reports/audit_findings_{wl}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
+        "  • Findings: docs/reports/audit_findings_{wl}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
         report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
     );
     for l in format_non_verified_finding_lines(&report.findings) {
@@ -1676,18 +1673,16 @@ pub(crate) fn finalize_quality_audit_and_reuse(
     }
     let b = if pass {
         format!(
-            "🎉 [QUALITY AUDIT VERDICT: {}] Worktree `{wt_id}` eligible to proceed.",
+            "🎉 [QUALITY AUDIT VERDICT: {}] `{wt_id}`.",
             report.terminal_verdict
         )
     } else {
         format!(
-            "🚨 [QUALITY AUDIT VERDICT: BLOCKED] {} BLOCKED / {} UNVERIFIED — PASS forbidden!",
+            "🚨 [QUALITY AUDIT VERDICT: BLOCKED] {}B/{}U.",
             report.blocked_count, report.unverified_count
         )
     };
-    println!(
-        "\n================================================================================\n{b}\n================================================================================"
-    );
+    println!("\n====\n{b}\n====");
     Ok(pass)
 }
 

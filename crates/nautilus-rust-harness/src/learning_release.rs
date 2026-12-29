@@ -975,77 +975,56 @@ Immediately **HALT** with Friction Log on:
     Ok(())
 }
 
-/// Normalizes existing `.agents/hooks.json` Stop hook timeout to at least `10` seconds (`REQ-WT77B-05`),
-/// failing closed on non-file collisions, I/O errors, or corrupt JSON.
+/// Normalizes existing `.agents/hooks.json` Stop `timeout` to >= 10s (`REQ-WT77B-05`), fail-closed.
 fn plan_agents_hooks_stop_timeout_sync(target_root: &Path) -> Result<Option<(PathBuf, String)>> {
-    const MIN_STOP_HOOK_TIMEOUT_SECS: u64 = 10;
-    let hooks_path = target_root.join(".agents").join("hooks.json");
+    const MIN_STOP: u64 = 10;
+    let p = target_root.join(".agents").join("hooks.json");
     if !crate::architecture_db_sync::classify_optional_file_stat(
-        fs::metadata(&hooks_path).map(|m| m.is_file()),
-        &hooks_path,
+        fs::metadata(&p).map(|m| m.is_file()),
+        &p,
         "SYNC_GOVERNANCE_HOOKS_JSON_ERROR",
     )? {
         return Ok(None);
     }
-    let bad = |m: &str| {
-        anyhow::anyhow!(
-            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` {m}",
-            hooks_path.display()
-        )
-    };
-    let raw = fs::read_to_string(&hooks_path).with_context(|| bad("read failed"))?;
-    let mut val: serde_json::Value =
-        serde_json::from_str(&raw).with_context(|| bad("malformed JSON"))?;
-    let root_obj = val
-        .as_object_mut()
-        .ok_or_else(|| bad("root must be a JSON object."))?;
+    let bad = |m: &str| anyhow::anyhow!("[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` {m}", p.display());
+    let raw = fs::read_to_string(&p).with_context(|| bad("read"))?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).with_context(|| bad("JSON"))?;
+    let root = v.as_object_mut().ok_or_else(|| bad("root object"))?;
     let mut changed = false;
-    let mut bump_timeout = |obj: &mut serde_json::Map<String, serde_json::Value>| -> Result<()> {
-        let current = obj
+    let mut bump = |o: &mut serde_json::Map<String, serde_json::Value>| -> Result<()> {
+        let cur = o
             .get("timeout")
             .and_then(serde_json::Value::as_u64)
-            .filter(|&v| v > 0)
-            .ok_or_else(|| bad("Stop hook requires positive integer `timeout`."))?;
-        if current < MIN_STOP_HOOK_TIMEOUT_SECS {
-            obj.insert(
-                "timeout".to_string(),
-                serde_json::Value::from(MIN_STOP_HOOK_TIMEOUT_SECS),
-            );
+            .filter(|&x| x > 0)
+            .ok_or_else(|| bad("positive integer timeout"))?;
+        if cur < MIN_STOP {
+            o.insert("timeout".into(), serde_json::Value::from(MIN_STOP));
             changed = true;
         }
         Ok(())
     };
-    for group in root_obj.values_mut() {
-        let Some(stop_val) = group.get_mut("Stop") else {
+    for g in root.values_mut() {
+        let Some(sv) = g.get_mut("Stop") else {
             continue;
         };
-        let stop_arr = stop_val
-            .as_array_mut()
-            .ok_or_else(|| bad("`Stop` must be an array."))?;
-        for entry in stop_arr {
-            let entry_obj = entry
-                .as_object_mut()
-                .ok_or_else(|| bad("`Stop` entry must be an object."))?;
-            if let Some(hooks_val) = entry_obj.get_mut("hooks") {
-                let nested_hooks = hooks_val
-                    .as_array_mut()
-                    .ok_or_else(|| bad("`Stop[].hooks` must be an array."))?;
-                for nested in nested_hooks {
-                    let nested_obj = nested
-                        .as_object_mut()
-                        .ok_or_else(|| bad("`Stop[].hooks[]` must be an object."))?;
-                    bump_timeout(nested_obj)?;
+        for it in sv.as_array_mut().ok_or_else(|| bad("Stop array"))? {
+            let io = it.as_object_mut().ok_or_else(|| bad("Stop object"))?;
+            if let Some(hv) = io.get_mut("hooks") {
+                for n in hv.as_array_mut().ok_or_else(|| bad("hooks array"))? {
+                    bump(n.as_object_mut().ok_or_else(|| bad("hooks object"))?)?;
                 }
             } else {
-                bump_timeout(entry_obj)?;
+                bump(io)?;
             }
         }
     }
     if !changed {
         return Ok(None);
     }
-    let pretty = serde_json::to_string_pretty(&val)?;
-    Ok(Some((hooks_path, format!("{pretty}\n"))))
+    Ok(Some((
+        p,
+        format!("{}\n", serde_json::to_string_pretty(&v)?),
+    )))
 }
 
 /// Plans the canonical 4-marker Atlas scaffold write when a registered downstream repo lacks it,
@@ -4151,14 +4130,14 @@ mod tests {
             "{bad_err}"
         );
         for corrupt_hooks in [
-            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1"}]}}"#,
-            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1","timeout":"2"}]}}"#,
-            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1","timeout":0}]}}"#,
-            r#"{"g":{"Stop":[{"type":"command","command":"x.ps1","timeout":-2}]}}"#,
+            r#"{"g":{"Stop":[{}]}}"#,
+            r#"{"g":{"Stop":[{"timeout":"2"}]}}"#,
+            r#"{"g":{"Stop":[{"timeout":0}]}}"#,
+            r#"{"g":{"Stop":[{"timeout":-2}]}}"#,
             r#"{"g":{"Stop":{}}}"#,
-            r#"{"g":{"Stop":["bad"]}}"#,
-            r#"{"g":{"Stop":[{"hooks":"bad"}]}}"#,
-            r#"{"g":{"Stop":[{"hooks":["bad"]}]}}"#,
+            r#"{"g":{"Stop":["x"]}}"#,
+            r#"{"g":{"Stop":[{"hooks":"x"}]}}"#,
+            r#"{"g":{"Stop":[{"hooks":["x"]}]}}"#,
         ] {
             fs::write(&hooks_path, corrupt_hooks)?;
             let err = plan_agents_hooks_stop_timeout_sync(&proj)

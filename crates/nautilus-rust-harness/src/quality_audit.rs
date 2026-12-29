@@ -3875,10 +3875,10 @@ mod tests {
         ] {
             run_git_checked(&tmp, a)?;
         }
-        let huge_rs: String = (0..2600)
-            .map(|i| format!("pub fn fn_stage1_overflow_{i:04}() -> usize {{ {i} }}\n"))
-            .collect();
-        wr("crates/demo/src/lib.rs", &huge_rs)?;
+        wr(
+            "crates/demo/src/lib.rs",
+            &format!("// {}\n", "a".repeat(130_000)),
+        )?;
         run_git_checked(&tmp, &["add", "crates/demo/src/lib.rs"])?;
         let (title_c3, msgs_c3) = eval(Some(128), Some("WT-77B"))?.expect("c3");
         assert_eq!(title_c3, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
