@@ -45,6 +45,22 @@
     {
       "to": "assert!(is_zero_prod_diff_governed_non_rust_path(\".agents/x.rs\"));",
       "from": "assert!(!is_zero_prod_diff_governed_non_rust_path(\".agents/x.rs\"));"
+    },
+    {
+      "to": "assert!(should_persist_audit_reuse_receipt(true, \"ACCEPTED\", 0, 0));",
+      "from": "assert!(should_persist_audit_reuse_receipt(true, \"VERIFIED\", 0, 0));"
+    },
+    {
+      "to": "assert!(!should_persist_audit_reuse_receipt(false, \"ACCEPTED\", 0, 0));",
+      "from": "assert!(!should_persist_audit_reuse_receipt(false, \"VERIFIED\", 0, 0));"
+    },
+    {
+      "to": "assert!(!should_persist_audit_reuse_receipt(true, \"ACCEPTED\", 1, 0));",
+      "from": "assert!(!should_persist_audit_reuse_receipt(true, \"VERIFIED\", 1, 0));"
+    },
+    {
+      "to": "assert!(!should_persist_audit_reuse_receipt(true, \"ACCEPTED\", 0, 1));",
+      "from": "assert!(!should_persist_audit_reuse_receipt(true, \"VERIFIED\", 0, 1));"
     }
   ],
   "behavioral_acs": [

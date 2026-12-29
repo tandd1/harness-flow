@@ -859,7 +859,10 @@ pub(crate) fn should_persist_audit_reuse_receipt(
     blocked_count: usize,
     unverified_count: usize,
 ) -> bool {
-    is_git_workspace && terminal_verdict != "BLOCKED" && blocked_count == 0 && unverified_count == 0
+    is_git_workspace
+        && terminal_verdict == "ACCEPTED"
+        && blocked_count == 0
+        && unverified_count == 0
 }
 
 /// Persists a cryptographic audit reuse receipt under `<git-dir>/harness_state/` (`SPEC_WT77A` R4).
@@ -1677,11 +1680,18 @@ mod tests {
         use crate::universal_gates::{AuditFinding, FindingSeverity};
 
         // 1. Pure safety-branch matrix for is_layer3_clippy_slice_clean & should_persist_audit_reuse_receipt
-        assert!(should_persist_audit_reuse_receipt(true, "VERIFIED", 0, 0));
-        assert!(!should_persist_audit_reuse_receipt(false, "VERIFIED", 0, 0));
+        assert!(should_persist_audit_reuse_receipt(true, "ACCEPTED", 0, 0));
+        assert!(!should_persist_audit_reuse_receipt(false, "ACCEPTED", 0, 0));
         assert!(!should_persist_audit_reuse_receipt(true, "BLOCKED", 0, 0));
-        assert!(!should_persist_audit_reuse_receipt(true, "VERIFIED", 1, 0));
-        assert!(!should_persist_audit_reuse_receipt(true, "VERIFIED", 0, 1));
+        assert!(!should_persist_audit_reuse_receipt(true, "VERIFIED", 0, 0));
+        assert!(!should_persist_audit_reuse_receipt(
+            true,
+            "ACCEPTED_WITH_DEFERRED_FINDINGS",
+            0,
+            0
+        ));
+        assert!(!should_persist_audit_reuse_receipt(true, "ACCEPTED", 1, 0));
+        assert!(!should_persist_audit_reuse_receipt(true, "ACCEPTED", 0, 1));
         let mk = |sev, rule: &str| AuditFinding {
             severity: sev,
             rule_id: rule.into(),
