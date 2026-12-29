@@ -2265,5 +2265,38 @@
     "lesson_candidate": "Never include case-duplicate keys in PowerShell PSObject.Properties.Match additive loops",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77A",
+    "failure_signature_hash": "0f12ce61159a17e6",
+    "attempt_count": 1,
+    "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `duration_since` uses `.unwrap_or(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
+    "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4745`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/mutation_freeze_gate.rs:4745`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "FAIL_OPEN"
+  },
+  {
+    "wt_id": "WT-77A",
+    "failure_signature_hash": "4baa76d9af4f8750",
+    "attempt_count": 1,
+    "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-77A` exceeds C3 120KB Clean Context Bundle cap (truncated: crates/nautilus-rust-harness/src/git_worktree.rs (22058/28850B)). Compact diff or split WT before invoking `--run-c3-review`.",
+    "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `crates/nautilus-rust-harness/src/git_worktree.rs (22058/28850B)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/git_worktree.rs (22058/28850B)`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77A",
+    "failure_signature_hash": "6838edaf8da0ded4",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT77A.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT77A.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77A.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

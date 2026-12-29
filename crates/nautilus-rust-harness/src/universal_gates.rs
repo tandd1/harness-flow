@@ -1926,7 +1926,6 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
                 .to_string(),
         );
     }
-
     let git_short_rev = |dir: &Path, rev: &str| -> String {
         Command::new("git")
             .args([
@@ -1943,7 +1942,6 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
             .map(|s| s.trim().to_string())
             .unwrap_or_default()
     };
-
     let head_short = git_short_rev(repo_root, "HEAD");
     if head_short.is_empty() {
         return (
@@ -1961,7 +1959,6 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
             ),
         );
     }
-
     if used_main_fallback {
         let base_ref = resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
         let merge_base_short = Command::new("git")
@@ -1988,9 +1985,10 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
             .iter()
             .any(|p| p.ends_with(".rs") || p.ends_with(".sql"));
         if !has_code_or_sql_changes
-            && !merge_base_short.is_empty()
-            && (built_commit.starts_with(&merge_base_short)
-                || merge_base_short.starts_with(&built_commit))
+            && ((!merge_base_short.is_empty()
+                && (built_commit.starts_with(&merge_base_short)
+                    || merge_base_short.starts_with(&built_commit)))
+                || crate::git_worktree::is_graph_commit_topology_fresh(repo_root, &built_commit))
         {
             return (
                 true,
@@ -2007,7 +2005,14 @@ pub fn inspect_graph_index_freshness(repo_root: &Path) -> (bool, String) {
             ),
         );
     }
-
+    if crate::git_worktree::is_graph_commit_topology_fresh(repo_root, &built_commit) {
+        return (
+            true,
+            format!(
+                "Graphify `{built_commit}` topology-fresh for HEAD `{head_short}` (0 .rs/.sql drift; codegraph={has_codegraph})."
+            ),
+        );
+    }
     (
         false,
         format!(
@@ -2280,6 +2285,17 @@ pub fn execute_local_rust_verification_suite(
     required_test_names: &[String],
     findings: &mut Vec<AuditFinding>,
 ) -> bool {
+    run_local_rust_verification_suite_dedup(repo_root, required_test_names, false, None, findings).0
+}
+
+/// Internal deduplicated suite runner (`SPEC_WT77A` R2/R4): always runs live `cargo fmt --check`.
+pub(crate) fn run_local_rust_verification_suite_dedup(
+    repo_root: &Path,
+    required_test_names: &[String],
+    reuse_clippy_clean: bool,
+    reuse_workspace_test_stdout: Option<&str>,
+    findings: &mut Vec<AuditFinding>,
+) -> (bool, Option<String>) {
     let manifest_path = repo_root.join("Cargo.toml");
     use FindingSeverity as Sev;
     let mut all_ok = true;
@@ -2302,9 +2318,8 @@ pub fn execute_local_rust_verification_suite(
             "Cargo.toml",
             "Cargo.toml missing; local CI parity unverified.".into(),
         );
-        return false;
+        return (false, None);
     }
-
     let manifest_str = manifest_path.to_str().unwrap_or("Cargo.toml");
     // Never silently skip `cargo fmt --check` when Cargo.toml exists (`WT-54` R5 / GAP-H6).
     let (root_rustfmt, nested_rustfmt) = (
@@ -2366,51 +2381,41 @@ pub fn execute_local_rust_verification_suite(
             format!("Failed running cargo fmt: {e}"),
         ),
     }
-
-    let clippy_args = [
-        "clippy",
-        "--manifest-path",
-        manifest_str,
-        "--workspace",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-    ];
-    match run_command_file_captured(
-        Command::new("cargo")
-            .current_dir(repo_root)
-            .args(clippy_args),
-        IoOpts::simple(IoCap::Null, IoCap::File),
-        |_| {},
-    ) {
-        Ok(o) if o.status.success() => record(
-            Sev::Verified,
-            "LOCAL_CLIPPY_STRICT_PASS",
-            "Cargo.toml",
-            "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into(),
-        ),
-        Ok(o) => {
-            let tail = String::from_utf8_lossy(&o.stderr)
-                .lines()
-                .take(5)
-                .collect::<Vec<_>>()
-                .join(" | ");
-            record(
-                Sev::Blocked,
-                "LOCAL_CLIPPY_FAILED",
-                "Cargo.toml",
-                format!("cargo clippy failed: {tail}"),
-            );
+    if reuse_clippy_clean {
+        let m = "Reused verified Layer-3 strict cargo clippy --workspace --all-targets -- -D warnings pass (dedup).".into();
+        record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", "Cargo.toml", m);
+    } else {
+        let mut cmd = Command::new("cargo");
+        cmd.current_dir(repo_root)
+            .args(["clippy", "--manifest-path", manifest_str, "--workspace"])
+            .args(["--all-targets", "--", "-D", "warnings"]);
+        match run_command_file_captured(&mut cmd, IoOpts::simple(IoCap::Null, IoCap::File), |_| {})
+        {
+            Ok(o) if o.status.success() => {
+                let m = "cargo clippy --workspace --all-targets -- -D warnings exited 0.".into();
+                record(Sev::Verified, "LOCAL_CLIPPY_STRICT_PASS", "Cargo.toml", m);
+            }
+            Ok(o) => {
+                let s = String::from_utf8_lossy(&o.stderr);
+                let tail = s.lines().take(5).collect::<Vec<_>>().join(" | ");
+                let m = format!("cargo clippy failed: {tail}");
+                record(Sev::Blocked, "LOCAL_CLIPPY_FAILED", "Cargo.toml", m);
+            }
+            Err(e) => {
+                let m = format!("Failed running cargo clippy: {e}");
+                record(Sev::Unverified, "LOCAL_CLIPPY_EXEC_ERR", "Cargo.toml", m);
+            }
         }
-        Err(e) => record(
-            Sev::Unverified,
-            "LOCAL_CLIPPY_EXEC_ERR",
-            "Cargo.toml",
-            format!("Failed running cargo clippy: {e}"),
-        ),
     }
-
+    if let Some(reused) = reuse_workspace_test_stdout {
+        let r = crate::git_worktree::verify_reused_workspace_test_stdout(
+            reused,
+            required_test_names,
+            findings,
+        );
+        return (all_ok && r.0, r.1);
+    }
+    let mut captured_stdout = None;
     let test_threads = resolve_workspace_test_threads(repo_root);
     let test_args = build_cargo_test_args(manifest_str, test_threads);
     let mut test_cmd = Command::new("cargo");
@@ -2442,6 +2447,7 @@ pub fn execute_local_rust_verification_suite(
                         required_test_names.len()
                     ),
                 );
+                captured_stdout = Some(stdout.into_owned());
             } else {
                 record(
                     Sev::Blocked,
@@ -2486,8 +2492,7 @@ pub fn execute_local_rust_verification_suite(
             format!("Failed running cargo test: {e}"),
         ),
     }
-
-    all_ok
+    (all_ok, captured_stdout)
 }
 
 #[cfg(test)]
@@ -3648,5 +3653,196 @@ mod tests {
                 .iter()
                 .any(|f| f.rule_id == "REQUIRED_TESTS_NOT_EXECUTED")
         );
+    }
+
+    #[test]
+    fn test_wt77a_graph_topology_freshness_and_dedup_suite() {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt77a_ugates_test_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(77)
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("src")).unwrap();
+        fs::create_dir_all(tmp.join("graphify-out")).unwrap();
+        fs::create_dir_all(tmp.join("docs/reports")).unwrap();
+        fs::write(
+            tmp.join("Cargo.toml"),
+            "[package]\nname = \"wt77a_mini\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn one() -> usize {\n    1\n}\n",
+        )
+        .unwrap();
+
+        let run_git = |args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(&tmp)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?} failed");
+        };
+        run_git(&["init", "-b", "main"]);
+        run_git(&["config", "user.email", "wt77a@test"]);
+        run_git(&["config", "user.name", "WT77A"]);
+        run_git(&["add", "Cargo.toml", "src/lib.rs"]);
+        run_git(&["commit", "-m", "init code"]);
+        let built_short = String::from_utf8(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{built_short}`\n"),
+        )
+        .unwrap();
+
+        // 1. Non-code attestation commit keeps graph topology-fresh
+        fs::write(
+            tmp.join("docs/reports/reviewer_attestation_wt77a.json"),
+            "{}\n",
+        )
+        .unwrap();
+        run_git(&["add", "docs/reports/reviewer_attestation_wt77a.json"]);
+        run_git(&["commit", "-m", "chore: attestation only"]);
+        let (fresh_after_att, msg_att) = inspect_graph_index_freshness(&tmp);
+        assert!(
+            fresh_after_att,
+            "non-code commit must stay topology-fresh: {msg_att}"
+        );
+        assert!(msg_att.contains("topology-fresh"));
+
+        // 2. Code (.rs) commit invalidates graph freshness fail-closed
+        fs::write(
+            tmp.join("src/lib.rs"),
+            "pub fn one() -> usize {\n    2\n}\n",
+        )
+        .unwrap();
+        run_git(&["add", "src/lib.rs"]);
+        run_git(&["commit", "-m", "feat: code change"]);
+        let (fresh_after_rs, msg_rs) = inspect_graph_index_freshness(&tmp);
+        assert!(!fresh_after_rs);
+        assert!(msg_rs.contains("GRAPH_INDEX_STALE"));
+
+        // 3. Dedup runner reuses verified clippy + test stdout and fails closed when required test missing
+        let good_stdout =
+            "running 1 test\ntest test_req_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        let mut ok_findings = Vec::new();
+        let (ok, cap) = run_local_rust_verification_suite_dedup(
+            &tmp,
+            &["test_req_ok".to_string()],
+            true,
+            Some(good_stdout),
+            &mut ok_findings,
+        );
+        assert!(ok, "expected dedup pass: {ok_findings:?}");
+        assert!(cap.is_some());
+        assert!(
+            ok_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_CLIPPY_STRICT_PASS")
+        );
+        assert!(
+            ok_findings
+                .iter()
+                .any(|f| f.rule_id == "LOCAL_CARGO_TEST_PASS")
+        );
+
+        let mut bad_findings = Vec::new();
+        let (bad_ok, _) = run_local_rust_verification_suite_dedup(
+            &tmp,
+            &["missing_test_name".to_string()],
+            true,
+            Some(good_stdout),
+            &mut bad_findings,
+        );
+        assert!(!bad_ok);
+        assert!(
+            bad_findings
+                .iter()
+                .any(|f| f.rule_id == "REQUIRED_TESTS_NOT_EXECUTED")
+        );
+
+        // 4. Worktree main-fallback graph freshness (merge-base, ancestor non-code commit, bogus commit, and .rs drift)
+        let wt_sub = tmp.join(".worktrees").join("wt77a-sub");
+        fs::create_dir_all(tmp.join(".worktrees")).unwrap();
+        let main_head = String::from_utf8(
+            Command::new("git")
+                .current_dir(&tmp)
+                .args(["rev-parse", "--short", "HEAD"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .to_string();
+        run_git(&[
+            "worktree",
+            "add",
+            "-b",
+            "feat/wt77a-sub",
+            wt_sub.to_str().unwrap(),
+        ]);
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{main_head}`\n"),
+        )
+        .unwrap();
+        let (wt_fresh_mb, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(wt_fresh_mb, "worktree pre-code at merge-base must be fresh");
+
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            "# Report\n- Built from commit: `deadbeef0000`\n",
+        )
+        .unwrap();
+        let (wt_stale_bogus, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(!wt_stale_bogus, "bogus main commit must be stale");
+
+        // Non-code commit on main after graph build -> topology-fresh fallback
+        fs::write(
+            tmp.join("graphify-out/GRAPH_REPORT.md"),
+            format!("# Report\n- Built from commit: `{main_head}`\n"),
+        )
+        .unwrap();
+        fs::write(wt_sub.join("docs/note.md"), "doc\n").unwrap();
+        let _ = Command::new("git")
+            .current_dir(&wt_sub)
+            .args(["add", "docs/note.md"])
+            .status();
+        let _ = Command::new("git")
+            .current_dir(&wt_sub)
+            .args(["commit", "-m", "doc only"])
+            .status();
+        let (wt_fresh_doc, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(wt_fresh_doc, "worktree doc-only commit must remain fresh");
+
+        // Code edit inside worktree invalidates main fallback
+        fs::write(wt_sub.join("src/lib.rs"), "pub fn one() -> usize { 9 }\n").unwrap();
+        let (wt_stale_rs, _) = inspect_graph_index_freshness(&wt_sub);
+        assert!(
+            !wt_stale_rs,
+            "worktree .rs edit must invalidate main fallback"
+        );
+
+        let _ = Command::new("git")
+            .current_dir(&tmp)
+            .args(["worktree", "remove", "--force", wt_sub.to_str().unwrap()])
+            .status();
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
