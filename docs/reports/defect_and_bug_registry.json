@@ -2496,5 +2496,16 @@
     "lesson_candidate": "Parse the entire frontmatter with a YAML parser and fail closed on parse errors, duplicate keys, or invalid field shapes; add tests using malformed YAML that currently passes.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "3c6f45266ff3e37d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The frontmatter validator accepts tab-indented YAML list items as valid, and the added test explicitly blesses that input. YAML indentation cannot use tabs, so malformed rule frontmatter can pass the new fail-closed silent-drop gate. (crates/nautilus-rust-harness/src/git_worktree.rs:1238)",
+    "root_cause": "C3 Round #7 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1238`: The frontmatter validator accepts tab-indented YAML list items as valid, and the added test explicitly blesses that input. YAML indentation cannot use tabs, so malformed rule frontmatter can pass the new fail-closed silent-drop gate.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Reject tabs in indentation and require space-indented list entries; change the tab-indentation test to assert RULE_SILENT_DROP_FRONTMATTER_INVALID.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

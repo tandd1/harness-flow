@@ -1222,11 +1222,14 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if line.starts_with(' ') || line.starts_with('\t') {
+        if line.trim_start_matches(' ').starts_with('\t') {
+            return fail("tab indent forbidden.");
+        }
+        if line.starts_with(' ') {
             match active_field {
                 Some("globs") => {
-                    let Some(item) = trimmed.strip_prefix('-') else {
-                        return fail("non-list indent under `globs:`.");
+                    let Some(item) = trimmed.strip_prefix("- ") else {
+                        return fail("invalid list item under `globs:`.");
                     };
                     if strip_yaml_scalar_quotes(rel_path, item)?.is_empty() {
                         return fail("empty list item under `globs:`.");
@@ -1246,6 +1249,9 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
         let Some((raw_key, raw_val)) = line.split_once(':') else {
             return fail("malformed YAML line missing `:`.");
         };
+        if !raw_val.is_empty() && !raw_val.starts_with(' ') {
+            return fail("missing space after `:`.");
+        }
         let (key, val_t) = (raw_key.trim(), raw_val.trim());
         match key {
             "trigger" => {
@@ -2578,7 +2584,7 @@ mod tests {
                 ".agents/rules/c_tab.md",
                 "---\ntrigger: glob\nglobs:\n\t- \"crates/**/*.rs\"\n---\n# Body\n"
             )
-            .is_ok()
+            .is_err()
         );
         assert!(
             validate_rule_frontmatter(".agents/rules/d.md", "---\ntrigger: manual\n---\n").is_ok()
@@ -2630,6 +2636,10 @@ mod tests {
             "---\ntrigger: glob\nglobs: [\"a\"]\nglobs: [\"b\"]\n---\n",
             "---\ntrigger: glob\nglobs:\n  not_a_list_item\n---\n",
             "---\ntrigger: glob\nglobs:\n  -\n---\n",
+            "---\ntrigger: glob\nglobs:\n  - \"\"\n---\n",
+            "---\ntrigger: glob\nglobs:\n  -\"crates/**/*.rs\"\n---\n",
+            "---\ntrigger: glob\nglobs:\n  \t- \"crates/**/*.rs\"\n---\n",
+            "---\ntrigger:always_on\n---\n",
             "---\ntrigger: glob\nglobs:\n  - \"unclosed\n---\n",
             "---\ntrigger: [always_on]\n---\n",
         ] {
