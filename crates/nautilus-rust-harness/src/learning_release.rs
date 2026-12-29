@@ -4149,57 +4149,57 @@ mod tests {
             );
         }
 
-        let (hf_root, ds_root) = (root.join("harness-flow"), root.join("nautilus-downstream"));
-        for d in [
-            hf_root.join(".agents/rules"),
-            hf_root.join("harness/config"),
-            hf_root.join(".worktrees/wt99/.agents"),
-            ds_root.join(".agents"),
-            ds_root.join(".worktrees/wt99/.agents"),
+        let (h, d) = (root.join("hf"), root.join("ds"));
+        for p in [
+            h.join(".agents/rules"),
+            h.join("harness/config"),
+            h.join(".worktrees/w/.agents"),
+            d.join(".agents"),
+            d.join(".worktrees/w/.agents"),
         ] {
-            fs::create_dir_all(d)?;
+            fs::create_dir_all(p)?;
         }
         fs::write(
-            hf_root.join(".agents/rules/sample.md"),
-            "---\ntrigger: always_on\n---\n# rule\n",
+            h.join(".agents/rules/s.md"),
+            "---\ntrigger: always_on\n---\n",
         )?;
-        let low = r#"{"g":{"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#;
-        fs::write(hf_root.join(".worktrees/wt99/.agents/hooks.json"), low)?;
-        fs::write(ds_root.join(".worktrees/wt99/.agents/hooks.json"), low)?;
-        let reg_val = RustRuntimeRegistry {
+        let low = r#"{"g":{"Stop":[{"timeout":2}]}}"#;
+        fs::write(h.join(".worktrees/w/.agents/hooks.json"), low)?;
+        fs::write(d.join(".worktrees/w/.agents/hooks.json"), low)?;
+        let reg = RustRuntimeRegistry {
             schema_version: "1.0.0".into(),
             latest_active_runtime: "NRH-2.0.11".into(),
             active_version: "NRH-2.0.11".into(),
             binary_fnv1a64: "1111222233334444".into(),
             source_code_fnv1a64: "5555666677778888".into(),
-            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.11/nautilus-rust-harness.exe".into(),
+            vault_path: "D:/hf/bin/nrh.exe".into(),
             registered_projects: vec![
-                hf_root.to_string_lossy().replace('\\', "/"),
-                ds_root.to_string_lossy().replace('\\', "/"),
+                h.to_string_lossy().replace('\\', "/"),
+                d.to_string_lossy().replace('\\', "/"),
             ],
         };
         fs::write(
-            hf_root.join("harness/config/rust_runtime_registry.json"),
-            serde_json::to_string_pretty(&reg_val)?,
+            h.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string(&reg)?,
         )?;
-        let hf_ctx = RepoContext {
-            repo_root: hf_root.clone(),
-            main_root: hf_root.clone(),
+        let ctx = RepoContext {
+            repo_root: h.clone(),
+            main_root: h.clone(),
             project_id: "harness-flow".into(),
             is_harness_flow: true,
             is_worktree: false,
-            legacy_python_root: root.join("nautilus-v2"),
-            harness_flow_root: hf_root.clone(),
-            nautilus_rust_root: root.join("nautilus-rust-v2"),
-            vault_root: root.join("vault"),
+            legacy_python_root: root.join("l"),
+            harness_flow_root: h.clone(),
+            nautilus_rust_root: root.join("n"),
+            vault_root: root.join("v"),
         };
-        sync_governance_to_all_projects(&hf_ctx)?;
+        sync_governance_to_all_projects(&ctx)?;
         let ds_wt_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(
-            ds_root.join(".worktrees/wt99/.agents/hooks.json"),
+            d.join(".worktrees/w/.agents/hooks.json"),
         )?)?;
         assert_eq!(ds_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(10));
         let hf_wt_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(
-            hf_root.join(".worktrees/wt99/.agents/hooks.json"),
+            h.join(".worktrees/w/.agents/hooks.json"),
         )?)?;
         assert_eq!(hf_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(2));
         if let Err(e) = fs::remove_dir_all(&root) {

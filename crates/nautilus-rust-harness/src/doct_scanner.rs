@@ -3390,20 +3390,18 @@ mod tests {
             validate_rule_frontmatter(".agents/rules/d.md", "---\ntrigger: manual\n---\n").is_ok()
         );
 
-        // 2. Fail-closed rejections: missing, unclosed, unknown trigger, duplicate trigger, missing description/globs
         for bad in [
             "",
-            "# Missing frontmatter\n",
-            "---\ntrigger: always_on\n# unclosed\n",
-            "---\ndescription: no trigger\n---\n",
+            "# Missing\n",
+            "---\ntrigger: always_on\n",
+            "---\ndescription: x\n---\n",
             "---\ntrigger: on_demand\n---\n",
             "---\ntrigger: always_on\ntrigger: manual\n---\n",
             "---\ntrigger: model_decision\n---\n",
             "---\ntrigger: glob\nglobs: []\n---\n",
             "---\ntrigger: glob\nglobs: [  ]\n---\n",
         ] {
-            let err = validate_rule_frontmatter(".agents/rules/bad.md", bad)
-                .expect_err("Expected invalid frontmatter to fail closed");
+            let err = validate_rule_frontmatter(".agents/rules/bad.md", bad).expect_err("bad");
             assert!(
                 err.contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"),
                 "{err}"
@@ -3411,35 +3409,32 @@ mod tests {
         }
 
         let tmp = std::env::temp_dir().join(format!(
-            "wt77b_rule_fm_{}",
+            "wt77b_fm_{}",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_nanos()
         ));
-        let rules_dir = tmp.join(".agents/rules");
-        fs::create_dir_all(&rules_dir)?;
-        fs::write(rules_dir.join("ok.md"), "---\ntrigger: always_on\n---\n")?;
-        fs::write(rules_dir.join("ignore.txt"), "x\n")?;
+        let rd = tmp.join(".agents/rules");
+        fs::create_dir_all(&rd)?;
+        fs::write(rd.join("ok.md"), "---\ntrigger: always_on\n---\n")?;
+        fs::write(rd.join("ignore.txt"), "x\n")?;
         assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
 
-        fs::write(rules_dir.join("silent_drop.md"), "# No frontmatter\n")?;
+        fs::write(rd.join("silent_drop.md"), "# No\n")?;
         let errs = audit_rules_frontmatter_silent_drop(&tmp)?;
         assert_eq!(errs.len(), 1);
         assert!(errs[0].contains("silent_drop.md"));
 
-        let missing_repo = tmp.join("missing_rules_repo");
-        fs::create_dir_all(missing_repo.join(".agents"))?;
-        let mut tax_dirs = Vec::new();
-        let tax_err = audit_context_and_skill_taxonomy(
-            &RepoContext::from_repo_root(missing_repo),
-            &mut tax_dirs,
-        )
-        .expect_err("Missing .agents/rules under .agents must fail --verify closed")
-        .to_string();
+        let mr = tmp.join("mr");
+        fs::create_dir_all(mr.join(".agents"))?;
+        let mut td = Vec::new();
+        let tax_err = audit_context_and_skill_taxonomy(&RepoContext::from_repo_root(mr), &mut td)
+            .expect_err("missing rules")
+            .to_string();
         assert!(tax_err.contains("RULE_SILENT_DROP_SCAN_ERROR"), "{tax_err}");
 
-        if let Err(err) = fs::remove_dir_all(&tmp) {
-            eprintln!("[WARN] temp cleanup skipped: {err}");
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("{e}");
         }
         Ok(())
     }

@@ -1387,44 +1387,45 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
 
 /// Scans `.agents/rules/*.md` for Silent-Drop frontmatter violations (`REQ-WT77B-07`).
 pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<String>> {
-    let agents_dir = repo_root.join(".agents");
+    let ad = repo_root.join(".agents");
     if !crate::architecture_db_sync::classify_optional_path_stat(
-        fs::metadata(&agents_dir).map(|m| m.is_dir()),
-        &agents_dir,
+        fs::metadata(&ad).map(|m| m.is_dir()),
+        &ad,
         "a directory",
         "RULE_SILENT_DROP_SCAN_ERROR",
     )? {
         return Ok(Vec::new());
     }
-    let rules_dir = agents_dir.join("rules");
+    let rd = ad.join("rules");
     let e = |m: &str, p: &Path| format!("[RULE_SILENT_DROP_SCAN_ERROR] {m} `{}`", p.display());
-    let entries = fs::read_dir(&rules_dir).with_context(|| e("Unreadable", &rules_dir))?;
-    let mut md_paths = Vec::new();
-    for entry in entries {
-        let path = entry.with_context(|| e("Iter", &rules_dir))?.path();
-        if path.is_file()
-            && path
-                .extension()
-                .and_then(|x| x.to_str())
-                .is_some_and(|x| x.eq_ignore_ascii_case("md"))
-        {
-            md_paths.push(path);
-        }
-    }
-    md_paths.sort();
-    let mut violations = Vec::new();
-    for path in md_paths {
-        let rel = path
+    let mut ps: Vec<_> = fs::read_dir(&rd)
+        .with_context(|| e("Unreadable", &rd))?
+        .map(|r| Ok(r.with_context(|| e("Iter", &rd))?.path()))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+        })
+        .collect();
+    ps.sort();
+    let mut out = Vec::new();
+    for p in ps {
+        let rel = p
             .strip_prefix(repo_root)
-            .unwrap_or(&path)
+            .unwrap_or(&p)
             .to_string_lossy()
             .replace('\\', "/");
-        let content = fs::read_to_string(&path).with_context(|| e("Read", &path))?;
-        if let Err(msg) = validate_rule_frontmatter(&rel, &content) {
-            violations.push(msg);
+        if let Err(m) = validate_rule_frontmatter(
+            &rel,
+            &fs::read_to_string(&p).with_context(|| e("Read", &p))?,
+        ) {
+            out.push(m);
         }
     }
-    Ok(violations)
+    Ok(out)
 }
 
 /// Reads `task_contract.json` (if present) and evaluates Stage 1 Shift-Left gates.
@@ -2999,27 +3000,17 @@ mod tests {
         )?);
         assert!(reuse_path.exists());
 
-        let diff_args = ["diff", "main", "--", "crates/", ":(exclude)**/tests/**"];
+        let wr_diff = |n: usize| -> Result<std::process::Output> {
+            wr("crates/demo/src/lib.rs", &format!("// {}\n", "a".repeat(n)))?;
+            git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
+            Ok(Command::new("git")
+                .current_dir(&tmp)
+                .args(["diff", "main", "--", "crates/", ":(exclude)**/tests/**"])
+                .output()?)
+        };
         let probe_len = 122_000usize;
-        wr(
-            "crates/demo/src/lib.rs",
-            &format!("// {}\n", "a".repeat(probe_len)),
-        )?;
-        git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
-        let probe_diff = Command::new("git")
-            .current_dir(&tmp)
-            .args(diff_args)
-            .output()?;
-        let pad = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES - probe_diff.stdout.len();
-        wr(
-            "crates/demo/src/lib.rs",
-            &format!("// {}\n", "a".repeat(probe_len + pad)),
-        )?;
-        git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
-        let exact_diff = Command::new("git")
-            .current_dir(&tmp)
-            .args(diff_args)
-            .output()?;
+        let pad = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES - wr_diff(probe_len)?.stdout.len();
+        let exact_diff = wr_diff(probe_len + pad)?;
         assert_eq!(
             exact_diff.stdout.len(),
             crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
@@ -3028,23 +3019,19 @@ mod tests {
             evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_none()
         );
 
-        wr(
-            "crates/demo/src/lib.rs",
-            &format!("// {}\n", "a".repeat(probe_len + pad + 1)),
-        )?;
-        git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
+        wr_diff(probe_len + pad + 1)?;
         let (title_c3, msgs_c3) = eval(Some(128), Some("WT-77B"))?.expect("c3");
         assert_eq!(title_c3, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
         assert!(msgs_c3[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
 
-        let linked_wt = std::env::temp_dir().join(format!("wt77b_linked_{ns}"));
+        let linked_wt = std::env::temp_dir().join(format!("wt77b_lw_{ns}"));
         git(
             &tmp,
             &[
                 "worktree",
                 "add",
                 "-b",
-                "feat/wt77b-linked",
+                "feat/lw",
                 &linked_wt.to_string_lossy(),
                 "main",
             ],
@@ -3058,28 +3045,28 @@ mod tests {
         git(&linked_wt, &["add", "crates/demo/src/lib.rs"])?;
         let (lw_title, lw_msgs) =
             evaluate_stage1_shift_left_halt_details(&linked_wt, Some(128), Some("WT-77B"))?
-                .expect("linked c3");
+                .expect("lw");
         assert_eq!(lw_title, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
         assert!(lw_msgs[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
-        git(&linked_wt, &["commit", "-m", "oversized branch commit"])?;
+        git(&linked_wt, &["commit", "-m", "big"])?;
         assert!(
             stage1_live_prod_diff_bytes(&linked_wt)?
                 > crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
         );
         let bad_diff_err =
             run_stage1_prod_diff_for_base(&tmp, "0000000000000000000000000000000000000000")
-                .expect_err("invalid base oid must fail closed")
+                .expect_err("bad oid")
                 .to_string();
         assert!(
             bad_diff_err.contains("STAGE1_GIT_DIFF_FAILED"),
             "{bad_diff_err}"
         );
-        let orphan_repo = std::env::temp_dir().join(format!("wt77b_orphan_{ns}"));
+        let orphan_repo = std::env::temp_dir().join(format!("wt77b_orp_{ns}"));
         fs::create_dir_all(orphan_repo.join(".agents/rules"))?;
         fs::write(orphan_repo.join("README.md"), "orphan\n")?;
         init_git(&orphan_repo, "orphan_only")?;
         let orphan_err = stage1_live_prod_diff_bytes(&orphan_repo)
-            .expect_err("missing base")
+            .expect_err("no base")
             .to_string();
         assert!(
             orphan_err.contains("STAGE1_GIT_DIFF_FAILED"),
@@ -3087,7 +3074,7 @@ mod tests {
         );
         let (orp_title, orp_msgs) =
             evaluate_stage1_shift_left_halt_details(&orphan_repo, Some(128), Some("WT-77B"))?
-                .expect("orphan");
+                .expect("orp");
         assert_eq!(orp_title, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
         assert!(orp_msgs[0].contains("STAGE1_GIT_DIFF_FAILED"));
         for p in [&orphan_repo, &linked_wt, &tmp] {
