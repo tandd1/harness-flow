@@ -657,14 +657,14 @@ pub fn classify_optional_file_stat(
     classify_optional_path_stat(stat, path, "a regular file", err_code)
 }
 
-/// Builds the read-only SQL query against `harness.v_hsm8_stale_lesson_candidates` (`SPEC_WT75B` R1).
+/// Builds the read-only SQL query against `harness.v_hsm8_stale_lesson_candidates` (`SPEC_WT75B` R1 / `REQ-WT77B-04`).
 pub fn build_hsm8_tombstone_stale_query_sql(project_id: &str) -> String {
     let proj_sql = sql_quote(project_id);
     format!(
         "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
             SELECT lesson_id, node_key, node_status, retired_wt \
             FROM harness.v_hsm8_stale_lesson_candidates \
-            WHERE project_id IN ({proj_sql}, 'shared') \
+            WHERE node_project_id = {proj_sql} AND lesson_project_id IN ({proj_sql}, 'shared') \
             ORDER BY lesson_id ASC, node_key ASC\
          ) t;"
     )
@@ -1557,6 +1557,8 @@ mod tests {
                  END IF;\n\
                  PERFORM 1 FROM harness.v_archived_tombstones LIMIT 1;\n\
                  PERFORM 1 FROM harness.v_hsm8_stale_lesson_candidates LIMIT 1;\n\
+                 PERFORM project_id, node_project_id, lesson_project_id FROM harness.v_hsm8_stale_lesson_candidates WHERE node_project_id = 'harness-flow' AND lesson_project_id IN ('harness-flow', 'shared') LIMIT 1;\n\
+                 PERFORM project_id FROM harness.v_hsm8_stale_lesson_candidates WHERE project_id IN ('harness-flow', 'shared') LIMIT 1;\n\
                  -- 3. Verify all 5 legacy views remain intact and selectable\n\
                  SELECT count(*) INTO v_cnt\n\
                  FROM information_schema.views\n\
@@ -1687,6 +1689,8 @@ mod tests {
         assert!(stale_q.contains("v_hsm8_stale_lesson_candidates"));
         assert!(stale_q.contains("'harness-flow'"));
         assert!(stale_q.contains("'shared'"));
+        assert!(stale_q.contains("node_project_id = 'harness-flow'"));
+        assert!(stale_q.contains("lesson_project_id IN ('harness-flow', 'shared')"));
         let sup_sql = build_supersede_tombstone_lesson_sql(
             "HL-404",
             &["TOMBSTONE:pg5442:harness.old_tbl@WT-70".to_string()],

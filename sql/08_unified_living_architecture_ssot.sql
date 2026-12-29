@@ -177,7 +177,8 @@ SELECT DISTINCT
     n.status AS node_status,
     n.retired_wt,
     n.superseded_by_key,
-    n.archive_reason
+    n.archive_reason,
+    n.project_id AS project_id
 FROM harness.lessons_learned l
 JOIN harness.architecture_nodes n
     ON (l.project_id = n.project_id OR l.project_id = 'shared')

@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Bidirectional symmetry, canonical ownership, minimalist ladder, and C3/TRACE accountability footer.
+---
+
 # Anti-Patchwork, Symmetry & Accountability (`anti-patchwork-and-symmetry.md`)
 
 1. **Symmetry**: Model and test bidirectional paths (`LONG`/`SHORT`, `ENTRY`/`EXIT`, `BULL`/`BEAR`) identically; unsupported branches Fail-Closed.

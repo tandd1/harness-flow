@@ -1,86 +1,67 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT77A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-77A",
-      "evidence_path": "docs/traces/TRACE_WT77A.md",
+      "ac_id": "AC-TRACE-WT77B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-77B",
+      "evidence_path": "docs/traces/TRACE_WT77B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT77A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-77A"
+      "target_file": "docs/traces/TRACE_WT77B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-77B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT77A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-77A",
+      "ac_id": "AC-DOCT-SSOT-WT77B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-77B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
     },
     {
-      "ac_id": "AC-SQL-CANARY-WT77A",
-      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-77A",
-      "evidence_path": "docs/reports/dbtest_canary_receipt_wt77a.json",
+      "ac_id": "AC-SQL-CANARY-WT77B",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-77B",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt77b.json",
       "evidence_sha256": null,
       "target_file": "sql/",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-77A"
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-77B"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "crates/**",
+    "crates/nautilus-rust-harness/**",
+    "sql/**",
+    ".agents/hooks/pre_tool_guard.ps1",
+    ".agents/hooks/post_tool_lint.ps1",
+    ".agents/rules/anti-patchwork-and-symmetry.md",
+    ".agents/rules/credential-safety.md",
+    ".agents/rules/graphify.md",
+    ".agents/rules/living-architecture-doct.md",
+    ".agents/rules/maker_checker_policy.md",
+    ".agents/rules/ssot-and-atlas-governance.md",
+    ".agents/rules/token-efficiency.md",
     "docs/**"
   ],
   "allowed_source_files": [
-    "crates/**"
+    "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [
-    {
-      "to": "assert!(!classify_zero_prod_diff_for_file(",
-      "from": "assert!(classify_zero_prod_diff_for_file("
-    },
-    {
-      "to": "assert!(is_zero_prod_diff_governed_non_rust_path(\"configs/foo.rs\"));",
-      "from": "assert!(!is_zero_prod_diff_governed_non_rust_path(\"configs/foo.rs\"));"
-    },
-    {
-      "to": "assert!(is_zero_prod_diff_governed_non_rust_path(\".agents/x.rs\"));",
-      "from": "assert!(!is_zero_prod_diff_governed_non_rust_path(\".agents/x.rs\"));"
-    },
-    {
-      "to": "assert!(should_persist_audit_reuse_receipt(true, \"ACCEPTED\", 0, 0));",
-      "from": "assert!(should_persist_audit_reuse_receipt(true, \"VERIFIED\", 0, 0));"
-    },
-    {
-      "to": "assert!(!should_persist_audit_reuse_receipt(false, \"ACCEPTED\", 0, 0));",
-      "from": "assert!(!should_persist_audit_reuse_receipt(false, \"VERIFIED\", 0, 0));"
-    },
-    {
-      "to": "assert!(!should_persist_audit_reuse_receipt(true, \"ACCEPTED\", 1, 0));",
-      "from": "assert!(!should_persist_audit_reuse_receipt(true, \"VERIFIED\", 1, 0));"
-    },
-    {
-      "to": "assert!(!should_persist_audit_reuse_receipt(true, \"ACCEPTED\", 0, 1));",
-      "from": "assert!(!should_persist_audit_reuse_receipt(true, \"VERIFIED\", 0, 1));"
-    }
-  ],
+  "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT77A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-77A",
-      "evidence_path": "docs/reports/ac_behavior_wt77a.log",
+      "ac_id": "AC-BEHAVIOR-WT77B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-77B",
+      "evidence_path": "docs/reports/ac_behavior_wt77b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/**",
+      "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
-  "created_epoch_secs": 1798469558,
+  "branch_name": "feat/wt77B-shift-left-stage1-and-hook-hardening",
+  "created_epoch_secs": 1798520220,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-77A SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-77B SPEC"
   },
   "jit_lessons": [
     {
@@ -112,7 +93,7 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
+  "plan_path": "docs/plans/PLAN_WT77B_SHIFT_LEFT_STAGE1_AND_HOOK_HARDENING.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [
     "worktree_cards",
@@ -127,19 +108,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798469558,
+    "epoch_secs": 1798520220,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT77A_AUDIT_SPEED_AND_ZERO_PROD_DIFF_FAST_LANE.md",
+  "spec_path": "docs/specs/SPEC_WT77B_SHIFT_LEFT_STAGE1_AND_HOOK_HARDENING.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-77A",
-  "work_package_id": "WT-77A",
-  "worktree": "wt77A-audit-speed-and-zero-prod-diff-fast-lane",
+  "task_id": "WT-77B",
+  "work_package_id": "WT-77B",
+  "worktree": "wt77B-shift-left-stage1-and-hook-hardening",
   "worktree_binding": {
-    "base_commit_sha": "c8bb503b4dc7ff8f0204568cb9faf83eb1bd85e4",
-    "branch_name": "feat/wt77A-audit-speed-and-zero-prod-diff-fast-lane",
-    "worktree_root": "D:/harness-flow/.worktrees/wt77A-audit-speed-and-zero-prod-diff-fast-lane"
+    "base_commit_sha": "c517ae8bd8a7317ecfa060fb843a3d1d33487623",
+    "branch_name": "feat/wt77B-shift-left-stage1-and-hook-hardening",
+    "worktree_root": "D:/harness-flow/.worktrees/wt77B-shift-left-stage1-and-hook-hardening"
   },
   "wt_kind": "feature"
 }

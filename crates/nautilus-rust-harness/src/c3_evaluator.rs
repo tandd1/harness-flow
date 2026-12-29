@@ -2223,40 +2223,32 @@ pub fn verify_c3_preconditions_before_invocation(
     let val: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
         format!("🛑 [C3_PRECHECK_AUDIT_CORRUPT] Invalid JSON in `{audit_rel}` before C3 review")
     })?;
-    let blocked_count = val
-        .get("blocked_count")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `blocked_count`."
-            )
-        })?;
-    let unverified_count = val
-        .get("unverified_count")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `unverified_count`."
-            )
-        })?;
-    let verified_count = val
-        .get("verified_count")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `verified_count`."
-            )
-        })?;
-    let verdict_raw = val
-        .get("terminal_verdict")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| {
-            anyhow::anyhow!(
-                "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing non-empty string `terminal_verdict`."
-            )
-        })?;
+    let req_u64 = |k: &str| -> Result<u64> {
+        val.get(k)
+            .and_then(serde_json::Value::as_u64)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing numeric `{k}`."
+                )
+            })
+    };
+    let req_str = |k: &str| -> Result<&str> {
+        val.get(k)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` missing non-empty string `{k}`."
+                )
+            })
+    };
+    let (blocked_count, unverified_count, verified_count) = (
+        req_u64("blocked_count")?,
+        req_u64("unverified_count")?,
+        req_u64("verified_count")?,
+    );
+    let verdict_raw = req_str("terminal_verdict")?;
     let verdict_upper = verdict_raw.to_ascii_uppercase();
     if verdict_upper == "BLOCKED"
         || blocked_count > 0
@@ -2267,9 +2259,12 @@ pub fn verify_c3_preconditions_before_invocation(
             "🛑 [C3_PRECHECK_AUDIT_BLOCKED] `{audit_rel}` reports blocked_count={blocked_count}, unverified_count={unverified_count}, verified_count={verified_count}, verdict={verdict_upper}. Resolve all findings and re-run `--audit-quality {wt_id}` before `--run-c3-review {wt_id}`."
         );
     }
-    if verdict_upper != "ACCEPTED" && verdict_upper != "ACCEPTED_WITH_DEFERRED_FINDINGS" {
+    if !matches!(
+        verdict_upper.as_str(),
+        "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS" | "PRE_C3_FAST_PASSED"
+    ) {
         anyhow::bail!(
-            "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` has unrecognized `terminal_verdict` `{verdict_raw}` (expected `ACCEPTED` or `ACCEPTED_WITH_DEFERRED_FINDINGS`). Re-run `--audit-quality {wt_id}`."
+            "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` has unrecognized `terminal_verdict` `{verdict_raw}` (expected `ACCEPTED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, or `PRE_C3_FAST_PASSED`). Re-run `--audit-quality {wt_id}`."
         );
     }
     let report_tree = val
@@ -4335,6 +4330,120 @@ mod tests {
                     && f.severity == crate::universal_gates::FindingSeverity::Blocked),
             "Expected Blocked C3_BUNDLE_PROD_TRUNCATED, got {blocked_findings:?}"
         );
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_c3_preconditions_accept_pre_c3_fast_and_reject_blocked_or_stale() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt77b_c3_precheck_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .context("System clock before UNIX_EPOCH")?
+                .as_nanos()
+        ));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        let run_git = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git").current_dir(&tmp).args(args).output()?;
+            anyhow::ensure!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Ok(())
+        };
+        run_git(&["init", "-q"])?;
+        run_git(&["config", "user.email", "wt77b@test"])?;
+        run_git(&["config", "user.name", "WT77B"])?;
+        fs::write(tmp.join("README.md"), "wt77b\n")?;
+        run_git(&["add", "README.md"])?;
+        run_git(&["commit", "-q", "-m", "init"])?;
+        let head_tree = run_git_text(&tmp, &["rev-parse", "HEAD^{tree}"])?
+            .trim()
+            .to_string();
+        let audit_path = tmp.join("docs/reports/audit_findings_wt77b.json");
+
+        // 1. Clean PRE_C3_FAST_PASSED matching HEAD^{tree} unlocks C3 review
+        fs::write(
+            &audit_path,
+            serde_json::json!({
+                "wt_id": "WT-77B",
+                "head_tree_oid": head_tree,
+                "terminal_verdict": "PRE_C3_FAST_PASSED",
+                "blocked_count": 0,
+                "unverified_count": 0,
+                "degraded_count": 0,
+                "verified_count": 5,
+                "findings": []
+            })
+            .to_string(),
+        )?;
+        assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree).is_ok());
+
+        // 2. PRE_C3_FAST_PASSED with blocked_count > 0 fails closed
+        fs::write(
+            &audit_path,
+            serde_json::json!({
+                "wt_id": "WT-77B",
+                "head_tree_oid": head_tree,
+                "terminal_verdict": "PRE_C3_FAST_PASSED",
+                "blocked_count": 1,
+                "unverified_count": 0,
+                "degraded_count": 0,
+                "verified_count": 5,
+                "findings": []
+            })
+            .to_string(),
+        )?;
+        let blk_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(blk_err.contains("C3_PRECHECK_AUDIT_BLOCKED"), "{blk_err}");
+
+        // 3. Stale tree OID fails closed
+        fs::write(
+            &audit_path,
+            serde_json::json!({
+                "wt_id": "WT-77B",
+                "head_tree_oid": "0000000000000000000000000000000000000000",
+                "terminal_verdict": "PRE_C3_FAST_PASSED",
+                "blocked_count": 0,
+                "unverified_count": 0,
+                "degraded_count": 0,
+                "verified_count": 5,
+                "findings": []
+            })
+            .to_string(),
+        )?;
+        let stale_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(stale_err.contains("C3_PRECHECK_AUDIT_STALE"), "{stale_err}");
+
+        // 4. Unrecognized verdict token fails closed
+        fs::write(
+            &audit_path,
+            serde_json::json!({
+                "wt_id": "WT-77B",
+                "head_tree_oid": head_tree,
+                "terminal_verdict": "FAST_BYPASS",
+                "blocked_count": 0,
+                "unverified_count": 0,
+                "degraded_count": 0,
+                "verified_count": 5,
+                "findings": []
+            })
+            .to_string(),
+        )?;
+        let bad_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(bad_err.contains("C3_PRECHECK_AUDIT_CORRUPT"), "{bad_err}");
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");

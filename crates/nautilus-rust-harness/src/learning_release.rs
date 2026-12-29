@@ -923,6 +923,10 @@ Immediately **HALT** with Friction Log on:
             if let Some(atlas_write) = plan_missing_atlas_scaffold_write(&proj_path)? {
                 planned_writes.push(atlas_write);
             }
+            // Normalize existing downstream `.agents/hooks.json` Stop hook timeout to >= 10s (`REQ-WT77B-05`).
+            if let Some(hooks_sync) = plan_agents_hooks_stop_timeout_sync(&proj_path)? {
+                planned_writes.push(hooks_sync);
+            }
         }
 
         let wt_dir = proj_path.join(".worktrees");
@@ -936,6 +940,11 @@ Immediately **HALT** with Friction Log on:
                             .join("rules")
                             .join("maker_checker_policy.md");
                         planned_writes.push((wt_target, content_lf.clone()));
+                    }
+                    if proj_path != repo.harness_flow_root
+                        && let Some(wt_hooks_sync) = plan_agents_hooks_stop_timeout_sync(&p)?
+                    {
+                        planned_writes.push(wt_hooks_sync);
                     }
                     let wt_agents = p.join("AGENTS.md");
                     if wt_agents.exists() {
@@ -964,6 +973,81 @@ Immediately **HALT** with Friction Log on:
     );
     println!("================================================================================");
     Ok(())
+}
+
+/// Normalizes existing `.agents/hooks.json` Stop hook timeout to at least `10` seconds (`REQ-WT77B-05`),
+/// failing closed on non-file collisions, I/O errors, or corrupt JSON.
+fn plan_agents_hooks_stop_timeout_sync(target_root: &Path) -> Result<Option<(PathBuf, String)>> {
+    const MIN_STOP_HOOK_TIMEOUT_SECS: u64 = 10;
+    let hooks_path = target_root.join(".agents").join("hooks.json");
+    if !crate::architecture_db_sync::classify_optional_file_stat(
+        fs::metadata(&hooks_path).map(|m| m.is_file()),
+        &hooks_path,
+        "SYNC_GOVERNANCE_HOOKS_JSON_ERROR",
+    )? {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(&hooks_path).with_context(|| {
+        format!(
+            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] Failed reading `{}`",
+            hooks_path.display()
+        )
+    })?;
+    let mut val: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
+        format!(
+            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] Malformed JSON in `{}`",
+            hooks_path.display()
+        )
+    })?;
+    let Some(root_obj) = val.as_object_mut() else {
+        anyhow::bail!(
+            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` root must be a JSON object.",
+            hooks_path.display()
+        );
+    };
+    let mut changed = false;
+    let mut bump_timeout = |obj: &mut serde_json::Map<String, serde_json::Value>| {
+        let current = obj
+            .get("timeout")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0);
+        if current < MIN_STOP_HOOK_TIMEOUT_SECS {
+            obj.insert(
+                "timeout".to_string(),
+                serde_json::Value::from(MIN_STOP_HOOK_TIMEOUT_SECS),
+            );
+            changed = true;
+        }
+    };
+    for group in root_obj.values_mut() {
+        let Some(stop_arr) = group
+            .get_mut("Stop")
+            .and_then(serde_json::Value::as_array_mut)
+        else {
+            continue;
+        };
+        for entry in stop_arr {
+            if let Some(entry_obj) = entry.as_object_mut() {
+                if let Some(nested_hooks) = entry_obj
+                    .get_mut("hooks")
+                    .and_then(serde_json::Value::as_array_mut)
+                {
+                    for nested in nested_hooks {
+                        if let Some(nested_obj) = nested.as_object_mut() {
+                            bump_timeout(nested_obj);
+                        }
+                    }
+                } else {
+                    bump_timeout(entry_obj);
+                }
+            }
+        }
+    }
+    if !changed {
+        return Ok(None);
+    }
+    let pretty = serde_json::to_string_pretty(&val)?;
+    Ok(Some((hooks_path, format!("{pretty}\n"))))
 }
 
 /// Plans the canonical 4-marker Atlas scaffold write when a registered downstream repo lacks it,
@@ -4016,6 +4100,67 @@ mod tests {
         assert!(
             root_err.contains("SYNC_GOVERNANCE_ATLAS_SCAFFOLD_ERROR"),
             "{root_err}"
+        );
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_sync_governance_normalizes_downstream_stop_timeout_to_10s() -> Result<()> {
+        let root = std::env::temp_dir().join(format!(
+            "wt77b_hooks_stop_timeout_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .context("System clock before UNIX_EPOCH")?
+                .as_nanos()
+        ));
+        let proj = root.join("downstream");
+        fs::create_dir_all(proj.join(".agents"))?;
+
+        // 1. Missing hooks.json -> None (no-op)
+        assert!(plan_agents_hooks_stop_timeout_sync(&proj)?.is_none());
+
+        // 2. Stop timeout = 2 -> upgraded to 10
+        let hooks_path = proj.join(".agents/hooks.json");
+        fs::write(
+            &hooks_path,
+            r#"{"harness-v2-lifecycle-gates":{"enabled":true,"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#,
+        )?;
+        let (out_path, out_body) = plan_agents_hooks_stop_timeout_sync(&proj)?
+            .expect("Expected Stop timeout 2 -> 10 rewrite");
+        assert_eq!(out_path, hooks_path);
+        let parsed: serde_json::Value = serde_json::from_str(&out_body)?;
+        assert_eq!(
+            parsed["harness-v2-lifecycle-gates"]["Stop"][0]["timeout"].as_u64(),
+            Some(10)
+        );
+
+        // 3. Already >= 10 -> None (idempotent)
+        fs::write(&hooks_path, &out_body)?;
+        assert!(plan_agents_hooks_stop_timeout_sync(&proj)?.is_none());
+
+        // 3b. Nested Stop[*].hooks[*] schema also normalized without polluting outer wrapper
+        fs::write(
+            &hooks_path,
+            r#"{"g":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"x.ps1","timeout":3}]}]}}"#,
+        )?;
+        let (_, nested_body) = plan_agents_hooks_stop_timeout_sync(&proj)?
+            .expect("Expected Stop.hooks timeout 3 -> 10");
+        let nested_val: serde_json::Value = serde_json::from_str(&nested_body)?;
+        assert_eq!(nested_val["g"]["Stop"][0]["hooks"][0]["timeout"], 10);
+        assert!(nested_val["g"]["Stop"][0].get("timeout").is_none());
+
+        // 4. Corrupt JSON -> fail-closed Err
+        fs::write(&hooks_path, "{broken")?;
+        let bad_err = plan_agents_hooks_stop_timeout_sync(&proj)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            bad_err.contains("SYNC_GOVERNANCE_HOOKS_JSON_ERROR"),
+            "{bad_err}"
         );
 
         if let Err(err) = fs::remove_dir_all(&root) {

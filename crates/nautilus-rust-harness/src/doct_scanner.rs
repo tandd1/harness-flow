@@ -2044,6 +2044,8 @@ fn audit_context_and_skill_taxonomy(
         ));
     }
 
+    directives.extend(audit_rules_frontmatter_silent_drop(repo_root)?);
+
     if always_on_tokens > MAX_ALWAYS_ON_TOKENS {
         directives.push(format!(
             "[CONTEXT_BUDGET_EXCEEDED] Tier-0 Always-On rules consume `~{always_on_tokens}` tokens (hard ceiling: `{MAX_ALWAYS_ON_TOKENS}`, target: `{target_always_on_tokens}`).\n  \
@@ -2156,6 +2158,8 @@ fn audit_context_and_skill_taxonomy(
 
     Ok((always_on_tokens, crate_rules_count, lazy_skills_count, out))
 }
+
+pub use crate::git_worktree::{audit_rules_frontmatter_silent_drop, validate_rule_frontmatter};
 
 /// Replaces content between `start_marker` and `end_marker` in a Markdown file.
 fn replace_auto_block_in_file(
@@ -3351,6 +3355,82 @@ mod tests {
             directives.is_empty(),
             "Unexpected directives: {directives:?}"
         );
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("[WARN] temp cleanup skipped: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_rule_frontmatter_silent_drop_gate() -> Result<()> {
+        // 1. Valid triggers (BOM + CRLF safe)
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/a.md",
+                "\u{feff}---\r\ntrigger: always_on\r\n---\r\n# Rule\r\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/b.md",
+                "---\ntrigger: model_decision\ndescription: \"When touching graphify\"\n---\n# Body\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/c.md",
+                "---\ntrigger: glob\nglobs:\n  - \"crates/**/*.rs\"\n---\n# Body\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(".agents/rules/d.md", "---\ntrigger: manual\n---\n").is_ok()
+        );
+
+        // 2. Fail-closed rejections: missing, unclosed, unknown trigger, duplicate trigger, missing description/globs
+        for bad in [
+            "",
+            "# Missing frontmatter\n",
+            "---\ntrigger: always_on\n# unclosed\n",
+            "---\ndescription: no trigger\n---\n",
+            "---\ntrigger: on_demand\n---\n",
+            "---\ntrigger: always_on\ntrigger: manual\n---\n",
+            "---\ntrigger: model_decision\n---\n",
+            "---\ntrigger: glob\nglobs: []\n---\n",
+            "---\ntrigger: glob\nglobs: [  ]\n---\n",
+        ] {
+            let err = validate_rule_frontmatter(".agents/rules/bad.md", bad)
+                .expect_err("Expected invalid frontmatter to fail closed");
+            assert!(
+                err.contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"),
+                "{err}"
+            );
+        }
+
+        // 3. Directory scan catches missing frontmatter while ignoring non-.md files
+        let tmp = std::env::temp_dir().join(format!(
+            "wt77b_rule_fm_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .context("System clock before UNIX_EPOCH")?
+                .as_nanos()
+        ));
+        let rules_dir = tmp.join(".agents/rules");
+        fs::create_dir_all(&rules_dir)?;
+        fs::write(
+            rules_dir.join("ok.md"),
+            "---\ntrigger: always_on\n---\n# Ok\n",
+        )?;
+        fs::write(rules_dir.join("ignore.txt"), "not markdown\n")?;
+        assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
+
+        fs::write(rules_dir.join("silent_drop.md"), "# No frontmatter\n")?;
+        let errs = audit_rules_frontmatter_silent_drop(&tmp)?;
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].contains("silent_drop.md"));
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("[WARN] temp cleanup skipped: {err}");

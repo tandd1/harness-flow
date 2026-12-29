@@ -17,6 +17,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$jsonMode = [bool]$AntigravityJson
 
 function Sanitize-HookMessage {
     param(
@@ -189,7 +190,8 @@ function Get-RustProductionLines {
     return $prod
 }
 
-$jsonMode = [bool]$AntigravityJson
+try {
+
 $conversationId = "cli-direct"
 $stdinCwd = ""
 
@@ -336,3 +338,19 @@ if ($violations.Count -gt 0) {
 
 Write-Host "[POST_LINT_PASS] Validation succeeded for '$fullPath'."
 exit 0
+
+} catch {
+    $rawErr = if ($_.Exception -and -not [string]::IsNullOrWhiteSpace($_.Exception.Message)) {
+        "POST_TOOL_LINT_INTERNAL_ERROR: $($_.Exception.Message)"
+    } else {
+        "POST_TOOL_LINT_INTERNAL_ERROR: Unhandled PowerShell exception in post_tool_lint.ps1"
+    }
+    $safeErr = Sanitize-HookMessage -RawMessage $rawErr -MaxChars 1000
+    if ([bool]$AntigravityJson -or [bool]$jsonMode) {
+        $resp = @{ overwriteResult = $safeErr } | ConvertTo-Json -Compress
+        [Console]::Out.WriteLine($resp)
+        exit 0
+    }
+    Write-Warning $safeErr
+    exit 1
+}

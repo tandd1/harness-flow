@@ -1,3 +1,9 @@
+---
+trigger: always_on
+description: Zero secret discovery, AK Vault RAM-only injection, and fail-closed auth         
+        boundary.
+---
+
 # Credential Safety & AK Vault Protocol (`credential-safety.md`)
 
 - **Zero Secret Discovery**: Never search `.env*`, shell/git history, or OS stores for passwords/tokens, and never pass inline DSN credentials in commands.

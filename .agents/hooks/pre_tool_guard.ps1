@@ -33,6 +33,38 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$jsonMode = [bool]$AntigravityJson
+
+function Exit-GuardDeny {
+    param(
+        [string]$Code,
+        [string]$Reason,
+        [int]$CliExitCode = 1,
+        [bool]$JsonMode = $false
+    )
+    $fullReason = "[$Code] $Reason"
+    if ($JsonMode) {
+        $resp = @{
+            decision = "deny"
+            reason   = $fullReason
+        } | ConvertTo-Json -Compress
+        [Console]::Out.WriteLine($resp)
+        exit 0
+    } else {
+        Write-Error $fullReason
+        exit $CliExitCode
+    }
+}
+
+function Exit-GuardAllow {
+    param([bool]$JsonMode = $false)
+    if ($JsonMode) {
+        [Console]::Out.WriteLine('{"decision":"allow"}')
+    }
+    exit 0
+}
+
+try {
 
 # Dynamically resolve ManagedRoots from rust_runtime_registry.json when not explicitly supplied
 if (-not $ManagedRoots -or $ManagedRoots.Count -eq 0) {
@@ -70,35 +102,6 @@ if (-not $ManagedRoots -or $ManagedRoots.Count -eq 0) {
     } else {
         $ManagedRoots = $resolvedRoots.ToArray()
     }
-}
-
-function Exit-GuardDeny {
-    param(
-        [string]$Code,
-        [string]$Reason,
-        [int]$CliExitCode = 1,
-        [bool]$JsonMode = $false
-    )
-    $fullReason = "[$Code] $Reason"
-    if ($JsonMode) {
-        $resp = @{
-            decision = "deny"
-            reason   = $fullReason
-        } | ConvertTo-Json -Compress
-        [Console]::Out.WriteLine($resp)
-        exit 0
-    } else {
-        Write-Error $fullReason
-        exit $CliExitCode
-    }
-}
-
-function Exit-GuardAllow {
-    param([bool]$JsonMode = $false)
-    if ($JsonMode) {
-        [Console]::Out.WriteLine('{"decision":"allow"}')
-    }
-    exit 0
 }
 
 function Normalize-ForwardPath {
@@ -171,9 +174,9 @@ function Test-RunCommandSafety {
         }
     }
 
-    # 2. Block bypassing Git hooks (--no-verify / commit -n)
-    if ($CommandLine -match '(?i)\bgit\b[^\r\n]*\b(commit|merge)\b[^\r\n]*--no-verify\b' -or
-        $CommandLine -match '(?i)\bgit\b[^\r\n]*\bcommit\b[^\r\n]*\s-n(\s|$)') {
+    # 2. Block bypassing Git hooks (--no-verify / commit -n) within a single shell command segment
+    if ($CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\b(commit|merge)\b[^;\r\n|&]*--no-verify\b' -or
+        $CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\bcommit\b[^;\r\n|&]*\s-n(?:\s|;|\||&|$)') {
         return @{
             Code   = "GIT_HOOK_BYPASS_FORBIDDEN"
             Reason = "Bypassing Git hooks via --no-verify is strictly forbidden."
@@ -477,7 +480,6 @@ function Test-ZeroSecrets {
 }
 
 # 0. Antigravity CLI Stdin JSON Ingestion (when -FilePath omitted)
-$jsonMode = [bool]$AntigravityJson
 $stdinCwd = ""
 $ProposedTargetText = ""
 if ([string]::IsNullOrWhiteSpace($FilePath) -and [Console]::IsInputRedirected) {
@@ -802,3 +804,12 @@ if (-not $jsonMode) {
     Write-Host "[PRE_GUARD_PASS] Mutation authorized for '$relPath' (Action: $Action, Contract: $effectiveContractPath)"
 }
 Exit-GuardAllow -JsonMode $jsonMode
+
+} catch {
+    $errDetail = if ($_.Exception -and -not [string]::IsNullOrWhiteSpace($_.Exception.Message)) {
+        $_.Exception.Message
+    } else {
+        "Unhandled PowerShell exception in pre_tool_guard.ps1"
+    }
+    Exit-GuardDeny -Code "GUARD_INTERNAL_ERROR" -Reason "Fail-closed pre-tool guard exception: $errDetail" -CliExitCode 1 -JsonMode ([bool]$AntigravityJson -or [bool]$jsonMode)
+}
