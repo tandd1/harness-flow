@@ -2441,5 +2441,16 @@
     "lesson_candidate": "Detect Git workspaces by accepting both `.git` directories and `.git` files, then run the Stage 1 C3 bundle check for either form.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "7306ecee3ff40a1d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Stage 1 silently skips the required live production diff cap when merge-base resolution or `git diff` fails: merge-base errors fall back to `main`, and diff errors or unsuccessful statuses are ignored. A Git workspace can therefore pass Stage 1 without proving the live diff is under the C3 cap. (crates/nautilus-rust-harness/src/git_worktree.rs:1430)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1430`: Stage 1 silently skips the required live production diff cap when merge-base resolution or `git diff` fails: merge-base errors fall back to `main`, and diff errors or unsuccessful statuses are ignored. A Git workspace can therefore pass Stage 1 without proving the live diff is under the C3 cap.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate merge-base and diff execution failures as a Stage 1 halt with a specific error code; do not substitute `main` or continue without a successful diff result.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

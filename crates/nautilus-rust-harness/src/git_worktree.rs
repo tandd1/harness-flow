@@ -1383,6 +1383,45 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
     )
 }
 
+fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usize> {
+    let diff_out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
+        .output()
+        .with_context(|| {
+            format!("[STAGE1_GIT_DIFF_FAILED] Failed spawning `git diff {base_oid}`")
+        })?;
+    if !diff_out.status.success() {
+        anyhow::bail!(
+            "[STAGE1_GIT_DIFF_FAILED] `git diff {base_oid}` exited non-zero: {}",
+            String::from_utf8_lossy(&diff_out.stderr).trim()
+        );
+    }
+    Ok(diff_out.stdout.len())
+}
+
+fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
+    if let Some(oid) = crate::universal_gates::resolve_git_branch_base(repo_root) {
+        return run_stage1_prod_diff_for_base(repo_root, &oid);
+    }
+    for base_ref in ["main", "master", "origin/main", "origin/master"] {
+        let out = Command::new("git")
+            .current_dir(repo_root)
+            .args(["merge-base", base_ref, "HEAD"])
+            .output()
+            .context("[STAGE1_GIT_DIFF_FAILED] Failed spawning `git merge-base`")?;
+        if out.status.success() {
+            let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !oid.is_empty() {
+                return run_stage1_prod_diff_for_base(repo_root, &oid);
+            }
+        }
+    }
+    anyhow::bail!(
+        "[STAGE1_GIT_DIFF_FAILED] Unable to resolve git merge-base against main/master/origin/main/origin/master."
+    )
+}
+
 /// Evaluates Stage 1 (`< 2s`) Shift-Left gates (`REQ-WT77B-01`, `REQ-WT77B-02`, `REQ-WT77B-07`).
 pub(crate) fn evaluate_stage1_shift_left_halt_details(
     repo_root: &Path,
@@ -1465,32 +1504,25 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                             vec![err.to_string()],
                         )));
                     }
-                    let base_ref = crate::universal_gates::resolve_git_branch_base(repo_root)
-                        .unwrap_or_else(|| "main".to_string());
-                    let merge_base = Command::new("git")
-                        .current_dir(repo_root)
-                        .args(["merge-base", &base_ref, "HEAD"])
-                        .output()
-                        .ok()
-                        .filter(|o| o.status.success())
-                        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                        .filter(|s| !s.is_empty());
-                    if let Some(mb) = merge_base
-                        && let Ok(diff_out) = Command::new("git")
-                            .current_dir(repo_root)
-                            .args(["diff", &mb, "--", "crates/", ":(exclude)**/tests/**"])
-                            .output()
-                        && diff_out.status.success()
-                        && diff_out.stdout.len() > crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
-                    {
-                        return Ok(Some((
-                            "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
-                            vec![format!(
-                                "[C3_BUNDLE_PROD_TRUNCATED] Live working/staged production diff under `crates/` is {} bytes (> {} byte C3 bundle cap) for `{wt_id}`. Split the WT before committing.",
-                                diff_out.stdout.len(),
-                                crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
-                            )],
-                        )));
+                    match stage1_live_prod_diff_bytes(repo_root) {
+                        Ok(live_bytes)
+                            if live_bytes > crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES =>
+                        {
+                            return Ok(Some((
+                                "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
+                                vec![format!(
+                                    "[C3_BUNDLE_PROD_TRUNCATED] Live working/staged production diff under `crates/` is {live_bytes} bytes (> {} byte C3 bundle cap) for `{wt_id}`. Split the WT before committing.",
+                                    crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+                                )],
+                            )));
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            return Ok(Some((
+                                "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
+                                vec![err.to_string()],
+                            )));
+                        }
                     }
                 }
                 Err(err) => {
@@ -2915,6 +2947,46 @@ mod tests {
                 .expect("linked c3");
         assert_eq!(lw_title, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
         assert!(lw_msgs[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
+        git(&linked_wt, &["commit", "-m", "oversized branch commit"])?;
+        assert!(
+            stage1_live_prod_diff_bytes(&linked_wt)?
+                > crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+        );
+        let bad_diff_err =
+            run_stage1_prod_diff_for_base(&tmp, "0000000000000000000000000000000000000000")
+                .expect_err("invalid base oid must fail closed")
+                .to_string();
+        assert!(
+            bad_diff_err.contains("STAGE1_GIT_DIFF_FAILED"),
+            "{bad_diff_err}"
+        );
+        let orphan_repo = std::env::temp_dir().join(format!("wt77b_orphan_{ns}"));
+        fs::create_dir_all(orphan_repo.join(".agents/rules"))?;
+        fs::write(orphan_repo.join("README.md"), "orphan\n")?;
+        for a in [
+            &["init", "-b", "orphan_only"][..],
+            &["config", "user.email", "t@e.com"],
+            &["config", "user.name", "T"],
+            &["add", "."],
+            &["commit", "-m", "init"],
+        ] {
+            git(&orphan_repo, a)?;
+        }
+        let orphan_err = stage1_live_prod_diff_bytes(&orphan_repo)
+            .expect_err("missing base ref must fail closed")
+            .to_string();
+        assert!(
+            orphan_err.contains("STAGE1_GIT_DIFF_FAILED"),
+            "{orphan_err}"
+        );
+        let (orp_title, orp_msgs) =
+            evaluate_stage1_shift_left_halt_details(&orphan_repo, Some(128), Some("WT-77B"))?
+                .expect("orphan repo must halt Stage 1 fail-closed");
+        assert_eq!(orp_title, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
+        assert!(orp_msgs[0].contains("STAGE1_GIT_DIFF_FAILED"));
+        if let Err(e) = fs::remove_dir_all(&orphan_repo) {
+            eprintln!("{e}");
+        }
         if let Err(e) = fs::remove_dir_all(&linked_wt) {
             eprintln!("{e}");
         }
