@@ -923,6 +923,10 @@ Immediately **HALT** with Friction Log on:
             if let Some(atlas_write) = plan_missing_atlas_scaffold_write(&proj_path)? {
                 planned_writes.push(atlas_write);
             }
+            // Normalize existing downstream `.agents/hooks.json` Stop hook timeout to >= 10s (`REQ-WT77B-05`).
+            if let Some(hooks_sync) = plan_agents_hooks_stop_timeout_sync(&proj_path)? {
+                planned_writes.push(hooks_sync);
+            }
         }
 
         let wt_dir = proj_path.join(".worktrees");
@@ -936,6 +940,11 @@ Immediately **HALT** with Friction Log on:
                             .join("rules")
                             .join("maker_checker_policy.md");
                         planned_writes.push((wt_target, content_lf.clone()));
+                    }
+                    if proj_path != repo.harness_flow_root
+                        && let Some(wt_hooks_sync) = plan_agents_hooks_stop_timeout_sync(&p)?
+                    {
+                        planned_writes.push(wt_hooks_sync);
                     }
                     let wt_agents = p.join("AGENTS.md");
                     if wt_agents.exists() {
@@ -964,6 +973,58 @@ Immediately **HALT** with Friction Log on:
     );
     println!("================================================================================");
     Ok(())
+}
+
+/// Normalizes existing `.agents/hooks.json` Stop `timeout` to >= 10s (`REQ-WT77B-05`), fail-closed.
+fn plan_agents_hooks_stop_timeout_sync(target_root: &Path) -> Result<Option<(PathBuf, String)>> {
+    const MIN_STOP: u64 = 10;
+    let p = target_root.join(".agents").join("hooks.json");
+    if !crate::architecture_db_sync::classify_optional_file_stat(
+        fs::metadata(&p).map(|m| m.is_file()),
+        &p,
+        "SYNC_GOVERNANCE_HOOKS_JSON_ERROR",
+    )? {
+        return Ok(None);
+    }
+    let bad = |m: &str| anyhow::anyhow!("[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` {m}", p.display());
+    let raw = fs::read_to_string(&p).with_context(|| bad("read"))?;
+    let mut v: serde_json::Value = serde_json::from_str(&raw).with_context(|| bad("JSON"))?;
+    let root = v.as_object_mut().ok_or_else(|| bad("root object"))?;
+    let mut changed = false;
+    let mut bump = |o: &mut serde_json::Map<String, serde_json::Value>| -> Result<()> {
+        let cur = o
+            .get("timeout")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|&x| x > 0)
+            .ok_or_else(|| bad("positive integer timeout"))?;
+        if cur < MIN_STOP {
+            o.insert("timeout".into(), serde_json::Value::from(MIN_STOP));
+            changed = true;
+        }
+        Ok(())
+    };
+    for g in root.values_mut() {
+        let Some(sv) = g.get_mut("Stop") else {
+            continue;
+        };
+        for it in sv.as_array_mut().ok_or_else(|| bad("Stop array"))? {
+            let io = it.as_object_mut().ok_or_else(|| bad("Stop object"))?;
+            if let Some(hv) = io.get_mut("hooks") {
+                for n in hv.as_array_mut().ok_or_else(|| bad("hooks array"))? {
+                    bump(n.as_object_mut().ok_or_else(|| bad("hooks object"))?)?;
+                }
+            } else {
+                bump(io)?;
+            }
+        }
+    }
+    if !changed {
+        return Ok(None);
+    }
+    Ok(Some((
+        p,
+        format!("{}\n", serde_json::to_string_pretty(&v)?),
+    )))
 }
 
 /// Plans the canonical 4-marker Atlas scaffold write when a registered downstream repo lacks it,
@@ -4020,6 +4081,129 @@ mod tests {
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_sync_governance_normalizes_downstream_stop_timeout_to_10s() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("wt77b_hooks_stop_timeout_{ns}"));
+        let proj = root.join("downstream");
+        fs::create_dir_all(proj.join(".agents"))?;
+
+        assert!(plan_agents_hooks_stop_timeout_sync(&proj)?.is_none());
+
+        let hooks_path = proj.join(".agents/hooks.json");
+        fs::write(
+            &hooks_path,
+            r#"{"harness-v2-lifecycle-gates":{"enabled":true,"Stop":[{"type":"command","command":"stop.ps1","timeout":2}]}}"#,
+        )?;
+        let (out_path, out_body) = plan_agents_hooks_stop_timeout_sync(&proj)?.expect("2->10");
+        assert_eq!(out_path, hooks_path);
+        let parsed: serde_json::Value = serde_json::from_str(&out_body)?;
+        assert_eq!(
+            parsed["harness-v2-lifecycle-gates"]["Stop"][0]["timeout"].as_u64(),
+            Some(10)
+        );
+
+        fs::write(&hooks_path, &out_body)?;
+        assert!(plan_agents_hooks_stop_timeout_sync(&proj)?.is_none());
+
+        fs::write(
+            &hooks_path,
+            r#"{"g":{"Stop":[{"matcher":"*","hooks":[{"type":"command","command":"x.ps1","timeout":3}]}]}}"#,
+        )?;
+        let (_, nested_body) = plan_agents_hooks_stop_timeout_sync(&proj)?.expect("3->10");
+        let nested_val: serde_json::Value = serde_json::from_str(&nested_body)?;
+        assert_eq!(nested_val["g"]["Stop"][0]["hooks"][0]["timeout"], 10);
+        assert!(nested_val["g"]["Stop"][0].get("timeout").is_none());
+
+        fs::write(&hooks_path, "{broken")?;
+        let bad_err = plan_agents_hooks_stop_timeout_sync(&proj)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            bad_err.contains("SYNC_GOVERNANCE_HOOKS_JSON_ERROR"),
+            "{bad_err}"
+        );
+        for corrupt_hooks in [
+            r#"{"g":{"Stop":[{}]}}"#,
+            r#"{"g":{"Stop":[{"timeout":"2"}]}}"#,
+            r#"{"g":{"Stop":[{"timeout":0}]}}"#,
+            r#"{"g":{"Stop":[{"timeout":-2}]}}"#,
+            r#"{"g":{"Stop":{}}}"#,
+            r#"{"g":{"Stop":["x"]}}"#,
+            r#"{"g":{"Stop":[{"hooks":"x"}]}}"#,
+            r#"{"g":{"Stop":[{"hooks":["x"]}]}}"#,
+        ] {
+            fs::write(&hooks_path, corrupt_hooks)?;
+            let err = plan_agents_hooks_stop_timeout_sync(&proj)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("SYNC_GOVERNANCE_HOOKS_JSON_ERROR"),
+                "{corrupt_hooks} => {err}"
+            );
+        }
+
+        let (h, d) = (root.join("hf"), root.join("ds"));
+        for p in [
+            h.join(".agents/rules"),
+            h.join("harness/config"),
+            h.join(".worktrees/w/.agents"),
+            d.join(".agents"),
+            d.join(".worktrees/w/.agents"),
+        ] {
+            fs::create_dir_all(p)?;
+        }
+        fs::write(
+            h.join(".agents/rules/s.md"),
+            "---\ntrigger: always_on\n---\n",
+        )?;
+        let low = r#"{"g":{"Stop":[{"timeout":2}]}}"#;
+        fs::write(h.join(".worktrees/w/.agents/hooks.json"), low)?;
+        fs::write(d.join(".worktrees/w/.agents/hooks.json"), low)?;
+        let reg = RustRuntimeRegistry {
+            schema_version: "1.0.0".into(),
+            latest_active_runtime: "NRH-2.0.11".into(),
+            active_version: "NRH-2.0.11".into(),
+            binary_fnv1a64: "1111222233334444".into(),
+            source_code_fnv1a64: "5555666677778888".into(),
+            vault_path: "D:/hf/bin/nrh.exe".into(),
+            registered_projects: vec![
+                h.to_string_lossy().replace('\\', "/"),
+                d.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(
+            h.join("harness/config/rust_runtime_registry.json"),
+            serde_json::to_string(&reg)?,
+        )?;
+        let ctx = RepoContext {
+            repo_root: h.clone(),
+            main_root: h.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: root.join("l"),
+            harness_flow_root: h.clone(),
+            nautilus_rust_root: root.join("n"),
+            vault_root: root.join("v"),
+        };
+        sync_governance_to_all_projects(&ctx)?;
+        let ds_wt_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+            d.join(".worktrees/w/.agents/hooks.json"),
+        )?)?;
+        assert_eq!(ds_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(10));
+        let hf_wt_val: serde_json::Value = serde_json::from_str(&fs::read_to_string(
+            h.join(".worktrees/w/.agents/hooks.json"),
+        )?)?;
+        assert_eq!(hf_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(2));
+        if let Err(e) = fs::remove_dir_all(&root) {
+            eprintln!("{e}");
         }
         Ok(())
     }

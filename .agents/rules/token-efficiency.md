@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Subagent flash model pinning, parallel reads, DB metadata guard, batching, and port/circuit-breaker rules.
+---
+
 # Token & Execution Efficiency Policy (`token-efficiency.md`)
 
 - **Model Pinning**: Pass `Model: "flash"` (or `"flash_lite"`) for `research`/`self` subagents; reserve `Model: "pro"` (`<= 3` turns) strictly for Independent C3 Arbiter.

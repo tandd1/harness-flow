@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Living Architecture Doct G-1..G-6 lifecycle, 8 @doct tags, and 7-domain acceptance matrix.
+---
+
 # Living Architecture Doct Governance (`living-architecture-doct.md`)
 
 ## 1. Lifecycle & Pre-Edit Checks

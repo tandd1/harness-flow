@@ -1008,7 +1008,8 @@ pub(crate) fn resolve_reusable_layer2_workspace_test_stdout(
     None
 }
 
-/// Runs Layer-3 Rust checks with clippy/test dedup (`REQ-WT77A-02`) and attestation-only reuse (`REQ-WT77A-04`).
+/// Runs Layer-3 Rust checks with clippy/test dedup (`REQ-WT77A-02`), attestation-only reuse (`REQ-WT77A-04`),
+/// and optional pre-C3 mutation deferral (`REQ-WT77B-03`, strictly disallowed in `--close-prepare` / `--complete-seal`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_layer3_rust_checks_dedup(
     repo_root: &Path,
@@ -1018,6 +1019,7 @@ pub(crate) fn run_layer3_rust_checks_dedup(
     untracked_rs: &BTreeSet<String>,
     layer2_contract_ok: bool,
     audit_reuse: Option<&VerifiedAuditReuseMatch>,
+    skip_mutation_for_pre_c3: bool,
     findings: &mut Vec<crate::universal_gates::AuditFinding>,
 ) -> Result<Option<String>> {
     use crate::universal_gates::{AuditFinding, FindingSeverity as Sev};
@@ -1078,20 +1080,30 @@ pub(crate) fn run_layer3_rust_checks_dedup(
         reuse_stdout.as_deref(),
         findings,
     );
-    let pre_mut = findings.len();
-    crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, findings)?;
-    if let Err(err) = crate::telemetry_soak_gate::record_mutation_gate_outcome(
-        repo_root,
-        wt_id,
-        &findings[pre_mut..],
-    ) {
+    if skip_mutation_for_pre_c3 {
         findings.push(AuditFinding {
-            severity: Sev::Blocked,
-            rule_id: "GATE_HISTORY_PERSIST_FAILED".into(),
-            location: ".git/harness_state/".into(),
-            message: format!("Failed persisting mutation gate history: {err}"),
+            severity: Sev::Verified,
+            rule_id: "MUTATION_DEFERRED_FOR_PRE_C3_FAST".into(),
+            location: format!("WT:{wt_id}"),
+            message: "Deferred diff mutation gate for fast pre-C3 review (--pre-c3-fast); full CI mutation remains mandatory before --close-prepare / --complete-seal.".into(),
             waiver_ticket: None,
         });
+    } else {
+        let pre_mut = findings.len();
+        crate::mutation_freeze_gate::run_diff_mutation_gate(repo_root, wt_id, findings)?;
+        if let Err(err) = crate::telemetry_soak_gate::record_mutation_gate_outcome(
+            repo_root,
+            wt_id,
+            &findings[pre_mut..],
+        ) {
+            findings.push(AuditFinding {
+                severity: Sev::Blocked,
+                rule_id: "GATE_HISTORY_PERSIST_FAILED".into(),
+                location: ".git/harness_state/".into(),
+                message: format!("Failed persisting mutation gate history: {err}"),
+                waiver_ticket: None,
+            });
+        }
     }
     Ok(cap.or(reuse_stdout))
 }
@@ -1157,6 +1169,522 @@ fn contains_token_boundary(haystack: &str, needle: &str) -> bool {
         start = abs + 1;
     }
     false
+}
+
+/// Hard Stage 1 byte ceiling for `task_contract.json` matching C3 inline budget (`REQ-WT77B-01`).
+pub const STAGE1_TASK_CONTRACT_MAX_BYTES: usize = 6 * 1024;
+
+fn fm_err(rel: &str, m: &str) -> String {
+    format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel}` {m}")
+}
+
+fn check_yaml_trailing(rel: &str, tail: &str) -> std::result::Result<(), String> {
+    if tail.is_empty() || (tail.starts_with(' ') && tail.trim_start().starts_with('#')) {
+        return Ok(());
+    }
+    Err(fm_err(rel, "trailing YAML tokens"))
+}
+
+fn parse_yaml_scalar<'a>(rel: &str, raw: &'a str) -> std::result::Result<&'a str, String> {
+    let t = raw.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return Ok("");
+    }
+    if let Some(rest) = t.strip_prefix('"') {
+        let mut esc = false;
+        for (i, ch) in rest.char_indices() {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                check_yaml_trailing(rel, &rest[i + 1..])?;
+                return Ok(rest[..i].trim());
+            }
+        }
+        return Err(fm_err(rel, "unclosed quote"));
+    }
+    if let Some(rest) = t.strip_prefix('\'') {
+        let b = rest.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'\'' {
+                if b.get(i + 1) == Some(&b'\'') {
+                    i += 2;
+                    continue;
+                }
+                check_yaml_trailing(rel, &rest[i + 1..])?;
+                return Ok(rest[..i].trim());
+            }
+            i += 1;
+        }
+        return Err(fm_err(rel, "unclosed quote"));
+    }
+    let mut end = t.len();
+    let mut prev_ws = false;
+    for (i, ch) in t.char_indices() {
+        if ch == '#' && prev_ws {
+            end = i;
+            break;
+        }
+        prev_ws = ch == ' ';
+    }
+    let plain = t[..end].trim_end();
+    if plain.starts_with(['{', '[', '&', '*', '!', '|', '>']) {
+        return Err(fm_err(rel, "unsupported YAML"));
+    }
+    Ok(plain)
+}
+
+fn parse_yaml_flow_list<'a>(
+    rel: &str,
+    val_t: &'a str,
+) -> std::result::Result<Vec<&'a str>, String> {
+    let inner = &val_t[1..];
+    let (mut items, mut start, mut quote, mut esc) = (Vec::new(), 0usize, None, false);
+    for (i, ch) in inner.char_indices() {
+        if let Some(q) = quote {
+            if q == '"' && esc {
+                esc = false;
+            } else if q == '"' && ch == '\\' {
+                esc = true;
+            } else if ch == q {
+                quote = None;
+            }
+        } else if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+        } else if ch == ',' {
+            items.push(parse_yaml_scalar(rel, &inner[start..i])?);
+            start = i + 1;
+        } else if ch == ']' {
+            check_yaml_trailing(rel, &inner[i + 1..])?;
+            let tail = &inner[start..i];
+            if !(items.is_empty() && tail.trim().is_empty()) {
+                items.push(parse_yaml_scalar(rel, tail)?);
+            }
+            return Ok(items);
+        }
+    }
+    Err(fm_err(rel, "unclosed `[` in `globs:`"))
+}
+
+/// Validates Antigravity YAML frontmatter subset on `.agents/rules/*.md` (`REQ-WT77B-07`).
+pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::Result<(), String> {
+    let mut lines = content.strip_prefix('\u{feff}').unwrap_or(content).lines();
+    let fail = |m: &str| Err(fm_err(rel_path, m));
+    let Some(first) = lines.next() else {
+        return fail("empty; missing `---`.");
+    };
+    if first.trim_end_matches('\r') != "---" {
+        return fail("must start with `---`.");
+    }
+
+    let (mut closed, mut seen_desc, mut desc_ok, mut seen_globs, mut globs_ok) =
+        (false, false, false, false, false);
+    let (mut trigger, mut active): (Option<String>, Option<&str>) = (None, None);
+
+    for raw in lines {
+        let line = raw.trim_end_matches('\r');
+        if line == "---" {
+            closed = true;
+            break;
+        }
+        if line.contains('\t') {
+            return fail("tab forbidden.");
+        }
+        let tr = line.trim();
+        if tr.is_empty() || tr.starts_with('#') {
+            continue;
+        }
+        if line.starts_with(' ') {
+            match active {
+                Some("globs") => {
+                    let Some(item) = tr.strip_prefix("- ") else {
+                        return fail("bad `globs:` item.");
+                    };
+                    if parse_yaml_scalar(rel_path, item)?.is_empty() {
+                        return fail("empty `globs:` item.");
+                    }
+                    globs_ok = true;
+                }
+                Some("description") => {
+                    if tr.starts_with('-') || tr.contains(": ") {
+                        return fail("bad `description:` indent.");
+                    }
+                    if !parse_yaml_scalar(rel_path, tr)?.is_empty() {
+                        desc_ok = true;
+                    }
+                }
+                _ => return fail("bad YAML indent."),
+            }
+            continue;
+        }
+        let Some((rk, rv)) = line.split_once(':') else {
+            return fail("missing `:`.");
+        };
+        if !rv.is_empty() && !rv.starts_with(' ') {
+            return fail("missing space after `:`.");
+        }
+        let (k, vt) = (rk.trim(), rv.trim());
+        match k {
+            "trigger" => {
+                if trigger.is_some() {
+                    return fail("dup `trigger:`.");
+                }
+                trigger = Some(parse_yaml_scalar(rel_path, vt)?.to_string());
+                active = None;
+            }
+            "description" => {
+                if seen_desc {
+                    return fail("dup `description:`.");
+                }
+                seen_desc = true;
+                if !parse_yaml_scalar(rel_path, vt)?.is_empty() {
+                    desc_ok = true;
+                }
+                active = Some("description");
+            }
+            "globs" => {
+                if seen_globs {
+                    return fail("dup `globs:`.");
+                }
+                seen_globs = true;
+                if vt.is_empty() || vt.starts_with('#') {
+                    active = Some("globs");
+                } else if vt.starts_with('[') {
+                    let items = parse_yaml_flow_list(rel_path, vt)?;
+                    if items.iter().any(|s| s.is_empty()) {
+                        return fail("empty `globs:` item.");
+                    }
+                    globs_ok = !items.is_empty();
+                    active = None;
+                } else {
+                    if !parse_yaml_scalar(rel_path, vt)?.is_empty() {
+                        globs_ok = true;
+                    }
+                    active = None;
+                }
+            }
+            other => return fail(&format!("unsupported key `{other}`.")),
+        }
+    }
+
+    if !closed {
+        return fail("missing closing `---`.");
+    }
+    let Some(trig) = trigger.filter(|t| !t.is_empty()) else {
+        return fail("missing `trigger:`.");
+    };
+    match trig.as_str() {
+        "always_on" | "manual" => Ok(()),
+        "model_decision" if desc_ok => Ok(()),
+        "model_decision" => fail("`model_decision` needs `description:`."),
+        "glob" if globs_ok => Ok(()),
+        "glob" => fail("`glob` needs `globs:`."),
+        other => fail(&format!("unsupported `trigger: {other}`.")),
+    }
+}
+
+/// Scans `.agents/rules/*.md` for Silent-Drop frontmatter violations (`REQ-WT77B-07`).
+pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<String>> {
+    let ad = repo_root.join(".agents");
+    if !crate::architecture_db_sync::classify_optional_path_stat(
+        fs::metadata(&ad).map(|m| m.is_dir()),
+        &ad,
+        "a directory",
+        "RULE_SILENT_DROP_SCAN_ERROR",
+    )? {
+        return Ok(Vec::new());
+    }
+    let rd = ad.join("rules");
+    let e = |m: &str, p: &Path| format!("[RULE_SILENT_DROP_SCAN_ERROR] {m} `{}`", p.display());
+    let mut ps: Vec<_> = fs::read_dir(&rd)
+        .with_context(|| e("Unreadable", &rd))?
+        .map(|r| Ok(r.with_context(|| e("Iter", &rd))?.path()))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|x| x.to_str())
+                    .is_some_and(|x| x.eq_ignore_ascii_case("md"))
+        })
+        .collect();
+    ps.sort();
+    let mut out = Vec::new();
+    for p in ps {
+        let rel = p
+            .strip_prefix(repo_root)
+            .unwrap_or(&p)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if let Err(m) = validate_rule_frontmatter(
+            &rel,
+            &fs::read_to_string(&p).with_context(|| e("Read", &p))?,
+        ) {
+            out.push(m);
+        }
+    }
+    Ok(out)
+}
+
+/// Reads `task_contract.json` (if present) and evaluates Stage 1 Shift-Left gates.
+pub(crate) fn evaluate_stage1_shift_left_from_repo(
+    repo_root: &Path,
+) -> Result<Option<(&'static str, Vec<String>)>> {
+    let (sz, wt) = match fs::read_to_string(repo_root.join("task_contract.json")) {
+        Ok(raw) => {
+            let v: serde_json::Value = serde_json::from_str(&raw)
+                .context("[CONTRACT_SCHEMA_INVALID] bad task_contract.json")?;
+            let id = v
+                .get("task_id")
+                .or_else(|| v.get("work_package_id"))
+                .and_then(|x| x.as_str())
+                .map(str::trim)
+                .unwrap_or("")
+                .to_string();
+            (Some(raw.len()), Some(id))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(e) => return Err(e).context("[CONTRACT_READ_ERROR] task_contract.json"),
+    };
+    evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())
+}
+
+fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usize> {
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
+        .output()
+        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] git diff {base_oid}"))?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "[STAGE1_GIT_DIFF_FAILED] {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(out.stdout.len())
+}
+
+fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
+    if let Some(oid) = crate::universal_gates::resolve_git_branch_base(repo_root) {
+        return run_stage1_prod_diff_for_base(repo_root, &oid);
+    }
+    for r in ["main", "master", "origin/main", "origin/master"] {
+        let out = Command::new("git")
+            .current_dir(repo_root)
+            .args(["merge-base", r, "HEAD"])
+            .output()
+            .context("[STAGE1_GIT_DIFF_FAILED] merge-base")?;
+        let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !oid.is_empty() {
+            return run_stage1_prod_diff_for_base(repo_root, &oid);
+        }
+    }
+    anyhow::bail!("[STAGE1_GIT_DIFF_FAILED] no merge-base.")
+}
+
+/// Evaluates Stage 1 (`< 2s`) Shift-Left gates (`REQ-WT77B-01`, `REQ-WT77B-02`, `REQ-WT77B-07`).
+pub(crate) fn evaluate_stage1_shift_left_halt_details(
+    repo_root: &Path,
+    contract_bytes_opt: Option<usize>,
+    contract_wt_id: Option<&str>,
+) -> Result<Option<(&'static str, Vec<String>)>> {
+    use crate::universal_gates as ug;
+    if let Some(b) = contract_bytes_opt
+        && b > STAGE1_TASK_CONTRACT_MAX_BYTES
+    {
+        return Ok(Some((
+            "STAGE 1 - CONTRACT SIZE EXCEEDED",
+            vec![format!(
+                "[STAGE1_CONTRACT_SIZE_EXCEEDED] `task_contract.json` {b}B > {STAGE1_TASK_CONTRACT_MAX_BYTES}B."
+            )],
+        )));
+    }
+    let fm = audit_rules_frontmatter_silent_drop(repo_root)?;
+    if !fm.is_empty() {
+        return Ok(Some(("STAGE 1 - RULE SILENT-DROP FRONTMATTER INVALID", fm)));
+    }
+    if let Some((mp, m)) = ug::load_repo_invariant_manifest(repo_root)? {
+        let rel = mp
+            .strip_prefix(repo_root)
+            .unwrap_or(&mp)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let mut f = Vec::new();
+        ug::evaluate_invariant_manifest(repo_root, &rel, &m, &mut f)?;
+        let blocked: Vec<String> = f
+            .into_iter()
+            .filter(|x| x.severity == ug::FindingSeverity::Blocked)
+            .map(|x| format!("[{}] {} ({})", x.rule_id, x.message, x.location))
+            .collect();
+        if !blocked.is_empty() {
+            return Ok(Some(("STAGE 1 - HARNESS INVARIANT VIOLATION", blocked)));
+        }
+    }
+    if let Some(wt_id) = contract_wt_id {
+        if !is_valid_stage1_wt_id(wt_id) {
+            return Ok(Some((
+                "STAGE 1 - INVALID WORKTREE CONTRACT ID",
+                vec![format!(
+                    "[STAGE1_INVALID_WT_ID] Invalid `task_id` `{wt_id}`."
+                )],
+            )));
+        }
+        let ge = repo_root.join(".git");
+        if !crate::architecture_db_sync::classify_optional_path_stat(
+            fs::metadata(&ge).map(|m| m.is_dir() || m.is_file()),
+            &ge,
+            "a git dir/file",
+            "STAGE1_GIT_METADATA_ERROR",
+        )? {
+            return Ok(Some((
+                "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
+                vec![format!(
+                    "[STAGE1_GIT_METADATA_MISSING] Missing `.git` metadata for `{wt_id}`."
+                )],
+            )));
+        }
+        match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
+            Ok(b) => {
+                if let Err(err) =
+                    crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b, wt_id)
+                {
+                    return Ok(Some((
+                        "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
+                        vec![err.to_string()],
+                    )));
+                }
+                let cap = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES;
+                match stage1_live_prod_diff_bytes(repo_root) {
+                    Ok(n) if n > cap => {
+                        return Ok(Some((
+                            "STAGE 1 - C3 BUNDLE PROD TRUNCATED",
+                            vec![format!(
+                                "[C3_BUNDLE_PROD_TRUNCATED] Live `crates/` diff {n}B > {cap}B (`{wt_id}`)."
+                            )],
+                        )));
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        return Ok(Some((
+                            "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
+                            vec![err.to_string()],
+                        )));
+                    }
+                }
+            }
+            Err(err) => {
+                return Ok(Some((
+                    "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
+                    vec![format!("[C3_BUNDLE_PRECHECK_FAILED] `{wt_id}`: {err}")],
+                )));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn is_valid_stage1_wt_id(raw: &str) -> bool {
+    let t = raw.trim();
+    let Some(r) = t.strip_prefix("WT-").or_else(|| t.strip_prefix("wt-")) else {
+        return false;
+    };
+    !r.is_empty()
+        && r.len() <= 24
+        && r.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Finalizes terminal verdict for `--audit-quality` (`PRE_C3_FAST_PASSED` / `BLOCKED` on `--pre-c3-fast`).
+pub(crate) fn finalize_quality_audit_verdict(
+    repo_root: &Path,
+    wt_id: &str,
+    pre_c3_fast: bool,
+    report: &mut crate::universal_gates::AuditFindingsReport,
+) -> Result<bool> {
+    if pre_c3_fast {
+        report.terminal_verdict = if report.blocked_count > 0
+            || report.unverified_count > 0
+            || report.verified_count == 0
+        {
+            "BLOCKED".to_string()
+        } else {
+            "PRE_C3_FAST_PASSED".to_string()
+        };
+        let wl = wt_id.to_ascii_lowercase().replace('-', "");
+        let target = if repo_root.join("docs/reports").exists() {
+            repo_root.join(format!("docs/reports/audit_findings_{wl}.json"))
+        } else {
+            let d = repo_root.join("reports").join(wt_id);
+            fs::create_dir_all(&d)?;
+            d.join("audit_findings.json")
+        };
+        fs::write(&target, serde_json::to_string_pretty(report)?)?;
+        return Ok(report.terminal_verdict == "PRE_C3_FAST_PASSED");
+    }
+    Ok(matches!(
+        report.terminal_verdict.as_str(),
+        "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS"
+    ))
+}
+
+fn format_non_verified_finding_lines(f: &[crate::universal_gates::AuditFinding]) -> Vec<String> {
+    f.iter()
+        .filter(|x| x.severity != crate::universal_gates::FindingSeverity::Verified)
+        .map(|x| {
+            format!(
+                "    - [{:?}] {} ({}): {}",
+                x.severity, x.rule_id, x.location, x.message
+            )
+        })
+        .collect()
+}
+
+/// Finalizes terminal verdict and persists verified audit reuse when full audit passes cleanly.
+pub(crate) fn finalize_quality_audit_and_reuse(
+    repo_root: &Path,
+    wt_id: &str,
+    pre_c3_fast: bool,
+    is_git_workspace: bool,
+    required_test_names: &[String],
+    verified_test_stdout_opt: Option<&str>,
+    report: &mut crate::universal_gates::AuditFindingsReport,
+) -> Result<bool> {
+    let pass = finalize_quality_audit_verdict(repo_root, wt_id, pre_c3_fast, report)?;
+    let wl = wt_id.to_ascii_lowercase().replace('-', "");
+    println!(
+        "  • Findings: docs/reports/audit_findings_{wl}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
+        report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
+    );
+    for l in format_non_verified_finding_lines(&report.findings) {
+        println!("{l}");
+    }
+    if !pre_c3_fast
+        && should_persist_audit_reuse_receipt(
+            is_git_workspace,
+            &report.terminal_verdict,
+            report.blocked_count,
+            report.unverified_count,
+        )
+        && let Some(out) = verified_test_stdout_opt
+        && let Err(e) = save_verified_audit_reuse(repo_root, wt_id, required_test_names, out)
+    {
+        eprintln!("  ⚠️ [AUDIT_REUSE_SAVE_WARN] {e}");
+    }
+    let b = if pass {
+        format!(
+            "🎉 [QUALITY AUDIT VERDICT: {}] `{wt_id}`.",
+            report.terminal_verdict
+        )
+    } else {
+        format!(
+            "🚨 [QUALITY AUDIT VERDICT: BLOCKED] {}B/{}U.",
+            report.blocked_count, report.unverified_count
+        )
+    };
+    println!("\n====\n{b}\n====");
+    Ok(pass)
 }
 
 #[cfg(test)]
@@ -2018,6 +2546,7 @@ mod tests {
             &BTreeSet::new(),
             true,
             Some(&hit),
+            false,
             &mut l3_findings,
         )?;
         assert_eq!(cap.as_deref(), Some(good_log));
@@ -2027,8 +2556,531 @@ mod tests {
                 .any(|f| f.rule_id == "AUDIT_ATTESTATION_ONLY_REUSE_VERIFIED")
         );
 
+        let mut fast_findings = Vec::new();
+        let cap_fast = run_layer3_rust_checks_dedup(
+            &root,
+            "WT-77A",
+            &["t_ok".into()],
+            &std::collections::BTreeMap::new(),
+            &BTreeSet::new(),
+            true,
+            Some(&hit),
+            true,
+            &mut fast_findings,
+        )?;
+        assert_eq!(cap_fast.as_deref(), Some(good_log));
+        assert!(
+            fast_findings
+                .iter()
+                .any(|f| f.rule_id == "MUTATION_DEFERRED_FOR_PRE_C3_FAST"),
+            "skip_mutation_for_pre_c3=true must record MUTATION_DEFERRED_FOR_PRE_C3_FAST"
+        );
+
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_rule_frontmatter_silent_drop_gate() -> Result<()> {
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/a.md",
+                "\u{feff}---\r\ntrigger: always_on\r\n---\r\n# Rule\r\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/b.md",
+                "---\ntrigger: model_decision\ndescription: \"When touching graphify\"\n---\n# Body\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/c.md",
+                "---\ntrigger: glob\nglobs:\n\n  # keep list open\n  - \"crates/**/*.rs\"\n---\n# Body\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/c_tab.md",
+                "---\ntrigger: glob\nglobs:\n\t- \"crates/**/*.rs\"\n---\n# Body\n"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_rule_frontmatter(".agents/rules/d.md", "---\ntrigger: manual\n---\n").is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/e.md",
+                "---\ntrigger: model_decision\ndescription:\n  wrapped continuation line\n---\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/f.md",
+                "---\ntrigger: glob\nglobs: ['crates/**/*.rs']\n---\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/g.md",
+                "---\ntrigger: glob\nglobs: \"crates/**/*.rs\"\n---\n"
+            )
+            .is_ok()
+        );
+        let fm = |b: &str| format!("---\n{b}\n---\n");
+        for ok_yaml in [
+            "trigger: always_on # inline comment",
+            "trigger: \"always_on\" # quoted comment",
+            "trigger: 'always_on' # single-quoted",
+            "trigger: model_decision\ndescription: \"escaped \\\"q\\\"\" # ok",
+            "trigger: model_decision\ndescription: ''''",
+            "trigger: glob\nglobs: # block comment\n  - \"crates/**/*.rs\" # item",
+            "trigger: glob\nglobs: ['a,b', \"c]d\", 'e''f', \"g\\\"h\"] # list",
+        ] {
+            assert!(
+                validate_rule_frontmatter(".agents/rules/ok.md", &fm(ok_yaml)).is_ok(),
+                "{ok_yaml}"
+            );
+        }
+
+        for bad in [
+            "",
+            "# Missing frontmatter\n",
+            "---\ntrigger: always_on\n# unclosed\n",
+        ] {
+            let err = validate_rule_frontmatter(".agents/rules/bad.md", bad).expect_err("bad");
+            assert!(
+                err.contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"),
+                "{err}"
+            );
+        }
+        for bad_b in [
+            "description: no trigger",
+            "trigger: on_demand",
+            "trigger: always_on\ntrigger: manual",
+            "trigger: model_decision",
+            "trigger: glob\nglobs: []",
+            "trigger: glob\nglobs: [  ]",
+            "trigger: glob\ndescription: missing globs\n  - \"crates/**/*.rs\"",
+            "trigger: always_on\nnot_valid_yaml_line",
+            "trigger: always_on\nunknown_key: [bad",
+            "trigger: always_on\n  indented_under_trigger",
+            "trigger: model_decision\ndescription: \"unclosed",
+            "trigger: model_decision\ndescription: 'unclosed",
+            "trigger: model_decision\ndescription: ok\ndescription: dup",
+            "trigger: model_decision\ndescription: {nested: map}",
+            "trigger: model_decision\ndescription: line1\n  bad: nested",
+            "trigger: glob\nglobs: [\"crates/**/*.rs\"",
+            "trigger: glob\nglobs: [\"unclosed]",
+            "trigger: glob\nglobs: \"unclosed",
+            "trigger: glob\nglobs: [\"a\"]\nglobs: [\"b\"]",
+            "trigger: glob\nglobs:\n  not_a_list_item",
+            "trigger: glob\nglobs:\n  -",
+            "trigger: glob\nglobs:\n  - \"\"",
+            "trigger: glob\nglobs:\n  -\"crates/**/*.rs\"",
+            "trigger: glob\nglobs:\n  \t- \"crates/**/*.rs\"",
+            "trigger:always_on",
+            "trigger: glob\nglobs:\n  - \"unclosed",
+            "trigger: [always_on]",
+            "trigger: \"always_on\" trailing",
+            "trigger: \"always_on\"#no-space",
+            "trigger: always_on#no-space",
+            "trigger: ''",
+            "trigger: 'always_on' trailing",
+            "trigger: |",
+            "trigger: &anchor",
+            "trigger: glob\nglobs: ['a', ]",
+            "trigger: glob\nglobs: ['a'] trailing",
+            "trigger: model_decision\ndescription: # empty only",
+            "trigger: \"always_on\"\t# tab comment",
+            "\t# tab comment",
+        ] {
+            let err =
+                validate_rule_frontmatter(".agents/rules/bad.md", &fm(bad_b)).expect_err("bad");
+            assert!(
+                err.contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"),
+                "{err}"
+            );
+        }
+
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt77b_rule_fm_{ns}"));
+        assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
+        let file_collision = tmp.join("file_collision");
+        fs::create_dir_all(file_collision.join(".agents"))?;
+        let missing_rules_err = audit_rules_frontmatter_silent_drop(&file_collision)
+            .expect_err("missing rules")
+            .to_string();
+        assert!(
+            missing_rules_err.contains("RULE_SILENT_DROP_SCAN_ERROR"),
+            "{missing_rules_err}"
+        );
+        let stage1_missing_err =
+            evaluate_stage1_shift_left_halt_details(&file_collision, Some(128), None)
+                .expect_err("stage1 missing rules")
+                .to_string();
+        assert!(
+            stage1_missing_err.contains("RULE_SILENT_DROP_SCAN_ERROR"),
+            "{stage1_missing_err}"
+        );
+        fs::write(file_collision.join(".agents/rules"), "not a directory")?;
+        let agents_file = tmp.join("agents_file");
+        fs::create_dir_all(&agents_file)?;
+        fs::write(agents_file.join(".agents"), "not a dir")?;
+        let af_err = audit_rules_frontmatter_silent_drop(&agents_file)
+            .expect_err("agents file")
+            .to_string();
+        assert!(af_err.contains("RULE_SILENT_DROP_SCAN_ERROR"), "{af_err}");
+        let scan_err = audit_rules_frontmatter_silent_drop(&file_collision)
+            .expect_err("non-dir")
+            .to_string();
+        assert!(
+            scan_err.contains("RULE_SILENT_DROP_SCAN_ERROR"),
+            "{scan_err}"
+        );
+
+        let rules_dir = tmp.join(".agents/rules");
+        fs::create_dir_all(&rules_dir)?;
+        fs::write(rules_dir.join("ok.md"), "---\ntrigger: always_on\n---\n")?;
+        fs::write(rules_dir.join("ignore.txt"), "x\n")?;
+        assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
+
+        fs::write(rules_dir.join("silent_drop.md"), "# No frontmatter\n")?;
+        let errs = audit_rules_frontmatter_silent_drop(&tmp)?;
+        assert_eq!(errs.len(), 1);
+        assert!(errs[0].contains("silent_drop.md"));
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("{e}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict() -> Result<()> {
+        use crate::universal_gates::{
+            AuditFinding, FindingSeverity as Sev, finalize_and_write_findings_report as mk_rep,
+        };
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt77b_stage1_{ns}"));
+        for d in [
+            ".agents/rules",
+            "configs/gates",
+            "crates/demo/src",
+            "docs/reports",
+        ] {
+            fs::create_dir_all(tmp.join(d))?;
+        }
+        let wr = |p: &str, b: &str| fs::write(tmp.join(p), b);
+        let fnd = |sev, id: &str, loc: &str| AuditFinding {
+            severity: sev,
+            rule_id: id.into(),
+            location: loc.into(),
+            message: id.into(),
+            waiver_ticket: None,
+        };
+        let eval = |sz, wt| evaluate_stage1_shift_left_halt_details(&tmp, sz, wt);
+
+        assert_eq!(STAGE1_TASK_CONTRACT_MAX_BYTES, 6144);
+        assert!(
+            evaluate_stage1_shift_left_halt_details(
+                &tmp,
+                Some(STAGE1_TASK_CONTRACT_MAX_BYTES),
+                None
+            )?
+            .is_none()
+        );
+        let (title_sz, msgs_sz) =
+            eval(Some(STAGE1_TASK_CONTRACT_MAX_BYTES + 1), None)?.expect("sz");
+        assert_eq!(title_sz, "STAGE 1 - CONTRACT SIZE EXCEEDED");
+        assert!(msgs_sz[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
+
+        assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());
+        fs::create_dir_all(tmp.join("task_contract.json"))?;
+        let dir_err = evaluate_stage1_shift_left_from_repo(&tmp)
+            .expect_err("dir")
+            .to_string();
+        assert!(dir_err.contains("CONTRACT_READ_ERROR"), "{dir_err}");
+        fs::remove_dir_all(tmp.join("task_contract.json"))?;
+        wr("task_contract.json", r#"{"task_id": "   "}"#)?;
+        assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_some());
+        wr("task_contract.json", r#"{}"#)?;
+        let (blank_t, blank_m) = evaluate_stage1_shift_left_from_repo(&tmp)?.expect("missing_id");
+        assert_eq!(blank_t, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
+        assert!(blank_m[0].contains("STAGE1_INVALID_WT_ID"));
+        wr("task_contract.json", r#"{"work_package_id": "../evil"}"#)?;
+        let (from_id_title, from_id_msgs) =
+            evaluate_stage1_shift_left_from_repo(&tmp)?.expect("id");
+        assert_eq!(from_id_title, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
+        assert!(from_id_msgs[0].contains("STAGE1_INVALID_WT_ID"));
+        let pad_x = "x".repeat(STAGE1_TASK_CONTRACT_MAX_BYTES);
+        wr(
+            "task_contract.json",
+            &format!(r#"{{"task_id":"WT-77B","pad":"{pad_x}"}}"#),
+        )?;
+        let (from_sz_title, from_sz_msgs) =
+            evaluate_stage1_shift_left_from_repo(&tmp)?.expect("big");
+        assert_eq!(from_sz_title, "STAGE 1 - CONTRACT SIZE EXCEEDED");
+        assert!(from_sz_msgs[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
+        fs::remove_file(tmp.join("task_contract.json"))?;
+
+        wr(".agents/rules/bad.md", "# Missing frontmatter\n")?;
+        let (title_fm, msgs_fm) = eval(Some(128), None)?.expect("fm");
+        assert_eq!(title_fm, "STAGE 1 - RULE SILENT-DROP FRONTMATTER INVALID");
+        assert!(msgs_fm[0].contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"));
+        wr(
+            ".agents/rules/bad.md",
+            "---\ntrigger: always_on\n---\n# Valid\n",
+        )?;
+        assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?.is_none());
+
+        wr(
+            "configs/gates/harness_invariants.json",
+            r#"{"schema_version":"1.0.0","forbidden_patterns":[{"rule_id":"STAGE1-TEST-BAN","scope":"production_only","file_path_contains":[],"exclude_path_contains":[],"contains_all_tokens":["FORBIDDEN_TOKEN_77B"],"severity":"BLOCKED","waiver_ticket":null,"message":"No forbidden token"}]}"#,
+        )?;
+        wr(
+            "crates/demo/src/lib.rs",
+            "pub fn bad() { let _ = \"FORBIDDEN_TOKEN_77B\"; }\n",
+        )?;
+        let (title_inv, msgs_inv) = eval(Some(128), None)?.expect("inv");
+        assert_eq!(title_inv, "STAGE 1 - HARNESS INVARIANT VIOLATION");
+        assert!(msgs_inv[0].contains("STAGE1-TEST-BAN"));
+        wr("crates/demo/src/lib.rs", "pub fn clean() -> i32 { 42 }\n")?;
+        assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?.is_none());
+
+        let mut ok_rep = mk_rep(
+            &tmp,
+            "WT-77B",
+            vec![fnd(
+                Sev::Verified,
+                "MUTATION_DEFERRED_FOR_PRE_C3_FAST",
+                "WT:WT-77B",
+            )],
+        )?;
+        assert!(finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut ok_rep
+        )?);
+        assert_eq!(ok_rep.terminal_verdict, "PRE_C3_FAST_PASSED");
+        assert!(!should_persist_audit_reuse_receipt(
+            true,
+            &ok_rep.terminal_verdict,
+            ok_rep.blocked_count,
+            ok_rep.unverified_count,
+        ));
+        let persisted = fs::read_to_string(tmp.join("docs/reports/audit_findings_wt77b.json"))?;
+        assert!(persisted.contains("\"PRE_C3_FAST_PASSED\""));
+
+        let mut blk_rep = mk_rep(
+            &tmp,
+            "WT-77B",
+            vec![
+                fnd(Sev::Verified, "OK_CHECK", "crates/demo/src/lib.rs"),
+                fnd(Sev::Blocked, "SOME_ERR", "crates/demo/src/lib.rs"),
+            ],
+        )?;
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut blk_rep
+        )?);
+        assert_eq!(blk_rep.terminal_verdict, "BLOCKED");
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            false,
+            &mut blk_rep
+        )?);
+        let non_ver_lines = format_non_verified_finding_lines(&blk_rep.findings);
+        assert_eq!(non_ver_lines.len(), 1);
+        assert!(non_ver_lines[0].contains("SOME_ERR"));
+
+        let mut unv_rep = mk_rep(
+            &tmp,
+            "WT-77B",
+            vec![
+                fnd(Sev::Verified, "OK_CHECK", "crates/demo/src/lib.rs"),
+                fnd(Sev::Unverified, "UNV_ERR", "crates/demo/src/lib.rs"),
+            ],
+        )?;
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut unv_rep
+        )?);
+        assert_eq!(unv_rep.terminal_verdict, "BLOCKED");
+
+        let mut empty_rep = mk_rep(&tmp, "WT-77B", vec![])?;
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut empty_rep
+        )?);
+        assert_eq!(empty_rep.terminal_verdict, "BLOCKED");
+
+        assert!(is_valid_stage1_wt_id("WT-77B"));
+        assert!(is_valid_stage1_wt_id("WT-77B-1"));
+        assert!(is_valid_stage1_wt_id("WT-77B_1"));
+        assert!(is_valid_stage1_wt_id("wt-77b"));
+        assert!(!is_valid_stage1_wt_id("WT-"));
+        assert!(!is_valid_stage1_wt_id("WT-77B/bad"));
+        assert!(!is_valid_stage1_wt_id("WT-77B bad"));
+        assert!(!is_valid_stage1_wt_id(&format!("WT-{}", "A".repeat(25))));
+        assert!(!is_valid_stage1_wt_id("../evil"));
+        let (title_id, msgs_id) = eval(Some(128), Some("../evil"))?.expect("id");
+        assert_eq!(title_id, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
+        assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
+        assert!(eval(Some(128), Some("WT-77B"))?.is_some());
+        let (title_ng, msgs_ng) = eval(Some(128), Some("WT-77B"))?.expect("no_git");
+        assert_eq!(title_ng, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
+        assert!(msgs_ng[0].contains("STAGE1_GIT_METADATA_MISSING"));
+
+        let init_git = |p: &Path, br: &str| -> Result<()> {
+            for a in [
+                &["init", "-b", br][..],
+                &["config", "user.email", "t@e.com"],
+                &["config", "user.name", "T"],
+                &["add", "."],
+                &["commit", "-m", "init"],
+            ] {
+                git(p, a)?;
+            }
+            Ok(())
+        };
+        init_git(&tmp, "main")?;
+        git(&tmp, &["checkout", "-b", "feat/wt77b-oversized"])?;
+        let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        wr("docs/reports/ac_behavior_wt77b.log", good_log)?;
+        let (reuse_path, _) = audit_reuse_state_paths(&tmp, "WT-77B")?;
+        let mut reuse_rep_fast = mk_rep(
+            &tmp,
+            "WT-77B",
+            vec![fnd(Sev::Verified, "OK_CHECK", "WT:WT-77B")],
+        )?;
+        assert!(finalize_quality_audit_and_reuse(
+            &tmp,
+            "WT-77B",
+            true,
+            true,
+            &[],
+            Some(good_log),
+            &mut reuse_rep_fast,
+        )?);
+        assert!(!reuse_path.exists());
+        let mut reuse_rep_full = mk_rep(
+            &tmp,
+            "WT-77B",
+            vec![fnd(Sev::Verified, "OK_CHECK", "WT:WT-77B")],
+        )?;
+        assert!(finalize_quality_audit_and_reuse(
+            &tmp,
+            "WT-77B",
+            false,
+            true,
+            &[],
+            Some(good_log),
+            &mut reuse_rep_full,
+        )?);
+        assert!(reuse_path.exists());
+
+        let wr_diff = |n: usize| -> Result<std::process::Output> {
+            wr("crates/demo/src/lib.rs", &format!("// {}\n", "a".repeat(n)))?;
+            git(&tmp, &["add", "crates/demo/src/lib.rs"])?;
+            Ok(Command::new("git")
+                .current_dir(&tmp)
+                .args(["diff", "main", "--", "crates/", ":(exclude)**/tests/**"])
+                .output()?)
+        };
+        let probe_len = 122_000usize;
+        let pad = crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES - wr_diff(probe_len)?.stdout.len();
+        let exact_diff = wr_diff(probe_len + pad)?;
+        assert_eq!(
+            exact_diff.stdout.len(),
+            crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+        );
+        assert!(
+            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_none()
+        );
+
+        wr_diff(probe_len + pad + 1)?;
+        let (title_c3, msgs_c3) = eval(Some(128), Some("WT-77B"))?.expect("c3");
+        assert_eq!(title_c3, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
+        assert!(msgs_c3[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
+
+        let linked_wt = std::env::temp_dir().join(format!("wt77b_lw_{ns}"));
+        git(
+            &tmp,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/lw",
+                &linked_wt.to_string_lossy(),
+                "main",
+            ],
+        )?;
+        assert!(linked_wt.join(".git").is_file());
+        fs::create_dir_all(linked_wt.join(".agents/rules"))?;
+        fs::write(
+            linked_wt.join("crates/demo/src/lib.rs"),
+            format!("// {}\n", "a".repeat(probe_len + pad + 1)),
+        )?;
+        git(&linked_wt, &["add", "crates/demo/src/lib.rs"])?;
+        let (lw_title, lw_msgs) =
+            evaluate_stage1_shift_left_halt_details(&linked_wt, Some(128), Some("WT-77B"))?
+                .expect("lw");
+        assert_eq!(lw_title, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
+        assert!(lw_msgs[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
+        git(&linked_wt, &["commit", "-m", "big"])?;
+        assert!(
+            stage1_live_prod_diff_bytes(&linked_wt)?
+                > crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+        );
+        let bad_diff_err =
+            run_stage1_prod_diff_for_base(&tmp, "0000000000000000000000000000000000000000")
+                .expect_err("bad oid")
+                .to_string();
+        assert!(
+            bad_diff_err.contains("STAGE1_GIT_DIFF_FAILED"),
+            "{bad_diff_err}"
+        );
+        let orphan_repo = std::env::temp_dir().join(format!("wt77b_orp_{ns}"));
+        fs::create_dir_all(orphan_repo.join(".agents/rules"))?;
+        fs::write(orphan_repo.join("README.md"), "orphan\n")?;
+        init_git(&orphan_repo, "orphan_only")?;
+        let orphan_err = stage1_live_prod_diff_bytes(&orphan_repo)
+            .expect_err("no base")
+            .to_string();
+        assert!(
+            orphan_err.contains("STAGE1_GIT_DIFF_FAILED"),
+            "{orphan_err}"
+        );
+        let (orp_title, orp_msgs) =
+            evaluate_stage1_shift_left_halt_details(&orphan_repo, Some(128), Some("WT-77B"))?
+                .expect("orp");
+        assert_eq!(orp_title, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
+        assert!(orp_msgs[0].contains("STAGE1_GIT_DIFF_FAILED"));
+        for p in [&orphan_repo, &linked_wt, &tmp] {
+            if let Err(e) = fs::remove_dir_all(p) {
+                eprintln!("{e}");
+            }
         }
         Ok(())
     }

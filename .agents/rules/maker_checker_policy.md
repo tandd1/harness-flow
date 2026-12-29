@@ -1,3 +1,8 @@
+---
+trigger: always_on
+description: Maker-Checker boundaries, 5 Red Lines, single-signature discipline, and L-017 closeout audit.
+---
+
 # Maker–Checker & Post-Milestone Audit Policy (`maker_checker_policy.md`)
 
 ## 1. Roles & Ownership

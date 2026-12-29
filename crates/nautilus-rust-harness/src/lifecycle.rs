@@ -822,7 +822,8 @@ pub fn run_pre_sign_audit(
 
     let quality_outcome =
         execute_quality_audit_detailed(&target_git_dir, wt_id, &req_tests, runtime_finding)?;
-    let quality_pass = quality_outcome.passed;
+    let quality_pass =
+        is_close_seal_accepted_verdict(quality_outcome.passed, &quality_outcome.terminal_verdict);
     if !quality_pass {
         audit_errors.push(format!(
             "[AUDIT_FAIL: QUALITY_AUDIT] `{wt_id}` failed Pure-Rust Fail-Closed 5-Layer Quality & Local CI Audit!"
@@ -1619,7 +1620,24 @@ pub fn try_handle_fast_cli_command(
             )
         };
         let req_tests = collect_required_tests_for_prefix(&audit_root, &allowed_prefix);
-        let audit_outcome = execute_quality_audit_detailed(&audit_root, &wt_id, &req_tests, None)?;
+        let pre_c3_fast = args.iter().any(|a| a == "--pre-c3-fast");
+        let audit_outcome = crate::quality_audit::execute_quality_audit_with_mode(
+            &audit_root,
+            &wt_id,
+            &req_tests,
+            None,
+            pre_c3_fast,
+        )?;
+        if pre_c3_fast {
+            println!(
+                "⚡ [PRE_C3_FAST] `{wt_id}` verdict={} (ready for `--run-c3-review {wt_id}`; full CI mutation remains mandatory before `--close-prepare` / `--complete-seal`).",
+                audit_outcome.terminal_verdict
+            );
+            if !audit_outcome.passed {
+                std::process::exit(EXIT_AWAITING_OWNER_INPUT);
+            }
+            return Ok(true);
+        }
         let mut ok = audit_outcome.passed;
         let mut rev_errs = Vec::new();
         let rev_status =
@@ -2263,6 +2281,14 @@ fn format_dbtest_seal_status(
     }
 }
 
+fn is_close_seal_accepted_verdict(passed: bool, verdict: &str) -> bool {
+    passed
+        && matches!(
+            verdict.trim().to_ascii_uppercase().as_str(),
+            "ACCEPTED" | "ACCEPTED_WITH_DEFERRED_FINDINGS"
+        )
+}
+
 /// Validates a `TreeDigest` proof helper for test assertions.
 #[cfg(test)]
 fn parse_live_tree_digest(raw: &str) -> Result<crate::domain::TreeDigest> {
@@ -2857,6 +2883,38 @@ mod tests {
                     .unwrap_or("")
                     .contains("RUST_STUB_SLOP")
             );
+
+            // 5. WT-77B: pre_tool_guard.ps1 scoped git commit -n regex (no cross-; false positive) + fail-closed catch
+            let p_git_chained_ok = serde_json::json!({
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": {
+                    "name": "run_command",
+                    "args": { "CommandLine": "git commit -m \"ok\"; rg -n foo crates/" }
+                }
+            });
+            let resp_git_ok = run_hook(&pre_script, &p_git_chained_ok, None)?;
+            assert_eq!(resp_git_ok["decision"], "allow");
+
+            let p_git_bypass_n = serde_json::json!({
+                "cwd": fake_wt.to_string_lossy(),
+                "toolCall": {
+                    "name": "run_command",
+                    "args": { "CommandLine": "git commit -m \"ok\" -n; echo hi" }
+                }
+            });
+            let resp_git_deny = run_hook(&pre_script, &p_git_bypass_n, None)?;
+            assert_eq!(resp_git_deny["decision"], "deny");
+            assert!(
+                resp_git_deny["reason"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("GIT_HOOK_BYPASS_FORBIDDEN")
+            );
+
+            let pre_src = fs::read_to_string(&pre_script)?;
+            assert!(pre_src.contains("GUARD_INTERNAL_ERROR"));
+            let post_src = fs::read_to_string(&post_script)?;
+            assert!(post_src.contains("POST_TOOL_LINT_INTERNAL_ERROR"));
 
             if let Some(root_tmp) = fake_wt.parent().and_then(|p| p.parent()) {
                 fs::remove_dir_all(root_tmp)?;
@@ -3704,5 +3762,18 @@ mod tests {
             eprintln!("cleanup warn: {err}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_close_seal_rejects_pre_c3_fast_passed() {
+        assert!(is_close_seal_accepted_verdict(true, "ACCEPTED"));
+        assert!(is_close_seal_accepted_verdict(
+            true,
+            "ACCEPTED_WITH_DEFERRED_FINDINGS"
+        ));
+        assert!(!is_close_seal_accepted_verdict(true, "PRE_C3_FAST_PASSED"));
+        assert!(!is_close_seal_accepted_verdict(false, "ACCEPTED"));
+        assert!(!is_close_seal_accepted_verdict(true, "BLOCKED"));
+        assert!(!is_close_seal_accepted_verdict(true, ""));
     }
 }

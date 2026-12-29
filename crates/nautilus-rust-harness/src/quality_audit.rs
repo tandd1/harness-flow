@@ -619,6 +619,9 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
     {
         check_halt_and_exit(title, &details);
     }
+    if let Some((t, d)) = crate::git_worktree::evaluate_stage1_shift_left_from_repo(repo_root)? {
+        check_halt_and_exit(t, &d);
+    }
     Ok(())
 }
 
@@ -1871,6 +1874,22 @@ pub fn execute_quality_audit_detailed(
     required_test_names: &[String],
     runtime_probe_finding: Option<universal_gates::AuditFinding>,
 ) -> Result<QualityAuditOutcome> {
+    execute_quality_audit_with_mode(
+        repo_root,
+        wt_id,
+        required_test_names,
+        runtime_probe_finding,
+        false,
+    )
+}
+
+pub(crate) fn execute_quality_audit_with_mode(
+    repo_root: &Path,
+    wt_id: &str,
+    required_test_names: &[String],
+    runtime_probe_finding: Option<universal_gates::AuditFinding>,
+    pre_c3_fast: bool,
+) -> Result<QualityAuditOutcome> {
     println!("================================================================================");
     println!("🛡️ [5-LAYER FAIL-CLOSED RUST QUALITY AUDIT] (Universal Quality Audit)");
     println!("• Worktree ID : {wt_id}");
@@ -2088,6 +2107,7 @@ pub fn execute_quality_audit_detailed(
                 &untracked_rs,
                 layer2_contract_ok,
                 audit_reuse.as_ref(),
+                pre_c3_fast,
                 &mut findings,
             )?;
         } else {
@@ -2288,7 +2308,17 @@ pub fn execute_quality_audit_detailed(
             format!("Failed persisting layer2_4 history: {err}"),
         ));
     }
-    let report = universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
+    let mut report =
+        universal_gates::finalize_and_write_findings_report(repo_root, wt_id, findings)?;
+    let audit_pass = crate::git_worktree::finalize_quality_audit_and_reuse(
+        repo_root,
+        wt_id,
+        pre_c3_fast,
+        is_git_workspace,
+        required_test_names,
+        verified_test_stdout_opt.as_deref(),
+        &mut report,
+    )?;
     let _synced_defects = sync_audit_defects_to_registry(
         repo_root,
         wt_id,
@@ -2296,49 +2326,6 @@ pub fn execute_quality_audit_detailed(
         &report.findings,
         &[],
     )?;
-    let wt_lower = wt_id.to_ascii_lowercase().replace('-', "");
-    println!(
-        "  • Findings Ledger : docs/reports/audit_findings_{wt_lower}.json (VERIFIED={}, DEGRADED={}, UNVERIFIED={}, BLOCKED={})",
-        report.verified_count, report.degraded_count, report.unverified_count, report.blocked_count
-    );
-    for item in &report.findings {
-        if item.severity != universal_gates::FindingSeverity::Verified {
-            println!(
-                "    - [{:?}] {} ({}): {}",
-                item.severity, item.rule_id, item.location, item.message
-            );
-        }
-    }
-
-    let audit_pass = report.terminal_verdict != "BLOCKED";
-    if crate::git_worktree::should_persist_audit_reuse_receipt(
-        is_git_workspace,
-        &report.terminal_verdict,
-        report.blocked_count,
-        report.unverified_count,
-    ) && let Some(ref stdout_text) = verified_test_stdout_opt
-        && let Err(err) = crate::git_worktree::save_verified_audit_reuse(
-            repo_root,
-            wt_id,
-            required_test_names,
-            stdout_text,
-        )
-    {
-        eprintln!("  ⚠️ [AUDIT_REUSE_SAVE_WARN] {err}");
-    }
-    println!("\n================================================================================");
-    if audit_pass {
-        println!(
-            "🎉 [QUALITY AUDIT VERDICT: {}] Worktree `{wt_id}` eligible to proceed.",
-            report.terminal_verdict
-        );
-    } else {
-        println!(
-            "🚨 [QUALITY AUDIT VERDICT: BLOCKED] {} BLOCKED / {} UNVERIFIED — PASS forbidden!",
-            report.blocked_count, report.unverified_count
-        );
-    }
-    println!("================================================================================");
 
     Ok(QualityAuditOutcome {
         passed: audit_pass,
@@ -3763,6 +3750,139 @@ mod tests {
             .is_none(),
             "1-byte Rust source edit must invalidate reuse"
         );
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict() -> Result<()> {
+        use crate::git_worktree::{
+            STAGE1_TASK_CONTRACT_MAX_BYTES, evaluate_stage1_shift_left_halt_details,
+            finalize_quality_audit_verdict,
+        };
+        let tmp = unique_temp_dir("qa_wt77b_stage1");
+        for d in [
+            ".agents/rules",
+            "configs/gates",
+            "crates/demo/src",
+            "docs/reports",
+        ] {
+            fs::create_dir_all(tmp.join(d))?;
+        }
+        let wr = |p: &str, b: &str| fs::write(tmp.join(p), b);
+        let eval = |sz, wt| evaluate_stage1_shift_left_halt_details(&tmp, sz, wt);
+
+        assert!(
+            evaluate_stage1_shift_left_halt_details(
+                &tmp,
+                Some(STAGE1_TASK_CONTRACT_MAX_BYTES),
+                None
+            )?
+            .is_none()
+        );
+        let (title_sz, msgs_sz) =
+            eval(Some(STAGE1_TASK_CONTRACT_MAX_BYTES + 1), None)?.expect("sz");
+        assert_eq!(title_sz, "STAGE 1 - CONTRACT SIZE EXCEEDED");
+        assert!(msgs_sz[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
+
+        wr(".agents/rules/bad.md", "# Missing frontmatter\n")?;
+        let (title_fm, msgs_fm) = eval(Some(128), None)?.expect("fm");
+        assert_eq!(title_fm, "STAGE 1 - RULE SILENT-DROP FRONTMATTER INVALID");
+        assert!(msgs_fm[0].contains("RULE_SILENT_DROP_FRONTMATTER_INVALID"));
+        wr(
+            ".agents/rules/bad.md",
+            "---\ntrigger: always_on\n---\n# Valid\n",
+        )?;
+        assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?.is_none());
+
+        wr(
+            "configs/gates/harness_invariants.json",
+            r#"{"schema_version":"1.0.0","forbidden_patterns":[{"rule_id":"STAGE1-TEST-BAN","scope":"production_only","file_path_contains":[],"exclude_path_contains":[],"contains_all_tokens":["FORBIDDEN_TOKEN_77B"],"severity":"BLOCKED","waiver_ticket":null,"message":"No forbidden token"}]}"#,
+        )?;
+        wr(
+            "crates/demo/src/lib.rs",
+            "pub fn bad() { let _ = \"FORBIDDEN_TOKEN_77B\"; }\n",
+        )?;
+        let (title_inv, msgs_inv) = eval(Some(128), None)?.expect("inv");
+        assert_eq!(title_inv, "STAGE 1 - HARNESS INVARIANT VIOLATION");
+        assert!(msgs_inv[0].contains("STAGE1-TEST-BAN"));
+        wr("crates/demo/src/lib.rs", "pub fn clean() -> i32 { 42 }\n")?;
+        assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), None)?.is_none());
+
+        let mut ok_rep = universal_gates::finalize_and_write_findings_report(
+            &tmp,
+            "WT-77B",
+            vec![make_finding(
+                universal_gates::FindingSeverity::Verified,
+                "MUTATION_DEFERRED_FOR_PRE_C3_FAST",
+                "WT:WT-77B",
+                "deferred",
+            )],
+        )?;
+        assert!(finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut ok_rep
+        )?);
+        assert_eq!(ok_rep.terminal_verdict, "PRE_C3_FAST_PASSED");
+        assert!(!crate::git_worktree::should_persist_audit_reuse_receipt(
+            true,
+            &ok_rep.terminal_verdict,
+            ok_rep.blocked_count,
+            ok_rep.unverified_count,
+        ));
+        let persisted = fs::read_to_string(tmp.join("docs/reports/audit_findings_wt77b.json"))?;
+        assert!(persisted.contains("\"PRE_C3_FAST_PASSED\""));
+
+        let mut blk_rep = universal_gates::finalize_and_write_findings_report(
+            &tmp,
+            "WT-77B",
+            vec![make_finding(
+                universal_gates::FindingSeverity::Blocked,
+                "SOME_ERR",
+                "crates/demo/src/lib.rs",
+                "blocked",
+            )],
+        )?;
+        assert!(!finalize_quality_audit_verdict(
+            &tmp,
+            "WT-77B",
+            true,
+            &mut blk_rep
+        )?);
+        assert_eq!(blk_rep.terminal_verdict, "BLOCKED");
+
+        assert!(
+            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_some()
+        );
+        assert!(evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-"))?.is_some());
+        assert!(
+            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("../evil"))?.is_some()
+        );
+        let (title_id, msgs_id) = eval(Some(128), Some("../evil"))?.expect("id");
+        assert_eq!(title_id, "STAGE 1 - INVALID WORKTREE CONTRACT ID");
+        assert!(msgs_id[0].contains("STAGE1_INVALID_WT_ID"));
+
+        for a in [
+            &["init", "-b", "main"][..],
+            &["config", "user.email", "t@e.com"],
+            &["config", "user.name", "T"],
+            &["add", "."],
+            &["commit", "-m", "init"],
+            &["checkout", "-b", "feat/wt77b-oversized"],
+        ] {
+            run_git_checked(&tmp, a)?;
+        }
+        wr(
+            "crates/demo/src/lib.rs",
+            &format!("// {}\n", "a".repeat(130_000)),
+        )?;
+        run_git_checked(&tmp, &["add", "crates/demo/src/lib.rs"])?;
+        let (title_c3, msgs_c3) = eval(Some(128), Some("WT-77B"))?.expect("c3");
+        assert_eq!(title_c3, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
+        assert!(msgs_c3[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
 
         cleanup_temp_dir(&tmp);
         Ok(())

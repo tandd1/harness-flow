@@ -2190,11 +2190,11 @@ fn resolve_provider_model_label(provider: C3Provider, default_label: &str) -> St
     }
 }
 
-/// Stage 2 (`0.1s`) fail-closed pre-check before invoking any external C3 LLM provider (`REQ-WT71-04`).
+/// Stage 2 (`0.1s`) fail-closed pre-check exclusively for `--run-c3-review` (`REQ-WT71-04`/`REQ-WT77B-03`).
 ///
 /// Rejects worktrees with uncommitted non-receipt changes (including dirty Living Doct metadata)
 /// or a missing, corrupt, blocked, or stale `docs/reports/audit_findings_<wt_slug>.json`.
-pub fn verify_c3_preconditions_before_invocation(
+fn verify_c3_preconditions_before_invocation(
     wt_dir: &Path,
     wt_id: &str,
     head_tree_oid: &str,
@@ -2258,18 +2258,16 @@ pub fn verify_c3_preconditions_before_invocation(
             )
         })?;
     let verdict_upper = verdict_raw.to_ascii_uppercase();
-    if verdict_upper == "BLOCKED"
-        || blocked_count > 0
-        || unverified_count > 0
-        || verified_count == 0
-    {
+    let bad_counts = blocked_count > 0 || unverified_count > 0 || verified_count == 0;
+    if verdict_upper == "BLOCKED" || bad_counts {
         anyhow::bail!(
             "🛑 [C3_PRECHECK_AUDIT_BLOCKED] `{audit_rel}` reports blocked_count={blocked_count}, unverified_count={unverified_count}, verified_count={verified_count}, verdict={verdict_upper}. Resolve all findings and re-run `--audit-quality {wt_id}` before `--run-c3-review {wt_id}`."
         );
     }
-    if verdict_upper != "ACCEPTED" && verdict_upper != "ACCEPTED_WITH_DEFERRED_FINDINGS" {
+    let v = verdict_upper.as_str();
+    if v != "ACCEPTED" && v != "ACCEPTED_WITH_DEFERRED_FINDINGS" && v != "PRE_C3_FAST_PASSED" {
         anyhow::bail!(
-            "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` has unrecognized `terminal_verdict` `{verdict_raw}` (expected `ACCEPTED` or `ACCEPTED_WITH_DEFERRED_FINDINGS`). Re-run `--audit-quality {wt_id}`."
+            "🛑 [C3_PRECHECK_AUDIT_CORRUPT] `{audit_rel}` has unrecognized `terminal_verdict` `{verdict_raw}` (expected `ACCEPTED`, `ACCEPTED_WITH_DEFERRED_FINDINGS`, or `PRE_C3_FAST_PASSED`). Re-run `--audit-quality {wt_id}`."
         );
     }
     let report_tree = val
@@ -4338,6 +4336,75 @@ mod tests {
 
         if let Err(err) = fs::remove_dir_all(&tmp) {
             eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt77b_c3_preconditions_accept_pre_c3_fast_and_reject_blocked_or_stale() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt77b_c3_precheck_{ns}"));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        let run_git = |args: &[&str]| -> Result<()> {
+            let out = Command::new("git").current_dir(&tmp).args(args).output()?;
+            anyhow::ensure!(out.status.success(), "git {args:?} failed");
+            Ok(())
+        };
+        for a in [
+            &["init", "-q"][..],
+            &["config", "user.email", "wt77b@test"],
+            &["config", "user.name", "WT77B"],
+        ] {
+            run_git(a)?;
+        }
+        fs::write(tmp.join("README.md"), "wt77b\n")?;
+        run_git(&["add", "README.md"])?;
+        run_git(&["commit", "-q", "-m", "init"])?;
+        let head_tree = run_git_text(&tmp, &["rev-parse", "HEAD^{tree}"])?
+            .trim()
+            .to_string();
+        let audit_path = tmp.join("docs/reports/audit_findings_wt77b.json");
+        let wr_audit = |tree: &str, verdict: &str, blk: usize, ver: usize| -> Result<()> {
+            let body = serde_json::json!({"wt_id":"WT-77B","head_tree_oid":tree,"terminal_verdict":verdict,"blocked_count":blk,"unverified_count":0,"degraded_count":0,"verified_count":ver,"findings":[]}).to_string();
+            Ok(fs::write(&audit_path, body)?)
+        };
+
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 0, 5)?;
+        assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree).is_ok());
+
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 0, 0)?;
+        let zero_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(zero_err.contains("C3_PRECHECK_AUDIT_BLOCKED"), "{zero_err}");
+
+        wr_audit(&head_tree, "PRE_C3_FAST_PASSED", 1, 5)?;
+        let blk_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(blk_err.contains("C3_PRECHECK_AUDIT_BLOCKED"), "{blk_err}");
+
+        wr_audit(
+            "0000000000000000000000000000000000000000",
+            "PRE_C3_FAST_PASSED",
+            0,
+            5,
+        )?;
+        let stale_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(stale_err.contains("C3_PRECHECK_AUDIT_STALE"), "{stale_err}");
+
+        wr_audit(&head_tree, "FAST_BYPASS", 0, 5)?;
+        let bad_err = verify_c3_preconditions_before_invocation(&tmp, "WT-77B", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(bad_err.contains("C3_PRECHECK_AUDIT_CORRUPT"), "{bad_err}");
+
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("{e}");
         }
         Ok(())
     }

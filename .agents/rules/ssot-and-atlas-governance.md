@@ -1,3 +1,9 @@
+---
+trigger: always_on
+description: SSOT placement, 6 canonical docs folders, reuse-first hygiene, and clean         
+        main/worktree rules.
+---
+
 # SSOT, Atlas & Multi-Agent Governance (`ssot-and-atlas-governance.md`)
 
 - **Tests & Anti-Junk**: Keep unit tests in `#[cfg(test)] mod tests` and integration tests in `crates/<crate>/tests/*_test.rs`. Ban `_v2`/`_new`/`_temp`/`_copy`/`_old` junk files, orphan prod code, and vacuous mocks; follow Red-Green verification.
