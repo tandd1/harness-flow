@@ -626,7 +626,7 @@ struct ArchivedTombstoneViewRow {
     archive_reason: Option<String>,
 }
 
-fn classify_optional_path_stat(
+pub(crate) fn classify_optional_path_stat(
     stat: std::io::Result<bool>,
     path: &Path,
     expected_kind: &str,

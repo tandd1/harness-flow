@@ -1297,23 +1297,13 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
 /// Fails closed if `.agents` exists as a governed directory while `.agents/rules` is missing or unreadable.
 pub fn audit_rules_frontmatter_silent_drop(repo_root: &Path) -> Result<Vec<String>> {
     let agents_dir = repo_root.join(".agents");
-    match fs::metadata(&agents_dir) {
-        Ok(meta) if meta.is_dir() => {}
-        Ok(_) => {
-            anyhow::bail!(
-                "[RULE_SILENT_DROP_SCAN_ERROR] `{}` exists but is not a directory.",
-                agents_dir.display()
-            );
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => {
-            return Err(err).with_context(|| {
-                format!(
-                    "[RULE_SILENT_DROP_SCAN_ERROR] Failed inspecting `{}`",
-                    agents_dir.display()
-                )
-            });
-        }
+    if !crate::architecture_db_sync::classify_optional_path_stat(
+        fs::metadata(&agents_dir).map(|m| m.is_dir()),
+        &agents_dir,
+        "a directory",
+        "RULE_SILENT_DROP_SCAN_ERROR",
+    )? {
+        return Ok(Vec::new());
     }
     let rules_dir = agents_dir.join("rules");
     let entries = fs::read_dir(&rules_dir).with_context(|| {
@@ -1457,19 +1447,12 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
         }
         // Accept both primary repo `.git` directories and linked worktree `.git` files fail-closed.
         let git_entry = repo_root.join(".git");
-        let has_git_workspace = match fs::metadata(&git_entry) {
-            Ok(_) => true,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
-            Err(err) => {
-                return Err(err).with_context(|| {
-                    format!(
-                        "[STAGE1_GIT_METADATA_ERROR] Failed inspecting `{}`",
-                        git_entry.display()
-                    )
-                });
-            }
-        };
-        if has_git_workspace {
+        if crate::architecture_db_sync::classify_optional_path_stat(
+            fs::metadata(&git_entry).map(|_| true),
+            &git_entry,
+            "a git directory or worktree file",
+            "STAGE1_GIT_METADATA_ERROR",
+        )? {
             match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
                 Ok(bundle) => {
                     if let Err(err) =
