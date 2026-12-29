@@ -2485,5 +2485,16 @@
     "lesson_candidate": "When task_contract.json exists, require a non-empty task_id or work_package_id and halt with STAGE1_INVALID_WT_ID if it is absent or invalid; only skip WT-bound checks when the contract file itself is absent.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "232e3676455daa10",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The frontmatter checker is a permissive line parser, not a YAML validity check. It accepts malformed frontmatter such as `trigger: always_on` followed by invalid YAML and an unknown malformed field, because unrecognized lines are ignored. The silent-drop gate can therefore pass a rule Antigravity may reject. (crates/nautilus-rust-harness/src/git_worktree.rs:1200)",
+    "root_cause": "C3 Round #6 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1200`: The frontmatter checker is a permissive line parser, not a YAML validity check. It accepts malformed frontmatter such as `trigger: always_on` followed by invalid YAML and an unknown malformed field, because unrecognized lines are ignored. The silent-drop gate can therefore pass a rule Antigravity may reject.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Parse the entire frontmatter with a YAML parser and fail closed on parse errors, duplicate keys, or invalid field shapes; add tests using malformed YAML that currently passes.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

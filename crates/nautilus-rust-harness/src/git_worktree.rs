@@ -1174,26 +1174,47 @@ fn contains_token_boundary(haystack: &str, needle: &str) -> bool {
 /// Hard Stage 1 byte ceiling for `task_contract.json` matching C3 inline budget (`REQ-WT77B-01`).
 pub const STAGE1_TASK_CONTRACT_MAX_BYTES: usize = 6 * 1024;
 
+fn strip_yaml_scalar_quotes(raw: &str) -> std::result::Result<&str, &'static str> {
+    let t = raw.trim();
+    for q in ['"', '\''] {
+        if let Some(rest) = t.strip_prefix(q) {
+            return rest
+                .strip_suffix(q)
+                .map(str::trim)
+                .ok_or("has unclosed quoted YAML scalar");
+        }
+    }
+    if t.starts_with('{') || t.starts_with('[') {
+        return Err("uses unsupported nested YAML collection");
+    }
+    Ok(t)
+}
+
 /// Validates Antigravity YAML frontmatter on `.agents/rules/*.md` against Silent-Drop (`REQ-WT77B-07`).
 pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::Result<(), String> {
     let text = content.strip_prefix('\u{feff}').unwrap_or(content);
     let mut lines = text.lines();
+    let fail = |msg: &str| {
+        Err(format!(
+            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {msg}"
+        ))
+    };
     let Some(first_line) = lines.next() else {
-        return Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` is empty and lacks YAML frontmatter `---`."
-        ));
+        return fail("is empty and lacks YAML frontmatter `---`.");
     };
     if first_line.trim_end_matches('\r') != "---" {
-        return Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` must start with YAML frontmatter `---` (Antigravity silently drops rules without valid frontmatter)."
-        ));
+        return fail(
+            "must start with YAML frontmatter `---` (Antigravity silently drops rules without valid frontmatter).",
+        );
     }
 
     let mut closed = false;
     let mut trigger: Option<String> = None;
+    let mut seen_description = false;
     let mut description_non_empty = false;
+    let mut seen_globs = false;
     let mut globs_non_empty = false;
-    let mut in_globs_list = false;
+    let mut active_field: Option<&str> = None;
 
     for raw_line in lines {
         let line = raw_line.trim_end_matches('\r');
@@ -1205,66 +1226,105 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if in_globs_list && (line.starts_with(' ') || line.starts_with('\t')) {
-            if let Some(item) = trimmed.strip_prefix('-') {
-                let cleaned = item.trim().trim_matches('"').trim_matches('\'').trim();
-                if !cleaned.is_empty() {
+        if line.starts_with(' ') || line.starts_with('\t') {
+            match active_field {
+                Some("globs") => {
+                    let Some(item) = trimmed.strip_prefix('-') else {
+                        return fail("has non-list indented line under `globs:`.");
+                    };
+                    let cleaned = strip_yaml_scalar_quotes(item).map_err(|e| {
+                        format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
+                    })?;
+                    if cleaned.is_empty() {
+                        return fail("has empty list item under `globs:`.");
+                    }
                     globs_non_empty = true;
                 }
+                Some("description") => {
+                    if trimmed.starts_with('-') || trimmed.contains(": ") {
+                        return fail("has malformed indented YAML under `description:`.");
+                    }
+                    description_non_empty = true;
+                }
+                _ => return fail("has unexpected indented YAML line in frontmatter."),
             }
             continue;
         }
-        in_globs_list = false;
-        if let Some((raw_key, raw_val)) = line.split_once(':') {
-            let key = raw_key.trim();
-            let val = raw_val
-                .trim()
-                .trim_matches('"')
-                .trim_matches('\'')
-                .trim()
-                .to_string();
-            match key {
-                "trigger" => {
-                    if trigger.is_some() {
-                        return Err(format!(
-                            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` declares duplicate `trigger:` key in YAML frontmatter."
-                        ));
-                    }
-                    trigger = Some(val);
+        let Some((raw_key, raw_val)) = line.split_once(':') else {
+            return fail("has malformed YAML frontmatter line missing `:`.");
+        };
+        let key = raw_key.trim();
+        let raw_val_t = raw_val.trim();
+        match key {
+            "trigger" => {
+                if trigger.is_some() {
+                    return fail("declares duplicate `trigger:` key in YAML frontmatter.");
                 }
-                "description" => {
-                    if !val.is_empty() {
-                        description_non_empty = true;
-                    }
+                let val = strip_yaml_scalar_quotes(raw_val_t).map_err(|e| {
+                    format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
+                })?;
+                trigger = Some(val.to_string());
+                active_field = None;
+            }
+            "description" => {
+                if seen_description {
+                    return fail("declares duplicate `description:` key in YAML frontmatter.");
                 }
-                "globs" => {
-                    let inline_non_empty = val
-                        .trim_start_matches('[')
-                        .trim_end_matches(']')
-                        .split(',')
-                        .map(|s| s.trim().trim_matches('"').trim_matches('\'').trim())
-                        .any(|s| !s.is_empty());
-                    if inline_non_empty {
+                seen_description = true;
+                let val = strip_yaml_scalar_quotes(raw_val_t).map_err(|e| {
+                    format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
+                })?;
+                if !val.is_empty() {
+                    description_non_empty = true;
+                }
+                active_field = Some("description");
+            }
+            "globs" => {
+                if seen_globs {
+                    return fail("declares duplicate `globs:` key in YAML frontmatter.");
+                }
+                seen_globs = true;
+                if raw_val_t.is_empty() {
+                    active_field = Some("globs");
+                } else if let Some(inner) = raw_val_t.strip_prefix('[') {
+                    let Some(body) = inner.strip_suffix(']') else {
+                        return fail("has unclosed `[` in `globs:` YAML array.");
+                    };
+                    for elem in body.split(',') {
+                        let cleaned = strip_yaml_scalar_quotes(elem).map_err(|e| {
+                            format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
+                        })?;
+                        if !cleaned.is_empty() {
+                            globs_non_empty = true;
+                        }
+                    }
+                    active_field = None;
+                } else {
+                    let cleaned = strip_yaml_scalar_quotes(raw_val_t).map_err(|e| {
+                        format!("[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` {e}.")
+                    })?;
+                    if !cleaned.is_empty() {
                         globs_non_empty = true;
-                    } else if val.is_empty() {
-                        in_globs_list = true;
                     }
+                    active_field = None;
                 }
-                _ => {}
+            }
+            other => {
+                return fail(&format!(
+                    "declares unsupported YAML frontmatter key `{other}` (allowed: trigger, description, globs)."
+                ));
             }
         }
     }
 
     if !closed {
-        return Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` has unclosed YAML frontmatter (missing closing `---`)."
-        ));
+        return fail("has unclosed YAML frontmatter (missing closing `---`).");
     }
 
     let Some(trig) = trigger.filter(|t| !t.is_empty()) else {
-        return Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` frontmatter is missing required `trigger:` field (allowed: always_on, model_decision, glob, manual)."
-        ));
+        return fail(
+            "frontmatter is missing required `trigger:` field (allowed: always_on, model_decision, glob, manual).",
+        );
     };
 
     match trig.as_str() {
@@ -1273,22 +1333,18 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
             if description_non_empty {
                 Ok(())
             } else {
-                Err(format!(
-                    "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` uses `trigger: model_decision` without a non-empty `description:`."
-                ))
+                fail("uses `trigger: model_decision` without a non-empty `description:`.")
             }
         }
         "glob" => {
             if globs_non_empty {
                 Ok(())
             } else {
-                Err(format!(
-                    "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` uses `trigger: glob` without non-empty `globs:`."
-                ))
+                fail("uses `trigger: glob` without non-empty `globs:`.")
             }
         }
-        other => Err(format!(
-            "[RULE_SILENT_DROP_FRONTMATTER_INVALID] `{rel_path}` uses unsupported `trigger: {other}` (allowed: always_on, model_decision, glob, manual)."
+        other => fail(&format!(
+            "uses unsupported `trigger: {other}` (allowed: always_on, model_decision, glob, manual)."
         )),
     }
 }
@@ -2585,6 +2641,27 @@ mod tests {
         assert!(
             validate_rule_frontmatter(".agents/rules/d.md", "---\ntrigger: manual\n---\n").is_ok()
         );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/e.md",
+                "---\ntrigger: model_decision\ndescription:\n  wrapped continuation line\n---\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/f.md",
+                "---\ntrigger: glob\nglobs: ['crates/**/*.rs']\n---\n"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_rule_frontmatter(
+                ".agents/rules/g.md",
+                "---\ntrigger: glob\nglobs: \"crates/**/*.rs\"\n---\n"
+            )
+            .is_ok()
+        );
 
         for bad in [
             "",
@@ -2597,6 +2674,22 @@ mod tests {
             "---\ntrigger: glob\nglobs: []\n---\n",
             "---\ntrigger: glob\nglobs: [  ]\n---\n",
             "---\ntrigger: glob\ndescription: missing globs key\n  - \"crates/**/*.rs\"\n---\n",
+            "---\ntrigger: always_on\nnot_valid_yaml_line\n---\n",
+            "---\ntrigger: always_on\nunknown_key: [bad\n---\n",
+            "---\ntrigger: always_on\n  indented_under_trigger\n---\n",
+            "---\ntrigger: model_decision\ndescription: \"unclosed\n---\n",
+            "---\ntrigger: model_decision\ndescription: 'unclosed\n---\n",
+            "---\ntrigger: model_decision\ndescription: ok\ndescription: dup\n---\n",
+            "---\ntrigger: model_decision\ndescription: {nested: map}\n---\n",
+            "---\ntrigger: model_decision\ndescription: line1\n  bad: nested\n---\n",
+            "---\ntrigger: glob\nglobs: [\"crates/**/*.rs\"\n---\n",
+            "---\ntrigger: glob\nglobs: [\"unclosed]\n---\n",
+            "---\ntrigger: glob\nglobs: \"unclosed\n---\n",
+            "---\ntrigger: glob\nglobs: [\"a\"]\nglobs: [\"b\"]\n---\n",
+            "---\ntrigger: glob\nglobs:\n  not_a_list_item\n---\n",
+            "---\ntrigger: glob\nglobs:\n  -\n---\n",
+            "---\ntrigger: glob\nglobs:\n  - \"unclosed\n---\n",
+            "---\ntrigger: [always_on]\n---\n",
         ] {
             let err = validate_rule_frontmatter(".agents/rules/bad.md", bad)
                 .expect_err("Expected invalid frontmatter to fail closed");
