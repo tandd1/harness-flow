@@ -520,18 +520,34 @@ pub struct ZeroProdDiffReport {
     pub inspected_rs_files: usize,
 }
 
+fn is_valid_wt_slug(slug: &str) -> bool {
+    slug.starts_with("wt")
+        && slug.as_bytes().get(2).is_some_and(u8::is_ascii_digit)
+        && slug.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
 fn load_active_wt_slug(repo_root: &Path) -> Option<String> {
     let val: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(repo_root.join("task_contract.json")).ok()?)
             .ok()?;
-    val.get("task_id")
-        .and_then(|v| v.as_str())
-        .map(wt_slug)
-        .filter(|s| !s.is_empty())
+    let slug = val.get("task_id").and_then(|v| v.as_str()).map(wt_slug)?;
+    if !is_valid_wt_slug(&slug) {
+        return None;
+    }
+    let branch = run_git_stdout(repo_root, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
+    let tail = branch
+        .rsplit('/')
+        .next()
+        .unwrap_or(&branch)
+        .to_ascii_lowercase();
+    if !tail.starts_with(&format!("{slug}-")) {
+        return None;
+    }
+    Some(slug)
 }
 
 fn is_zero_prod_diff_allowed_wt_metadata_path(norm: &str, active_slug: Option<&str>) -> bool {
-    let Some(slug) = active_slug else {
+    let Some(slug) = active_slug.filter(|s| is_valid_wt_slug(s)) else {
         return false;
     };
     if norm == "task_contract.json" {
@@ -1851,6 +1867,18 @@ mod tests {
         wr("task_contract.json", "{}")?;
         let z_prod = evaluate_repo_zero_prod_diff(&root)?;
         assert!(!z_prod.is_zero_prod_diff);
+        assert!(is_valid_wt_slug("wt1") && is_valid_wt_slug("wt77a"));
+        for bad in ["", "wt", "ab77a", "wta7", "wt7/a", "bad"] {
+            assert!(!is_valid_wt_slug(bad));
+            assert!(!is_zero_prod_diff_allowed_wt_metadata_path(
+                "task_contract.json",
+                Some(bad)
+            ));
+        }
+        for bad_contract in ["{", r#"{"task_id":"bad"}"#, r#"{"task_id":"WT-99"}"#] {
+            wr("task_contract.json", bad_contract)?;
+            assert!(!evaluate_repo_zero_prod_diff(&root)?.is_zero_prod_diff);
+        }
         fs::remove_file(root.join("docs/traces/TRACE_WT77A.md"))?;
         fs::remove_file(root.join("task_contract.json"))?;
 
