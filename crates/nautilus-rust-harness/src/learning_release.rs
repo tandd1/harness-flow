@@ -987,30 +987,18 @@ fn plan_agents_hooks_stop_timeout_sync(target_root: &Path) -> Result<Option<(Pat
     )? {
         return Ok(None);
     }
-    let raw = fs::read_to_string(&hooks_path).with_context(|| {
-        format!(
-            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] Failed reading `{}`",
-            hooks_path.display()
-        )
-    })?;
-    let mut val: serde_json::Value = serde_json::from_str(&raw).with_context(|| {
-        format!(
-            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] Malformed JSON in `{}`",
-            hooks_path.display()
-        )
-    })?;
-    let Some(root_obj) = val.as_object_mut() else {
-        anyhow::bail!(
-            "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` root must be a JSON object.",
-            hooks_path.display()
-        );
-    };
     let bad = |m: &str| {
         anyhow::anyhow!(
             "[SYNC_GOVERNANCE_HOOKS_JSON_ERROR] `{}` {m}",
             hooks_path.display()
         )
     };
+    let raw = fs::read_to_string(&hooks_path).with_context(|| bad("read failed"))?;
+    let mut val: serde_json::Value =
+        serde_json::from_str(&raw).with_context(|| bad("malformed JSON"))?;
+    let root_obj = val
+        .as_object_mut()
+        .ok_or_else(|| bad("root must be a JSON object."))?;
     let mut changed = false;
     let mut bump_timeout = |obj: &mut serde_json::Map<String, serde_json::Value>| -> Result<()> {
         let current = obj

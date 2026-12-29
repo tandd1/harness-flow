@@ -1270,103 +1270,101 @@ fn parse_yaml_flow_list<'a>(
     Err(fm_err(rel, "unclosed `[` in `globs:`"))
 }
 
-/// Validates Antigravity YAML frontmatter subset on `.agents/rules/*.md` against Silent-Drop (`REQ-WT77B-07`).
+/// Validates Antigravity YAML frontmatter subset on `.agents/rules/*.md` (`REQ-WT77B-07`).
 pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::Result<(), String> {
-    let text = content.strip_prefix('\u{feff}').unwrap_or(content);
-    let mut lines = text.lines();
+    let mut lines = content.strip_prefix('\u{feff}').unwrap_or(content).lines();
     let fail = |m: &str| Err(fm_err(rel_path, m));
-    let Some(first_line) = lines.next() else {
+    let Some(first) = lines.next() else {
         return fail("empty; missing `---`.");
     };
-    if first_line.trim_end_matches('\r') != "---" {
+    if first.trim_end_matches('\r') != "---" {
         return fail("must start with `---`.");
     }
 
     let (mut closed, mut seen_desc, mut desc_ok, mut seen_globs, mut globs_ok) =
         (false, false, false, false, false);
-    let mut trigger: Option<String> = None;
-    let mut active_field: Option<&str> = None;
+    let (mut trigger, mut active): (Option<String>, Option<&str>) = (None, None);
 
-    for raw_line in lines {
-        let line = raw_line.trim_end_matches('\r');
+    for raw in lines {
+        let line = raw.trim_end_matches('\r');
         if line == "---" {
             closed = true;
             break;
         }
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
+        let tr = line.trim();
+        if tr.is_empty() || tr.starts_with('#') {
             continue;
         }
         if line.trim_start_matches(' ').starts_with('\t') {
             return fail("tab indent forbidden.");
         }
         if line.starts_with(' ') {
-            match active_field {
+            match active {
                 Some("globs") => {
-                    let Some(item) = trimmed.strip_prefix("- ") else {
-                        return fail("invalid list item under `globs:`.");
+                    let Some(item) = tr.strip_prefix("- ") else {
+                        return fail("bad `globs:` item.");
                     };
                     if parse_yaml_scalar(rel_path, item)?.is_empty() {
-                        return fail("empty list item under `globs:`.");
+                        return fail("empty `globs:` item.");
                     }
                     globs_ok = true;
                 }
                 Some("description") => {
-                    if trimmed.starts_with('-') || trimmed.contains(": ") {
-                        return fail("invalid indent under `description:`.");
+                    if tr.starts_with('-') || tr.contains(": ") {
+                        return fail("bad `description:` indent.");
                     }
-                    if !parse_yaml_scalar(rel_path, trimmed)?.is_empty() {
+                    if !parse_yaml_scalar(rel_path, tr)?.is_empty() {
                         desc_ok = true;
                     }
                 }
-                _ => return fail("unexpected YAML indent."),
+                _ => return fail("bad YAML indent."),
             }
             continue;
         }
-        let Some((raw_key, raw_val)) = line.split_once(':') else {
-            return fail("malformed YAML line missing `:`.");
+        let Some((rk, rv)) = line.split_once(':') else {
+            return fail("missing `:`.");
         };
-        if !raw_val.is_empty() && !raw_val.starts_with(' ') {
+        if !rv.is_empty() && !rv.starts_with(' ') {
             return fail("missing space after `:`.");
         }
-        let (key, val_t) = (raw_key.trim(), raw_val.trim());
-        match key {
+        let (k, vt) = (rk.trim(), rv.trim());
+        match k {
             "trigger" => {
                 if trigger.is_some() {
-                    return fail("duplicate `trigger:`.");
+                    return fail("dup `trigger:`.");
                 }
-                trigger = Some(parse_yaml_scalar(rel_path, val_t)?.to_string());
-                active_field = None;
+                trigger = Some(parse_yaml_scalar(rel_path, vt)?.to_string());
+                active = None;
             }
             "description" => {
                 if seen_desc {
-                    return fail("duplicate `description:`.");
+                    return fail("dup `description:`.");
                 }
                 seen_desc = true;
-                if !parse_yaml_scalar(rel_path, val_t)?.is_empty() {
+                if !parse_yaml_scalar(rel_path, vt)?.is_empty() {
                     desc_ok = true;
                 }
-                active_field = Some("description");
+                active = Some("description");
             }
             "globs" => {
                 if seen_globs {
-                    return fail("duplicate `globs:`.");
+                    return fail("dup `globs:`.");
                 }
                 seen_globs = true;
-                if val_t.is_empty() || val_t.starts_with('#') {
-                    active_field = Some("globs");
-                } else if val_t.starts_with('[') {
-                    let items = parse_yaml_flow_list(rel_path, val_t)?;
+                if vt.is_empty() || vt.starts_with('#') {
+                    active = Some("globs");
+                } else if vt.starts_with('[') {
+                    let items = parse_yaml_flow_list(rel_path, vt)?;
                     if items.iter().any(|s| s.is_empty()) {
-                        return fail("empty item in `globs:`.");
+                        return fail("empty `globs:` item.");
                     }
                     globs_ok = !items.is_empty();
-                    active_field = None;
+                    active = None;
                 } else {
-                    if !parse_yaml_scalar(rel_path, val_t)?.is_empty() {
+                    if !parse_yaml_scalar(rel_path, vt)?.is_empty() {
                         globs_ok = true;
                     }
-                    active_field = None;
+                    active = None;
                 }
             }
             other => return fail(&format!("unsupported key `{other}`.")),
@@ -1382,9 +1380,9 @@ pub fn validate_rule_frontmatter(rel_path: &str, content: &str) -> std::result::
     match trig.as_str() {
         "always_on" | "manual" => Ok(()),
         "model_decision" if desc_ok => Ok(()),
-        "model_decision" => fail("`model_decision` needs non-empty `description:`."),
+        "model_decision" => fail("`model_decision` needs `description:`."),
         "glob" if globs_ok => Ok(()),
-        "glob" => fail("`glob` needs non-empty `globs:`."),
+        "glob" => fail("`glob` needs `globs:`."),
         other => fail(&format!("unsupported `trigger: {other}`.")),
     }
 }
@@ -2752,11 +2750,8 @@ mod tests {
 
         let rules_dir = tmp.join(".agents/rules");
         fs::create_dir_all(&rules_dir)?;
-        fs::write(
-            rules_dir.join("ok.md"),
-            "---\ntrigger: always_on\n---\n# Ok\n",
-        )?;
-        fs::write(rules_dir.join("ignore.txt"), "not markdown\n")?;
+        fs::write(rules_dir.join("ok.md"), "---\ntrigger: always_on\n---\n")?;
+        fs::write(rules_dir.join("ignore.txt"), "x\n")?;
         assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
 
         fs::write(rules_dir.join("silent_drop.md"), "# No frontmatter\n")?;

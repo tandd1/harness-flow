@@ -3410,21 +3410,16 @@ mod tests {
             );
         }
 
-        // 3. Directory scan catches missing frontmatter while ignoring non-.md files
         let tmp = std::env::temp_dir().join(format!(
             "wt77b_rule_fm_{}",
             std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .context("System clock before UNIX_EPOCH")?
+                .duration_since(std::time::UNIX_EPOCH)?
                 .as_nanos()
         ));
         let rules_dir = tmp.join(".agents/rules");
         fs::create_dir_all(&rules_dir)?;
-        fs::write(
-            rules_dir.join("ok.md"),
-            "---\ntrigger: always_on\n---\n# Ok\n",
-        )?;
-        fs::write(rules_dir.join("ignore.txt"), "not markdown\n")?;
+        fs::write(rules_dir.join("ok.md"), "---\ntrigger: always_on\n---\n")?;
+        fs::write(rules_dir.join("ignore.txt"), "x\n")?;
         assert!(audit_rules_frontmatter_silent_drop(&tmp)?.is_empty());
 
         fs::write(rules_dir.join("silent_drop.md"), "# No frontmatter\n")?;
