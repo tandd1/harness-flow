@@ -1354,21 +1354,23 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
     repo_root: &Path,
 ) -> Result<Option<(&'static str, Vec<String>)>> {
     let contract_path = repo_root.join("task_contract.json");
-    let (contract_bytes_opt, contract_wt_id) = if contract_path.exists() {
-        let raw = fs::read_to_string(&contract_path)
-            .context("[CONTRACT_READ_ERROR] Failed to read task_contract.json")?;
-        let val: serde_json::Value = serde_json::from_str(&raw)
-            .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
-        let wt_id = val
-            .get("task_id")
-            .or_else(|| val.get("work_package_id"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        (Some(raw.len()), wt_id)
-    } else {
-        (None, None)
+    let (contract_bytes_opt, contract_wt_id) = match fs::read_to_string(&contract_path) {
+        Ok(raw) => {
+            let val: serde_json::Value = serde_json::from_str(&raw)
+                .context("[CONTRACT_SCHEMA_INVALID] task_contract.json is not valid JSON")?;
+            let wt_id = val
+                .get("task_id")
+                .or_else(|| val.get("work_package_id"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            (Some(raw.len()), wt_id)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(err) => {
+            return Err(err).context("[CONTRACT_READ_ERROR] Failed to read task_contract.json");
+        }
     };
     evaluate_stage1_shift_left_halt_details(
         repo_root,
@@ -2632,8 +2634,14 @@ mod tests {
         assert_eq!(title_sz, "STAGE 1 - CONTRACT SIZE EXCEEDED");
         assert!(msgs_sz[0].contains("STAGE1_CONTRACT_SIZE_EXCEEDED"));
 
-        // 1b. evaluate_stage1_shift_left_from_repo direct coverage (missing, blank task_id, bad work_package_id, oversized)
+        // 1b. evaluate_stage1_shift_left_from_repo direct coverage (missing, non-file read error, blank task_id, bad work_package_id, oversized)
         assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());
+        fs::create_dir_all(tmp.join("task_contract.json"))?;
+        let dir_err = evaluate_stage1_shift_left_from_repo(&tmp)
+            .expect_err("Non-file task_contract.json collision must fail closed")
+            .to_string();
+        assert!(dir_err.contains("CONTRACT_READ_ERROR"), "{dir_err}");
+        fs::remove_dir_all(tmp.join("task_contract.json"))?;
         fs::write(tmp.join("task_contract.json"), r#"{"task_id": "   "}"#)?;
         assert!(evaluate_stage1_shift_left_from_repo(&tmp)?.is_none());
         fs::write(

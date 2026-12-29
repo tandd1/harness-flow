@@ -2298,5 +2298,82 @@
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77A.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "0fd43f29e7cb6444",
+    "attempt_count": 1,
+    "symptom": "[AST_FAIL_OPEN_PATH_EXISTENCE] [AST_FAIL_OPEN_PATH_EXISTENCE] Fail-open path check `contract_path.exists()` swallows permission/I/O errors outside `#[cfg(test)]`. Use `fs::metadata(...)` matching only `ErrorKind::NotFound` explicitly (`L5_FAIL_CLOSED`).",
+    "root_cause": "Quality gate `AST_FAIL_OPEN_PATH_EXISTENCE` failed at `crates/nautilus-rust-harness/src/git_worktree.rs:1357`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AST_FAIL_OPEN_PATH_EXISTENCE` (`crates/nautilus-rust-harness/src/git_worktree.rs:1357`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "FAIL_OPEN"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "775c53783571cfcd",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `092638b9`, HEAD is `a630885`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "4a0dea816226127c",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT77B.md` documents 3 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT77B.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT77B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "38b951972a3dd94e",
+    "attempt_count": 1,
+    "symptom": "c3_evaluator.rs exceeded 2500 prod line ceiling during WT-77B",
+    "root_cause": "Repeated verbose field extraction blocks added to verify_c3_preconditions_before_invocation",
+    "fix_applied": "Compacted repeated req_u64/req_str parsers and placed new Stage 1 helpers in git_worktree.rs",
+    "lesson_candidate": "Keep modules under 2500 prod lines by factoring pure helpers into lower-density modules",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "7a7c11bb504710e6",
+    "attempt_count": 1,
+    "symptom": "Stage 1 C3 check initially inspected only committed HEAD diff and flat Stop hooks",
+    "root_cause": "Staged pre-commit prod diff and nested Stop.hooks arrays were not covered in initial draft",
+    "fix_applied": "Added live git diff merge-base check, task_id format guard, whitespace-only globs rejection, and nested Stop.hooks support",
+    "lesson_candidate": "Pair HEAD-based pre-commit checks with live staged diff checks and test both flat and nested hook schemas",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "50b55a5cda049834",
+    "attempt_count": 1,
+    "symptom": "GHA diff mutation run 52465820909 failed at 78.1% kill rate with 8 safety_branch_missed",
+    "root_cause": "New Stage 1, frontmatter, and verdict helpers lacked isolated branch and boundary negative tests",
+    "fix_applied": "Added targeted unit tests covering all 8 safety branches, exact 6144/122880 boundaries, and non-directory errors (re-run 52469116334 hit 98.29%)",
+    "lesson_candidate": "Test every boolean branch axis and NotFound guard independently before pushing to mutation CI",
+    "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-77B",
+    "failure_signature_hash": "6f8a197d6661021d",
+    "attempt_count": 1,
+    "symptom": "AST_FAIL_OPEN_PATH_EXISTENCE flagged contract_path.exists() in evaluate_stage1_shift_left_from_repo",
+    "root_cause": "Used Path::exists() instead of fail-closed read matching ErrorKind::NotFound",
+    "fix_applied": "Replaced with fs::read_to_string matching ErrorKind::NotFound explicitly and added directory-collision test",
+    "lesson_candidate": "Never call .exists() outside #[cfg(test)]; match ErrorKind::NotFound directly on fs operations",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "FAIL_OPEN"
   }
 ]

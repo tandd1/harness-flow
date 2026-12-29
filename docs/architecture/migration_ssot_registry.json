@@ -2923,12 +2923,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2715,
-    "executable_code_lines": 2476,
-    "safety_guard_count": 59,
+    "total_lines": 2914,
+    "executable_code_lines": 2666,
+    "safety_guard_count": 62,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
-    "test_assertion_count": 137,
+    "test_assertion_count": 167,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3447,12 +3447,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4171,
-    "executable_code_lines": 3726,
+    "total_lines": 4231,
+    "executable_code_lines": 3784,
     "safety_guard_count": 89,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
-    "test_assertion_count": 195,
+    "test_assertion_count": 197,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
