@@ -1312,8 +1312,9 @@ struct JitScopedQueryRow {
 }
 
 /// Builds the PostgreSQL query loading active (`VALID`) lessons together with their explicit
-/// `effectiveness_score` for module-scoped `--jit-lessons <path>` ranking (`REQ-WT78B-03`).
-pub fn build_scoped_jit_lessons_with_effectiveness_sql(project_id: &str, limit: usize) -> String {
+/// `effectiveness_score` for test verification (`REQ-WT78B-03`).
+#[cfg(test)]
+fn build_scoped_jit_lessons_with_effectiveness_sql(project_id: &str, limit: usize) -> String {
     let esc_proj = project_id.replace('\'', "''");
     let capped = limit.clamp(1, 200);
     format!(
@@ -1327,6 +1328,96 @@ pub fn build_scoped_jit_lessons_with_effectiveness_sql(project_id: &str, limit: 
             LIMIT {capped}\
          ) t;"
     )
+}
+
+/// Builds the anchor-qualified PostgreSQL query for `--jit-lessons <path> [--limit N]`:
+/// evaluates all `VALID` anchored lessons across the full candidate set, computes the exact
+/// 3-tier module-path anchor score (`exact/basename=3 > crate=2 > dir_prefix=1`), excludes
+/// non-matching (`anchor_tier = 0`) rows, and applies `LIMIT` ONLY AFTER qualification and
+/// `(anchor_tier DESC, effectiveness_score DESC, lesson_id ASC)` ordering (`REQ-WT78B-03`).
+pub fn build_anchor_qualified_jit_lessons_sql(
+    project_id: &str,
+    target_path: &str,
+    limit: usize,
+) -> Result<String> {
+    let norm = validate_jit_target_path(target_path)?;
+    if !(1..=5).contains(&limit) {
+        anyhow::bail!("[JIT_LESSONS_INVALID_LIMIT] Limit must be in 1..=5, got `{limit}`.");
+    }
+    let esc_proj = project_id.replace('\'', "''");
+    let norm_lower = norm.to_ascii_lowercase();
+    let esc_norm = norm_lower.replace('\'', "''");
+    let basename = norm_lower.rsplit('/').next().unwrap_or("");
+    let esc_base = basename.replace('\'', "''");
+    let crate_name = norm_lower
+        .strip_prefix("crates/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|c| !c.is_empty());
+    let dir_prefix = norm_lower
+        .rsplit_once('/')
+        .map(|(d, _)| d)
+        .filter(|d| !d.is_empty());
+
+    let mut tier3_cond = format!(
+        "a = '{esc_norm}' OR right('{esc_norm}', length(a) + 1) = '/' || a OR right(a, length('/{esc_norm}')) = '/{esc_norm}'"
+    );
+    if !basename.is_empty() {
+        tier3_cond.push_str(&format!(
+            " OR a = '{esc_base}' OR right(a, length('/{esc_base}')) = '/{esc_base}'"
+        ));
+    }
+    let tier2_branch = match crate_name {
+        Some(c) => {
+            let esc_c = c.replace('\'', "''");
+            format!(
+                " WHEN a = '{esc_c}' OR strpos(a, 'crates/{esc_c}/') > 0 OR left(a, length('{esc_c}/')) = '{esc_c}/' THEN 2"
+            )
+        }
+        None => String::new(),
+    };
+    let tier1_branch = match dir_prefix {
+        Some(d) => {
+            let esc_d = d.replace('\'', "''");
+            format!(" WHEN a = '{esc_d}' OR left(a, length('{esc_d}/')) = '{esc_d}/' THEN 1")
+        }
+        None => String::new(),
+    };
+
+    Ok(format!(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
+            SELECT q.lesson_id, q.title, q.rule_text, q.source_anchors, q.effectiveness_score \
+            FROM (\
+                SELECT l.lesson_id, l.title, l.rule_text, \
+                       COALESCE(l.source_anchors, ARRAY[]::text[]) AS source_anchors, \
+                       COALESCE(l.effectiveness_score, 0.0)::double precision AS effectiveness_score, \
+                       COALESCE((\
+                           SELECT MAX(\
+                               CASE \
+                                   WHEN a = '' THEN 0 \
+                                   WHEN {tier3_cond} THEN 3\
+                                   {tier2_branch}\
+                                   {tier1_branch} \
+                                   ELSE 0 \
+                               END\
+                           ) \
+                           FROM unnest(COALESCE(l.source_anchors, ARRAY[]::text[])) AS raw_a \
+                           CROSS JOIN LATERAL (\
+                               SELECT lower(regexp_replace(\
+                                   regexp_replace(replace(btrim(split_part(btrim(raw_a), '::', 1)), E'\\\\', '/'), ':[0-9]+$', ''), \
+                                   '^(\\./)+', ''\
+                               )) AS a\
+                           ) norm\
+                       ), 0) AS anchor_tier \
+                FROM harness.lessons_learned l \
+                WHERE l.validity_state = 'VALID' \
+                  AND (l.project_id = '{esc_proj}' OR l.project_id = 'shared') \
+                  AND cardinality(COALESCE(l.source_anchors, ARRAY[]::text[])) > 0\
+            ) q \
+            WHERE q.anchor_tier > 0 \
+            ORDER BY q.anchor_tier DESC, q.effectiveness_score DESC, q.lesson_id ASC \
+            LIMIT {limit}\
+         ) t;"
+    ))
 }
 
 /// Ranks active (`VALID`) `(lesson, effectiveness_score)` pairs with a qualifying module-path anchor
@@ -1406,7 +1497,7 @@ pub fn handle_jit_lessons_for_path_cli(
         anyhow::bail!("[JIT_LESSONS_INVALID_LIMIT] Limit must be in 1..=5, got `{limit}`.");
     }
     let (candidate_count, selected) = if store.backend == StateBackend::Postgres {
-        let sql = build_scoped_jit_lessons_with_effectiveness_sql(&config.repo.project_id, 100);
+        let sql = build_anchor_qualified_jit_lessons_sql(&config.repo.project_id, &norm, limit)?;
         let raw = store.pg.exec_sql(&sql).with_context(|| {
             format!(
                 "[JIT_LESSONS_DB_FAILED] Fail-closed: unable to query active JIT lessons from PostgreSQL :{} for `{}`",
@@ -3549,6 +3640,49 @@ mod tests {
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_anchor_qualified_jit_sql_filters_before_limit() -> Result<()> {
+        let sql = build_anchor_qualified_jit_lessons_sql(
+            "harness-flow",
+            "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+            5,
+        )?;
+        assert!(sql.contains("WHERE l.validity_state = 'VALID'"));
+        assert!(sql.contains("WHERE q.anchor_tier > 0"));
+        assert!(sql.contains(
+            "ORDER BY q.anchor_tier DESC, q.effectiveness_score DESC, q.lesson_id ASC LIMIT 5"
+        ));
+        assert!(sql.contains("ast_policy_gate.rs"));
+        assert!(sql.contains("crates/nautilus-rust-harness/"));
+        // Verify LIMIT appears ONLY after anchor_tier qualification (never inside inner subquery)
+        let tier_filter_pos = sql.find("WHERE q.anchor_tier > 0").context("tier filter")?;
+        let first_limit_pos = sql.find("LIMIT ").context("limit clause")?;
+        assert!(
+            first_limit_pos > tier_filter_pos,
+            "LIMIT must apply ONLY after anchor_tier qualification, never before: {sql}"
+        );
+        // Invalid path / limit bounds fail closed
+        assert!(
+            build_anchor_qualified_jit_lessons_sql("harness-flow", "../escape.rs", 5)
+                .unwrap_err()
+                .to_string()
+                .contains("JIT_LESSONS_INVALID_PATH")
+        );
+        assert!(
+            build_anchor_qualified_jit_lessons_sql("harness-flow", "crates/a/src/lib.rs", 0)
+                .unwrap_err()
+                .to_string()
+                .contains("JIT_LESSONS_INVALID_LIMIT")
+        );
+        assert!(
+            build_anchor_qualified_jit_lessons_sql("harness-flow", "crates/a/src/lib.rs", 6)
+                .unwrap_err()
+                .to_string()
+                .contains("JIT_LESSONS_INVALID_LIMIT")
+        );
         Ok(())
     }
 }
