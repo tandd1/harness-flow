@@ -1,0 +1,27 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-78A",
+  "config_pin_hash": "a2cc268bda2e55b8",
+  "verified_outcomes": [
+    "tier3_verified_files=29",
+    "defects_logged=19",
+    "c_h_score=0.0500"
+  ],
+  "failed_approaches": [
+    "`F7_PREEXISTING_TEST_INVARIANT`: Initial `record_pre_c3_fast_mutation_finding` inside `run_layer3_rust_checks_dedup` broke pre-existing `test_wt77a_layer2_reuse_layer3_dedup_and_sa",
+    "`PRE_C3_SELF_AUDIT_HARDENING`: Hardened `is_rerunnable_active_wt_attestation_dirty_entry` against symlinks, empty slugs, and untracked `APPROVED` receipts; hardened `build_stage1_l",
+    "`C3_ROUND1_REMEDIATION`: Addressed all 5 C3 Round #1 P1 findings in 1 surgical pass: (1) `find_red_line2_disallowed_mutations_against_base` returns `Result<Option<String>>` and fai",
+    "`C3_ROUND2_REMEDIATION`: Addressed both C3 Round #2 P1 findings: (1) parsed 2-char `git status --porcelain` XY prefixes (`\" M\"`, `\"M \"`, `\"MM\"`, `\"??\"`, `\"A \"`, `\"AM\"`) in `is_reru",
+    "`C3_ROUND3_REMEDIATION`: Addressed final C3 Round #3 P1 finding: `fetch_c3_diff_chunk_for_mode` returns `Vec<(String, Option<String>)>` preserving BOTH distinct staged (`git diff -",
+    "`C3_ROUND4_REMEDIATION`: Deserialized `verdict` in `is_rerunnable_active_wt_attestation_dirty_entry` directly via canonical `serde_json::from_value::<ReviewerVerdict>` and allowed ",
+    "`C3_ROUND5_REMEDIATION`: Upgraded `is_rerunnable_active_wt_attestation_dirty_entry` to deserialize the full `ReviewerAttestationReceiptV2` schema (`deny_unknown_fields`, `schema_ve",
+    "`NONE`: All 8 `NRH-2.0.12` empirical frictions (`F1..F8`) resolved cleanly within `WT-78A` scope."
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}
