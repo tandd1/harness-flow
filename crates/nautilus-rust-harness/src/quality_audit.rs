@@ -1436,10 +1436,11 @@ pub fn sync_audit_defects_to_registry(
         }
     }
 
-    if crate::ast_policy_gate::backfill_wt_defect_stages_and_buckets(
+    if crate::ast_policy_gate::backfill_wt_defect_stages_and_buckets_scoped(
         &mut defects,
         wt_id,
         DefectAuditScope::GateAudit.root_cause_prefix(),
+        DefectAuditScope::QualityAudit.root_cause_prefix(),
     ) {
         changed = true;
     }

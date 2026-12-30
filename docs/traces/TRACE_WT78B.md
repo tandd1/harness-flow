@@ -20,6 +20,7 @@
 - C3 Round #3 P1 #3 (`ast_policy_gate.rs:1340`): Removed synthetic `"AUDIT_FAIL"` fallback in `backfill_wt_defect_stages_and_buckets`; entries lacking a valid bracketed `[TAG]` preserve `None` and emit `[DEFECT_STAGE_BACKFILL_MISSING_TAG]`.
 - C3 Round #3 P1 #4 (`semantic_gates.rs:1287`): Replaced fixed 256-byte prefix cap with statement-bounded `find_statement_prefix_start` (4,096 B) and added multiline, spaced, commented, and >300-char builder chain + non-`Command` negative tests (`test_wt78b_subprocess_fail_open_multiline_whitespace_and_long_chain_variants`).
 - C3 Round #4 P1 #1 (`ast_policy_gate.rs:1408`): Replaced pre-filtering `LIMIT 100` in PG `--jit-lessons` query with `build_anchor_qualified_jit_lessons_sql`, evaluating 3-tier anchor qualification (`WHERE q.anchor_tier > 0`) across the entire `VALID` candidate set BEFORE `ORDER BY q.anchor_tier DESC, q.effectiveness_score DESC, q.lesson_id ASC LIMIT {limit}`.
+- C3 Round #5 P1 #1 (`quality_audit.rs:1439`): Replaced single-prefix backfill with `backfill_wt_defect_stages_and_buckets_scoped` taking both `GateAudit.root_cause_prefix()` and `QualityAudit.root_cause_prefix()` explicitly, preserving `None` with stderr diagnostic on unrecognized scope prefixes instead of silently defaulting to quality scope.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Batched all file reads and all 8 file edits in parallel turns; zero unnecessary full-file dumps.

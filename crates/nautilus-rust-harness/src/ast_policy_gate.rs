@@ -1571,12 +1571,15 @@ fn extract_bracketed_symptom_tag(symptom: &str) -> Option<String> {
 }
 
 /// Backfills missing `detected_stage` / `root_cause_bucket` metadata across all registry entries
-/// for `wt_id` using their `root_cause` scope prefix and valid bracketed `[TAG]` in `symptom`.
-/// Entries lacking a valid `[TAG]` are left un-stamped and reported to stderr (zero synthetic tag fabrication) (`REQ-WT78B-01`).
-pub fn backfill_wt_defect_stages_and_buckets(
+/// for `wt_id` by inferring gate vs quality scope explicitly from each entry's `root_cause`
+/// (`gate_root_cause_prefix` vs `quality_root_cause_prefix`) and valid bracketed `[TAG]` in `symptom`.
+/// Entries with an unrecognized scope prefix or lacking a valid `[TAG]` preserve `None` and emit a
+/// stderr diagnostic (zero synthetic tag or default-scope fabrication) (`REQ-WT78B-01`).
+pub fn backfill_wt_defect_stages_and_buckets_scoped(
     defects: &mut [crate::domain::DefectRegistryEntry],
     wt_id: &str,
     gate_root_cause_prefix: &str,
+    quality_root_cause_prefix: &str,
 ) -> bool {
     let mut updated = false;
     for d in defects {
@@ -1591,6 +1594,17 @@ pub fn backfill_wt_defect_stages_and_buckets(
                     .map(str::trim)
                     .is_none_or(str::is_empty))
         {
+            let is_gate = if d.root_cause.starts_with(gate_root_cause_prefix) {
+                true
+            } else if d.root_cause.starts_with(quality_root_cause_prefix) {
+                false
+            } else {
+                eprintln!(
+                    "⚠️ [DEFECT_STAGE_BACKFILL_UNKNOWN_SCOPE] Preserving missing stage/bucket for `{}` (`{}`): root_cause does not match gate (`{gate_root_cause_prefix}`) or quality (`{quality_root_cause_prefix}`) prefix.",
+                    d.wt_id, d.failure_signature_hash
+                );
+                continue;
+            };
             let Some(tag) = extract_bracketed_symptom_tag(&d.symptom) else {
                 eprintln!(
                     "⚠️ [DEFECT_STAGE_BACKFILL_MISSING_TAG] Preserving missing stage/bucket for `{}` (`{}`): symptom lacks a valid bracketed `[TAG]`.",
@@ -1598,13 +1612,26 @@ pub fn backfill_wt_defect_stages_and_buckets(
                 );
                 continue;
             };
-            let is_gate = d.root_cause.starts_with(gate_root_cause_prefix);
             if crate::telemetry_soak_gate::stamp_audit_defect_stage_and_bucket(d, is_gate, &tag) {
                 updated = true;
             }
         }
     }
     updated
+}
+
+#[cfg(test)]
+fn backfill_wt_defect_stages_and_buckets(
+    defects: &mut [crate::domain::DefectRegistryEntry],
+    wt_id: &str,
+    gate_root_cause_prefix: &str,
+) -> bool {
+    backfill_wt_defect_stages_and_buckets_scoped(
+        defects,
+        wt_id,
+        gate_root_cause_prefix,
+        "Quality gate ",
+    )
 }
 
 /// Atomically syncs `wt_defects` to PostgreSQL `harness.defect_registry` (fail-closed before JSON write
@@ -3684,5 +3711,60 @@ mod tests {
                 .contains("JIT_LESSONS_INVALID_LIMIT")
         );
         Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_backfill_explicit_gate_vs_quality_and_unknown_scope() {
+        let mut defects = vec![
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "sig_gate".into(),
+                attempt_count: 1,
+                symptom: "[PREFLIGHT_SPEC_HASH_DRIFT] drift".into(),
+                root_cause: "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "fix".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "sig_quality".into(),
+                attempt_count: 1,
+                symptom: "[AST_FAIL_OPEN_SAFETY] fail open".into(),
+                root_cause: "Quality gate `AST_FAIL_OPEN_SAFETY` failed".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "fix".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "sig_unknown_scope".into(),
+                attempt_count: 1,
+                symptom: "[C3_RUBRIC_AXIS_FAILED] external review finding".into(),
+                root_cause: "External manual note without gate or quality prefix".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "fix".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+        ];
+        let changed = backfill_wt_defect_stages_and_buckets_scoped(
+            &mut defects,
+            "WT-78B",
+            "Lifecycle gate ",
+            "Quality gate ",
+        );
+        assert!(changed);
+        assert_eq!(defects[0].detected_stage.as_deref(), Some("PRE_SEAL"));
+        assert_eq!(defects[0].root_cause_bucket.as_deref(), Some("SSOT_DRIFT"));
+        assert_eq!(defects[1].detected_stage.as_deref(), Some("PRE_COMMIT"));
+        assert_eq!(defects[1].root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
+        assert!(
+            defects[2].detected_stage.is_none() && defects[2].root_cause_bucket.is_none(),
+            "Unknown scope prefix must preserve None instead of silently defaulting to QualityAudit: {:?}",
+            defects[2]
+        );
     }
 }
