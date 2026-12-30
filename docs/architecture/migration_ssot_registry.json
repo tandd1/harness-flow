@@ -2917,9 +2917,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3634,
-    "executable_code_lines": 3351,
-    "safety_guard_count": 79,
+    "total_lines": 3640,
+    "executable_code_lines": 3357,
+    "safety_guard_count": 78,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
     "test_assertion_count": 206,

@@ -1867,7 +1867,7 @@ pub(crate) fn read_staged_blob_for_c3(
 
 /// Returns `true` ONLY when `raw_porcelain_line` refers to THIS active WT's own
 /// `docs/reports/reviewer_attestation_<wt_slug>.json` (non-symlink) and it is untracked (`??`)
-/// or tracked-modified (` M`/`M `/`MM`/`AM`/`A `) with a verified `REJECTED_P0_P1` verdict (`REQ-WT78A-03`, `L5_FAIL_CLOSED`).
+/// or tracked-modified (` M`/`M `/`MM`/`AM`/`A `) with a schema-valid non-`APPROVED` `ReviewerVerdict` (`REQ-WT78A-03`, `L5_FAIL_CLOSED`).
 pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     wt_dir: &Path,
     wt_slug: &str,
@@ -1915,9 +1915,15 @@ pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
         return false;
     };
-    val.get("verdict")
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|v| v == crate::c3_evaluator::ReviewerVerdict::RejectedP0P1.as_str())
+    let Some(verdict_val) = val.get("verdict") else {
+        return false;
+    };
+    let Ok(verdict) =
+        serde_json::from_value::<crate::c3_evaluator::ReviewerVerdict>(verdict_val.clone())
+    else {
+        return false;
+    };
+    verdict != crate::c3_evaluator::ReviewerVerdict::Approved
 }
 
 /// Inspects both working-tree (`git diff -U0 <base_ref>`) and staged (`git diff -U0 --cached <base_ref>`)

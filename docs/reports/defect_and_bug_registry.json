@@ -2734,7 +2734,7 @@
     "attempt_count": 1,
     "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT78A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-78A/execution_contract.json`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-78A`)",
     "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-78A/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2745,9 +2745,20 @@
     "attempt_count": 1,
     "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test git_worktree::tests::test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict ... FAILED | thread 'git_worktree::tests::test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict' panicked at crates\\nautilus-rust-harness\\src\\git_worktree.rs:3378:9: | assertion failed: evaluate_stage1_shift_left_halt_details(&tmp, Some(128), | test result: FAILED. 223 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.07s",
     "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-78A`)",
     "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "ebaecdf4d2f24386",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The rerun exception allows only an exact REJECTED_P0_P1 verdict. REQ-WT78A-03 allows the active worktree's dirty attestation when its verdict is non-APPROVED, so other valid non-APPROVED verdicts are rejected and the promised rerun behavior is narrower than the SPEC. (crates/nautilus-rust-harness/src/git_worktree.rs:1860)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1860`: The rerun exception allows only an exact REJECTED_P0_P1 verdict. REQ-WT78A-03 allows the active worktree's dirty attestation when its verdict is non-APPROVED, so other valid non-APPROVED verdicts are rejected and the promised rerun behavior is narrower than the SPEC.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Validate the attestation verdict against the supported verdict schema and allow every valid non-APPROVED verdict while continuing to reject malformed data and APPROVED receipts.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
