@@ -15,8 +15,8 @@ Spec: [`SPEC_WT78B`](../specs/SPEC_WT78B_CLOSED_LOOP_LEARNING_AND_ANTI_BYPASS.md
 1. **Provision & Pre-Flight**: Run `--prepare-wt WT-78B --no-db-test --risk-lane high_risk` and `--preflight-wt WT-78B` on `wt78B-closed-loop-learning-and-anti-bypass` (`8717610`).
 2. **Closed-Loop Learning (`REQ-WT78B-01..03`)**:
    - `quality_audit.rs`: Backfill `detected_stage`/`root_cause_bucket` across all `wt_id` entries in `sync_audit_defects_to_registry` and sync rows to PostgreSQL via `build_sync_defect_registry_sql`.
-   - `ast_policy_gate.rs`: Add duplicate `id`/normalized `pattern` rejection (`[PROMOTE_POLICY_DUPLICATE_RULE]`) and automatic `mark_lesson_graduated` eviction in `handle_promote_policy_cli`; implement `select_module_scoped_jit_lessons` & `handle_jit_lessons_for_path_cli` (`1..=5`, `VALID`-only).
-   - `lifecycle.rs`: Wire `--jit-lessons <path> [--limit N]` CLI flag into `try_handle_lifecycle_cli`.
+   - `ast_policy_gate.rs`: Add duplicate `id`/normalized `pattern` rejection (`[PROMOTE_POLICY_DUPLICATE_RULE]`) and atomic single-TX PG linked-lesson graduation (`build_atomic_graduate_lessons_sql` + staged publish) in `handle_promote_policy_cli`; implement `select_module_scoped_jit_lessons` & `handle_jit_lessons_for_path_cli` (`1..=5`, `VALID`-only, strict 3-tier anchor filter).
+   - `lifecycle.rs`: Wire `--jit-lessons <path> [--limit N]` CLI flag into `try_handle_fast_cli_command` (`main.rs:91,153`).
 3. **Anti-Bypass & Stage 1 Fail-Open Hardening (`REQ-WT78B-04..05`)**:
    - `runtime_gates.rs`, `quality_audit.rs`, `semantic_gates.rs`: Remove `contains("mock")` from all 9 production file skip checks.
    - `semantic_gates.rs`: Extend `audit_ast_fail_open_on_safety_domain` to detect `.unwrap_or_else(...)` on widened `SAFETY_KEYWORDS`, `.ok().unwrap_or*` chains, and `Command::new(...).output().ok()` / `.status().ok()` (`AST_FAIL_OPEN_SUBPROCESS`).

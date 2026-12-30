@@ -887,16 +887,69 @@ fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<
     Ok(())
 }
 
+/// Builds a single atomic PostgreSQL transaction graduating ALL `lesson_ids` to `SUPERSEDED`
+/// for `rule_id`, aborting the entire transaction via `RAISE EXCEPTION` if the updated row count
+/// does not equal the deduplicated `lesson_ids` count (`REQ-WT78B-02`, `L5_FAIL_CLOSED`).
+pub fn build_atomic_graduate_lessons_sql(lesson_ids: &[String], rule_id: &str) -> Result<String> {
+    let rid = rule_id.trim();
+    if rid.is_empty() || rid.contains('\0') || rid.contains("$nrh_grad$") {
+        anyhow::bail!("[GRADUATE_INVALID] Invalid rule_id `{rule_id}` for atomic graduation.");
+    }
+    let unique_ids: BTreeSet<String> = lesson_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if unique_ids.is_empty() {
+        anyhow::bail!("[GRADUATE_INVALID] At least one non-empty lesson_id is required.");
+    }
+    let mut quoted_ids = Vec::with_capacity(unique_ids.len());
+    for lid in &unique_ids {
+        if lid.contains('\0') || lid.contains("$nrh_grad$") {
+            anyhow::bail!("[GRADUATE_INVALID] Invalid lesson_id `{lid}` for atomic graduation.");
+        }
+        quoted_ids.push(format!("'{}'", lid.replace('\'', "''")));
+    }
+    let esc_reason = format!("GRADUATED_TO_GATE:{rid}").replace('\'', "''");
+    let esc_rid = rid.replace('\'', "''");
+    let expected = unique_ids.len();
+    let in_list = quoted_ids.join(", ");
+    Ok(format!(
+        "BEGIN;\n\
+         DO $nrh_grad$\n\
+         DECLARE v_count INTEGER;\n\
+         BEGIN\n\
+           WITH updated AS (\n\
+             UPDATE harness.lessons_learned\n\
+             SET validity_state = 'SUPERSEDED',\n\
+                 deprecation_reason = '{esc_reason}',\n\
+                 deprecated_at = COALESCE(deprecated_at, NOW()),\n\
+                 updated_at = NOW()\n\
+             WHERE lesson_id IN ({in_list})\n\
+             RETURNING lesson_id\n\
+           )\n\
+           SELECT COUNT(*) INTO v_count FROM updated;\n\
+           IF v_count <> {expected} THEN\n\
+             RAISE EXCEPTION '[GRADUATE_ROW_COUNT_MISMATCH] Expected % lesson row(s) updated for rule %, got %', {expected}, '{esc_rid}', v_count;\n\
+           END IF;\n\
+         END $nrh_grad$;\n\
+         COMMIT;\n"
+    ))
+}
+
 fn evict_promoted_linked_lessons(
     repo_root: &Path,
     rule_id: &str,
     linked_lesson_ids: &[String],
 ) -> Result<usize> {
-    let unique_ids: BTreeSet<String> = linked_lesson_ids
+    let unique_ids: Vec<String> = linked_lesson_ids
         .iter()
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .map(str::to_string)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect();
     if unique_ids.is_empty() {
         return Ok(0);
@@ -909,11 +962,69 @@ fn evict_promoted_linked_lessons(
         );
         return Ok(0);
     }
+    let sql = build_atomic_graduate_lessons_sql(&unique_ids, rule_id)?;
     let store = StateStore::new(&cfg);
-    for lid in &unique_ids {
-        crate::learning_loop_engine::mark_lesson_graduated(&store, lid, rule_id)?;
-    }
+    store.pg.exec_sql_batch(&sql).with_context(|| {
+        format!(
+            "[PROMOTE_POLICY_ATOMIC_EVICT_FAILED] Rolled back all {} linked lesson graduation(s) for `{rule_id}`; rule file was NOT published.",
+            unique_ids.len()
+        )
+    })?;
     Ok(unique_ids.len())
+}
+
+fn publish_promoted_rule_with_evictor<F>(
+    dest: &Path,
+    yaml_content: &str,
+    evict_fn: F,
+) -> Result<usize>
+where
+    F: FnOnce() -> Result<usize>,
+{
+    if dest.exists() {
+        anyhow::bail!(
+            "[PROMOTE_POLICY_DUPLICATE_RULE] Target rule file `{}` already exists; refusing overwrite.",
+            dest.display()
+        );
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file_name = dest
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow::anyhow!("[PROMOTE_POLICY_INVALID_DEST] Invalid destination path"))?;
+    let staged = dest.with_file_name(format!(".{file_name}.staging.{}.tmp", std::process::id()));
+    fs::write(&staged, yaml_content.as_bytes()).with_context(|| {
+        format!(
+            "[PROMOTE_POLICY_STAGE_WRITE_FAILED] Unable to stage promoted rule at `{}`",
+            staged.display()
+        )
+    })?;
+    let evicted = match evict_fn() {
+        Ok(n) => n,
+        Err(err) => {
+            if let Err(rm_err) = fs::remove_file(&staged) {
+                return Err(err.context(format!(
+                    "Failed cleaning up staged file `{}` after eviction error: {rm_err}",
+                    staged.display()
+                )));
+            }
+            return Err(err);
+        }
+    };
+    if let Err(rename_err) = fs::rename(&staged, dest) {
+        let cleanup_note = match fs::remove_file(&staged) {
+            Ok(()) => String::new(),
+            Err(rm_err) => format!(" (and failed removing staged file: {rm_err})"),
+        };
+        anyhow::bail!(
+            "[PROMOTE_POLICY_PUBLISH_FAILED] Failed publishing `{}` to `{}` after PG graduation ({evicted} lesson(s)): {rename_err}{cleanup_note}",
+            staged.display(),
+            dest.display()
+        );
+    }
+    Ok(evicted)
 }
 
 /// Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing
@@ -1018,22 +1129,9 @@ pub fn handle_promote_policy_cli(
 
     let dest = repo_root.join(AST_RULES_REL_DIR).join(&file_name);
     let evicted = if !dry_run {
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        write_file_atomic(&dest, yaml_content.as_bytes())?;
-        match evict_promoted_linked_lessons(repo_root, &report.rule_id, &linked_lesson_ids) {
-            Ok(n) => n,
-            Err(err) => {
-                if let Err(rm_err) = fs::remove_file(&dest) {
-                    return Err(err.context(format!(
-                        "Failed rolling back `{}` after eviction error: {rm_err}",
-                        dest.display()
-                    )));
-                }
-                return Err(err);
-            }
-        }
+        publish_promoted_rule_with_evictor(&dest, &yaml_content, || {
+            evict_promoted_linked_lessons(repo_root, &report.rule_id, &linked_lesson_ids)
+        })?
     } else {
         0
     };
@@ -1097,33 +1195,26 @@ fn score_jit_lesson_for_path(
             || a.ends_with(&format!("/{norm_lower}"))
             || (!basename.is_empty() && (a == basename || a.ends_with(&format!("/{basename}"))));
         if exact_or_basename {
-            best = best.max(4);
+            best = best.max(3);
             continue;
         }
         if crate_name.is_some_and(|c| {
             a == c || a.contains(&format!("crates/{c}/")) || a.starts_with(&format!("{c}/"))
         }) {
-            best = best.max(3);
+            best = best.max(2);
             continue;
         }
         if dir_prefix.is_some_and(|d| !d.is_empty() && (a == d || a.starts_with(&format!("{d}/"))))
         {
-            best = best.max(2);
-        }
-    }
-    if best == 0 {
-        let hay = format!("{} {}", entry.title, entry.rule_summary).to_ascii_lowercase();
-        if (!basename.is_empty() && hay.contains(basename))
-            || crate_name.is_some_and(|c| hay.contains(c))
-        {
-            best = 1;
+            best = best.max(1);
         }
     }
     best
 }
 
-/// Ranks active (`VALID`) JIT lessons for a specific module path (exact path/basename > crate >
-/// directory prefix > text match > effectiveness order) and caps output strictly to `1..=5` (`REQ-WT78B-03`).
+/// Ranks active (`VALID`) JIT lessons with a qualifying module-path anchor strictly by the 3 SPEC
+/// anchor tiers (`exact path/basename > crate > directory prefix`) followed by effectiveness order
+/// (excluding zero-score unrelated/text-only lessons) and caps output to `1..=5` (`REQ-WT78B-03`).
 pub fn select_module_scoped_jit_lessons(
     lessons: &[JitLessonEntry],
     target_path: &str,
@@ -1147,12 +1238,10 @@ pub fn select_module_scoped_jit_lessons(
     let mut scored: Vec<(u8, usize, &JitLessonEntry)> = lessons
         .iter()
         .enumerate()
-        .map(|(idx, entry)| {
-            (
-                score_jit_lesson_for_path(entry, &norm_lower, basename, crate_name, dir_prefix),
-                idx,
-                entry,
-            )
+        .filter_map(|(idx, entry)| {
+            let score =
+                score_jit_lesson_for_path(entry, &norm_lower, basename, crate_name, dir_prefix);
+            (score > 0).then_some((score, idx, entry))
         })
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
@@ -2868,12 +2957,82 @@ mod tests {
             "{err_pat}"
         );
 
-        // 3. REQ-WT78B-03: Module-scoped JIT ranking (exact path/basename > crate > dir > general) & bounds
+        // 3. REQ-WT78B-02: Single-TX atomic graduation SQL + staged publish rollback on PG error
+        let sql = build_atomic_graduate_lessons_sql(
+            &["HL-2".into(), "HL-1".into(), "HL-1".into()],
+            "no_silent_ok",
+        )?;
+        assert!(sql.starts_with("BEGIN;\nDO $nrh_grad$"));
+        assert!(sql.contains("WHERE lesson_id IN ('HL-1', 'HL-2')"));
+        assert!(sql.contains("IF v_count <> 2 THEN"));
+        assert!(sql.contains("RAISE EXCEPTION '[GRADUATE_ROW_COUNT_MISMATCH]"));
+        assert!(sql.ends_with("COMMIT;\n"));
+        assert!(
+            build_atomic_graduate_lessons_sql(&[], "r1")
+                .unwrap_err()
+                .to_string()
+                .contains("GRADUATE_INVALID")
+        );
+        for bad_rid in ["", "r\x00x", "r$nrh_grad$x"] {
+            assert!(
+                build_atomic_graduate_lessons_sql(&["HL-1".into()], bad_rid)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("GRADUATE_INVALID")
+            );
+        }
+        for bad_lid in ["HL\x001", "HL$nrh_grad$1"] {
+            assert!(
+                build_atomic_graduate_lessons_sql(&[bad_lid.into()], "r1")
+                    .unwrap_err()
+                    .to_string()
+                    .contains("GRADUATE_INVALID")
+            );
+        }
+        let esc_sql = build_atomic_graduate_lessons_sql(&["L'1".into()], "r'1")?;
+        assert!(esc_sql.contains("IN ('L''1')"));
+        assert!(esc_sql.contains("GRADUATED_TO_GATE:r''1"));
+
+        let staged_dest = dir.join(AST_RULES_REL_DIR).join("atomic_fail.yml");
+        let err_evict = publish_promoted_rule_with_evictor(&staged_dest, "id: test\n", || {
+            anyhow::bail!("[PG_TX_ABORTED] simulated rollback")
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(err_evict.contains("PG_TX_ABORTED"), "{err_evict}");
+        assert!(
+            !staged_dest.exists(),
+            "rule file must NOT be published when PG graduation fails"
+        );
+        let leftover_staging: Vec<_> = fs::read_dir(dir.join(AST_RULES_REL_DIR))?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".staging."))
+            .collect();
+        assert!(
+            leftover_staging.is_empty(),
+            "staging temp file must be cleaned up on eviction failure"
+        );
+
+        let published_dest = dir.join(AST_RULES_REL_DIR).join("atomic_ok.yml");
+        let evicted_n =
+            publish_promoted_rule_with_evictor(&published_dest, "id: ok_rule\n", || Ok(2))?;
+        assert_eq!(evicted_n, 2);
+        assert_eq!(fs::read_to_string(&published_dest)?, "id: ok_rule\n");
+        let err_overwrite =
+            publish_promoted_rule_with_evictor(&published_dest, "id: dup\n", || Ok(1))
+                .unwrap_err()
+                .to_string();
+        assert!(
+            err_overwrite.contains("PROMOTE_POLICY_DUPLICATE_RULE"),
+            "{err_overwrite}"
+        );
+
+        // 4. REQ-WT78B-03: Strict 3-tier anchor ranking (exact > crate > dir > effectiveness) & zero-score exclusion
         let pool = vec![
             JitLessonEntry {
                 lesson_id: "HL-GEN".into(),
-                title: "General".into(),
-                rule_summary: "Always fail closed".into(),
+                title: "ast_policy_gate.rs mentioned in text only".into(),
+                rule_summary: "nautilus-rust-harness text match without module anchor".into(),
                 anchors: vec!["docs/README.md".into()],
             },
             JitLessonEntry {
@@ -2897,6 +3056,67 @@ mod tests {
         assert_eq!(ranked.len(), 2);
         assert_eq!(ranked[0].lesson_id, "HL-EXACT");
         assert_eq!(ranked[1].lesson_id, "HL-CRATE");
+
+        // Even with limit=5, zero-score text-only (HL-GEN) and unrelated lessons MUST be strictly excluded
+        let full_pool = vec![
+            pool[0].clone(),
+            JitLessonEntry {
+                lesson_id: "HL-UNRELATED".into(),
+                title: "Unrelated crate".into(),
+                rule_summary: "Different module".into(),
+                anchors: vec!["crates/other-crate/src/foo.rs:12".into()],
+            },
+            JitLessonEntry {
+                lesson_id: "HL-CRATE-HIGH".into(),
+                title: "Crate rule high effectiveness".into(),
+                rule_summary: "Keep module tight".into(),
+                anchors: vec!["crates/nautilus-rust-harness/src/other.rs:10".into()],
+            },
+            JitLessonEntry {
+                lesson_id: "HL-CRATE-LOW".into(),
+                title: "Crate rule lower effectiveness".into(),
+                rule_summary: "Secondary crate rule".into(),
+                anchors: vec!["crates/nautilus-rust-harness/src/extra.rs:20".into()],
+            },
+            pool[2].clone(),
+        ];
+        let ranked_strict = select_module_scoped_jit_lessons(
+            &full_pool,
+            "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+            5,
+        )?;
+        let ids: Vec<&str> = ranked_strict.iter().map(|e| e.lesson_id.as_str()).collect();
+        assert_eq!(ids, vec!["HL-EXACT", "HL-CRATE-HIGH", "HL-CRATE-LOW"]);
+
+        // Directory-prefix tier works for non-crate paths and excludes unrelated dirs
+        let doc_pool = vec![
+            JitLessonEntry {
+                lesson_id: "HL-PLAN".into(),
+                title: "Plan only".into(),
+                rule_summary: "SPEC_WT78B text mention".into(),
+                anchors: vec!["docs/plans/PLAN_WT78B.md".into()],
+            },
+            JitLessonEntry {
+                lesson_id: "HL-DIR".into(),
+                title: "Specs dir rule".into(),
+                rule_summary: "Same directory prefix".into(),
+                anchors: vec!["docs/specs/SPEC_OTHER.md".into()],
+            },
+            JitLessonEntry {
+                lesson_id: "HL-SPEC-EXACT".into(),
+                title: "Exact spec rule".into(),
+                rule_summary: "Exact file".into(),
+                anchors: vec!["docs/specs/SPEC_WT78B.md".into()],
+            },
+        ];
+        let doc_ranked =
+            select_module_scoped_jit_lessons(&doc_pool, "docs/specs/SPEC_WT78B.md", 5)?;
+        let doc_ids: Vec<&str> = doc_ranked.iter().map(|e| e.lesson_id.as_str()).collect();
+        assert_eq!(doc_ids, vec!["HL-SPEC-EXACT", "HL-DIR"]);
+
+        // Unmatched path returns 0 lessons (never backfills with zero-score lessons)
+        let none = select_module_scoped_jit_lessons(&pool, "crates/no-match/src/lib.rs", 5)?;
+        assert!(none.is_empty());
 
         // Negative bounds: traversal, empty, absolute path, limit 0 and limit 6 fail closed
         for bad_path in ["", "   ", "../etc/passwd", "/abs/path.rs", "C:\\win\\a.rs"] {
