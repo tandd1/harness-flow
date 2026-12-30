@@ -169,6 +169,7 @@ pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
                 .is_some_and(|ext| {
                     ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
                 })
+            && !recover_uncommitted_rule(&path)?
         {
             files.push(path);
         }
@@ -355,6 +356,10 @@ pub fn evaluate_ast_policy_rules(repo_root: &Path, findings: &mut Vec<AuditFindi
                 "AST_RULE_DIR_EMPTY"
             } else if msg.contains("AST_RULE_DIR_INVALID") {
                 "AST_RULE_DIR_INVALID"
+            } else if msg.contains("PROMOTE_POLICY_ROLLBACK_DEFERRED")
+                || msg.contains("PROMOTE_POLICY_JOURNAL")
+            {
+                "AST_RULE_PENDING_TX_RECOVERY_FAILED"
             } else {
                 "AST_RULE_DIR_MISSING"
             };
@@ -900,22 +905,18 @@ fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<
         Ok(m) => m,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(err) => {
-            return Err(err).with_context(|| {
-                format!(
-                    "[PROMOTE_POLICY_DIR_STAT_FAILED] Cannot inspect `{}`",
-                    dir.display()
-                )
-            });
+            return Err(err)
+                .with_context(|| format!("[PROMOTE_POLICY_DIR_STAT_FAILED] `{}`", dir.display()));
         }
     };
     if !dir_meta.is_dir() {
         anyhow::bail!(
-            "[PROMOTE_POLICY_DIR_INVALID] `{}` exists but is not a directory.",
+            "[PROMOTE_POLICY_DIR_INVALID] `{}` is not a dir",
             dir.display()
         );
     }
-    let incoming_pattern = extract_normalized_ast_pattern(&incoming.rule_block);
-    let incoming_block = normalize_ast_rule_block(&incoming.rule_block);
+    let inc_pat = extract_normalized_ast_pattern(&incoming.rule_block);
+    let inc_blk = normalize_ast_rule_block(&incoming.rule_block);
     let mut entries = Vec::new();
     for entry in fs::read_dir(&dir)
         .with_context(|| format!("[PROMOTE_POLICY_DIR_UNREADABLE] `{}`", dir.display()))?
@@ -929,60 +930,57 @@ fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<
                 .is_some_and(|ext| {
                     ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
                 })
+            && !recover_uncommitted_rule(&path)?
         {
             entries.push(path);
         }
     }
     entries.sort();
-    for existing_path in entries {
-        let raw = fs::read_to_string(&existing_path).with_context(|| {
+    for p in entries {
+        let raw = fs::read_to_string(&p).with_context(|| {
             format!(
-                "[PROMOTE_POLICY_EXISTING_RULE_UNREADABLE] Failed reading `{}`",
-                existing_path.display()
+                "[PROMOTE_POLICY_EXISTING_RULE_UNREADABLE] `{}`",
+                p.display()
             )
         })?;
         let existing = parse_ast_rule_yaml(&raw).map_err(|e| {
             anyhow::anyhow!(
                 "[PROMOTE_POLICY_EXISTING_RULE_INVALID] `{}`: {e}",
-                existing_path.display()
+                p.display()
             )
         })?;
         if existing.id.eq_ignore_ascii_case(&incoming.id) {
             anyhow::bail!(
-                "[PROMOTE_POLICY_DUPLICATE_RULE] Rule id `{}` already exists in `{}`.",
+                "[PROMOTE_POLICY_DUPLICATE_RULE] id `{}` in `{}`",
                 incoming.id,
-                existing_path.display()
+                p.display()
             );
         }
-        let existing_pattern = extract_normalized_ast_pattern(&existing.rule_block);
-        if let (Some(inc_pat), Some(ext_pat)) = (&incoming_pattern, &existing_pattern) {
-            if inc_pat == ext_pat {
+        let ext_pat = extract_normalized_ast_pattern(&existing.rule_block);
+        if let (Some(ip), Some(ep)) = (&inc_pat, &ext_pat) {
+            if ip == ep {
                 anyhow::bail!(
-                    "[PROMOTE_POLICY_DUPLICATE_RULE] Rule pattern `{inc_pat}` for `{}` duplicates existing rule `{}` in `{}`.",
-                    incoming.id,
+                    "[PROMOTE_POLICY_DUPLICATE_RULE] pattern `{ip}` duplicates `{}` ({})",
                     existing.id,
-                    existing_path.display()
+                    p.display()
                 );
             }
-        } else if normalize_ast_rule_block(&existing.rule_block) == incoming_block {
+        } else if normalize_ast_rule_block(&existing.rule_block) == inc_blk {
             anyhow::bail!(
-                "[PROMOTE_POLICY_DUPLICATE_RULE] Rule block for `{}` duplicates existing rule `{}` in `{}`.",
-                incoming.id,
+                "[PROMOTE_POLICY_DUPLICATE_RULE] block duplicates `{}` ({})",
                 existing.id,
-                existing_path.display()
+                p.display()
             );
         }
     }
     Ok(())
 }
 
-/// Builds a single atomic PostgreSQL transaction graduating ALL `lesson_ids` to `SUPERSEDED`
-/// for `rule_id`, aborting the entire transaction via `RAISE EXCEPTION` if the updated row count
-/// does not equal the deduplicated `lesson_ids` count (`REQ-WT78B-02`, `L5_FAIL_CLOSED`).
+/// Builds an atomic PG transaction graduating all `lesson_ids` to `SUPERSEDED` for `rule_id` (`REQ-WT78B-02`).
 pub fn build_atomic_graduate_lessons_sql(lesson_ids: &[String], rule_id: &str) -> Result<String> {
     let rid = rule_id.trim();
     if rid.is_empty() || rid.contains('\0') || rid.contains("$nrh_grad$") {
-        anyhow::bail!("[GRADUATE_INVALID] Invalid rule_id `{rule_id}` for atomic graduation.");
+        anyhow::bail!("[GRADUATE_INVALID] Invalid rule_id `{rule_id}`");
     }
     let unique_ids: BTreeSet<String> = lesson_ids
         .iter()
@@ -991,12 +989,12 @@ pub fn build_atomic_graduate_lessons_sql(lesson_ids: &[String], rule_id: &str) -
         .map(str::to_string)
         .collect();
     if unique_ids.is_empty() {
-        anyhow::bail!("[GRADUATE_INVALID] At least one non-empty lesson_id is required.");
+        anyhow::bail!("[GRADUATE_INVALID] Empty lesson_ids");
     }
     let mut quoted_ids = Vec::with_capacity(unique_ids.len());
     for lid in &unique_ids {
         if lid.contains('\0') || lid.contains("$nrh_grad$") {
-            anyhow::bail!("[GRADUATE_INVALID] Invalid lesson_id `{lid}` for atomic graduation.");
+            anyhow::bail!("[GRADUATE_INVALID] Invalid lesson_id `{lid}`");
         }
         quoted_ids.push(format!("'{}'", lid.replace('\'', "''")));
     }
@@ -1005,25 +1003,13 @@ pub fn build_atomic_graduate_lessons_sql(lesson_ids: &[String], rule_id: &str) -
     let expected = unique_ids.len();
     let in_list = quoted_ids.join(", ");
     Ok(format!(
-        "BEGIN;\n\
-         DO $nrh_grad$\n\
-         DECLARE v_count INTEGER;\n\
-         BEGIN\n\
-           WITH updated AS (\n\
-             UPDATE harness.lessons_learned\n\
-             SET validity_state = 'SUPERSEDED',\n\
-                 deprecation_reason = '{esc_reason}',\n\
-                 deprecated_at = COALESCE(deprecated_at, NOW()),\n\
-                 updated_at = NOW()\n\
-             WHERE lesson_id IN ({in_list})\n\
-             RETURNING lesson_id\n\
-           )\n\
-           SELECT COUNT(*) INTO v_count FROM updated;\n\
-           IF v_count <> {expected} THEN\n\
-             RAISE EXCEPTION '[GRADUATE_ROW_COUNT_MISMATCH] Expected % lesson row(s) updated for rule %, got %', {expected}, '{esc_rid}', v_count;\n\
-           END IF;\n\
-         END $nrh_grad$;\n\
-         COMMIT;\n"
+        "BEGIN;\nDO $nrh_grad$\nDECLARE v_count INTEGER;\nBEGIN\n\
+         WITH updated AS (UPDATE harness.lessons_learned SET validity_state = 'SUPERSEDED', \
+         deprecation_reason = '{esc_reason}', deprecated_at = COALESCE(deprecated_at, NOW()), \
+         updated_at = NOW() WHERE lesson_id IN ({in_list}) RETURNING lesson_id) \
+         SELECT COUNT(*) INTO v_count FROM updated;\n\
+         IF v_count <> {expected} THEN RAISE EXCEPTION '[GRADUATE_ROW_COUNT_MISMATCH] Expected % for %, got %', {expected}, '{esc_rid}', v_count; END IF;\n\
+         END $nrh_grad$;\nCOMMIT;\n"
     ))
 }
 
@@ -1046,69 +1032,112 @@ fn evict_promoted_linked_lessons(
     let cfg = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
     if cfg.state_backend != StateBackend::Postgres {
         eprintln!(
-            "⚠️ [PROMOTE_POLICY_AUTO_EVICT_SKIPPED_FILE_ONLY] Promoted `{rule_id}` in FileOnly mode; {} linked lesson(s) not evicted from PG.",
+            "⚠️ [PROMOTE_POLICY_AUTO_EVICT_SKIPPED_FILE_ONLY] `{rule_id}` ({})",
             unique_ids.len()
         );
         return Ok(0);
     }
     let sql = build_atomic_graduate_lessons_sql(&unique_ids, rule_id)?;
-    let store = StateStore::new(&cfg);
-    store.pg.exec_sql_batch(&sql).with_context(|| {
-        format!(
-            "[PROMOTE_POLICY_ATOMIC_EVICT_FAILED] Rolled back all {} linked lesson graduation(s) for `{rule_id}`; rule file was NOT published.",
-            unique_ids.len()
-        )
-    })?;
+    StateStore::new(&cfg)
+        .pg
+        .exec_sql_batch(&sql)
+        .with_context(|| {
+            format!(
+                "[PROMOTE_POLICY_ATOMIC_EVICT_FAILED] `{rule_id}` ({})",
+                unique_ids.len()
+            )
+        })?;
     Ok(unique_ids.len())
 }
 
-fn publish_promoted_rule_with_evictor<F>(
-    dest: &Path,
-    yaml_content: &str,
-    evict_fn: F,
-) -> Result<usize>
+fn pending_tx_journal_path(dest: &Path) -> Result<PathBuf> {
+    let n = dest
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| anyhow::anyhow!("[PROMOTE_POLICY_INVALID_DEST]"))?;
+    Ok(dest.with_file_name(format!(".{n}.pending_tx")))
+}
+
+fn write_durable_file(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut f = fs::File::create(path)?;
+    std::io::Write::write_all(&mut f, bytes)?;
+    f.sync_all()?;
+    Ok(())
+}
+
+fn rollback_uncommitted_rule_file(dest: &Path, j: &Path) -> Result<()> {
+    if dest.exists() {
+        if let Err(e) = fs::remove_file(dest) {
+            let n = dest.file_name().and_then(|s| s.to_str()).unwrap_or("r.yml");
+            let q = dest.with_file_name(format!(".{n}.rolled_back.{}.tmp", std::process::id()));
+            fs::rename(dest, &q)
+                .with_context(|| format!("[PROMOTE_POLICY_ROLLBACK_DEFERRED] {e}"))?;
+        }
+    }
+    if j.exists() {
+        fs::remove_file(j).context("[PROMOTE_POLICY_JOURNAL_CLEANUP_FAILED]")?;
+    }
+    Ok(())
+}
+
+fn recover_uncommitted_rule(rule_path: &Path) -> Result<bool> {
+    let j = pending_tx_journal_path(rule_path)?;
+    if !j.exists() {
+        return Ok(false);
+    }
+    rollback_uncommitted_rule_file(rule_path, &j)?;
+    Ok(true)
+}
+
+fn publish_promoted_rule_with_evictor<F>(dest: &Path, yaml: &str, evict_fn: F) -> Result<usize>
 where
     F: FnOnce() -> Result<usize>,
 {
+    let j = pending_tx_journal_path(dest)?;
+    if j.exists() {
+        rollback_uncommitted_rule_file(dest, &j)?;
+    }
     if dest.exists() {
         anyhow::bail!(
-            "[PROMOTE_POLICY_DUPLICATE_RULE] Target rule file `{}` already exists; refusing overwrite.",
+            "[PROMOTE_POLICY_DUPLICATE_RULE] `{}` exists",
             dest.display()
         );
     }
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)?;
+    if let Some(p) = dest.parent() {
+        fs::create_dir_all(p)?;
     }
-    let file_name = dest
-        .file_name()
-        .and_then(|n| n.to_str())
-        .ok_or_else(|| anyhow::anyhow!("[PROMOTE_POLICY_INVALID_DEST] Invalid destination path"))?;
-    let staged = dest.with_file_name(format!(".{file_name}.staging.{}.tmp", std::process::id()));
-    fs::write(&staged, yaml_content.as_bytes()).with_context(|| {
-        format!(
-            "[PROMOTE_POLICY_STAGE_WRITE_FAILED] Unable to stage promoted rule at `{}`",
-            staged.display()
-        )
-    })?;
-    if let Err(rename_err) = fs::rename(&staged, dest) {
-        let cleanup_note = match fs::remove_file(&staged) {
-            Ok(()) => String::new(),
-            Err(rm_err) => format!(" (and failed removing staged file: {rm_err})"),
-        };
-        anyhow::bail!(
-            "[PROMOTE_POLICY_PUBLISH_FAILED] Failed publishing `{}` to `{}` before PG graduation (lesson states untouched): {rename_err}{cleanup_note}",
-            staged.display(),
-            dest.display()
-        );
+    let n = dest.file_name().and_then(|s| s.to_str()).unwrap_or("r.yml");
+    let st = dest.with_file_name(format!(".{n}.staging.{}.tmp", std::process::id()));
+    write_durable_file(&j, format!("PENDING_TX:{n}\n").as_bytes())
+        .context("[PROMOTE_POLICY_JOURNAL_WRITE_FAILED]")?;
+    if let Err(e) = write_durable_file(&st, yaml.as_bytes()) {
+        let jn = fs::remove_file(&j)
+            .err()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        anyhow::bail!("[PROMOTE_POLICY_STAGE_WRITE_FAILED] {e}{jn}");
+    }
+    if let Err(e) = fs::rename(&st, dest) {
+        let sn = fs::remove_file(&st)
+            .err()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        let jn = fs::remove_file(&j)
+            .err()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        anyhow::bail!("[PROMOTE_POLICY_PUBLISH_FAILED] {e}{sn}{jn}");
     }
     match evict_fn() {
-        Ok(evicted) => Ok(evicted),
+        Ok(ev) => {
+            if j.exists() {
+                fs::remove_file(&j).context("[PROMOTE_POLICY_COMMIT_JOURNAL_CLEANUP_FAILED]")?;
+            }
+            Ok(ev)
+        }
         Err(err) => {
-            if let Err(rm_err) = fs::remove_file(dest) {
-                return Err(err.context(format!(
-                    "Failed rolling back published rule `{}` after PG graduation rollback: {rm_err}",
-                    dest.display()
-                )));
+            if let Err(rb) = rollback_uncommitted_rule_file(dest, &j) {
+                return Err(err.context(format!("Rollback deferred: {rb}")));
             }
             Err(err)
         }
@@ -1223,23 +1252,17 @@ pub fn handle_promote_policy_cli(
 }
 
 fn validate_jit_target_path(raw: &str) -> Result<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.chars().any(char::is_control) || trimmed.contains(':') {
-        anyhow::bail!(
-            "[JIT_LESSONS_INVALID_PATH] Invalid module path `{raw}`: must be a non-empty repo-relative path without control chars or drive prefixes."
-        );
+    let t = raw.trim();
+    if t.is_empty() || t.chars().any(char::is_control) || t.contains(':') {
+        anyhow::bail!("[JIT_LESSONS_INVALID_PATH] `{raw}`");
     }
-    let norm = trimmed.replace('\\', "/");
+    let norm = t.replace('\\', "/");
     if norm.starts_with('/') {
-        anyhow::bail!(
-            "[JIT_LESSONS_INVALID_PATH] Invalid module path `{raw}`: absolute paths are forbidden."
-        );
+        anyhow::bail!("[JIT_LESSONS_INVALID_PATH] `{raw}`");
     }
     let cleaned = norm.trim_start_matches("./");
     if cleaned.is_empty() || cleaned.split('/').any(|seg| seg == "..") {
-        anyhow::bail!(
-            "[JIT_LESSONS_INVALID_PATH] Invalid module path `{raw}`: `..` traversal or empty path is forbidden."
-        );
+        anyhow::bail!("[JIT_LESSONS_INVALID_PATH] `{raw}`");
     }
     Ok(cleaned.to_string())
 }
@@ -1374,44 +1397,27 @@ pub fn build_anchor_qualified_jit_lessons_sql(
 
     Ok(format!(
         "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
-            SELECT q.lesson_id, q.title, q.rule_text, q.source_anchors, q.effectiveness_score \
-            FROM (\
-                SELECT l.lesson_id, l.title, l.rule_text, \
-                       COALESCE(l.source_anchors, ARRAY[]::text[]) AS source_anchors, \
-                       COALESCE(l.effectiveness_score, 0.0)::double precision AS effectiveness_score, \
-                       COALESCE((\
-                           SELECT MAX(\
-                               CASE \
-                                   WHEN a = '' THEN 0 \
-                                   WHEN {tier3_cond} THEN 3\
-                                   {tier2_branch}\
-                                   {tier1_branch} \
-                                   ELSE 0 \
-                               END\
-                           ) \
-                           FROM unnest(COALESCE(l.source_anchors, ARRAY[]::text[])) AS raw_a \
-                           CROSS JOIN LATERAL (\
-                               SELECT lower(regexp_replace(\
-                                   regexp_replace(replace(btrim(split_part(btrim(raw_a), '::', 1)), E'\\\\', '/'), ':[0-9]+$', ''), \
-                                   '^(\\./)+', ''\
-                               )) AS a\
-                           ) norm\
-                       ), 0) AS anchor_tier \
-                FROM harness.lessons_learned l \
-                WHERE l.validity_state = 'VALID' \
-                  AND (l.project_id = '{esc_proj}' OR l.project_id = 'shared') \
-                  AND cardinality(COALESCE(l.source_anchors, ARRAY[]::text[])) > 0\
-            ) q \
-            WHERE q.anchor_tier > 0 \
-            ORDER BY q.anchor_tier DESC, q.effectiveness_score DESC, q.lesson_id ASC \
-            LIMIT {limit}\
-         ) t;"
+         SELECT q.lesson_id, q.title, q.rule_text, q.source_anchors, q.effectiveness_score \
+         FROM (\
+         SELECT l.lesson_id, l.title, l.rule_text, \
+         COALESCE(l.source_anchors, ARRAY[]::text[]) AS source_anchors, \
+         COALESCE(l.effectiveness_score, 0.0)::double precision AS effectiveness_score, \
+         COALESCE((\
+         SELECT MAX(CASE WHEN a = '' THEN 0 WHEN {tier3_cond} THEN 3{tier2_branch}{tier1_branch} ELSE 0 END) \
+         FROM unnest(COALESCE(l.source_anchors, ARRAY[]::text[])) AS raw_a \
+         CROSS JOIN LATERAL (\
+         SELECT lower(regexp_replace(regexp_replace(replace(btrim(split_part(btrim(raw_a), '::', 1)), E'\\\\', '/'), ':[0-9]+$', ''), '^(\\./)+', '')) AS a\
+         ) norm), 0) AS anchor_tier \
+         FROM harness.lessons_learned l \
+         WHERE l.validity_state = 'VALID' \
+         AND (l.project_id = '{esc_proj}' OR l.project_id = 'shared') \
+         AND cardinality(COALESCE(l.source_anchors, ARRAY[]::text[])) > 0\
+         ) q WHERE q.anchor_tier > 0 \
+         ORDER BY q.anchor_tier DESC, q.effectiveness_score DESC, q.lesson_id ASC LIMIT {limit}) t;"
     ))
 }
 
-/// Ranks active (`VALID`) `(lesson, effectiveness_score)` pairs with a qualifying module-path anchor
-/// strictly by the 3 SPEC anchor tiers (`exact path/basename > crate > directory prefix`), then by
-/// explicit `effectiveness_score DESC`, then `lesson_id ASC` (`REQ-WT78B-03`, `L5_FAIL_CLOSED`).
+/// Ranks `VALID` `(lesson, effectiveness_score)` pairs by SPEC 3-tier anchor, `effectiveness DESC`, `lesson_id ASC` (`REQ-WT78B-03`, `L5_FAIL_CLOSED`).
 pub fn select_module_scoped_jit_lessons_by_effectiveness(
     lessons: &[(JitLessonEntry, f64)],
     target_path: &str,
@@ -1457,9 +1463,7 @@ pub fn select_module_scoped_jit_lessons_by_effectiveness(
         .collect())
 }
 
-/// Ranks active (`VALID`) JIT lessons with a qualifying module-path anchor strictly by the 3 SPEC
-/// anchor tiers (`exact path/basename > crate > directory prefix`) followed by effectiveness order
-/// (excluding zero-score unrelated/text-only lessons) and caps output to `1..=5` (`REQ-WT78B-03`).
+/// Ranks `VALID` JIT lessons by 3-tier module anchor + input effectiveness order, capped to `1..=5` (`REQ-WT78B-03`).
 pub fn select_module_scoped_jit_lessons(
     lessons: &[JitLessonEntry],
     target_path: &str,
@@ -1474,7 +1478,7 @@ pub fn select_module_scoped_jit_lessons(
     select_module_scoped_jit_lessons_by_effectiveness(&weighted, target_path, limit)
 }
 
-/// On-demand CLI handler for `--jit-lessons <path> [--limit N]` (`REQ-WT78B-03`, zero Always-On bloat).
+/// On-demand CLI handler for `--jit-lessons <path> [--limit N]` (`REQ-WT78B-03`).
 pub fn handle_jit_lessons_for_path_cli(
     config: &HarnessRuntimeConfig,
     store: &StateStore,
@@ -1489,16 +1493,12 @@ pub fn handle_jit_lessons_for_path_cli(
         let sql = build_anchor_qualified_jit_lessons_sql(&config.repo.project_id, &norm, limit)?;
         let raw = store.pg.exec_sql(&sql).with_context(|| {
             format!(
-                "[JIT_LESSONS_DB_FAILED] Fail-closed: unable to query active JIT lessons from PostgreSQL :{} for `{}`",
+                "[JIT_LESSONS_DB_FAILED] PG :{} `{}`",
                 store.pg.cfg.port, config.repo.project_id
             )
         })?;
-        let rows: Vec<JitScopedQueryRow> = serde_json::from_str(raw.trim()).with_context(|| {
-            format!(
-                "[JIT_LESSONS_PARSE_FAILED] Empty or corrupt json_agg payload from PostgreSQL :{}",
-                store.pg.cfg.port
-            )
-        })?;
+        let rows: Vec<JitScopedQueryRow> = serde_json::from_str(raw.trim())
+            .with_context(|| format!("[JIT_LESSONS_PARSE_FAILED] PG :{}", store.pg.cfg.port))?;
         let scored_candidates: Vec<(JitLessonEntry, f64)> = rows
             .into_iter()
             .map(|r| {
@@ -1559,11 +1559,7 @@ fn extract_bracketed_symptom_tag(symptom: &str) -> Option<String> {
     Some(tag.to_string())
 }
 
-/// Backfills missing `detected_stage` / `root_cause_bucket` metadata across all registry entries
-/// for `wt_id` by inferring gate vs quality scope explicitly from each entry's `root_cause`
-/// (`gate_root_cause_prefix` vs `quality_root_cause_prefix`) and valid bracketed `[TAG]` in `symptom`.
-/// Entries with an unrecognized scope prefix or lacking a valid `[TAG]` preserve `None` and emit a
-/// stderr diagnostic (zero synthetic tag or default-scope fabrication) (`REQ-WT78B-01`).
+/// Backfills missing `detected_stage`/`root_cause_bucket` for `wt_id` using explicit gate/quality prefixes and `[TAG]` (`REQ-WT78B-01`).
 pub fn backfill_wt_defect_stages_and_buckets_scoped(
     defects: &mut [crate::domain::DefectRegistryEntry],
     wt_id: &str,
@@ -1589,14 +1585,14 @@ pub fn backfill_wt_defect_stages_and_buckets_scoped(
                 false
             } else {
                 eprintln!(
-                    "⚠️ [DEFECT_STAGE_BACKFILL_UNKNOWN_SCOPE] Preserving missing stage/bucket for `{}` (`{}`): root_cause does not match gate (`{gate_root_cause_prefix}`) or quality (`{quality_root_cause_prefix}`) prefix.",
+                    "⚠️ [DEFECT_STAGE_BACKFILL_UNKNOWN_SCOPE] `{}` (`{}`): unknown prefix",
                     d.wt_id, d.failure_signature_hash
                 );
                 continue;
             };
             let Some(tag) = extract_bracketed_symptom_tag(&d.symptom) else {
                 eprintln!(
-                    "⚠️ [DEFECT_STAGE_BACKFILL_MISSING_TAG] Preserving missing stage/bucket for `{}` (`{}`): symptom lacks a valid bracketed `[TAG]`.",
+                    "⚠️ [DEFECT_STAGE_BACKFILL_MISSING_TAG] `{}` (`{}`): missing [TAG]",
                     d.wt_id, d.failure_signature_hash
                 );
                 continue;
@@ -1623,9 +1619,7 @@ fn backfill_wt_defect_stages_and_buckets(
     )
 }
 
-/// Atomically syncs `wt_defects` to PostgreSQL `harness.defect_registry` (fail-closed before JSON write
-/// so JSON never outpaces PG on transient DB errors), persists `defect_and_bug_registry.json`, and
-/// refreshes `worktree_cards.defects_logged` (`REQ-WT78B-01`, `L5_FAIL_CLOSED`).
+/// Atomically syncs `wt_defects` to PG `harness.defect_registry` before JSON write and refreshes `defects_logged` (`REQ-WT78B-01`).
 pub fn persist_and_sync_wt_defects(
     repo_root: &Path,
     wt_id: &str,
@@ -1647,9 +1641,7 @@ pub fn persist_and_sync_wt_defects(
         }
         batch.push_str("COMMIT;\n");
         store.pg.exec_sql_batch(&batch).with_context(|| {
-            format!(
-                "[DEFECT_REGISTRY_PG_SYNC_FAILED] Fail-closed: unable to sync `{wt_id}` defects to PostgreSQL `harness.defect_registry`"
-            )
+            format!("[DEFECT_REGISTRY_PG_SYNC_FAILED] `{wt_id}` PG sync failed")
         })?;
     }
     crate::pg_store::save_defect_registry(repo_root, all_defects)?;
@@ -3972,5 +3964,99 @@ mod tests {
         );
         persist_and_sync_wt_defects(&dir, "WT-78B", &dlist, &dlist[1..]).expect("sync2");
         let _cleanup = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_wt78b_durable_pending_tx_rollback_and_recovery() -> Result<()> {
+        let dir = mk_tmp("tx")?;
+        let rd = dir.join(AST_RULES_REL_DIR);
+        fs::create_dir_all(&rd)?;
+        let mk = |id: &str, p: &str| {
+            format!(
+                "id: {id}\nlanguage: Rust\nseverity: error\nmessage: \"m\"\nnote: \"n\"\nmetadata:\n  must_match:\n    - \"fn a() {{ {p}; }}\"\n  must_not_match:\n    - \"fn b() {{ let _ = 1; }}\"\nrule:\n  pattern: {p}\n"
+            )
+        };
+        let (ye, yv) = (
+            mk("l", "std::process::exit($X)"),
+            mk("d", "std::env::var($X)"),
+        );
+        let (live, orph, dup, ro, rec, q, st, fs_) = (
+            rd.join("l.yml"),
+            rd.join("o.yml"),
+            rd.join("d.yml"),
+            rd.join("r.yml"),
+            rd.join("c.yml"),
+            rd.join("q.yml"),
+            rd.join("s.yml"),
+            rd.join("f.yml"),
+        );
+        fs::write(&live, &ye)?;
+        let oj = pending_tx_journal_path(&orph)?;
+        fs::write(&orph, &ye)?;
+        write_durable_file(&oj, b"P\n")?;
+        assert_eq!(discover_ast_rule_files(&dir)?, vec![live]);
+        assert!(!orph.exists());
+        assert!(!oj.exists());
+        let dj = pending_tx_journal_path(&dup)?;
+        fs::write(&dup, &yv)?;
+        write_durable_file(&dj, b"P\n")?;
+        let inc = parse_ast_rule_yaml(&yv).map_err(anyhow::Error::msg)?;
+        check_duplicate_ast_rule(&dir, &inc)?;
+        assert!(!dup.exists());
+        assert!(!dj.exists());
+        let rj = pending_tx_journal_path(&ro)?;
+        let ro_err = publish_promoted_rule_with_evictor(&ro, "id: r\n", || {
+            assert!(ro.is_file());
+            assert!(rj.is_file());
+            let mut p = fs::metadata(&ro)?.permissions();
+            p.set_readonly(true);
+            fs::set_permissions(&ro, p)?;
+            anyhow::bail!("[PG_RO_FAIL]")
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(ro_err.contains("PG_RO_FAIL"));
+        assert!(!ro.exists());
+        assert!(!rj.exists());
+        let recj = pending_tx_journal_path(&rec)?;
+        fs::write(&rec, "id: s\n")?;
+        write_durable_file(&recj, b"P\n")?;
+        assert_eq!(
+            publish_promoted_rule_with_evictor(&rec, "id: ok\n", || Ok(1))?,
+            1
+        );
+        assert_eq!(fs::read_to_string(&rec)?, "id: ok\n");
+        assert!(!recj.exists());
+        let qj = pending_tx_journal_path(&q)?;
+        fs::create_dir_all(&q)?;
+        fs::write(q.join("n"), "x")?;
+        write_durable_file(&qj, b"P\n")?;
+        rollback_uncommitted_rule_file(&q, &qj)?;
+        assert!(!q.exists());
+        assert!(!qj.exists());
+        let stj = pending_tx_journal_path(&st)?;
+        let stq = rd.join(format!(".s.yml.rolled_back.{}.tmp", std::process::id()));
+        fs::create_dir_all(&st)?;
+        fs::write(st.join("a"), "a")?;
+        fs::create_dir_all(&stq)?;
+        fs::write(stq.join("b"), "b")?;
+        write_durable_file(&stj, b"P\n")?;
+        assert!(
+            rollback_uncommitted_rule_file(&st, &stj)
+                .unwrap_err()
+                .to_string()
+                .contains("PROMOTE_POLICY_ROLLBACK_DEFERRED")
+        );
+        assert!(stj.exists());
+        assert!(recover_uncommitted_rule(&st).is_err());
+        let fsj = pending_tx_journal_path(&fs_)?;
+        fs::write(&fs_, &yv)?;
+        fs::create_dir_all(&fsj)?;
+        fs::write(fsj.join("k"), "1")?;
+        assert!(discover_ast_rule_files(&dir).is_err());
+        fs::write(&fs_, &yv)?;
+        assert!(check_duplicate_ast_rule(&dir, &inc).is_err());
+        let _cleanup = fs::remove_dir_all(&dir);
+        Ok(())
     }
 }
