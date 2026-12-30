@@ -28,4 +28,6 @@
 
 ## [ACCOUNTABILITY_FOOTER]
 - Worktree: WT-78B
-- Lifecycle: IMPLEMENTED_VERIFYING
+- SKIPPED: NONE (all 7 requirements `REQ-WT78B-01..07`, clippy `-D warnings`, full workspace tests, T7 line ceilings, Living Doct, and C3/CI offload gates executed).
+- UNCHECKED: NONE (all new fail-closed branches verified with positive and negative unit tests).
+- RISKS: Active binary remains `NRH-2.0.12` until Owner cuts consolidated `NRH-2.0.13` after `WT-80`; `WT-78B` ships backward-compatible CLI and PG sync paths.
