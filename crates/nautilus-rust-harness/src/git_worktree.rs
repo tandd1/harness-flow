@@ -217,15 +217,18 @@ pub fn is_untracked_ephemeral_harness_artifact(rel: &str, is_untracked: bool) ->
     norm == ".harness" || norm.starts_with(".harness/")
 }
 
-/// Returns `true` when `rel` is either the expected C3 attestation receipt or one of the 5
-/// pre-commit auto-generated Living Doct metadata artifacts (`SPEC_WT64` R2).
+/// Returns `true` when `rel` is either the expected C3 attestation receipt or one of the 8
+/// pre-commit auto-generated Living Doct artifacts (`SPEC_WT64` R2 + `.githooks/pre-commit` parity).
 pub fn is_permitted_attestation_commit_file(rel: &str, expected_attestation_rel: &str) -> bool {
     let norm = rel.trim().replace('\\', "/");
     let expected_norm = expected_attestation_rel.trim().replace('\\', "/");
     norm == expected_norm
         || matches!(
             norm.as_str(),
-            "docs/architecture/living_atlas_status.json"
+            "docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
+                | "docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md"
+                | "docs/architecture/03_MASTER_PORTING_AND_OPTIMIZATION_SSOT.md"
+                | "docs/architecture/living_atlas_status.json"
                 | "docs/architecture/migration_ssot_registry.json"
                 | "docs/reports/migration_audit_summary.json"
                 | "docs/reports/living_architecture_interactive.html"
@@ -2407,6 +2410,97 @@ mod tests {
         let err_code = verify_reviewer_head_binding(&root, reviewed3.as_str(), expected)
             .expect_err("commit modifying non-doct file must fail closed");
         assert!(err_code.contains("REVIEWER_ATTESTATION_STALE_HEAD"));
+
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_attestation_commit_allows_precommit_living_doct_markdown() -> Result<()> {
+        let expected = "docs/reports/reviewer_attestation_wt71.json";
+        for ok_md in [
+            "docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md",
+            "docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md",
+            "docs/architecture/03_MASTER_PORTING_AND_OPTIMIZATION_SSOT.md",
+        ] {
+            assert!(
+                is_permitted_attestation_commit_file(ok_md, expected),
+                "expected allowed pre-commit Living Doct markdown path: {ok_md}"
+            );
+        }
+        assert!(
+            !is_permitted_attestation_commit_file(
+                "docs/architecture/06_UI_FEATURE_MAP.md",
+                expected
+            ),
+            "hand-authored architecture docs must remain rejected in attestation commits"
+        );
+
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt79_att_md_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(79)
+        ));
+        fs::create_dir_all(root.join("docs/architecture"))?;
+        fs::create_dir_all(root.join("docs/reports"))?;
+        git(&root, &["init", "-b", "main"])?;
+        git(&root, &["config", "user.email", "wt79@test"])?;
+        git(&root, &["config", "user.name", "WT79"])?;
+        fs::write(root.join("README.md"), "base\n")?;
+        fs::write(
+            root.join("docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"),
+            "| **Commit Binding (`HEAD`)** | `base0000` |\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(&root, &["commit", "-m", "init"])?;
+        let reviewed = current_head_sha(&root)?;
+        let fp_before = compute_non_attestation_audit_digest(&root, "WT-71")?;
+
+        // Case 1: Attestation receipt + pre-commit Living Doct Markdown updates -> PASS + reuse fingerprint unchanged
+        fs::write(root.join(expected), "{\"verdict\":\"APPROVED\"}\n")?;
+        fs::write(
+            root.join("docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"),
+            "| **Commit Binding (`HEAD`)** | `reviewed1` |\n",
+        )?;
+        fs::write(
+            root.join("docs/architecture/01_PYTHON_TO_RUST_MIGRATION_PARITY_MAP.md"),
+            "# Parity Map\n",
+        )?;
+        fs::write(
+            root.join("docs/architecture/03_MASTER_PORTING_AND_OPTIMIZATION_SSOT.md"),
+            "# Porting SSOT\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(
+            &root,
+            &["commit", "-m", "chore: commit attestation + living doct md"],
+        )?;
+        assert!(verify_reviewer_head_binding(&root, reviewed.as_str(), expected).is_ok());
+        let fp_after = compute_non_attestation_audit_digest(&root, "WT-71")?;
+        assert_eq!(
+            fp_before, fp_after,
+            "audit reuse fingerprint must remain identical across permitted attestation + Living Doct MD updates"
+        );
+
+        // Case 2: Atlas-only commit missing expected attestation receipt -> FAIL
+        let reviewed2 = current_head_sha(&root)?;
+        fs::write(
+            root.join("docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"),
+            "| **Commit Binding (`HEAD`)** | `reviewed2` |\n",
+        )?;
+        git(&root, &["add", "."])?;
+        git(
+            &root,
+            &["commit", "-m", "chore: atlas only without receipt"],
+        )?;
+        let err_missing = verify_reviewer_head_binding(&root, reviewed2.as_str(), expected)
+            .expect_err("atlas-only commit without receipt must fail closed");
+        assert!(err_missing.contains("REVIEWER_ATTESTATION_STALE_HEAD"));
 
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warn: {err}");
