@@ -1837,14 +1837,45 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
         let raw_bytes = fs::read(wt_dir.join(rel)).with_context(|| {
             format!("Failed reading untracked live file `{rel}` for Stage 1 C3 precheck")
         })?;
-        let body = String::from_utf8_lossy(&raw_bytes).into_owned();
-        if !body.is_empty() {
-            let synth = format!(
-                "diff --git a/{rel} b/{rel}\nnew file\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{} @@\n{}",
-                body.lines().count(),
-                body.lines().map(|l| format!("+{l}\n")).collect::<String>()
+        if raw_bytes.contains(&0) {
+            anyhow::bail!(
+                "[C3_UNTRACKED_BINARY_OR_NON_UTF8] Untracked file `{rel}` contains binary NUL bytes and cannot be audited in Stage 1."
             );
-            chunks.push((synth, Some(body)));
+        }
+        let body = String::from_utf8(raw_bytes).map_err(|_| {
+            anyhow::anyhow!(
+                "[C3_UNTRACKED_BINARY_OR_NON_UTF8] Untracked file `{rel}` is not valid UTF-8 and cannot be audited in Stage 1."
+            )
+        })?;
+        if !body.is_empty() {
+            let out = Command::new("git")
+                .current_dir(wt_dir)
+                .args([
+                    "diff",
+                    "--no-index",
+                    "--no-ext-diff",
+                    "--",
+                    "/dev/null",
+                    rel,
+                ])
+                .output()
+                .with_context(|| {
+                    format!("Failed executing git diff --no-index for untracked `{rel}`")
+                })?;
+            let code = out.status.code().unwrap_or(-1);
+            anyhow::ensure!(
+                code == 0 || code == 1,
+                "git diff --no-index failed for `{rel}` (exit {code}): {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let git_diff = String::from_utf8(out.stdout).map_err(|_| {
+                anyhow::anyhow!(
+                    "[C3_UNTRACKED_BINARY_OR_NON_UTF8] Non-UTF-8 git diff output for untracked `{rel}`."
+                )
+            })?;
+            if !git_diff.trim().is_empty() {
+                chunks.push((git_diff, Some(body)));
+            }
         }
     }
     Ok(chunks)
@@ -1912,18 +1943,26 @@ pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     let Ok(raw) = fs::read_to_string(&full_path) else {
         return false;
     };
-    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return false;
-    };
-    let Some(verdict_val) = val.get("verdict") else {
-        return false;
-    };
-    let Ok(verdict) =
-        serde_json::from_value::<crate::c3_evaluator::ReviewerVerdict>(verdict_val.clone())
+    let Ok(receipt) =
+        serde_json::from_str::<crate::c3_evaluator::ReviewerAttestationReceiptV2>(&raw)
     else {
         return false;
     };
-    verdict != crate::c3_evaluator::ReviewerVerdict::Approved
+    let receipt_wt_slug = receipt.wt_id.to_ascii_lowercase().replace('-', "");
+    receipt.schema_version == crate::c3_evaluator::REVIEWER_ATTESTATION_V2_SCHEMA_VERSION
+        && receipt.receipt_type == crate::c3_evaluator::REVIEWER_ATTESTATION_V2_RECEIPT_TYPE
+        && receipt_wt_slug == wt_slug
+        && receipt.reviewer_role == "C3_ARBITER"
+        && !receipt.reviewed_head_sha.trim().is_empty()
+        && !receipt.reviewed_tree_sha.trim().is_empty()
+        && !receipt.reviewer_session_id.trim().is_empty()
+        && !receipt.issued_at_utc.trim().is_empty()
+        && receipt.harness_hmac_sha256.len() == 64
+        && receipt
+            .harness_hmac_sha256
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
+        && receipt.verdict != crate::c3_evaluator::ReviewerVerdict::Approved
 }
 
 /// Inspects both working-tree (`git diff -U0 <base_ref>`) and staged (`git diff -U0 --cached <base_ref>`)
@@ -3631,6 +3670,31 @@ mod tests {
                 .is_some_and(|(t, _)| *t == "STAGE 1 - C3 BUNDLE PROD TRUNCATED"),
             "distinct 70KB staged + 70KB unstaged prod changes must exceed 120KB cap together: {both_states_blk:?}"
         );
+
+        // 6. REQ-WT78A-05: untracked UTF-8 file uses real Git diff; untracked binary/invalid UTF-8 fails closed
+        git(&repo, &["checkout", "--", "crates/demo/src/lib.rs"])?;
+        git(&repo, &["reset", "HEAD", "crates/demo/src/lib.rs"])?;
+        let untracked_ok = repo.join("crates/demo/src/extra_ok.rs");
+        fs::write(&untracked_ok, "pub fn untracked_fn() -> u32 { 7 }\n")?;
+        let untracked_bundle =
+            crate::c3_evaluator::build_stage1_live_c3_context_bundle(&repo, "WT-78A", None)?;
+        assert!(
+            untracked_bundle.payload.contains("untracked_fn")
+                && untracked_bundle.payload.contains("new file mode"),
+            "untracked UTF-8 file must produce real Git diff in Stage 1 bundle"
+        );
+        fs::remove_file(&untracked_ok)?;
+        let untracked_bin = repo.join("crates/demo/src/corrupt_bin.rs");
+        fs::write(&untracked_bin, [0xFFu8, 0xFE, 0x00, b'x'])?;
+        let bin_err =
+            crate::c3_evaluator::build_stage1_live_c3_context_bundle(&repo, "WT-78A", None)
+                .unwrap_err()
+                .to_string();
+        assert!(
+            bin_err.contains("C3_UNTRACKED_BINARY_OR_NON_UTF8"),
+            "binary/invalid UTF-8 untracked file must fail closed: {bin_err}"
+        );
+        fs::remove_file(&untracked_bin)?;
 
         if let Err(e) = fs::remove_dir_all(&repo) {
             eprintln!("{e}");

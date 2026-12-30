@@ -4406,9 +4406,50 @@ mod tests {
         ] {
             let _ = run_git_text(&tmp, args)?;
         }
+        let head_sha = run_git_text(&tmp, &["rev-parse", "HEAD"])?
+            .trim()
+            .to_string();
         let head_tree = run_git_text(&tmp, &["rev-parse", "HEAD^{tree}"])?
             .trim()
             .to_string();
+        let mk_receipt_json = |wt: &str, h_sha: &str, t_sha: &str, v: ReviewerVerdict| -> String {
+            let pass_axis = RubricAxisCheck {
+                status: "PASS".to_string(),
+                citations: vec!["README.md:1".to_string()],
+            };
+            let r = ReviewerAttestationReceiptV2 {
+                schema_version: REVIEWER_ATTESTATION_V2_SCHEMA_VERSION.to_string(),
+                receipt_type: REVIEWER_ATTESTATION_V2_RECEIPT_TYPE.to_string(),
+                wt_id: wt.to_string(),
+                reviewed_head_sha: h_sha.to_string(),
+                reviewed_tree_sha: t_sha.to_string(),
+                maker_model: "gemini".to_string(),
+                maker_conversation_id: "maker-1".to_string(),
+                reviewer_role: "C3_ARBITER".to_string(),
+                reviewer_model: "codex-c3".to_string(),
+                reviewer_provider: "codex".to_string(),
+                reviewer_session_id: "rev-session-1".to_string(),
+                reviewer_transcript_sha256: "a".repeat(64),
+                cross_model_family: true,
+                same_family_fallback_approved: false,
+                rubric_checks: AdversarialRubricChecks {
+                    ssot_cross_layer_parity: pass_axis.clone(),
+                    zero_synthetic_and_fallback_audit: pass_axis.clone(),
+                    fail_closed_and_auth_boundary: pass_axis.clone(),
+                    wiring_and_reachability: pass_axis.clone(),
+                    test_non_tautology_and_edge_cases: pass_axis.clone(),
+                    spec_and_scope_fidelity: pass_axis,
+                },
+                paths_checked: vec!["README.md".to_string()],
+                p0_p1_findings: vec![],
+                p2_deferred_backlog: vec![],
+                known_debt_candidates: vec![],
+                verdict: v,
+                issued_at_utc: "epoch:1798600000".to_string(),
+                harness_hmac_sha256: "b".repeat(64),
+            };
+            serde_json::to_string(&r).expect("serialize test receipt")
+        };
         let audit_body = serde_json::json!({
             "wt_id": "WT-78A",
             "head_tree_oid": head_tree,
@@ -4425,12 +4466,20 @@ mod tests {
             audit_body,
         )?;
 
-        // 1. Untracked malformed / missing / unknown / APPROVED attestation -> fail-closed blocked; REJECTED_P0_P1 -> allowed
+        // 1. Untracked malformed / incomplete / wrong-WT / unknown / APPROVED attestation -> fail-closed blocked; full valid REJECTED_P0_P1 -> allowed
         let own_att = tmp.join("docs/reports/reviewer_attestation_wt78a.json");
+        let wrong_wt_receipt = mk_receipt_json(
+            "WT-99",
+            &head_sha,
+            &head_tree,
+            ReviewerVerdict::RejectedP0P1,
+        );
         for bad_untracked in [
             "{not-valid-json",
             "{\"round\":1}\n",
             "{\"verdict\":\"BOGUS\"}\n",
+            "{\"verdict\":\"REJECTED_P0_P1\"}\n",
+            wrong_wt_receipt.as_str(),
         ] {
             fs::write(&own_att, bad_untracked)?;
             let bad_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
@@ -4441,7 +4490,10 @@ mod tests {
                 "untracked invalid attestation `{bad_untracked}` must fail-closed: {bad_err}"
             );
         }
-        fs::write(&own_att, "{\"verdict\":\"APPROVED\"}\n")?;
+        fs::write(
+            &own_att,
+            mk_receipt_json("WT-78A", &head_sha, &head_tree, ReviewerVerdict::Approved),
+        )?;
         let un_appr_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
             .unwrap_err()
             .to_string();
@@ -4449,12 +4501,20 @@ mod tests {
             un_appr_err.contains("C3_PRECHECK_DIRTY_WORKTREE"),
             "untracked APPROVED receipt must not be silently overwritten: {un_appr_err}"
         );
-        fs::write(&own_att, "{\"verdict\":\"REJECTED_P0_P1\"}\n")?;
+        fs::write(
+            &own_att,
+            mk_receipt_json(
+                "WT-78A",
+                &head_sha,
+                &head_tree,
+                ReviewerVerdict::RejectedP0P1,
+            ),
+        )?;
         assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree).is_ok());
 
         // 2. Untracked attestation for a DIFFERENT WT -> fail-closed blocked
         let other_att = tmp.join("docs/reports/reviewer_attestation_wt99.json");
-        fs::write(&other_att, "{\"verdict\":\"REJECTED_P0_P1\"}\n")?;
+        fs::write(&other_att, &wrong_wt_receipt)?;
         let other_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
             .unwrap_err()
             .to_string();
@@ -4464,12 +4524,15 @@ mod tests {
         );
         fs::remove_file(&other_att)?;
 
-        // 3. Tracked modified attestation for THIS WT: REJECTED_P0_P1 -> allowed; APPROVED -> fail-closed blocked
+        // 3. Tracked modified attestation for THIS WT: full valid REJECTED_P0_P1 -> allowed; APPROVED -> fail-closed blocked
         let _ = run_git_text(
             &tmp,
             &["add", "docs/reports/reviewer_attestation_wt78a.json"],
         )?;
         let _ = run_git_text(&tmp, &["commit", "-m", "track att"])?;
+        let head_sha2 = run_git_text(&tmp, &["rev-parse", "HEAD"])?
+            .trim()
+            .to_string();
         let head_tree2 = run_git_text(&tmp, &["rev-parse", "HEAD^{tree}"])?
             .trim()
             .to_string();
@@ -4488,7 +4551,15 @@ mod tests {
             tmp.join("docs/reports/audit_findings_wt78a.json"),
             audit_body2,
         )?;
-        fs::write(&own_att, "{\"verdict\":\"REJECTED_P0_P1\",\"round\":2}\n")?;
+        fs::write(
+            &own_att,
+            mk_receipt_json(
+                "WT-78A",
+                &head_sha2,
+                &head_tree2,
+                ReviewerVerdict::RejectedP0P1,
+            ),
+        )?;
         assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2).is_ok());
         // Direct porcelain 2-char status parser coverage (unstaged ` M`, staged `M `, both `MM`, deleted ` D`)
         for raw_ok in [
@@ -4518,7 +4589,10 @@ mod tests {
         )?;
         assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2).is_ok());
 
-        fs::write(&own_att, "{\"verdict\":\"APPROVED\"}\n")?;
+        fs::write(
+            &own_att,
+            mk_receipt_json("WT-78A", &head_sha2, &head_tree2, ReviewerVerdict::Approved),
+        )?;
         let appr_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2)
             .unwrap_err()
             .to_string();

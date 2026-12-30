@@ -2146,9 +2146,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4546,
-    "executable_code_lines": 4035,
-    "safety_guard_count": 103,
+    "total_lines": 4620,
+    "executable_code_lines": 4109,
+    "safety_guard_count": 106,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
     "test_assertion_count": 195,
@@ -2917,12 +2917,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3640,
-    "executable_code_lines": 3357,
+    "total_lines": 3704,
+    "executable_code_lines": 3419,
     "safety_guard_count": 78,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
-    "test_assertion_count": 206,
+    "test_assertion_count": 208,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

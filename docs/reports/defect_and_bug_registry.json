@@ -2760,5 +2760,27 @@
     "lesson_candidate": "Validate the attestation verdict against the supported verdict schema and allow every valid non-APPROVED verdict while continuing to reject malformed data and APPROVED receipts.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "6deeb2f51ccfb1c3",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The rerun-attestation exception does not validate the attestation schema. It parses arbitrary JSON and checks only whether a `verdict` field deserializes as `ReviewerVerdict`; an object containing only `{\"verdict\":\"REJECTED_P0_P1\"}` is accepted by the dirty-worktree filter. The test explicitly treats that incomplete object as rerunnable, despite the SPEC requiring a schema-valid non-APPROVED receipt. (crates/nautilus-rust-harness/src/git_worktree.rs:1760)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1760`: The rerun-attestation exception does not validate the attestation schema. It parses arbitrary JSON and checks only whether a `verdict` field deserializes as `ReviewerVerdict`; an object containing only `{\"verdict\":\"REJECTED_P0_P1\"}` is accepted by the dirty-worktree filter. The test explicitly treats that incomplete object as rerunnable, despite the SPEC requiring a schema-valid non-APPROVED receipt.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Deserialize the complete reviewer-attestation type and validate its required fields and bindings before permitting the dirty entry; update the tests to use a complete valid rejected receipt and assert incomplete objects are blocked.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "5321498507a8a22a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The live C3 bundle synthesizes a unified diff for untracked files using lossy UTF-8 conversion and a hand-built hunk header. This can turn arbitrary binary or invalid UTF-8 input into replacement characters and a misleading review diff, masking the actual bytes in the Stage 1 review context. (crates/nautilus-rust-harness/src/git_worktree.rs:1710)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1710`: The live C3 bundle synthesizes a unified diff for untracked files using lossy UTF-8 conversion and a hand-built hunk header. This can turn arbitrary binary or invalid UTF-8 input into replacement characters and a misleading review diff, masking the actual bytes in the Stage 1 review context.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Reject binary or invalid UTF-8 untracked review inputs with a clear fail-closed error, or generate a correctly encoded diff through Git while preserving the actual content.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]
