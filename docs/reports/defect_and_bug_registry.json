@@ -2727,5 +2727,27 @@
     "lesson_candidate": "Build the Stage 1 bundle from both index and working-tree changes, or construct a single diff that faithfully represents the complete staged and working-tree state relative to the base. Apply the bundle cap to that complete representation and add a test with distinct staged and unstaged production changes to the same file.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "23093d6308454c84",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT78A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-78A/execution_contract.json`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-78A/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "ae107c91d2630985",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test git_worktree::tests::test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict ... FAILED | thread 'git_worktree::tests::test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict' panicked at crates\\nautilus-rust-harness\\src\\git_worktree.rs:3378:9: | assertion failed: evaluate_stage1_shift_left_halt_details(&tmp, Some(128), | test result: FAILED. 223 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.07s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

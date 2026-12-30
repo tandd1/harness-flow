@@ -1802,10 +1802,11 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
         run_git(&["show", "--format=", head_sha, "--", rel])
             .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
     };
-    let cached_diff = if staged_vs_head.contains(rel) {
-        let cached_base = base_ref.unwrap_or(head_sha);
+    let cached_diff = if staged_vs_head.contains(rel)
+        && let Some(base) = base_ref
+    {
         Some(
-            run_git(&["diff", "--cached", cached_base, "--", rel])
+            run_git(&["diff", "--cached", base, "--", rel])
                 .with_context(|| format!("Failed generating staged git diff for `{rel}`"))?,
         )
     } else {
