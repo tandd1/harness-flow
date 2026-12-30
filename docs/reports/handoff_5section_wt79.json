@@ -1,0 +1,21 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-79",
+  "config_pin_hash": "58f7210cb71a2ee3",
+  "verified_outcomes": [
+    "tier3_verified_files=25",
+    "defects_logged=4",
+    "c_h_score=0.1200"
+  ],
+  "failed_approaches": [
+    "`NRH_2_0_12_PRECOMMIT_ATTESTATION_CATCH22`: Downstream `D:\\nautilus-rust-v2\\.githooks\\pre-commit` runs `arch_doc_sync --sync --verify` and stages `00_MASTER_LIVING_ARCHITECTURE_ATL",
+    "`NONE`: Clean micro-hotfix inside `WT-79` `allowed_paths`."
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}
