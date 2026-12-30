@@ -3839,4 +3839,69 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn test_wt78b_mutation_offload_branch_kills() -> Result<()> {
+        let target_sha = "c".repeat(40);
+        let runs_conclusion_cancelled = format!(
+            r#"[
+                {{"databaseId": 101, "status": "completed", "conclusion": "cancelled", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/101"}},
+                {{"databaseId": 102, "status": "in_progress", "conclusion": "", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/102"}}
+            ]"#
+        );
+        assert_eq!(
+            parse_matching_gh_run(&runs_conclusion_cancelled, &target_sha)?
+                .context("expected in_progress")?
+                .database_id,
+            102
+        );
+        let runs_status_cancelled = format!(
+            r#"[
+                {{"databaseId": 201, "status": "cancelled", "conclusion": "", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/201"}},
+                {{"databaseId": 202, "status": "completed", "conclusion": "failure", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/202"}}
+            ]"#
+        );
+        assert_eq!(
+            parse_matching_gh_run(&runs_status_cancelled, &target_sha)?
+                .context("expected failure")?
+                .database_id,
+            202
+        );
+
+        let dir =
+            std::env::temp_dir().join(format!("nrh_wt78b_offload_dir_{}", std::process::id()));
+        let _cleanup = fs::remove_dir_all(&dir);
+        fs::create_dir_all(
+            dir.join(".github")
+                .join("workflows")
+                .join(MUTATION_OFFLOAD_WORKFLOW_FILE),
+        )?;
+        let policy = MutationPolicySsot::default();
+        let touched = vec!["crates/a/src/lib.rs".to_string()];
+        let cache_key = "a".repeat(64);
+        let ctx = MutationOffloadCheckContext {
+            repo_root: &dir,
+            wt_id: "WT-78B",
+            touched_rs: &touched,
+            diff_patch: "",
+            policy: &policy,
+            required_threshold: 0.75,
+            cache_key_sha256: &cache_key,
+            cache_path: None,
+            per_file_cache_path: None,
+        };
+        let noop_q = |_: &Path, _: &str| -> Result<String> { Ok("[]".to_string()) };
+        let noop_d = |_: &Path, _: u64, _: &str, _: &Path| -> Result<()> { Ok(()) };
+        let mut findings = Vec::new();
+        assert!(!try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            None,
+            &noop_q,
+            &noop_d,
+            &mut findings,
+        )?);
+        assert!(findings.is_empty());
+        let _cleanup = fs::remove_dir_all(&dir);
+        Ok(())
+    }
 }

@@ -1132,17 +1132,6 @@ pub fn handle_promote_policy_cli(
             format!("[PROMOTE_POLICY_READ_ERR] Failed reading `{override_path}`")
         })?;
         let spec = parse_ast_rule_yaml(&raw).map_err(anyhow::Error::msg)?;
-        if spec.id.trim().is_empty()
-            || !spec
-                .id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        {
-            anyhow::bail!(
-                "[PROMOTE_POLICY_INVALID_RULE_ID] Rule id `{}` must contain only ASCII alphanumeric, `-`, or `_`.",
-                spec.id
-            );
-        }
         let fname = format!("{}.yml", spec.id.replace('-', "_"));
         (fname, raw, Vec::new())
     } else {
@@ -3766,5 +3755,222 @@ mod tests {
             "Unknown scope prefix must preserve None instead of silently defaulting to QualityAudit: {:?}",
             defects[2]
         );
+    }
+
+    #[test]
+    fn test_wt78b_policy_jit_and_defect_branch_kills() {
+        assert_eq!(unquote_ast_pattern_scalar("\"abc"), "\"abc");
+        assert_eq!(unquote_ast_pattern_scalar("abc\""), "abc\"");
+        assert_eq!(unquote_ast_pattern_scalar("'abc"), "'abc");
+        assert_eq!(unquote_ast_pattern_scalar("abc'"), "abc'");
+        assert_eq!(unquote_ast_pattern_scalar("\"a\\\"b\""), "a\"b");
+        assert_eq!(unquote_ast_pattern_scalar("'a''b'"), "a'b");
+
+        assert_eq!(
+            extract_normalized_ast_pattern(
+                "\n# c\nnot: x\npattern: |\n  \n  foo()\n  bar()\nnot: y"
+            )
+            .as_deref(),
+            Some("foo()\nbar()")
+        );
+        assert_eq!(
+            extract_normalized_ast_pattern("pattern: >\n  a\n  b\n").as_deref(),
+            Some("a b")
+        );
+        assert_eq!(
+            extract_normalized_ast_pattern("pattern: |\n  \npattern: baz").as_deref(),
+            Some("baz")
+        );
+        assert_eq!(
+            normalize_ast_rule_block("  a: 1 \n\n  b: 2  "),
+            "a: 1\nb: 2"
+        );
+
+        let dir = std::env::temp_dir().join(format!("nrh_wt78b_ast_kills_{}", std::process::id()));
+        let _cleanup = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(".agents")).expect("mkdir");
+        fs::create_dir_all(dir.join("crates/demo/src")).expect("mkdir");
+        fs::write(dir.join("crates/demo/src/lib.rs"), "pub fn ok() {}\n").expect("write");
+
+        let mk_rule = |id: &str, block: &str| {
+            format!(
+                "id: {id}\nlanguage: Rust\nseverity: error\nmessage: \"m\"\nnote: \"n\"\nmetadata:\n  remediation_hint: \"h\"\n  must_match:\n    - \"fn a() {{ std::process::exit(1); }}\"\n  must_not_match:\n    - \"fn b() {{ let _ = 1; }}\"\nrule:\n{block}\n"
+            )
+        };
+        let non_pat_a =
+            parse_ast_rule_yaml(&mk_rule("r-a", "  kind: call_expression")).expect("parse");
+        let non_pat_b =
+            parse_ast_rule_yaml(&mk_rule("r-b", "  kind: if_expression")).expect("parse");
+        assert!(check_duplicate_ast_rule(&dir, &non_pat_a).is_ok());
+
+        let rules_path = dir.join(AST_RULES_REL_DIR);
+        fs::write(&rules_path, "not a dir").expect("write file");
+        let err_dir = check_duplicate_ast_rule(&dir, &non_pat_a).expect_err("file not dir");
+        assert!(err_dir.to_string().contains("PROMOTE_POLICY_DIR_INVALID"));
+        fs::remove_file(&rules_path).expect("rm");
+
+        fs::create_dir_all(&rules_path).expect("mkdir rules");
+        fs::write(
+            rules_path.join("existing.yml"),
+            mk_rule("r-ext", "  kind: call_expression"),
+        )
+        .expect("write");
+        assert!(check_duplicate_ast_rule(&dir, &non_pat_b).is_ok());
+        assert!(check_duplicate_ast_rule(&dir, &non_pat_a).is_err());
+
+        let repo = RepoContext::from_repo_root(dir.clone());
+        let good_ov = dir.join("ov_good.yml");
+        fs::write(
+            &good_ov,
+            mk_rule("my-rule_1", "  pattern: std::process::exit($X)"),
+        )
+        .expect("w");
+        assert!(handle_promote_policy_cli(&repo, "G", good_ov.to_str(), true).is_ok());
+        let bad_ov = dir.join("ov_bad.yml");
+        fs::write(
+            &bad_ov,
+            mk_rule("bad/rule", "  pattern: std::process::exit($X)"),
+        )
+        .expect("w");
+        let bad_err =
+            handle_promote_policy_cli(&repo, "G", bad_ov.to_str(), true).expect_err("bad id");
+        assert!(bad_err.to_string().contains("AST_RULE_YAML_INVALID"));
+
+        assert!(validate_jit_target_path("").is_err());
+        assert!(validate_jit_target_path("a\nb.rs").is_err());
+        assert!(validate_jit_target_path("C:/a.rs").is_err());
+        assert_eq!(
+            validate_jit_target_path("crates/a.rs").expect("ok"),
+            "crates/a.rs"
+        );
+
+        assert_eq!(normalize_anchor_path("crates/a.rs:"), "crates/a.rs:");
+        assert_eq!(normalize_anchor_path("crates/a.rs:abc"), "crates/a.rs:abc");
+        assert_eq!(normalize_anchor_path("crates/a.rs:42"), "crates/a.rs");
+
+        let mk_j = |a: &str| JitLessonEntry {
+            lesson_id: "L".into(),
+            title: "T".into(),
+            rule_summary: "R".into(),
+            anchors: vec![a.into()],
+        };
+        let sc = |a: &str| {
+            score_jit_lesson_for_path(
+                &mk_j(a),
+                "crates/x/src/foo.rs",
+                "foo.rs",
+                Some("x"),
+                Some("crates/x/src"),
+            )
+        };
+        assert_eq!(sc("crates/x/src/foo.rs"), 3);
+        assert_eq!(sc("src/foo.rs"), 3);
+        assert_eq!(sc("repo/crates/x/src/foo.rs"), 3);
+        assert_eq!(sc("foo.rs"), 3);
+        assert_eq!(sc("other/foo.rs"), 3);
+        assert_eq!(sc("x"), 2);
+        assert_eq!(sc("repo/crates/x/bar.rs"), 2);
+        assert_eq!(sc("x/bar.rs"), 2);
+        let sc_dir = |a: &str| {
+            score_jit_lesson_for_path(&mk_j(a), "sql/08/foo.sql", "foo.sql", None, Some("sql/08"))
+        };
+        assert_eq!(sc_dir("sql/08"), 1);
+        assert_eq!(sc_dir("sql/08/bar.sql"), 1);
+        assert_eq!(sc("unrelated.rs"), 0);
+
+        let sql_empty_crate =
+            build_anchor_qualified_jit_lessons_sql("harness-flow", "crates//foo.rs", 2)
+                .expect("sql");
+        assert!(!sql_empty_crate.contains("THEN 2"));
+        let sql_root =
+            build_anchor_qualified_jit_lessons_sql("harness-flow", "foo.rs", 2).expect("sql");
+        assert!(!sql_root.contains("THEN 1"));
+        let sql_dir =
+            build_anchor_qualified_jit_lessons_sql("harness-flow", "crates/x/", 2).expect("sql");
+        assert!(!sql_dir.contains("OR a = ''"));
+        assert!(
+            select_module_scoped_jit_lessons_by_effectiveness(
+                &[(mk_j("x"), 1.0)],
+                "crates//foo.rs",
+                2
+            )
+            .expect("sel")
+            .is_empty()
+        );
+
+        assert_eq!(
+            extract_bracketed_symptom_tag("[A_1-B:C] msg").as_deref(),
+            Some("A_1-B:C")
+        );
+
+        let mut dlist = vec![
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-OTHER".into(),
+                failure_signature_hash: "s1".into(),
+                attempt_count: 1,
+                symptom: "[AST_FAIL_OPEN_SAFETY] x".into(),
+                root_cause: "Quality gate x".into(),
+                fix_applied: "P".into(),
+                lesson_candidate: "c".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "s2".into(),
+                attempt_count: 1,
+                symptom: "[AST_FAIL_OPEN_SAFETY] y".into(),
+                root_cause: "Quality gate y".into(),
+                fix_applied: "P".into(),
+                lesson_candidate: "c".into(),
+                detected_stage: Some("PRE_COMMIT".into()),
+                root_cause_bucket: None,
+            },
+        ];
+        assert!(backfill_wt_defect_stages_and_buckets_scoped(
+            &mut dlist,
+            "WT-78B",
+            "Lifecycle gate ",
+            "Quality gate "
+        ));
+        assert!(dlist[0].detected_stage.is_none());
+        assert_eq!(dlist[1].root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
+
+        assert_eq!(
+            evict_promoted_linked_lessons(&dir, "r1", &[" ".into()]).expect("ev"),
+            0
+        );
+        let cfg = HarnessRuntimeConfig::for_repo_root(dir.clone());
+        let store = StateStore::new(&cfg);
+        let c1 = crate::domain::WorktreeHarnessCardState {
+            wt_id: "WT-78B".into(),
+            ..Default::default()
+        };
+        let c2 = crate::domain::WorktreeHarnessCardState {
+            wt_id: "WT-99".into(),
+            ..Default::default()
+        };
+        store.upsert_card(&c1).expect("u1");
+        store.upsert_card(&c2).expect("u2");
+        persist_and_sync_wt_defects(&dir, "WT-78B", &dlist, &dlist[1..]).expect("sync1");
+        let cards_after = store.load_cards().expect("load");
+        assert_eq!(
+            cards_after
+                .iter()
+                .find(|c| c.wt_id == "WT-78B")
+                .expect("c")
+                .defects_logged,
+            1
+        );
+        assert_eq!(
+            cards_after
+                .iter()
+                .find(|c| c.wt_id == "WT-99")
+                .expect("c")
+                .defects_logged,
+            0
+        );
+        persist_and_sync_wt_defects(&dir, "WT-78B", &dlist, &dlist[1..]).expect("sync2");
+        let _cleanup = fs::remove_dir_all(&dir);
     }
 }
