@@ -3901,6 +3901,24 @@ mod tests {
             &mut findings,
         )?);
         assert!(findings.is_empty());
+        #[cfg(unix)]
+        {
+            let bd = std::env::temp_dir().join(format!("nrh_wt78b_os_{}", std::process::id()));
+            let _ = fs::remove_dir_all(&bd);
+            fs::create_dir_all(bd.join(".github"))?;
+            fs::write(bd.join(".github/workflows"), b"f")?;
+            let bc = MutationOffloadCheckContext {
+                repo_root: &bd,
+                ..ctx
+            };
+            let mut bf = Vec::new();
+            assert!(try_run_github_actions_mutation_offload_with_runner(
+                &bc, None, &noop_q, &noop_d, &mut bf
+            )?);
+            assert!(bf.iter().any(|f| f.code == "MUTATION_OFFLOAD_MODE_UNSET"
+                && f.message.contains("Failed inspecting")));
+            let _ = fs::remove_dir_all(&bd);
+        }
         let _cleanup = fs::remove_dir_all(&dir);
         Ok(())
     }

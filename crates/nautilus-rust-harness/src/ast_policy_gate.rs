@@ -3517,50 +3517,37 @@ mod tests {
         assert!(sql.contains("effectiveness_score"));
         assert!(sql.contains("LIMIT 50"));
 
+        let mk_jl = |id: &str, a: &str, s: f64| {
+            (
+                JitLessonEntry {
+                    lesson_id: id.into(),
+                    title: id.into(),
+                    rule_summary: id.into(),
+                    anchors: vec![a.into()],
+                },
+                s,
+            )
+        };
         let reversed_scored = vec![
-            (
-                JitLessonEntry {
-                    lesson_id: "HL-UNRELATED-TOP".into(),
-                    title: "Unrelated high score".into(),
-                    rule_summary: "Should be excluded".into(),
-                    anchors: vec!["crates/other/src/z.rs:1".into()],
-                },
-                1.00,
-            ),
-            (
-                JitLessonEntry {
-                    lesson_id: "HL-CRATE-LOW".into(),
-                    title: "Crate low".into(),
-                    rule_summary: "Low effectiveness".into(),
-                    anchors: vec!["crates/nautilus-rust-harness/src/a.rs:1".into()],
-                },
+            mk_jl("HL-UNRELATED-TOP", "crates/other/src/z.rs:1", 1.00),
+            mk_jl(
+                "HL-CRATE-LOW",
+                "crates/nautilus-rust-harness/src/a.rs:1",
                 0.20,
             ),
-            (
-                JitLessonEntry {
-                    lesson_id: "HL-CRATE-MID".into(),
-                    title: "Crate mid".into(),
-                    rule_summary: "Mid effectiveness".into(),
-                    anchors: vec!["crates/nautilus-rust-harness/src/b.rs:2".into()],
-                },
+            mk_jl(
+                "HL-CRATE-MID",
+                "crates/nautilus-rust-harness/src/b.rs:2",
                 0.60,
             ),
-            (
-                JitLessonEntry {
-                    lesson_id: "HL-CRATE-HIGH".into(),
-                    title: "Crate high".into(),
-                    rule_summary: "High effectiveness".into(),
-                    anchors: vec!["crates/nautilus-rust-harness/src/c.rs:3".into()],
-                },
+            mk_jl(
+                "HL-CRATE-HIGH",
+                "crates/nautilus-rust-harness/src/c.rs:3",
                 0.95,
             ),
-            (
-                JitLessonEntry {
-                    lesson_id: "HL-EXACT-LOW".into(),
-                    title: "Exact path low eff".into(),
-                    rule_summary: "Exact anchor wins tier".into(),
-                    anchors: vec!["crates/nautilus-rust-harness/src/ast_policy_gate.rs:42".into()],
-                },
+            mk_jl(
+                "HL-EXACT-LOW",
+                "crates/nautilus-rust-harness/src/ast_policy_gate.rs:42",
                 0.10,
             ),
         ];
@@ -3593,41 +3580,33 @@ mod tests {
             );
         }
 
-        // 3. Zero synthetic `AUDIT_FAIL` tag backfill when symptom lacks valid `[TAG]`
+        let mk_d = |h: &str, s: &str, rc: &str| crate::domain::DefectRegistryEntry {
+            wt_id: "WT-78B".into(),
+            failure_signature_hash: h.into(),
+            attempt_count: 1,
+            symptom: s.into(),
+            root_cause: rc.into(),
+            fix_applied: "PENDING_FIX".into(),
+            lesson_candidate: "none".into(),
+            detected_stage: None,
+            root_cause_bucket: None,
+        };
         let mut defects = vec![
-            crate::domain::DefectRegistryEntry {
-                wt_id: "WT-78B".into(),
-                failure_signature_hash: "sig_no_tag".into(),
-                attempt_count: 1,
-                symptom: "plain unstructured error without bracketed rule tag".into(),
-                root_cause: "Quality gate failed".into(),
-                fix_applied: "PENDING_FIX".into(),
-                lesson_candidate: "none".into(),
-                detected_stage: None,
-                root_cause_bucket: None,
-            },
-            crate::domain::DefectRegistryEntry {
-                wt_id: "WT-78B".into(),
-                failure_signature_hash: "sig_empty_tag".into(),
-                attempt_count: 1,
-                symptom: "[] malformed empty tag".into(),
-                root_cause: "Quality gate failed".into(),
-                fix_applied: "PENDING_FIX".into(),
-                lesson_candidate: "none".into(),
-                detected_stage: None,
-                root_cause_bucket: None,
-            },
-            crate::domain::DefectRegistryEntry {
-                wt_id: "WT-78B".into(),
-                failure_signature_hash: "sig_valid_tag".into(),
-                attempt_count: 1,
-                symptom: "[AST_FAIL_OPEN_SUBPROCESS] fail open".into(),
-                root_cause: "Quality gate `AST_FAIL_OPEN_SUBPROCESS` failed".into(),
-                fix_applied: "PENDING_FIX".into(),
-                lesson_candidate: "fix".into(),
-                detected_stage: None,
-                root_cause_bucket: None,
-            },
+            mk_d(
+                "sig_no_tag",
+                "plain unstructured error",
+                "Quality gate failed",
+            ),
+            mk_d(
+                "sig_empty_tag",
+                "[] malformed empty tag",
+                "Quality gate failed",
+            ),
+            mk_d(
+                "sig_valid_tag",
+                "[AST_FAIL_OPEN_SUBPROCESS] fail open",
+                "Quality gate `AST_FAIL_OPEN_SUBPROCESS` failed",
+            ),
         ];
         let changed =
             backfill_wt_defect_stages_and_buckets(&mut defects, "WT-78B", "Lifecycle gate `");
@@ -3696,40 +3675,33 @@ mod tests {
 
     #[test]
     fn test_wt78b_backfill_explicit_gate_vs_quality_and_unknown_scope() {
+        let mk_d = |h: &str, s: &str, rc: &str| crate::domain::DefectRegistryEntry {
+            wt_id: "WT-78B".into(),
+            failure_signature_hash: h.into(),
+            attempt_count: 1,
+            symptom: s.into(),
+            root_cause: rc.into(),
+            fix_applied: "PENDING_FIX".into(),
+            lesson_candidate: "fix".into(),
+            detected_stage: None,
+            root_cause_bucket: None,
+        };
         let mut defects = vec![
-            crate::domain::DefectRegistryEntry {
-                wt_id: "WT-78B".into(),
-                failure_signature_hash: "sig_gate".into(),
-                attempt_count: 1,
-                symptom: "[PREFLIGHT_SPEC_HASH_DRIFT] drift".into(),
-                root_cause: "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed".into(),
-                fix_applied: "PENDING_FIX".into(),
-                lesson_candidate: "fix".into(),
-                detected_stage: None,
-                root_cause_bucket: None,
-            },
-            crate::domain::DefectRegistryEntry {
-                wt_id: "WT-78B".into(),
-                failure_signature_hash: "sig_quality".into(),
-                attempt_count: 1,
-                symptom: "[AST_FAIL_OPEN_SAFETY] fail open".into(),
-                root_cause: "Quality gate `AST_FAIL_OPEN_SAFETY` failed".into(),
-                fix_applied: "PENDING_FIX".into(),
-                lesson_candidate: "fix".into(),
-                detected_stage: None,
-                root_cause_bucket: None,
-            },
-            crate::domain::DefectRegistryEntry {
-                wt_id: "WT-78B".into(),
-                failure_signature_hash: "sig_unknown_scope".into(),
-                attempt_count: 1,
-                symptom: "[C3_RUBRIC_AXIS_FAILED] external review finding".into(),
-                root_cause: "External manual note without gate or quality prefix".into(),
-                fix_applied: "PENDING_FIX".into(),
-                lesson_candidate: "fix".into(),
-                detected_stage: None,
-                root_cause_bucket: None,
-            },
+            mk_d(
+                "sig_gate",
+                "[PREFLIGHT_SPEC_HASH_DRIFT] drift",
+                "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed",
+            ),
+            mk_d(
+                "sig_quality",
+                "[AST_FAIL_OPEN_SAFETY] fail open",
+                "Quality gate `AST_FAIL_OPEN_SAFETY` failed",
+            ),
+            mk_d(
+                "sig_unknown_scope",
+                "[C3_RUBRIC_AXIS_FAILED] external",
+                "External manual note",
+            ),
         ];
         let changed = backfill_wt_defect_stages_and_buckets_scoped(
             &mut defects,
@@ -4056,6 +4028,58 @@ mod tests {
         assert!(discover_ast_rule_files(&dir).is_err());
         fs::write(&fs_, &yv)?;
         assert!(check_duplicate_ast_rule(&dir, &inc).is_err());
+        assert!(pending_tx_journal_path(Path::new("")).is_err());
+        let (md, mj, dl, er, rb) = (
+            rd.join("md.yml"),
+            rd.join("mj.yml"),
+            rd.join("dl.yml"),
+            rd.join("er.yml"),
+            rd.join("rd.yml"),
+        );
+        let mdj = pending_tx_journal_path(&md)?;
+        write_durable_file(&mdj, b"P\n")?;
+        rollback_uncommitted_rule_file(&md, &mdj)?;
+        assert!(!mdj.exists());
+        fs::write(&mj, "id: m\n")?;
+        rollback_uncommitted_rule_file(&mj, &pending_tx_journal_path(&mj)?)?;
+        assert!(!mj.exists());
+        fs::write(&dl, "id: dl\n")?;
+        assert!(
+            publish_promoted_rule_with_evictor(&dl, "id: dl\n", || Ok(0))
+                .unwrap_err()
+                .to_string()
+                .contains("PROMOTE_POLICY_DUPLICATE_RULE")
+        );
+        let erj = pending_tx_journal_path(&er)?;
+        assert_eq!(
+            publish_promoted_rule_with_evictor(&er, "id: er\n", || {
+                fs::remove_file(&erj)?;
+                Ok(2)
+            })?,
+            2
+        );
+        let rdj = pending_tx_journal_path(&rb)?;
+        let de = publish_promoted_rule_with_evictor(&rb, "id: rd\n", || {
+            fs::remove_file(&rdj)?;
+            fs::create_dir_all(&rdj)?;
+            fs::write(rdj.join("k"), "1")?;
+            anyhow::bail!("[PG_DEF]")
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(de.contains("Rollback deferred"));
+        #[cfg(unix)]
+        {
+            let br = mk_tmp("se")?;
+            fs::write(br.join(".agents"), b"f")?;
+            assert!(
+                check_duplicate_ast_rule(&br, &inc)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("PROMOTE_POLICY_DIR_STAT_FAILED")
+            );
+            let _ = fs::remove_dir_all(&br);
+        }
         let _cleanup = fs::remove_dir_all(&dir);
         Ok(())
     }
