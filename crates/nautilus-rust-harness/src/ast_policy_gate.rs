@@ -1405,7 +1405,7 @@ pub fn handle_jit_lessons_for_path_cli(
     if !(1..=5).contains(&limit) {
         anyhow::bail!("[JIT_LESSONS_INVALID_LIMIT] Limit must be in 1..=5, got `{limit}`.");
     }
-    let scored_candidates: Vec<(JitLessonEntry, f64)> = if store.backend == StateBackend::Postgres {
+    let (candidate_count, selected) = if store.backend == StateBackend::Postgres {
         let sql = build_scoped_jit_lessons_with_effectiveness_sql(&config.repo.project_id, 100);
         let raw = store.pg.exec_sql(&sql).with_context(|| {
             format!(
@@ -1419,7 +1419,8 @@ pub fn handle_jit_lessons_for_path_cli(
                 store.pg.cfg.port
             )
         })?;
-        rows.into_iter()
+        let scored_candidates: Vec<(JitLessonEntry, f64)> = rows
+            .into_iter()
             .map(|r| {
                 (
                     JitLessonEntry {
@@ -1431,7 +1432,10 @@ pub fn handle_jit_lessons_for_path_cli(
                     r.effectiveness_score,
                 )
             })
-            .collect()
+            .collect();
+        let selected =
+            select_module_scoped_jit_lessons_by_effectiveness(&scored_candidates, &norm, limit)?;
+        (scored_candidates.len(), selected)
     } else {
         let fallback_rows = crate::learning_loop_engine::fetch_jit_lessons(
             store,
@@ -1439,19 +1443,12 @@ pub fn handle_jit_lessons_for_path_cli(
             &norm,
             crate::learning_loop_engine::MAX_JIT_CANDIDATES,
         )?;
-        let n = fallback_rows.len();
-        fallback_rows
-            .into_iter()
-            .enumerate()
-            .map(|(idx, e)| (e, n.saturating_sub(idx) as f64))
-            .collect()
+        let selected = select_module_scoped_jit_lessons(&fallback_rows, &norm, limit)?;
+        (fallback_rows.len(), selected)
     };
-    let selected =
-        select_module_scoped_jit_lessons_by_effectiveness(&scored_candidates, &norm, limit)?;
     println!(
-        "📚 [JIT_LESSONS] path=`{norm}` | returned={}/{} (limit={limit})",
-        selected.len(),
-        scored_candidates.len()
+        "📚 [JIT_LESSONS] path=`{norm}` | returned={}/{candidate_count} (limit={limit})",
+        selected.len()
     );
     for entry in &selected {
         let anchors = if entry.anchors.is_empty() {
