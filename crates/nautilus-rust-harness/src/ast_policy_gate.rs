@@ -1001,30 +1001,29 @@ where
             staged.display()
         )
     })?;
-    let evicted = match evict_fn() {
-        Ok(n) => n,
-        Err(err) => {
-            if let Err(rm_err) = fs::remove_file(&staged) {
-                return Err(err.context(format!(
-                    "Failed cleaning up staged file `{}` after eviction error: {rm_err}",
-                    staged.display()
-                )));
-            }
-            return Err(err);
-        }
-    };
     if let Err(rename_err) = fs::rename(&staged, dest) {
         let cleanup_note = match fs::remove_file(&staged) {
             Ok(()) => String::new(),
             Err(rm_err) => format!(" (and failed removing staged file: {rm_err})"),
         };
         anyhow::bail!(
-            "[PROMOTE_POLICY_PUBLISH_FAILED] Failed publishing `{}` to `{}` after PG graduation ({evicted} lesson(s)): {rename_err}{cleanup_note}",
+            "[PROMOTE_POLICY_PUBLISH_FAILED] Failed publishing `{}` to `{}` before PG graduation (lesson states untouched): {rename_err}{cleanup_note}",
             staged.display(),
             dest.display()
         );
     }
-    Ok(evicted)
+    match evict_fn() {
+        Ok(evicted) => Ok(evicted),
+        Err(err) => {
+            if let Err(rm_err) = fs::remove_file(dest) {
+                return Err(err.context(format!(
+                    "Failed rolling back published rule `{}` after PG graduation rollback: {rm_err}",
+                    dest.display()
+                )));
+            }
+            Err(err)
+        }
+    }
 }
 
 /// Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing
@@ -2995,6 +2994,10 @@ mod tests {
 
         let staged_dest = dir.join(AST_RULES_REL_DIR).join("atomic_fail.yml");
         let err_evict = publish_promoted_rule_with_evictor(&staged_dest, "id: test\n", || {
+            assert!(
+                staged_dest.is_file(),
+                "rule file must be published BEFORE PG graduation commits (zero post-commit rename window)"
+            );
             anyhow::bail!("[PG_TX_ABORTED] simulated rollback")
         })
         .unwrap_err()
@@ -3018,13 +3021,21 @@ mod tests {
             publish_promoted_rule_with_evictor(&published_dest, "id: ok_rule\n", || Ok(2))?;
         assert_eq!(evicted_n, 2);
         assert_eq!(fs::read_to_string(&published_dest)?, "id: ok_rule\n");
+        let mut evict_called_on_dup = false;
         let err_overwrite =
-            publish_promoted_rule_with_evictor(&published_dest, "id: dup\n", || Ok(1))
-                .unwrap_err()
-                .to_string();
+            publish_promoted_rule_with_evictor(&published_dest, "id: dup\n", || {
+                evict_called_on_dup = true;
+                Ok(1)
+            })
+            .unwrap_err()
+            .to_string();
         assert!(
             err_overwrite.contains("PROMOTE_POLICY_DUPLICATE_RULE"),
             "{err_overwrite}"
+        );
+        assert!(
+            !evict_called_on_dup,
+            "PG eviction must never run when rule destination already exists"
         );
 
         // 4. REQ-WT78B-03: Strict 3-tier anchor ranking (exact > crate > dir > effectiveness) & zero-score exclusion
