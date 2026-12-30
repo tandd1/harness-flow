@@ -2,46 +2,47 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-78B",
-  "reviewed_head_sha": "f7ed1a0d6cf3e38de539a2a2c3d6ad46e311a89e",
-  "reviewed_tree_sha": "5f84bdffc5dd3251f57086e8c3f87ed90c6f4b29",
+  "reviewed_head_sha": "b56bd76984e22357b46bf5260cf4bd7b04e6a3d1",
+  "reviewed_tree_sha": "3451aca6fae7b8c05dc46c3fbf55f64a77e5ce68",
   "maker_model": "gemini",
   "maker_conversation_id": "5f5a7b77-aec7-4923-ae38-496b1674160b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2c74e-8797-7f92-9f96-a0475a726272",
-  "reviewer_transcript_sha256": "4c969caf0531883af96f812cbd8442704f46908cf2b2cdfe4d01cf7ad5c081b7",
+  "reviewer_session_id": "01a2c919-1931-70b3-917d-31038264dc84",
+  "reviewer_transcript_sha256": "17a7937e75d0bf35ea9d5cbe2c40c298cbd43e69ef52af6a7a71d237a7e6f356",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/quality_audit.rs:1439",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:217",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1452"
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1040",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1452",
+        "crates/nautilus-rust-harness/src/mutation_offload_gate.rs:526"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/quality_audit.rs:1439",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:1310"
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1406",
+        "crates/nautilus-rust-harness/src/mutation_offload_gate.rs:501"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1153",
-        "crates/nautilus-rust-harness/src/mutation_offload_gate.rs:526",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:1406"
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1009",
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1125",
+        "crates/nautilus-rust-harness/src/mutation_offload_gate.rs:532"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lifecycle.rs:1452",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:1455",
-        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1153"
+        "crates/nautilus-rust-harness/src/quality_audit.rs:1439",
+        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1313"
       ]
     },
     "test_non_tautology_and_edge_cases": {
@@ -49,15 +50,15 @@
       "citations": [
         "crates/nautilus-rust-harness/src/semantic_gates.rs:2870",
         "crates/nautilus-rust-harness/src/mutation_offload_gate.rs:3758",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:3702"
+        "crates/nautilus-rust-harness/tests/wt78b_policy_reconcile_test.rs:1"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
         "task_contract.json:1",
-        "crates/nautilus-rust-harness/src/ast_policy_gate.rs:1153",
-        "crates/nautilus-rust-harness/src/semantic_gates.rs:1259"
+        "crates/nautilus-rust-harness/src/git_worktree.rs:217",
+        "crates/nautilus-rust-harness/src/semantic_gates.rs:1555"
       ]
     }
   },
@@ -69,12 +70,13 @@
     "crates/nautilus-rust-harness/src/quality_audit.rs",
     "crates/nautilus-rust-harness/src/runtime_gates.rs",
     "crates/nautilus-rust-harness/src/semantic_gates.rs",
+    "crates/nautilus-rust-harness/tests/wt78b_policy_reconcile_test.rs",
     "task_contract.json"
   ],
   "p0_p1_findings": [],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1798640180",
-  "harness_hmac_sha256": "6f162c2627fd0f70015586ba93f66e3ebe8a077ac8fcfaac82ab4f05c9b2d019"
+  "issued_at_utc": "epoch:1798670242",
+  "harness_hmac_sha256": "e00fd810a7682310a970a4c9768d818e355909b3325af857aa00b0a2a705235d"
 }
