@@ -11,6 +11,17 @@ param()
 
 $ErrorActionPreference = "Stop"
 
+function Sanitize-StopError {
+    param([string]$RawMessage)
+    if ([string]::IsNullOrWhiteSpace($RawMessage)) { return "unexpected error" }
+    $s = $RawMessage
+    $s = [regex]::Replace($s, '(?i)((?:postgresql|postgres|rediss?|https?)://[^/\s:@]+):[^@\s/]+@', '$1:[REDACTED]@')
+    $s = [regex]::Replace($s, '(?i)\b(password|api_key|apikey|secret|token|key)=[^\s&"'',;)\]\}>]+', '$1=[REDACTED]')
+    $s = ($s -replace '[\r\n]+', ' ').Trim()
+    if ($s.Length -gt 240) { return $s.Substring(0, 240) + "..." }
+    return $s
+}
+
 function Write-StopDecision {
     param(
         [string]$Decision,
@@ -105,6 +116,8 @@ function Compute-TreeDigest {
     }
 }
 
+$contActive = $false
+$execNum = 0
 try {
     $stdinRaw = if ([Console]::IsInputRedirected) { [Console]::In.ReadToEnd() } else { "" }
     if ([string]::IsNullOrWhiteSpace($stdinRaw)) {
@@ -214,6 +227,13 @@ try {
     $reason = "STOP_GATE_BLOCKED: Tree hien tai ($shortDigest) chua co bien lai verify ACCEPTED. Chay D:\harness-flow\harness-rust.cmd --audit-quality $wtLabel truoc khi bao hoan thanh."
     Write-StopDecision -Decision "continue" -Reason $reason
 } catch {
-    # Fail-safe valid JSON on unexpected runtime error per Antigravity hooks.md
-    Write-StopDecision -Decision "allow"
+    # Respect anti-loop guard if continuation cap already reached; otherwise fail-closed (`REQ-WT78A-08`)
+    if ($contActive -and $execNum -ge 2) {
+        Write-StopDecision -Decision "allow"
+        return
+    } else {
+        $safeErr = Sanitize-StopError -RawMessage ([string]$_.Exception.Message)
+        Write-StopDecision -Decision "continue" -Reason "STOP_GATE_INTERNAL_ERROR: Fail-closed stop gate exception ($safeErr). Run D:\harness-flow\harness-rust.cmd --audit-quality before completing."
+        return
+    }
 }

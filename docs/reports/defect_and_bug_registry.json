@@ -2595,5 +2595,192 @@
     "lesson_candidate": "Resolve `AUDIT_FAIL: REVIEWER_ATTESTATION_STALE_HEAD` (`close-prepare`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_SEAL",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "43a75a7535937f6b",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `b4443b29`, HEAD is `b4e0c0c`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-78A`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "b7a6bca073fb58e8",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT78A.md` documents 2 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT78A.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-78A`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT78A.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "faeaba6da2df440c",
+    "attempt_count": 1,
+    "symptom": "F7_PREEXISTING_TEST_INVARIANT: initial record_pre_c3_fast_mutation_finding inside run_layer3_rust_checks_dedup broke WT-77A unit test",
+    "root_cause": "Modifying lower-level run_layer3_rust_checks_dedup altered its MUTATION_DEFERRED_FOR_PRE_C3_FAST contract",
+    "fix_applied": "Moved F7 resolution to git_worktree::resolve_effective_pre_c3_fast in quality_audit::execute_quality_audit_with_mode",
+    "lesson_candidate": "Resolve --pre-c3-fast ZERO_PROD_DIFF at the audit orchestration boundary to preserve lower-level unit contracts",
+    "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "3cb297b9e4acd5ea",
+    "attempt_count": 1,
+    "symptom": "PRE_C3_SELF_AUDIT_HARDENING: staged-vs-working-tree smuggling, symlink attestation bypass, and -ccore.hooksPath/-ec hook bypass gaps found during 6-axis pre-C3 audit",
+    "root_cause": "Initial Stage 1 diff check read working tree instead of staged git blob and hook regex missed glued -c / -ec flags",
+    "fix_applied": "Read git show :rel for staged cfg_test_line, reject symlink/APPROVED attestations, and block -ccore.hooksPath/--config-env/-ec in pre_tool_guard.ps1",
+    "lesson_candidate": "Always run 6-axis fail-closed self-audit covering staged blobs, symlinks, and glued CLI flags before C3",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "f4a9fcf4d81fcb35",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The Red Line 2 helper ignores errors from both git diff commands and returns no mutation finding when either command fails. A failed diff can therefore allow an assertion mutation through the gate. (crates/nautilus-rust-harness/src/git_worktree.rs:1924)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1924`: The Red Line 2 helper ignores errors from both git diff commands and returns no mutation finding when either command fails. A failed diff can therefore allow an assertion mutation through the gate.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return a Result from the helper and propagate any git diff failure to verify_candidate_diff_and_halt_gates as a blocking error.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "531a428507a27797",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] collect_staged_paths_vs_head converts git command failure into an empty set. The live C3 bundle can then omit the staged blob and inspect only the compact working-tree version, allowing an oversized staged diff to evade the bundle budget check. (crates/nautilus-rust-harness/src/git_worktree.rs:1735)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1735`: collect_staged_paths_vs_head converts git command failure into an empty set. The live C3 bundle can then omit the staged blob and inspect only the compact working-tree version, allowing an oversized staged diff to evade the bundle budget check.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return Result<BTreeSet<String>> and fail the Stage 1 precheck if the staged-path query fails.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "eb9dd0f4d2e3d56c",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] An untracked active-worktree attestation with malformed JSON or no verdict is treated as rerunnable and allowed through the dirty-worktree precheck. It does not have a verified non-APPROVED verdict as required by the SPEC. (crates/nautilus-rust-harness/src/git_worktree.rs:1817)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1817`: An untracked active-worktree attestation with malformed JSON or no verdict is treated as rerunnable and allowed through the dirty-worktree precheck. It does not have a verified non-APPROVED verdict as required by the SPEC.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Allow an untracked attestation only when it parses as JSON and contains a valid verdict other than APPROVED; reject malformed or missing verdicts.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "2760768e93082d7e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The anti-loop branch writes an allow decision but does not return or otherwise stop execution, so the catch block then writes a second continue decision. This breaks the anti-loop behavior and can emit conflicting hook responses. (.agents/hooks/stop_verify_gate.ps1:231)",
+    "root_cause": "C3 Round #1 P1 on `.agents/hooks/stop_verify_gate.ps1:231`: The anti-loop branch writes an allow decision but does not return or otherwise stop execution, so the catch block then writes a second continue decision. This breaks the anti-loop behavior and can emit conflicting hook responses.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Exit the catch branch immediately after writing the anti-loop allow decision.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "139d5e921100c57a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The handoff slug whitelist imposes a 32-character maximum absent from REQ-WT78A-01, rejecting otherwise valid single-level ASCII slugs that match the specified character set. (crates/harness-core-pure/src/lib.rs:1067)",
+    "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/lib.rs:1067`: The handoff slug whitelist imposes a 32-character maximum absent from REQ-WT78A-01, rejecting otherwise valid single-level ASCII slugs that match the specified character set.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Remove the unrequested 32-character limit or update the SPEC to explicitly define and justify that bound.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "0e149002668af4d1",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The attestation dirty-entry parser uses split_once(' ') on porcelain status lines. Tracked modifications commonly appear as \" M path\"; splitting at the first space produces an empty status and leaves \"M path\" as the path, so the active rejected attestation is not exempted. The required tracked-modified rerun flow therefore remains blocked. (crates/nautilus-rust-harness/src/git_worktree.rs:1810)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1810`: The attestation dirty-entry parser uses split_once(' ') on porcelain status lines. Tracked modifications commonly appear as \" M path\"; splitting at the first space produces an empty status and leaves \"M path\" as the path, so the active rejected attestation is not exempted. The required tracked-modified rerun flow therefore remains blocked.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Parse the two-character porcelain status field and path according to porcelain format, including leading spaces, then test ordinary unstaged and staged tracked modifications.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "39a5c384f95dfd64",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] A failed `git show :<rel>` for the staged source is converted to `None` with `.ok()`, silently swallowing an error while building the Stage 1 C3 bundle. This can leave the diff chunk present but skip source-dependent inline-test splitting. (crates/nautilus-rust-harness/src/git_worktree.rs:1859)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1859`: A failed `git show :<rel>` for the staged source is converted to `None` with `.ok()`, silently swallowing an error while building the Stage 1 C3 bundle. This can leave the diff chunk present but skip source-dependent inline-test splitting.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the `git show` error with context when staged source is required, and add a failure-path test.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "5328358507ae9edc",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Stage 1 selects either the staged diff or working-tree diff for a path based on which serialized diff is longer. When both index and working tree contain distinct changes, the bundle omits one state, so live staged and working changes are not both represented in the C3 review. (crates/nautilus-rust-harness/src/git_worktree.rs:1770)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1770`: Stage 1 selects either the staged diff or working-tree diff for a path based on which serialized diff is longer. When both index and working tree contain distinct changes, the bundle omits one state, so live staged and working changes are not both represented in the C3 review.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Build the Stage 1 bundle from both index and working-tree changes, or construct a single diff that faithfully represents the complete staged and working-tree state relative to the base. Apply the bundle cap to that complete representation and add a test with distinct staged and unstaged production changes to the same file.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "23093d6308454c84",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT78A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-78A/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-78A`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-78A/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "ae107c91d2630985",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test git_worktree::tests::test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict ... FAILED | thread 'git_worktree::tests::test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict' panicked at crates\\nautilus-rust-harness\\src\\git_worktree.rs:3378:9: | assertion failed: evaluate_stage1_shift_left_halt_details(&tmp, Some(128), | test result: FAILED. 223 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.07s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-78A`)",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "ebaecdf4d2f24386",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The rerun exception allows only an exact REJECTED_P0_P1 verdict. REQ-WT78A-03 allows the active worktree's dirty attestation when its verdict is non-APPROVED, so other valid non-APPROVED verdicts are rejected and the promised rerun behavior is narrower than the SPEC. (crates/nautilus-rust-harness/src/git_worktree.rs:1860)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1860`: The rerun exception allows only an exact REJECTED_P0_P1 verdict. REQ-WT78A-03 allows the active worktree's dirty attestation when its verdict is non-APPROVED, so other valid non-APPROVED verdicts are rejected and the promised rerun behavior is narrower than the SPEC.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Validate the attestation verdict against the supported verdict schema and allow every valid non-APPROVED verdict while continuing to reject malformed data and APPROVED receipts.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "6deeb2f51ccfb1c3",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The rerun-attestation exception does not validate the attestation schema. It parses arbitrary JSON and checks only whether a `verdict` field deserializes as `ReviewerVerdict`; an object containing only `{\"verdict\":\"REJECTED_P0_P1\"}` is accepted by the dirty-worktree filter. The test explicitly treats that incomplete object as rerunnable, despite the SPEC requiring a schema-valid non-APPROVED receipt. (crates/nautilus-rust-harness/src/git_worktree.rs:1760)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1760`: The rerun-attestation exception does not validate the attestation schema. It parses arbitrary JSON and checks only whether a `verdict` field deserializes as `ReviewerVerdict`; an object containing only `{\"verdict\":\"REJECTED_P0_P1\"}` is accepted by the dirty-worktree filter. The test explicitly treats that incomplete object as rerunnable, despite the SPEC requiring a schema-valid non-APPROVED receipt.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Deserialize the complete reviewer-attestation type and validate its required fields and bindings before permitting the dirty entry; update the tests to use a complete valid rejected receipt and assert incomplete objects are blocked.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "5321498507a8a22a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The live C3 bundle synthesizes a unified diff for untracked files using lossy UTF-8 conversion and a hand-built hunk header. This can turn arbitrary binary or invalid UTF-8 input into replacement characters and a misleading review diff, masking the actual bytes in the Stage 1 review context. (crates/nautilus-rust-harness/src/git_worktree.rs:1710)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1710`: The live C3 bundle synthesizes a unified diff for untracked files using lossy UTF-8 conversion and a hand-built hunk header. This can turn arbitrary binary or invalid UTF-8 input into replacement characters and a misleading review diff, masking the actual bytes in the Stage 1 review context.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Reject binary or invalid UTF-8 untracked review inputs with a clear fail-closed error, or generate a correctly encoded diff through Git while preserving the actual content.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]
