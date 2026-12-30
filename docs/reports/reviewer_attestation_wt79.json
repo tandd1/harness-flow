@@ -1,0 +1,65 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-79",
+  "reviewed_head_sha": "981489f33e93dabec3789088334137f13efbdaf5",
+  "reviewed_tree_sha": "b5607907158afda943aa0967028b88641aa3e9a3",
+  "maker_model": "gemini",
+  "maker_conversation_id": "7ad11261-d99d-4453-8567-ac93efd57376",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2c7b1-90fc-7b82-a023-d3f48ca54d4f",
+  "reviewer_transcript_sha256": "8aa97abf1ea5e5c41fc824b5bfca297b79791e88262f76e8cb58d2f8343d0a1a",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:220"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:220"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:2477"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:220"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:2420",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:2477"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/git_worktree.rs:220",
+        "task_contract.json:13"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/git_worktree.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798646662",
+  "harness_hmac_sha256": "a35be1c02a0828464dcddf5cb9f1ac32647e279c76c28871fd70b568409fc16f"
+}
