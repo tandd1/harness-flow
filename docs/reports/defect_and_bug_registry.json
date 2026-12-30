@@ -2716,5 +2716,16 @@
     "lesson_candidate": "Propagate the `git show` error with context when staged source is required, and add a failure-path test.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "5328358507ae9edc",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Stage 1 selects either the staged diff or working-tree diff for a path based on which serialized diff is longer. When both index and working tree contain distinct changes, the bundle omits one state, so live staged and working changes are not both represented in the C3 review. (crates/nautilus-rust-harness/src/git_worktree.rs:1770)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1770`: Stage 1 selects either the staged diff or working-tree diff for a path based on which serialized diff is longer. When both index and working tree contain distinct changes, the bundle omits one state, so live staged and working changes are not both represented in the C3 review.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Build the Stage 1 bundle from both index and working-tree changes, or construct a single diff that faithfully represents the complete staged and working-tree state relative to the base. Apply the bundle cap to that complete representation and add a test with distinct staged and unstaged production changes to the same file.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

@@ -1697,7 +1697,7 @@ fn build_clean_c3_context_bundle_inner(
         };
         let mut fetched_chunks: Vec<(String, String, u8, bool)> = Vec::new();
         for rel in &code_diff_paths {
-            let (chunk, matching_src) = crate::git_worktree::fetch_c3_diff_chunk_for_mode(
+            let chunk_pairs = crate::git_worktree::fetch_c3_diff_chunk_for_mode(
                 wt_dir,
                 base_ref.as_deref(),
                 &head_sha,
@@ -1705,22 +1705,24 @@ fn build_clean_c3_context_bundle_inner(
                 live_working_tree,
                 &staged_vs_head,
             )?;
-            if chunk.trim().is_empty() {
-                continue;
-            }
             let base_tier = classify_c3_diff_priority_tier(rel);
-            if base_tier == 0 {
-                let cfg_test_line = matching_src.as_deref().and_then(find_inline_cfg_test_line);
-                let (prod_chunk, inline_test_opt) =
-                    split_rust_diff_prod_and_inline_tests(&chunk, cfg_test_line);
-                if !prod_chunk.trim().is_empty() {
-                    fetched_chunks.push((rel.clone(), prod_chunk, 0, false));
+            for (chunk, matching_src) in chunk_pairs {
+                if chunk.trim().is_empty() {
+                    continue;
                 }
-                if let Some(test_chunk) = inline_test_opt {
-                    fetched_chunks.push((rel.clone(), test_chunk, 1, true));
+                if base_tier == 0 {
+                    let cfg_test_line = matching_src.as_deref().and_then(find_inline_cfg_test_line);
+                    let (prod_chunk, inline_test_opt) =
+                        split_rust_diff_prod_and_inline_tests(&chunk, cfg_test_line);
+                    if !prod_chunk.trim().is_empty() {
+                        fetched_chunks.push((rel.clone(), prod_chunk, 0, false));
+                    }
+                    if let Some(test_chunk) = inline_test_opt {
+                        fetched_chunks.push((rel.clone(), test_chunk, 1, true));
+                    }
+                } else {
+                    fetched_chunks.push((rel.clone(), chunk, base_tier, false));
                 }
-            } else {
-                fetched_chunks.push((rel.clone(), chunk, base_tier, false));
             }
         }
 

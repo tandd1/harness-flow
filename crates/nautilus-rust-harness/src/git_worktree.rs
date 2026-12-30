@@ -1751,7 +1751,9 @@ pub(crate) fn collect_staged_paths_vs_head(wt_dir: &Path) -> Result<BTreeSet<Str
         .collect())
 }
 
-/// Fetches unified diff chunk + matching source text (working tree or staged index blob) for C3 bundle construction (`REQ-WT78A-05`).
+/// Fetches unified diff chunk(s) + matching source text (committed, staged index blob, and/or working tree)
+/// for C3 bundle construction (`REQ-WT78A-05`). In live mode, emits BOTH staged and working-tree chunks whenever
+/// index and working tree diverge so neither state is omitted.
 pub(crate) fn fetch_c3_diff_chunk_for_mode(
     wt_dir: &Path,
     base_ref: Option<&str>,
@@ -1759,7 +1761,7 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
     rel: &str,
     live_working_tree: bool,
     staged_vs_head: &BTreeSet<String>,
-) -> Result<(String, Option<String>)> {
+) -> Result<Vec<(String, Option<String>)>> {
     let run_git = |args: &[&str]| -> Result<String> {
         let out = Command::new("git")
             .current_dir(wt_dir)
@@ -1773,6 +1775,15 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
         );
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     };
+    let read_wt_src = |label: &str| -> Result<Option<String>> {
+        if wt_dir.join(rel).is_file() {
+            Ok(Some(fs::read_to_string(wt_dir.join(rel)).with_context(
+                || format!("Failed reading {label} file `{rel}` for C3 bundle split"),
+            )?))
+        } else {
+            Ok(None)
+        }
+    };
     if !live_working_tree {
         let chunk = if let Some(base) = base_ref {
             let range = format!("{base}...{head_sha}");
@@ -1782,14 +1793,7 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
             run_git(&["show", "--format=", head_sha, "--", rel])
                 .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
         };
-        let committed_src = if wt_dir.join(rel).is_file() {
-            Some(fs::read_to_string(wt_dir.join(rel)).with_context(|| {
-                format!("Failed reading committed file `{rel}` for C3 bundle split")
-            })?)
-        } else {
-            None
-        };
-        return Ok((chunk, committed_src));
+        return Ok(vec![(chunk, read_wt_src("committed")?)]);
     }
     let wt_diff = if let Some(base) = base_ref {
         run_git(&["diff", base, "--", rel])
@@ -1798,45 +1802,51 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
         run_git(&["show", "--format=", head_sha, "--", rel])
             .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
     };
-    let (live_diff, use_staged_source) = if staged_vs_head.contains(rel)
-        && let Some(base) = base_ref
-    {
-        let cached_diff = run_git(&["diff", "--cached", base, "--", rel])
-            .with_context(|| format!("Failed generating staged git diff for `{rel}`"))?;
-        if cached_diff.len() > wt_diff.len() {
-            (cached_diff, true)
-        } else {
-            (wt_diff, false)
-        }
+    let cached_diff = if staged_vs_head.contains(rel) {
+        let cached_base = base_ref.unwrap_or(head_sha);
+        Some(
+            run_git(&["diff", "--cached", cached_base, "--", rel])
+                .with_context(|| format!("Failed generating staged git diff for `{rel}`"))?,
+        )
     } else {
-        (wt_diff, false)
+        None
     };
-    if live_diff.trim().is_empty() && wt_dir.join(rel).is_file() {
+    let mut chunks: Vec<(String, Option<String>)> = Vec::new();
+    match cached_diff {
+        Some(cd) if !cd.trim().is_empty() && cd == wt_diff => {
+            let staged_src = read_staged_blob_for_c3(wt_dir, rel, &cd)?;
+            chunks.push((cd, staged_src));
+        }
+        Some(cd) => {
+            if !cd.trim().is_empty() {
+                let staged_src = read_staged_blob_for_c3(wt_dir, rel, &cd)?;
+                chunks.push((cd, staged_src));
+            }
+            if !wt_diff.trim().is_empty() {
+                chunks.push((wt_diff, read_wt_src("live")?));
+            }
+        }
+        None => {
+            if !wt_diff.trim().is_empty() {
+                chunks.push((wt_diff, read_wt_src("live")?));
+            }
+        }
+    }
+    if chunks.is_empty() && wt_dir.join(rel).is_file() {
         let raw_bytes = fs::read(wt_dir.join(rel)).with_context(|| {
             format!("Failed reading untracked live file `{rel}` for Stage 1 C3 precheck")
         })?;
         let body = String::from_utf8_lossy(&raw_bytes).into_owned();
-        if body.is_empty() {
-            return Ok((String::new(), Some(body)));
+        if !body.is_empty() {
+            let synth = format!(
+                "diff --git a/{rel} b/{rel}\nnew file\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{} @@\n{}",
+                body.lines().count(),
+                body.lines().map(|l| format!("+{l}\n")).collect::<String>()
+            );
+            chunks.push((synth, Some(body)));
         }
-        let synth = format!(
-            "diff --git a/{rel} b/{rel}\nnew file\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{} @@\n{}",
-            body.lines().count(),
-            body.lines().map(|l| format!("+{l}\n")).collect::<String>()
-        );
-        return Ok((synth, Some(body)));
     }
-    let matching_src =
-        if use_staged_source {
-            read_staged_blob_for_c3(wt_dir, rel, &live_diff)?
-        } else if wt_dir.join(rel).is_file() {
-            Some(fs::read_to_string(wt_dir.join(rel)).with_context(|| {
-                format!("Failed reading live file `{rel}` for Stage 1 C3 precheck")
-            })?)
-        } else {
-            None
-        };
-    Ok((live_diff, matching_src))
+    Ok(chunks)
 }
 
 /// Reads the staged git index blob `:<rel>` for inline-test splitting (`REQ-WT78A-05`, `L5_FAIL_CLOSED`).
@@ -3570,6 +3580,50 @@ mod tests {
             "diff --git a/x b/x\ndeleted file mode 100644\n",
         )?;
         assert!(deleted_staged.is_none());
+
+        // 5. REQ-WT78A-05: distinct staged + unstaged prod edits on the SAME file are BOTH represented in Stage 1 bundle
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 2 }\npub fn staged_only_marker() -> usize { 11 }\n",
+        )?;
+        git(&repo, &["add", "crates/demo/src/lib.rs"])?;
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 2 }\npub fn unstaged_only_marker() -> usize { 22 }\n",
+        )?;
+        let combined_bundle =
+            crate::c3_evaluator::build_stage1_live_c3_context_bundle(&repo, "WT-78A", None)?;
+        assert!(
+            combined_bundle.payload.contains("staged_only_marker")
+                && combined_bundle.payload.contains("unstaged_only_marker"),
+            "Stage 1 bundle must preserve BOTH distinct staged and unstaged prod hunks"
+        );
+        // Combined staged (~70KB) + unstaged (~70KB) > 120KB triggers truncation even though each state alone is < 120KB
+        let pad_staged = "s".repeat(70_000);
+        let pad_unstaged = "u".repeat(70_000);
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            format!("pub fn ok() -> usize {{ 2 }}\npub const S: &str = \"{pad_staged}\";\n"),
+        )?;
+        git(&repo, &["add", "crates/demo/src/lib.rs"])?;
+        let single_state_ok =
+            evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-78A"))?;
+        assert!(
+            single_state_ok.is_none(),
+            "identical staged+working 70KB diff must NOT double-count over 120KB: {single_state_ok:?}"
+        );
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            format!("pub fn ok() -> usize {{ 2 }}\npub const U: &str = \"{pad_unstaged}\";\n"),
+        )?;
+        let both_states_blk =
+            evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-78A"))?;
+        assert!(
+            both_states_blk
+                .as_ref()
+                .is_some_and(|(t, _)| *t == "STAGE 1 - C3 BUNDLE PROD TRUNCATED"),
+            "distinct 70KB staged + 70KB unstaged prod changes must exceed 120KB cap together: {both_states_blk:?}"
+        );
 
         if let Err(e) = fs::remove_dir_all(&repo) {
             eprintln!("{e}");

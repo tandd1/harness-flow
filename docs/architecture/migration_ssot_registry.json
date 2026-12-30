@@ -2146,8 +2146,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4544,
-    "executable_code_lines": 4033,
+    "total_lines": 4546,
+    "executable_code_lines": 4035,
     "safety_guard_count": 103,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
@@ -2455,35 +2455,35 @@
       {
         "kind": "fn",
         "name": "extract_c3_json_from_provider_output",
-        "line": 1802,
+        "line": 1804,
         "doc_summary": "Extracts and strictly parses `C3RawEvaluationOutput` from direct JSON, CLI wrapper JSON (`result`/`response`), or fenced JSON output.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_c3_round_record",
-        "line": 2036,
+        "line": 2038,
         "doc_summary": "Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "update_last_verify_receipt_c3_status",
-        "line": 2078,
+        "line": 2080,
         "doc_summary": "Updates `.harness/last_verify_receipt.json` setting `c3_verified` for `current_tree_digest` without forging `overall_verdict` (`G8`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_fresh_reviewer_session_id",
-        "line": 2123,
+        "line": 2125,
         "doc_summary": "Resolves the reviewer session ID from provider JSON output and fails closed with `[C3_NOT_FRESH_CONTEXT]`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_c3_adversarial_review",
-        "line": 2266,
+        "line": 2268,
         "doc_summary": "Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,",
         "is_associated_item": false
       }
@@ -2917,12 +2917,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3579,
-    "executable_code_lines": 3301,
-    "safety_guard_count": 78,
+    "total_lines": 3633,
+    "executable_code_lines": 3350,
+    "safety_guard_count": 79,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
-    "test_assertion_count": 203,
+    "test_assertion_count": 206,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
