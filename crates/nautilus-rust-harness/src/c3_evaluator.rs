@@ -1691,7 +1691,7 @@ fn build_clean_c3_context_bundle_inner(
         // Pre-fetch all code/hook/config diffs; split `crates/*/src/*.rs` production hunks (Tier 0)
         // from inline `#[cfg(test)]` hunks (Tier 1) so test volume can never evict production diffs (`SPEC_WT61A` R3.1).
         let staged_vs_head = if live_working_tree {
-            crate::git_worktree::collect_staged_paths_vs_head(wt_dir)
+            crate::git_worktree::collect_staged_paths_vs_head(wt_dir)?
         } else {
             BTreeSet::new()
         };
@@ -4423,8 +4423,22 @@ mod tests {
             audit_body,
         )?;
 
-        // 1. Untracked rejected attestation for THIS WT -> allowed; untracked APPROVED -> blocked (fail-closed)
+        // 1. Untracked malformed / missing / unknown / APPROVED attestation -> fail-closed blocked; REJECTED_P0_P1 -> allowed
         let own_att = tmp.join("docs/reports/reviewer_attestation_wt78a.json");
+        for bad_untracked in [
+            "{not-valid-json",
+            "{\"round\":1}\n",
+            "{\"verdict\":\"BOGUS\"}\n",
+        ] {
+            fs::write(&own_att, bad_untracked)?;
+            let bad_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                bad_err.contains("C3_PRECHECK_DIRTY_WORKTREE"),
+                "untracked invalid attestation `{bad_untracked}` must fail-closed: {bad_err}"
+            );
+        }
         fs::write(&own_att, "{\"verdict\":\"APPROVED\"}\n")?;
         let un_appr_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
             .unwrap_err()
@@ -4485,6 +4499,17 @@ mod tests {
         );
 
         if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("{e}");
+        }
+        // Fail-closed: collect_staged_paths_vs_head must propagate git failure on a non-git directory
+        let non_git = std::env::temp_dir().join(format!("wt78a_non_git_{nanos}"));
+        fs::create_dir_all(&non_git)?;
+        let staged_err = crate::git_worktree::collect_staged_paths_vs_head(&non_git);
+        assert!(
+            staged_err.is_err(),
+            "collect_staged_paths_vs_head must fail-closed outside a git repo: {staged_err:?}"
+        );
+        if let Err(e) = fs::remove_dir_all(&non_git) {
             eprintln!("{e}");
         }
         Ok(())

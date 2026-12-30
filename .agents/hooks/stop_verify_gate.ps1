@@ -230,7 +230,10 @@ try {
     # Respect anti-loop guard if continuation cap already reached; otherwise fail-closed (`REQ-WT78A-08`)
     if ($contActive -and $execNum -ge 2) {
         Write-StopDecision -Decision "allow"
+        return
+    } else {
+        $safeErr = Sanitize-StopError -RawMessage ([string]$_.Exception.Message)
+        Write-StopDecision -Decision "continue" -Reason "STOP_GATE_INTERNAL_ERROR: Fail-closed stop gate exception ($safeErr). Run D:\harness-flow\harness-rust.cmd --audit-quality before completing."
+        return
     }
-    $safeErr = Sanitize-StopError -RawMessage ([string]$_.Exception.Message)
-    Write-StopDecision -Decision "continue" -Reason "STOP_GATE_INTERNAL_ERROR: Fail-closed stop gate exception ($safeErr). Run D:\harness-flow\harness-rust.cmd --audit-quality before completing."
 }

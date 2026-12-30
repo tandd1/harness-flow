@@ -1062,7 +1062,6 @@ pub mod halt_gate_rules {
                 .strip_prefix("handoff_5section_")
                 .and_then(|s| s.strip_suffix(".json"))
             && !slug.is_empty()
-            && slug.len() <= 32
             && slug
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
@@ -3112,6 +3111,9 @@ mod tests {
         assert!(is_release_metadata_only_path(
             "./docs/reports/handoff_5section_wt78-a.json"
         ));
+        assert!(is_release_metadata_only_path(
+            "docs/reports/handoff_5section_wt78a_long_descriptive_slug_2026.json"
+        ));
         for bad_handoff in [
             "docs/reports/handoff_5section_.json",
             "docs/reports/handoff_5section_WT77B.json",
@@ -3119,7 +3121,6 @@ mod tests {
             "docs/reports/sub/handoff_5section_wt77b.json",
             "docs/reports/handoff_5section_wt77b.rs",
             "docs/reports/handoff_5section_a.b.json",
-            "docs/reports/handoff_5section_abcdefghijklmnopqrstuvwxyz0123456.json",
         ] {
             assert!(
                 !is_release_metadata_only_path(bad_handoff),

@@ -1740,22 +1740,15 @@ pub(crate) fn collect_live_working_diff_paths(
     Ok(set.into_iter().collect())
 }
 
-/// Returns the set of repo-relative paths currently staged differently from `HEAD` (`REQ-WT78A-05`).
-pub(crate) fn collect_staged_paths_vs_head(wt_dir: &Path) -> BTreeSet<String> {
-    Command::new("git")
-        .current_dir(wt_dir)
-        .args(["diff", "--cached", "--name-only", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .map(|l| l.trim().replace('\\', "/"))
-                .filter(|l| !l.is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
+/// Returns the set of repo-relative paths currently staged differently from `HEAD` (`REQ-WT78A-05`, `L5_FAIL_CLOSED`).
+pub(crate) fn collect_staged_paths_vs_head(wt_dir: &Path) -> Result<BTreeSet<String>> {
+    let raw = run_git_text(wt_dir, &["diff", "--cached", "--name-only", "HEAD"])
+        .context("Failed querying staged paths vs HEAD for Stage 1 C3 precheck")?;
+    Ok(raw
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty())
+        .collect())
 }
 
 /// Fetches unified diff chunk + matching source text (working tree or staged index blob) for C3 bundle construction (`REQ-WT78A-05`).
@@ -1868,16 +1861,7 @@ pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     if meta.file_type().is_symlink() || !meta.is_file() {
         return false;
     }
-    if status == "??" {
-        if let Ok(raw) = fs::read_to_string(&full_path)
-            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
-            && val.get("verdict").and_then(serde_json::Value::as_str) == Some("APPROVED")
-        {
-            return false;
-        }
-        return true;
-    }
-    if !matches!(status, "M" | "MM" | "AM" | "A") {
+    if !matches!(status, "??" | "M" | "MM" | "AM" | "A") {
         return false;
     }
     let Ok(raw) = fs::read_to_string(&full_path) else {
@@ -1888,12 +1872,12 @@ pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     };
     val.get("verdict")
         .and_then(serde_json::Value::as_str)
-        .is_some_and(|v| v != "APPROVED")
+        .is_some_and(|v| v == crate::c3_evaluator::ReviewerVerdict::RejectedP0P1.as_str())
 }
 
 /// Inspects both working-tree (`git diff -U0 <base_ref>`) and staged (`git diff -U0 --cached <base_ref>`)
 /// diffs strictly against `<base_ref>` so refactoring new tests added earlier in the same WT never triggers
-/// false Red Line #2 blocks while 100% of mutations to `<base_ref>` assertions remain caught (`REQ-WT78A-06`).
+/// false Red Line #2 blocks while 100% of mutations to `<base_ref>` assertions remain caught (`REQ-WT78A-06`, `L5_FAIL_CLOSED`).
 pub(crate) fn find_red_line2_disallowed_mutations_against_base(
     repo_root: &Path,
     base_ref: &str,
@@ -1901,30 +1885,28 @@ pub(crate) fn find_red_line2_disallowed_mutations_against_base(
     is_test_path: bool,
     base_prod_lines: &BTreeSet<usize>,
     approved_ssot_version_bumps: &[harness_core_pure::halt_gate_rules::ApprovedSsotVersionBump],
-) -> Option<String> {
+) -> Result<Option<String>> {
     for diff_args in [
         vec!["diff", "-U0", base_ref, "--", file],
         vec!["diff", "-U0", "--cached", base_ref, "--", file],
     ] {
-        if let Ok(diff) = Command::new("git")
-            .current_dir(repo_root)
-            .args(&diff_args)
-            .output()
-        {
-            let diff_text = String::from_utf8_lossy(&diff.stdout);
-            let disallowed =
-                harness_core_pure::halt_gate_rules::find_disallowed_test_assertion_mutations(
-                    &diff_text,
-                    is_test_path,
-                    base_prod_lines,
-                    approved_ssot_version_bumps,
-                );
-            if let Some(content) = disallowed.into_iter().next() {
-                return Some(content);
-            }
+        let diff_text = run_git_text(repo_root, &diff_args).with_context(|| {
+            format!(
+                "Red Line #2 fail-closed: unable to compute git diff `{diff_args:?}` for `{file}`"
+            )
+        })?;
+        let disallowed =
+            harness_core_pure::halt_gate_rules::find_disallowed_test_assertion_mutations(
+                &diff_text,
+                is_test_path,
+                base_prod_lines,
+                approved_ssot_version_bumps,
+            );
+        if let Some(content) = disallowed.into_iter().next() {
+            return Ok(Some(content));
         }
     }
-    None
+    Ok(None)
 }
 
 pub(crate) fn run_git_text(git_dir: &Path, args: &[&str]) -> Result<String> {

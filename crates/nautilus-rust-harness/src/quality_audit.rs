@@ -584,14 +584,16 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                 })
                 .unwrap_or_default()
         };
-        if let Some(content) = crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
-            repo_root,
-            &base_ref,
-            file,
-            is_test_path,
-            &base_prod_lines,
-            &approved_ssot_version_bumps,
-        ) {
+        if let Some(content) =
+            crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
+                repo_root,
+                &base_ref,
+                file,
+                is_test_path,
+                &base_prod_lines,
+                &approved_ssot_version_bumps,
+            )?
+        {
             check_halt_and_exit(
                 "RED LINE 2 - TEST MUTATION DETECTED",
                 &[
@@ -3922,7 +3924,7 @@ mod tests {
                 true,
                 &BTreeSet::new(),
                 &[],
-            )
+            )?
             .is_none(),
             "refactoring a new test added in the same WT must not false-block Red Line #2"
         );
@@ -3939,7 +3941,7 @@ mod tests {
             true,
             &BTreeSet::new(),
             &[],
-        );
+        )?;
         assert!(
             hit_wt
                 .as_deref()
@@ -3960,12 +3962,26 @@ mod tests {
             true,
             &BTreeSet::new(),
             &[],
-        );
+        )?;
         assert!(
             hit_staged
                 .as_deref()
                 .is_some_and(|s| s.contains("assert_eq!(1, 1)")),
             "staged-only mutation of base assertion must block: {hit_staged:?}"
+        );
+
+        // Fail-closed: invalid base_ref causing git diff failure must return Err
+        let bad_base_err = crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
+            &tmp,
+            "nonexistent-base-ref-wt78a",
+            test_rel,
+            true,
+            &BTreeSet::new(),
+            &[],
+        );
+        assert!(
+            bad_base_err.is_err(),
+            "git diff failure on invalid base_ref must fail-closed: {bad_base_err:?}"
         );
 
         cleanup_temp_dir(&tmp);
