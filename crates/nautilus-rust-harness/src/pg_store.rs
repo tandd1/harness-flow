@@ -2288,6 +2288,37 @@ pub fn run_command_with_timeout(
     })
 }
 
+/// Default timeout (seconds) for executing a behavioral AC command (`REQ-WT78A-02`).
+pub const DEFAULT_BEHAVIORAL_AC_TIMEOUT_SECS: u64 = 300;
+/// Minimum permitted `HARNESS_AC_TIMEOUT_SECS` bound (seconds).
+pub const MIN_BEHAVIORAL_AC_TIMEOUT_SECS: u64 = 30;
+/// Maximum permitted `HARNESS_AC_TIMEOUT_SECS` bound (seconds).
+pub const MAX_BEHAVIORAL_AC_TIMEOUT_SECS: u64 = 900;
+
+/// Resolves and strictly bounds the behavioral AC command timeout (`[30, 900]`, default `300s`, `L5_FAIL_CLOSED`).
+pub fn resolve_behavioral_ac_timeout_secs(
+    raw_env: Option<&str>,
+) -> std::result::Result<u64, String> {
+    let Some(raw) = raw_env else {
+        return Ok(DEFAULT_BEHAVIORAL_AC_TIMEOUT_SECS);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_BEHAVIORAL_AC_TIMEOUT_SECS);
+    }
+    let parsed = trimmed.parse::<u64>().map_err(|_| {
+        format!(
+            "[AUDIT_FAIL: INVALID_AC_TIMEOUT] HARNESS_AC_TIMEOUT_SECS=`{trimmed}` is not a valid unsigned integer in [{MIN_BEHAVIORAL_AC_TIMEOUT_SECS}, {MAX_BEHAVIORAL_AC_TIMEOUT_SECS}]."
+        )
+    })?;
+    if !(MIN_BEHAVIORAL_AC_TIMEOUT_SECS..=MAX_BEHAVIORAL_AC_TIMEOUT_SECS).contains(&parsed) {
+        return Err(format!(
+            "[AUDIT_FAIL: INVALID_AC_TIMEOUT] HARNESS_AC_TIMEOUT_SECS={parsed} is outside permitted bounds [{MIN_BEHAVIORAL_AC_TIMEOUT_SECS}, {MAX_BEHAVIORAL_AC_TIMEOUT_SECS}]."
+        ));
+    }
+    Ok(parsed)
+}
+
 /// Executes a behavioral AC verification command, enforces exit code parity, and persists stdout/stderr evidence (`WT-54` R3).
 pub fn execute_behavioral_ac_to_evidence(
     repo_root: &Path,
@@ -2296,11 +2327,23 @@ pub fn execute_behavioral_ac_to_evidence(
     expected_exit_code: i32,
     evidence_file: &Path,
 ) -> std::result::Result<(), String> {
-    let cmd_res = run_command_with_timeout(repo_root, verification_command, 120).map_err(|e| {
-        format!(
-            "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` failed to execute `{verification_command}`: {e}"
-        )
-    })?;
+    let env_timeout = match std::env::var("HARNESS_AC_TIMEOUT_SECS") {
+        Ok(v) => Some(v),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => {
+            return Err(
+                "[AUDIT_FAIL: INVALID_AC_TIMEOUT] HARNESS_AC_TIMEOUT_SECS is not valid UTF-8."
+                    .to_string(),
+            );
+        }
+    };
+    let timeout_secs = resolve_behavioral_ac_timeout_secs(env_timeout.as_deref())?;
+    let cmd_res = run_command_with_timeout(repo_root, verification_command, timeout_secs)
+        .map_err(|e| {
+            format!(
+                "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` failed to execute `{verification_command}`: {e}"
+            )
+        })?;
     if cmd_res.timed_out || cmd_res.exit_code != expected_exit_code {
         return Err(format!(
             "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` command `{verification_command}` exited with {} (expected {expected_exit_code}, timed_out={}).",
@@ -2804,5 +2847,31 @@ mod tests {
             "timed-out run_command_with_timeout must report exit_code == -1"
         );
         Ok(())
+    }
+
+    #[test]
+    fn test_wt78a_resolve_behavioral_ac_timeout_secs_bounds_and_fail_closed() {
+        assert_eq!(
+            resolve_behavioral_ac_timeout_secs(None),
+            Ok(DEFAULT_BEHAVIORAL_AC_TIMEOUT_SECS)
+        );
+        assert_eq!(resolve_behavioral_ac_timeout_secs(Some("")), Ok(300));
+        assert_eq!(resolve_behavioral_ac_timeout_secs(Some("   ")), Ok(300));
+        assert_eq!(resolve_behavioral_ac_timeout_secs(Some("30")), Ok(30));
+        assert_eq!(resolve_behavioral_ac_timeout_secs(Some("600")), Ok(600));
+        assert_eq!(resolve_behavioral_ac_timeout_secs(Some("900")), Ok(900));
+        for bad in [
+            "0",
+            "29",
+            "901",
+            "-10",
+            "abc",
+            "300s",
+            "9999999999999999999999",
+        ] {
+            let err = resolve_behavioral_ac_timeout_secs(Some(bad))
+                .expect_err(&format!("must reject invalid timeout `{bad}`"));
+            assert!(err.contains("INVALID_AC_TIMEOUT"), "got: {err}");
+        }
     }
 }

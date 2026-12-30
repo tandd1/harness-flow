@@ -11,8 +11,9 @@ use crate::config::{HarnessRuntimeConfig, StateBackend};
 use crate::domain::WorktreeHarnessCardState;
 use crate::error_sanitizer::{DEFAULT_AGENT_ERROR_MAX_CHARS, sanitize_agent_error};
 use crate::git_worktree::{
-    current_head_sha, list_dirty_non_receipt_files, resolve_main_root, resolve_worktree_git_dir,
-    verify_reviewer_head_binding,
+    collect_all_reviewable_diff_paths, current_head_sha, is_reviewable_bundle_diff_path,
+    list_dirty_non_receipt_files, resolve_diff_base_for_commit, resolve_main_root,
+    resolve_worktree_git_dir, run_git_text, verify_reviewer_head_binding,
 };
 use crate::pg_store::StateStore;
 use crate::semantic_gates::{any_high_risk_path, collect_live_diff_paths, normalize_risk_lane};
@@ -620,27 +621,6 @@ pub fn select_cross_model_provider_chain(
     }
 }
 
-fn run_git_text(git_dir: &Path, args: &[&str]) -> Result<String> {
-    let out = Command::new("git")
-        .current_dir(git_dir)
-        .args(args)
-        .output()
-        .with_context(|| format!("Failed executing git {:?} in {}", args, git_dir.display()))?;
-    if !out.status.success() {
-        let stderr = sanitize_agent_error(
-            &String::from_utf8_lossy(&out.stderr),
-            DEFAULT_AGENT_ERROR_MAX_CHARS,
-        );
-        anyhow::bail!(
-            "git {:?} failed (exit {:?}): {}",
-            args,
-            out.status.code(),
-            stderr
-        );
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
-}
-
 fn is_required_c3_diff_path(rel_path: &str) -> bool {
     let norm = rel_path.trim().replace('\\', "/");
     let norm = norm.trim_start_matches("./");
@@ -657,63 +637,6 @@ fn is_required_c3_diff_path(rel_path: &str) -> bool {
     [".rs", ".sql", ".json", ".toml", ".ps1", ".yml", ".yaml"]
         .iter()
         .any(|ext| lower.ends_with(ext))
-}
-
-fn resolve_diff_base_for_commit(git_dir: &Path, target_sha: &str) -> Option<String> {
-    for candidate in ["main", "origin/main", "master"] {
-        if let Ok(base) = run_git_text(git_dir, &["merge-base", candidate, target_sha]) {
-            let trimmed = base.trim();
-            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(target_sha.trim()) {
-                return Some(trimmed.to_string());
-            }
-        }
-    }
-    None
-}
-
-fn is_reviewable_bundle_diff_path(rel_path: &str) -> bool {
-    let norm = rel_path.trim().replace('\\', "/");
-    let norm = norm.trim_start_matches("./");
-    if norm.is_empty()
-        || norm.starts_with(".harness/")
-        || norm.starts_with(".cloud-harness/")
-        || norm.starts_with("graphify-out/")
-        || norm.starts_with(".codegraph/")
-        || norm.to_ascii_lowercase().contains("transcript.jsonl")
-    {
-        return false;
-    }
-    true
-}
-
-fn collect_all_reviewable_diff_paths(
-    git_dir: &Path,
-    reviewed_head_sha: &str,
-) -> Result<Vec<String>> {
-    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha) {
-        let range = format!("{base}...{reviewed_head_sha}");
-        run_git_text(git_dir, &["diff", "--name-only", &range])?
-    } else {
-        run_git_text(
-            git_dir,
-            &[
-                "diff-tree",
-                "--no-commit-id",
-                "--name-only",
-                "-r",
-                "--root",
-                reviewed_head_sha,
-            ],
-        )?
-    };
-    let mut set = BTreeSet::new();
-    for line in raw.lines() {
-        let norm = line.trim().replace('\\', "/");
-        if is_reviewable_bundle_diff_path(&norm) {
-            set.insert(norm);
-        }
-    }
-    Ok(set.into_iter().collect())
 }
 
 /// Collects the sorted list of `.rs`/`.sql`/`.json`/`.toml` files (outside `docs/`) changed up to `reviewed_head_sha`.
@@ -1358,16 +1281,17 @@ fn classify_c3_diff_priority_tier(rel_path: &str) -> u8 {
     }
 }
 
-/// Priority-weighted water-fill allocator (`SPEC_WT58` R1): allocates fair water-fill across
-/// all code/SQL/config/hook tiers (`0..=4`) FIRST so large `.rs` files never starve small hooks
-/// and Markdown tiers (`5..=6`: `.agents/**/*.md`, `AGENTS.md`, `docs/`) only consume surplus budget.
+/// Priority-weighted water-fill allocator (`SPEC_WT58` R1, `REQ-WT78A-05`): allocates in 3 strict
+/// phases: Phase 0 (`tier == 0 || 2..=4`: prod `.rs`, `.sql`, `.json/.toml`, hooks) -> Phase 1
+/// (`tier == 5`: `AGENTS.md` / `.agents/rules/*.md`) -> Phase 2 (`tier == 1 || >= 6`: tests/docs)
+/// so huge test diffs never starve production code or governance rules.
 pub fn allocate_priority_tiered_diff_budgets(
     entries: &[(u8, usize)],
     total_budget: usize,
 ) -> Vec<usize> {
     let mut allocs = vec![0usize; entries.len()];
     let mut remaining = total_budget;
-    for is_markdown_group in [false, true] {
+    for phase in 0u8..3u8 {
         if remaining == 0 {
             break;
         }
@@ -1375,7 +1299,11 @@ pub fn allocate_priority_tiered_diff_budgets(
             .iter()
             .enumerate()
             .filter_map(|(idx, (t, need))| {
-                let in_group = if is_markdown_group { *t >= 5 } else { *t <= 4 };
+                let in_group = match phase {
+                    0 => *t == 0 || (2..=4).contains(t),
+                    1 => *t == 5,
+                    _ => *t == 1 || *t >= 6,
+                };
                 (in_group && *need > 0).then_some(idx)
             })
             .collect();
@@ -1533,6 +1461,24 @@ pub fn build_clean_c3_context_bundle(
     wt_id: &str,
     explicit_base_ref: Option<&str>,
 ) -> Result<CleanC3Bundle> {
+    build_clean_c3_context_bundle_inner(wt_dir, wt_id, explicit_base_ref, false)
+}
+
+/// Builds a Stage 1 live-diff Clean Context Bundle (`REQ-WT78A-05`).
+pub(crate) fn build_stage1_live_c3_context_bundle(
+    wt_dir: &Path,
+    wt_id: &str,
+    explicit_base_ref: Option<&str>,
+) -> Result<CleanC3Bundle> {
+    build_clean_c3_context_bundle_inner(wt_dir, wt_id, explicit_base_ref, true)
+}
+
+fn build_clean_c3_context_bundle_inner(
+    wt_dir: &Path,
+    wt_id: &str,
+    explicit_base_ref: Option<&str>,
+    live_working_tree: bool,
+) -> Result<CleanC3Bundle> {
     let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
     let head_sha = current_head_sha(wt_dir)
         .map(|s| s.as_str().to_string())
@@ -1541,10 +1487,29 @@ pub fn build_clean_c3_context_bundle(
         .map(str::to_string)
         .or_else(|| resolve_diff_base_for_commit(wt_dir, &head_sha));
 
-    let required_diff_paths = collect_required_c3_diff_paths(wt_dir, &head_sha)
-        .context("Failed collecting required diff paths for Clean Context Bundle")?;
-    let mut priority_paths = collect_all_reviewable_diff_paths(wt_dir, &head_sha)
-        .context("Failed collecting all reviewable diff paths for Clean Context Bundle")?;
+    let (required_diff_paths, mut priority_paths) = if live_working_tree {
+        (
+            crate::git_worktree::collect_live_working_diff_paths(
+                wt_dir,
+                base_ref.as_deref(),
+                &head_sha,
+                is_required_c3_diff_path,
+            )?,
+            crate::git_worktree::collect_live_working_diff_paths(
+                wt_dir,
+                base_ref.as_deref(),
+                &head_sha,
+                is_reviewable_bundle_diff_path,
+            )?,
+        )
+    } else {
+        (
+            collect_required_c3_diff_paths(wt_dir, &head_sha)
+                .context("Failed collecting required diff paths for Clean Context Bundle")?,
+            collect_all_reviewable_diff_paths(wt_dir, &head_sha)
+                .context("Failed collecting all reviewable diff paths for Clean Context Bundle")?,
+        )
+    };
     // Priority: non-test .rs > tests/*.rs > .sql > .json/.toml > .ps1/.yml/.yaml > .agents/**/*.md & AGENTS.md > docs/
     priority_paths.sort_by_key(|p| (classify_c3_diff_priority_tier(p), p.clone()));
 
@@ -1725,24 +1690,27 @@ pub fn build_clean_c3_context_bundle(
 
         // Pre-fetch all code/hook/config diffs; split `crates/*/src/*.rs` production hunks (Tier 0)
         // from inline `#[cfg(test)]` hunks (Tier 1) so test volume can never evict production diffs (`SPEC_WT61A` R3.1).
+        let staged_vs_head = if live_working_tree {
+            crate::git_worktree::collect_staged_paths_vs_head(wt_dir)
+        } else {
+            BTreeSet::new()
+        };
         let mut fetched_chunks: Vec<(String, String, u8, bool)> = Vec::new();
         for rel in &code_diff_paths {
-            let chunk = if let Some(ref base) = base_ref {
-                let range = format!("{base}...{head_sha}");
-                run_git_text(wt_dir, &["diff", &range, "--", rel])
-                    .with_context(|| format!("Failed generating git diff for `{rel}`"))?
-            } else {
-                run_git_text(wt_dir, &["show", "--format=", &head_sha, "--", rel])
-                    .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
-            };
+            let (chunk, matching_src) = crate::git_worktree::fetch_c3_diff_chunk_for_mode(
+                wt_dir,
+                base_ref.as_deref(),
+                &head_sha,
+                rel,
+                live_working_tree,
+                &staged_vs_head,
+            )?;
             if chunk.trim().is_empty() {
                 continue;
             }
             let base_tier = classify_c3_diff_priority_tier(rel);
             if base_tier == 0 {
-                let cfg_test_line = fs::read_to_string(wt_dir.join(rel))
-                    .ok()
-                    .and_then(|src| find_inline_cfg_test_line(&src));
+                let cfg_test_line = matching_src.as_deref().and_then(find_inline_cfg_test_line);
                 let (prod_chunk, inline_test_opt) =
                     split_rust_diff_prod_and_inline_tests(&chunk, cfg_test_line);
                 if !prod_chunk.trim().is_empty() {
@@ -2190,17 +2158,22 @@ fn resolve_provider_model_label(provider: C3Provider, default_label: &str) -> St
     }
 }
 
-/// Stage 2 (`0.1s`) fail-closed pre-check exclusively for `--run-c3-review` (`REQ-WT71-04`/`REQ-WT77B-03`).
-///
-/// Rejects worktrees with uncommitted non-receipt changes (including dirty Living Doct metadata)
-/// or a missing, corrupt, blocked, or stale `docs/reports/audit_findings_<wt_slug>.json`.
+/// Stage 2 (`0.1s`) fail-closed pre-check exclusively for `--run-c3-review` (`REQ-WT71-04`/`REQ-WT77B-03`/`REQ-WT78A-03`).
 fn verify_c3_preconditions_before_invocation(
     wt_dir: &Path,
     wt_id: &str,
     head_tree_oid: &str,
 ) -> Result<()> {
-    let dirty = list_dirty_non_receipt_files(wt_dir)
-        .context("Failed checking git cleanliness before C3 invocation")?;
+    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
+    let dirty: Vec<String> = list_dirty_non_receipt_files(wt_dir)
+        .context("Failed checking git cleanliness before C3 invocation")?
+        .into_iter()
+        .filter(|e| {
+            !crate::git_worktree::is_rerunnable_active_wt_attestation_dirty_entry(
+                wt_dir, &wt_slug, e,
+            )
+        })
+        .collect();
     if !dirty.is_empty() {
         let preview = dirty.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
         anyhow::bail!(
@@ -2209,7 +2182,6 @@ fn verify_c3_preconditions_before_invocation(
         );
     }
 
-    let wt_slug = wt_id.to_ascii_lowercase().replace('-', "");
     let audit_rel = format!("docs/reports/audit_findings_{wt_slug}.json");
     let audit_path = wt_dir.join(&audit_rel);
     if !audit_path.is_file() {
@@ -4402,6 +4374,115 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(bad_err.contains("C3_PRECHECK_AUDIT_CORRUPT"), "{bad_err}");
+
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("{e}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78a_c3_waterfill_governance_priority_and_rerun_attestation_precheck() -> Result<()> {
+        // REQ-WT78A-05: 3-phase waterfill gives Tier 0 (prod) + Tier 5 (.agents/rules/*.md) priority ahead of massive Tier 1 (tests/*.rs)
+        let allocs = allocate_priority_tiered_diff_budgets(&[(0, 200), (1, 1000), (5, 150)], 500);
+        assert_eq!(allocs, vec![200, 150, 150]);
+
+        // REQ-WT78A-03: verify_c3_preconditions_before_invocation permits ONLY active WT untracked/non-APPROVED attestation
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt78a_c3_pre_{nanos}"));
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+        fs::write(tmp.join("README.md"), "base\n")?;
+        for args in [
+            &["init", "-b", "main"][..],
+            &["config", "user.email", "t@e.com"],
+            &["config", "user.name", "T"],
+            &["add", "."],
+            &["commit", "-m", "init"],
+            &["checkout", "-b", "feat/wt78a-test"],
+        ] {
+            let _ = run_git_text(&tmp, args)?;
+        }
+        let head_tree = run_git_text(&tmp, &["rev-parse", "HEAD^{tree}"])?
+            .trim()
+            .to_string();
+        let audit_body = serde_json::json!({
+            "wt_id": "WT-78A",
+            "head_tree_oid": head_tree,
+            "terminal_verdict": "PRE_C3_FAST_PASSED",
+            "blocked_count": 0,
+            "unverified_count": 0,
+            "degraded_count": 0,
+            "verified_count": 5,
+            "findings": []
+        })
+        .to_string();
+        fs::write(
+            tmp.join("docs/reports/audit_findings_wt78a.json"),
+            audit_body,
+        )?;
+
+        // 1. Untracked rejected attestation for THIS WT -> allowed; untracked APPROVED -> blocked (fail-closed)
+        let own_att = tmp.join("docs/reports/reviewer_attestation_wt78a.json");
+        fs::write(&own_att, "{\"verdict\":\"APPROVED\"}\n")?;
+        let un_appr_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            un_appr_err.contains("C3_PRECHECK_DIRTY_WORKTREE"),
+            "untracked APPROVED receipt must not be silently overwritten: {un_appr_err}"
+        );
+        fs::write(&own_att, "{\"verdict\":\"REJECTED_P0_P1\"}\n")?;
+        assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree).is_ok());
+
+        // 2. Untracked attestation for a DIFFERENT WT -> fail-closed blocked
+        let other_att = tmp.join("docs/reports/reviewer_attestation_wt99.json");
+        fs::write(&other_att, "{\"verdict\":\"REJECTED_P0_P1\"}\n")?;
+        let other_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            other_err.contains("C3_PRECHECK_DIRTY_WORKTREE"),
+            "{other_err}"
+        );
+        fs::remove_file(&other_att)?;
+
+        // 3. Tracked modified attestation for THIS WT: REJECTED_P0_P1 -> allowed; APPROVED -> fail-closed blocked
+        let _ = run_git_text(
+            &tmp,
+            &["add", "docs/reports/reviewer_attestation_wt78a.json"],
+        )?;
+        let _ = run_git_text(&tmp, &["commit", "-m", "track att"])?;
+        let head_tree2 = run_git_text(&tmp, &["rev-parse", "HEAD^{tree}"])?
+            .trim()
+            .to_string();
+        let audit_body2 = serde_json::json!({
+            "wt_id": "WT-78A",
+            "head_tree_oid": head_tree2,
+            "terminal_verdict": "PRE_C3_FAST_PASSED",
+            "blocked_count": 0,
+            "unverified_count": 0,
+            "degraded_count": 0,
+            "verified_count": 5,
+            "findings": []
+        })
+        .to_string();
+        fs::write(
+            tmp.join("docs/reports/audit_findings_wt78a.json"),
+            audit_body2,
+        )?;
+        fs::write(&own_att, "{\"verdict\":\"REJECTED_P0_P1\",\"round\":2}\n")?;
+        assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2).is_ok());
+
+        fs::write(&own_att, "{\"verdict\":\"APPROVED\"}\n")?;
+        let appr_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            appr_err.contains("C3_PRECHECK_DIRTY_WORKTREE"),
+            "{appr_err}"
+        );
 
         if let Err(e) = fs::remove_dir_all(&tmp) {
             eprintln!("{e}");

@@ -196,12 +196,23 @@ function Test-RunCommandSafety {
         }
     }
 
-    # 2. Block bypassing Git hooks (--no-verify / commit -n) within a single shell command segment
+    # 2. Block bypassing Git hooks (--no-verify / commit -n / core.hooksPath) within a single shell command segment
     if ($CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\b(commit|merge)\b[^;\r\n|&]*--no-verify\b' -or
-        $CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\bcommit\b[^;\r\n|&]*\s-n(?:\s|;|\||&|$)') {
+        $CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\bcommit\b[^;\r\n|&]*\s-n(?:\s|;|\||&|$)' -or
+        $CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\s-c\s*["'']?core\.hooksPath\s*=' -or
+        $CommandLine -match '(?i)\bgit\b[^;\r\n|&]*--config-env\s*=?\s*["'']?core\.hooksPath\b' -or
+        $CommandLine -match '(?i)\bgit\b[^;\r\n|&]*\bconfig\b(?![^;\r\n|&]*--(?:get|list|show-origin)\b)[^;\r\n|&]*\bcore\.hooksPath\b') {
         return @{
             Code   = "GIT_HOOK_BYPASS_FORBIDDEN"
-            Reason = "Bypassing Git hooks via --no-verify is strictly forbidden."
+            Reason = "Bypassing Git hooks via --no-verify or core.hooksPath override is strictly forbidden."
+        }
+    }
+
+    # 2b. Block PowerShell encoded command bypasses (-enc / -encodedcommand / -ec / -e) (`REQ-WT78A-08`)
+    if ($CommandLine -match '(?i)\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b[^;\r\n|&]*\s-(?:ec|e|en|enc(?:o(?:d(?:e(?:d(?:c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?)?)?)?)?)?)(?:\s+|=)["'']?[A-Za-z0-9+/=]{4,}["'']?') {
+        return @{
+            Code   = "SHELL_ENCODED_BYPASS_FORBIDDEN"
+            Reason = "Encoded PowerShell commands (-enc/-encodedcommand/-ec/-e) are strictly forbidden."
         }
     }
 

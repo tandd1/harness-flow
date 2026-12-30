@@ -561,7 +561,6 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
 
     let base_ref =
         universal_gates::resolve_git_branch_base(repo_root).unwrap_or_else(|| "main".to_string());
-    let base_range = format!("{base_ref}...HEAD");
     for file in &modified_files {
         if !file.ends_with(".rs") {
             continue;
@@ -585,33 +584,22 @@ pub fn verify_candidate_diff_and_halt_gates(repo_root: &Path) -> Result<()> {
                 })
                 .unwrap_or_default()
         };
-        for diff_args in [
-            vec!["diff", "-U0", &base_range, "--", file.as_str()],
-            vec!["diff", "-U0", "HEAD", "--", file.as_str()],
-        ] {
-            if let Ok(diff) = Command::new("git")
-                .current_dir(repo_root)
-                .args(&diff_args)
-                .output()
-            {
-                let diff_text = String::from_utf8_lossy(&diff.stdout);
-                let disallowed = find_disallowed_test_assertion_mutations(
-                    &diff_text,
-                    is_test_path,
-                    &base_prod_lines,
-                    &approved_ssot_version_bumps,
-                );
-                if let Some(content) = disallowed.first() {
-                    check_halt_and_exit(
-                        "RED LINE 2 - TEST MUTATION DETECTED",
-                        &[
-                            format!("File `{file}` mutated existing test assertion: `{content}`"),
-                            "Pre-existing tests are ground truth invariants. Never weaken assertions."
-                                .to_string(),
-                        ],
-                    );
-                }
-            }
+        if let Some(content) = crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
+            repo_root,
+            &base_ref,
+            file,
+            is_test_path,
+            &base_prod_lines,
+            &approved_ssot_version_bumps,
+        ) {
+            check_halt_and_exit(
+                "RED LINE 2 - TEST MUTATION DETECTED",
+                &[
+                    format!("File `{file}` mutated existing test assertion: `{content}`"),
+                    "Pre-existing tests are ground truth invariants. Never weaken assertions."
+                        .to_string(),
+                ],
+            );
         }
     }
     if let Some((title, details)) =
@@ -2091,6 +2079,9 @@ pub(crate) fn execute_quality_audit_with_mode(
         &mut findings,
     )?;
 
+    let effective_pre_c3_fast =
+        crate::git_worktree::resolve_effective_pre_c3_fast(repo_root, pre_c3_fast);
+
     // Layer 3: Pure-Rust Dead Code Clippy JSON AST, Unwired Artifacts & Universal Repo Invariant Manifest
     println!(
         "\n[Layer 3/5] Pure-Rust Clippy JSON AST, Unwired Symbols & Universal Invariant Manifest..."
@@ -2107,7 +2098,7 @@ pub(crate) fn execute_quality_audit_with_mode(
                 &untracked_rs,
                 layer2_contract_ok,
                 audit_reuse.as_ref(),
-                pre_c3_fast,
+                effective_pre_c3_fast,
                 &mut findings,
             )?;
         } else {
@@ -2313,7 +2304,7 @@ pub(crate) fn execute_quality_audit_with_mode(
     let audit_pass = crate::git_worktree::finalize_quality_audit_and_reuse(
         repo_root,
         wt_id,
-        pre_c3_fast,
+        effective_pre_c3_fast,
         is_git_workspace,
         required_test_names,
         verified_test_stdout_opt.as_deref(),
@@ -3885,6 +3876,213 @@ mod tests {
         assert!(msgs_c3[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
 
         cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78a_red_line2_base_only_diff_allows_intra_wt_refactor_blocks_base_mutation()
+    -> Result<()> {
+        let tmp = unique_temp_dir("wt78a_rl2_base");
+        let test_rel = "tests/sample_test.rs";
+        fs::create_dir_all(tmp.join("tests"))?;
+        fs::write(
+            tmp.join(test_rel),
+            "#[test]\nfn base_t() {\n    assert_eq!(1, 1);\n}\n",
+        )?;
+        for a in [
+            &["init", "-b", "main"][..],
+            &["config", "user.email", "t@e.com"],
+            &["config", "user.name", "T"],
+            &["add", "."],
+            &["commit", "-m", "base"],
+            &["checkout", "-b", "feat/wt78a-rl2"],
+        ] {
+            run_git_checked(&tmp, a)?;
+        }
+        // Commit 1 in WT adds a new test assertion
+        fs::write(
+            tmp.join(test_rel),
+            "#[test]\nfn base_t() {\n    assert_eq!(1, 1);\n}\n#[test]\nfn new_wt_t() {\n    assert_eq!(2, 2);\n}\n",
+        )?;
+        run_git_checked(&tmp, &["add", "."])?;
+        run_git_checked(&tmp, &["commit", "-m", "wt commit 1"])?;
+        let base_ref =
+            universal_gates::resolve_git_branch_base(&tmp).expect("resolve base merge-base");
+
+        // Refactoring the NEW WT assertion (while keeping base_t untouched) must NOT false-block
+        fs::write(
+            tmp.join(test_rel),
+            "#[test]\nfn base_t() {\n    assert_eq!(1, 1);\n}\n#[test]\nfn new_wt_t() {\n    assert_eq!(1 + 1, 2);\n}\n",
+        )?;
+        assert!(
+            crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
+                &tmp,
+                &base_ref,
+                test_rel,
+                true,
+                &BTreeSet::new(),
+                &[],
+            )
+            .is_none(),
+            "refactoring a new test added in the same WT must not false-block Red Line #2"
+        );
+
+        // Mutating a PRE-EXISTING base assertion in working tree MUST be blocked
+        fs::write(
+            tmp.join(test_rel),
+            "#[test]\nfn base_t() {\n    assert_eq!(1, 999);\n}\n#[test]\nfn new_wt_t() {\n    assert_eq!(1 + 1, 2);\n}\n",
+        )?;
+        let hit_wt = crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
+            &tmp,
+            &base_ref,
+            test_rel,
+            true,
+            &BTreeSet::new(),
+            &[],
+        );
+        assert!(
+            hit_wt
+                .as_deref()
+                .is_some_and(|s| s.contains("assert_eq!(1, 1)")),
+            "mutating pre-existing base assertion must block: {hit_wt:?}"
+        );
+
+        // Staging the bad mutation and reverting only working tree MUST still be blocked by --cached
+        run_git_checked(&tmp, &["add", test_rel])?;
+        fs::write(
+            tmp.join(test_rel),
+            "#[test]\nfn base_t() {\n    assert_eq!(1, 1);\n}\n#[test]\nfn new_wt_t() {\n    assert_eq!(1 + 1, 2);\n}\n",
+        )?;
+        let hit_staged = crate::git_worktree::find_red_line2_disallowed_mutations_against_base(
+            &tmp,
+            &base_ref,
+            test_rel,
+            true,
+            &BTreeSet::new(),
+            &[],
+        );
+        assert!(
+            hit_staged
+                .as_deref()
+                .is_some_and(|s| s.contains("assert_eq!(1, 1)")),
+            "staged-only mutation of base assertion must block: {hit_staged:?}"
+        );
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78a_hooks_fail_closed_stop_catch_and_bypass_blocks() -> Result<()> {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root");
+        let stop_hook = repo_root.join(".agents/hooks/stop_verify_gate.ps1");
+        let pre_hook = repo_root.join(".agents/hooks/pre_tool_guard.ps1");
+        let stop_src = fs::read_to_string(&stop_hook)?;
+        let pre_src = fs::read_to_string(&pre_hook)?;
+        assert!(stop_src.contains("STOP_GATE_INTERNAL_ERROR"));
+        assert!(pre_src.contains("SHELL_ENCODED_BYPASS_FORBIDDEN"));
+        assert!(pre_src.contains("core\\.hooksPath"));
+
+        #[cfg(windows)]
+        {
+            let run_ps = |script: &Path,
+                          extra_args: &[&str],
+                          stdin_body: &str|
+             -> Result<serde_json::Value> {
+                let mut cmd = Command::new("powershell");
+                cmd.args([
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    script.to_str().unwrap_or(""),
+                ]);
+                cmd.args(extra_args);
+                let mut child = cmd
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()?;
+                if let Some(mut stdin) = child.stdin.take() {
+                    std::io::Write::write_all(&mut stdin, stdin_body.as_bytes())?;
+                }
+                let out = child.wait_with_output()?;
+                anyhow::ensure!(
+                    out.status.success(),
+                    "hook exited non-zero: stderr={}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                let raw = String::from_utf8_lossy(&out.stdout);
+                Ok(serde_json::from_str(raw.trim())?)
+            };
+
+            // 1. Malformed JSON into stop_verify_gate.ps1 must fail-closed (`continue` + STOP_GATE_INTERNAL_ERROR)
+            let stop_bad = run_ps(&stop_hook, &[], "{not-valid-json")?;
+            assert_eq!(stop_bad["decision"], "continue");
+            assert!(
+                stop_bad["reason"]
+                    .as_str()
+                    .is_some_and(|r| r.contains("STOP_GATE_INTERNAL_ERROR")),
+                "stop_bad={stop_bad}"
+            );
+
+            // 2. pre_tool_guard.ps1 must deny core.hooksPath & PowerShell -Enc bypasses, and allow -ExecutionPolicy
+            let mk_cmd = |cmd_str: &str| -> String {
+                serde_json::json!({
+                    "tool_name": "run_command",
+                    "tool_input": { "CommandLine": cmd_str }
+                })
+                .to_string()
+            };
+            for (bad_cmd, expected_code) in [
+                (
+                    "git -c core.hooksPath=/dev/null commit -m bypass",
+                    "GIT_HOOK_BYPASS_FORBIDDEN",
+                ),
+                (
+                    "git -ccore.hooksPath=/dev/null commit -m bypass",
+                    "GIT_HOOK_BYPASS_FORBIDDEN",
+                ),
+                (
+                    "git config core.hooksPath /tmp/empty",
+                    "GIT_HOOK_BYPASS_FORBIDDEN",
+                ),
+                (
+                    "powershell -NoProfile -Enc SQBuAHYAbwBrAGUALQBFAA==",
+                    "SHELL_ENCODED_BYPASS_FORBIDDEN",
+                ),
+                (
+                    "powershell -ec ZQBjAGgAbwAgADEA",
+                    "SHELL_ENCODED_BYPASS_FORBIDDEN",
+                ),
+                (
+                    "pwsh -e SQBuAHYAbwBrAGUALQBFAA==",
+                    "SHELL_ENCODED_BYPASS_FORBIDDEN",
+                ),
+            ] {
+                let res = run_ps(&pre_hook, &["-AntigravityJson"], &mk_cmd(bad_cmd))?;
+                assert_eq!(res["decision"], "deny", "must deny `{bad_cmd}`: {res}");
+                assert!(
+                    res["reason"]
+                        .as_str()
+                        .is_some_and(|r| r.contains(expected_code)),
+                    "wrong code for `{bad_cmd}`: {res}"
+                );
+            }
+            for ok_cmd in [
+                "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Write-Host ok\"",
+                "git config --get core.hooksPath",
+            ] {
+                let ok_res = run_ps(&pre_hook, &["-AntigravityJson"], &mk_cmd(ok_cmd))?;
+                assert_eq!(
+                    ok_res["decision"], "allow",
+                    "safe command `{ok_cmd}` must remain allowed: {ok_res}"
+                );
+            }
+        }
         Ok(())
     }
 }

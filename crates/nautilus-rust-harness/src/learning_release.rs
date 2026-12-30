@@ -450,25 +450,24 @@ pub fn push_runtime_to_project(
         }
     };
 
-    for target in collect_intra_project_targets(proj_root) {
-        let legacy_rt = target.join("configs").join("runtime");
-        if legacy_rt.exists() && norm.contains("nautilus-rust-v2") {
-            fs::remove_dir_all(&legacy_rt)?;
-        }
-        let agents_dir = target.join(".agents");
-        fs::create_dir_all(&agents_dir)?;
-        write_file_atomic(
-            &agents_dir.join("harness_runtime_lock.json"),
-            pin_json.as_bytes(),
-        )?;
-
-        let rep_dir = target.join("docs").join("reports");
-        fs::create_dir_all(&rep_dir)?;
-        write_file_atomic(
-            &rep_dir.join("rust_binary_release_manifest.json"),
-            manifest_json.as_bytes(),
-        )?;
+    let target = resolve_main_root(proj_root);
+    let legacy_rt = target.join("configs").join("runtime");
+    if legacy_rt.exists() && norm.contains("nautilus-rust-v2") {
+        fs::remove_dir_all(&legacy_rt)?;
     }
+    let agents_dir = target.join(".agents");
+    fs::create_dir_all(&agents_dir)?;
+    write_file_atomic(
+        &agents_dir.join("harness_runtime_lock.json"),
+        pin_json.as_bytes(),
+    )?;
+
+    let rep_dir = target.join("docs").join("reports");
+    fs::create_dir_all(&rep_dir)?;
+    write_file_atomic(
+        &rep_dir.join("rust_binary_release_manifest.json"),
+        manifest_json.as_bytes(),
+    )?;
 
     Ok(())
 }
@@ -2880,7 +2879,7 @@ mod tests {
                 .join(".agents/harness_runtime_lock.json")
                 .is_file()
         );
-        assert!(wt_sub.join(".agents/harness_runtime_lock.json").is_file());
+        assert!(!wt_sub.join(".agents/harness_runtime_lock.json").exists());
         let hf_ctx = make_test_repo_context(&gov_root, true);
         sync_governance_to_all_projects(&hf_ctx)?;
         assert!(fs::read_to_string(proj_root.join("AGENTS.md"))?.contains("5 Red Lines"));
@@ -4202,6 +4201,64 @@ mod tests {
             h.join(".worktrees/w/.agents/hooks.json"),
         )?)?;
         assert_eq!(hf_wt_val["g"]["Stop"][0]["timeout"].as_u64(), Some(2));
+        if let Err(e) = fs::remove_dir_all(&root) {
+            eprintln!("{e}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78a_push_runtime_to_project_never_dirties_open_worktrees() -> Result<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("wt78a_f4_push_{nanos}"));
+        let hf_dir = root.join("harness-flow");
+        let proj_dir = root.join("downstream-rust");
+        let open_wt = proj_dir.join(".worktrees/wt_open_feature");
+        fs::create_dir_all(hf_dir.join("bin/releases/NRH-2.0.13"))?;
+        fs::create_dir_all(&open_wt)?;
+        fs::write(
+            hf_dir.join("bin/releases/NRH-2.0.13/runtime_manifest.json"),
+            "{\"runtime_version_pin\":\"NRH-2.0.13\"}\n",
+        )?;
+        let repo_ctx = RepoContext {
+            repo_root: hf_dir.clone(),
+            main_root: hf_dir.clone(),
+            project_id: "harness-flow".into(),
+            is_harness_flow: true,
+            is_worktree: false,
+            legacy_python_root: root.join("legacy"),
+            harness_flow_root: hf_dir.clone(),
+            nautilus_rust_root: proj_dir.clone(),
+            vault_root: hf_dir.clone(),
+        };
+        let reg = RustRuntimeRegistry {
+            schema_version: "1.0.0".into(),
+            latest_active_runtime: "NRH-2.0.13".into(),
+            active_version: "NRH-2.0.13".into(),
+            binary_fnv1a64: "1111222233334444".into(),
+            source_code_fnv1a64: "5555666677778888".into(),
+            vault_path: "D:/hf/bin/nrh.exe".into(),
+            registered_projects: vec![proj_dir.to_string_lossy().replace('\\', "/")],
+        };
+        push_runtime_to_project(&repo_ctx, &proj_dir, &reg)?;
+        assert!(proj_dir.join(".agents/harness_runtime_lock.json").is_file());
+        assert!(
+            proj_dir
+                .join("docs/reports/rust_binary_release_manifest.json")
+                .is_file()
+        );
+        assert!(
+            !open_wt.join(".agents/harness_runtime_lock.json").exists(),
+            "push_runtime_to_project must NOT dirty active worktrees"
+        );
+        assert!(
+            !open_wt
+                .join("docs/reports/rust_binary_release_manifest.json")
+                .exists(),
+            "push_runtime_to_project must NOT write manifest into active worktrees"
+        );
         if let Err(e) = fs::remove_dir_all(&root) {
             eprintln!("{e}");
         }

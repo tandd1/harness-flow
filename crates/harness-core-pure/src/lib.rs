@@ -1055,6 +1055,20 @@ pub mod halt_gate_rules {
         if p.starts_with("bin/releases/") {
             return true;
         }
+        if let Some(file_name) = p.strip_prefix("docs/reports/")
+            && !file_name.contains('/')
+            && !file_name.contains("..")
+            && let Some(slug) = file_name
+                .strip_prefix("handoff_5section_")
+                .and_then(|s| s.strip_suffix(".json"))
+            && !slug.is_empty()
+            && slug.len() <= 32
+            && slug
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+        {
+            return true;
+        }
         matches!(
             p.as_str(),
             "docs/reports/rust_binary_release_manifest.json"
@@ -1062,6 +1076,8 @@ pub mod halt_gate_rules {
                 | "docs/reports/harness_learning_scorecard.json"
                 | "docs/reports/learning_loop_scorecard.json"
                 | "docs/reports/defect_and_bug_registry.json"
+                | "docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
+                | "docs/architecture/living_architecture_tombstones.json"
                 | "docs/architecture/living_atlas_status.json"
                 | "docs/architecture/migration_ssot_registry.json"
                 | "docs/reports/living_architecture_6pillars.html"
@@ -3084,6 +3100,32 @@ mod tests {
         assert!(is_release_metadata_only_path(
             "docs/architecture/living_atlas_status.json"
         ));
+        assert!(is_release_metadata_only_path(
+            "docs/architecture/00_MASTER_LIVING_ARCHITECTURE_ATLAS.md"
+        ));
+        assert!(is_release_metadata_only_path(
+            "docs/architecture/living_architecture_tombstones.json"
+        ));
+        assert!(is_release_metadata_only_path(
+            "docs/reports/handoff_5section_wt77b.json"
+        ));
+        assert!(is_release_metadata_only_path(
+            "./docs/reports/handoff_5section_wt78-a.json"
+        ));
+        for bad_handoff in [
+            "docs/reports/handoff_5section_.json",
+            "docs/reports/handoff_5section_WT77B.json",
+            "docs/reports/handoff_5section_../evil.json",
+            "docs/reports/sub/handoff_5section_wt77b.json",
+            "docs/reports/handoff_5section_wt77b.rs",
+            "docs/reports/handoff_5section_a.b.json",
+            "docs/reports/handoff_5section_abcdefghijklmnopqrstuvwxyz0123456.json",
+        ] {
+            assert!(
+                !is_release_metadata_only_path(bad_handoff),
+                "fail-closed must reject `{bad_handoff}`"
+            );
+        }
         assert!(!is_release_metadata_only_path("Cargo.toml"));
 
         let bumps = vec![ApprovedSsotVersionBump {

@@ -1545,7 +1545,7 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                 )],
             )));
         }
-        match crate::c3_evaluator::build_clean_c3_context_bundle(repo_root, wt_id, None) {
+        match crate::c3_evaluator::build_stage1_live_c3_context_bundle(repo_root, wt_id, None) {
             Ok(b) => {
                 if let Err(err) =
                     crate::telemetry_soak_gate::verify_c3_bundle_not_prod_truncated(&b, wt_id)
@@ -1685,6 +1685,340 @@ pub(crate) fn finalize_quality_audit_and_reuse(
     };
     println!("\n====\n{b}\n====");
     Ok(pass)
+}
+
+/// Collects live working-tree + staged-index + untracked diff paths relative to `base_ref` (`REQ-WT78A-05`).
+pub(crate) fn collect_live_working_diff_paths(
+    wt_dir: &Path,
+    base_ref: Option<&str>,
+    head_sha: &str,
+    predicate: fn(&str) -> bool,
+) -> Result<Vec<String>> {
+    let run_git = |args: &[&str]| -> Result<String> {
+        let out = Command::new("git")
+            .current_dir(wt_dir)
+            .args(args)
+            .output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let mut set = BTreeSet::new();
+    let (wt_raw, staged_raw) = if let Some(base) = base_ref {
+        (
+            run_git(&["diff", "--name-only", base])?,
+            run_git(&["diff", "--cached", "--name-only", base])?,
+        )
+    } else {
+        (
+            run_git(&[
+                "diff-tree",
+                "--no-commit-id",
+                "--name-only",
+                "-r",
+                "--root",
+                head_sha,
+            ])?,
+            String::new(),
+        )
+    };
+    let untracked_raw = run_git(&["ls-files", "--others", "--exclude-standard"])?;
+    for line in wt_raw
+        .lines()
+        .chain(staged_raw.lines())
+        .chain(untracked_raw.lines())
+    {
+        let norm = line.trim().replace('\\', "/");
+        if predicate(&norm) {
+            set.insert(norm);
+        }
+    }
+    Ok(set.into_iter().collect())
+}
+
+/// Returns the set of repo-relative paths currently staged differently from `HEAD` (`REQ-WT78A-05`).
+pub(crate) fn collect_staged_paths_vs_head(wt_dir: &Path) -> BTreeSet<String> {
+    Command::new("git")
+        .current_dir(wt_dir)
+        .args(["diff", "--cached", "--name-only", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .map(|l| l.trim().replace('\\', "/"))
+                .filter(|l| !l.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Fetches unified diff chunk + matching source text (working tree or staged index blob) for C3 bundle construction (`REQ-WT78A-05`).
+pub(crate) fn fetch_c3_diff_chunk_for_mode(
+    wt_dir: &Path,
+    base_ref: Option<&str>,
+    head_sha: &str,
+    rel: &str,
+    live_working_tree: bool,
+    staged_vs_head: &BTreeSet<String>,
+) -> Result<(String, Option<String>)> {
+    let run_git = |args: &[&str]| -> Result<String> {
+        let out = Command::new("git")
+            .current_dir(wt_dir)
+            .args(args)
+            .output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    if !live_working_tree {
+        let chunk = if let Some(base) = base_ref {
+            let range = format!("{base}...{head_sha}");
+            run_git(&["diff", &range, "--", rel])
+                .with_context(|| format!("Failed generating git diff for `{rel}`"))?
+        } else {
+            run_git(&["show", "--format=", head_sha, "--", rel])
+                .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
+        };
+        return Ok((chunk, fs::read_to_string(wt_dir.join(rel)).ok()));
+    }
+    let wt_diff = if let Some(base) = base_ref {
+        run_git(&["diff", base, "--", rel])
+            .with_context(|| format!("Failed generating live git diff for `{rel}`"))?
+    } else {
+        run_git(&["show", "--format=", head_sha, "--", rel])
+            .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
+    };
+    let (live_diff, use_staged_source) = if staged_vs_head.contains(rel)
+        && let Some(base) = base_ref
+    {
+        let cached_diff = run_git(&["diff", "--cached", base, "--", rel])
+            .with_context(|| format!("Failed generating staged git diff for `{rel}`"))?;
+        if cached_diff.len() > wt_diff.len() {
+            (cached_diff, true)
+        } else {
+            (wt_diff, false)
+        }
+    } else {
+        (wt_diff, false)
+    };
+    if live_diff.trim().is_empty() && wt_dir.join(rel).is_file() {
+        let raw_bytes = fs::read(wt_dir.join(rel)).with_context(|| {
+            format!("Failed reading untracked live file `{rel}` for Stage 1 C3 precheck")
+        })?;
+        let body = String::from_utf8_lossy(&raw_bytes).into_owned();
+        if body.is_empty() {
+            return Ok((String::new(), Some(body)));
+        }
+        let synth = format!(
+            "diff --git a/{rel} b/{rel}\nnew file\n--- /dev/null\n+++ b/{rel}\n@@ -0,0 +1,{} @@\n{}",
+            body.lines().count(),
+            body.lines().map(|l| format!("+{l}\n")).collect::<String>()
+        );
+        return Ok((synth, Some(body)));
+    }
+    let matching_src = if use_staged_source {
+        run_git(&["show", &format!(":{rel}")]).ok()
+    } else {
+        fs::read_to_string(wt_dir.join(rel)).ok()
+    };
+    Ok((live_diff, matching_src))
+}
+
+/// Returns `true` ONLY when `raw_porcelain_line` refers to THIS active WT's own
+/// `docs/reports/reviewer_attestation_<wt_slug>.json` (non-symlink) and it is untracked (`??`)
+/// or tracked-modified (`M`/`MM`/`AM`/`A`) with a non-`APPROVED` verdict (`REQ-WT78A-03`, `L5_FAIL_CLOSED`).
+pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
+    wt_dir: &Path,
+    wt_slug: &str,
+    raw_porcelain_line: &str,
+) -> bool {
+    if wt_slug.is_empty()
+        || !wt_slug
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    {
+        return false;
+    }
+    let Some((status_raw, path_raw)) = raw_porcelain_line.trim().split_once(' ') else {
+        return false;
+    };
+    let status = status_raw.trim();
+    let path_trimmed = path_raw.trim().trim_matches('"').replace('\\', "/");
+    if path_trimmed.contains(" -> ") || path_trimmed.contains("..") {
+        return false;
+    }
+    let expected_rel = format!("docs/reports/reviewer_attestation_{wt_slug}.json");
+    if path_trimmed != expected_rel {
+        return false;
+    }
+    let full_path = wt_dir.join(&expected_rel);
+    let Ok(meta) = fs::symlink_metadata(&full_path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return false;
+    }
+    if status == "??" {
+        if let Ok(raw) = fs::read_to_string(&full_path)
+            && let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw)
+            && val.get("verdict").and_then(serde_json::Value::as_str) == Some("APPROVED")
+        {
+            return false;
+        }
+        return true;
+    }
+    if !matches!(status, "M" | "MM" | "AM" | "A") {
+        return false;
+    }
+    let Ok(raw) = fs::read_to_string(&full_path) else {
+        return false;
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return false;
+    };
+    val.get("verdict")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|v| v != "APPROVED")
+}
+
+/// Inspects both working-tree (`git diff -U0 <base_ref>`) and staged (`git diff -U0 --cached <base_ref>`)
+/// diffs strictly against `<base_ref>` so refactoring new tests added earlier in the same WT never triggers
+/// false Red Line #2 blocks while 100% of mutations to `<base_ref>` assertions remain caught (`REQ-WT78A-06`).
+pub(crate) fn find_red_line2_disallowed_mutations_against_base(
+    repo_root: &Path,
+    base_ref: &str,
+    file: &str,
+    is_test_path: bool,
+    base_prod_lines: &BTreeSet<usize>,
+    approved_ssot_version_bumps: &[harness_core_pure::halt_gate_rules::ApprovedSsotVersionBump],
+) -> Option<String> {
+    for diff_args in [
+        vec!["diff", "-U0", base_ref, "--", file],
+        vec!["diff", "-U0", "--cached", base_ref, "--", file],
+    ] {
+        if let Ok(diff) = Command::new("git")
+            .current_dir(repo_root)
+            .args(&diff_args)
+            .output()
+        {
+            let diff_text = String::from_utf8_lossy(&diff.stdout);
+            let disallowed =
+                harness_core_pure::halt_gate_rules::find_disallowed_test_assertion_mutations(
+                    &diff_text,
+                    is_test_path,
+                    base_prod_lines,
+                    approved_ssot_version_bumps,
+                );
+            if let Some(content) = disallowed.into_iter().next() {
+                return Some(content);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn run_git_text(git_dir: &Path, args: &[&str]) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(git_dir)
+        .args(args)
+        .output()
+        .with_context(|| format!("Failed executing git {:?} in {}", args, git_dir.display()))?;
+    if !out.status.success() {
+        let stderr = crate::error_sanitizer::sanitize_agent_error(
+            &String::from_utf8_lossy(&out.stderr),
+            crate::error_sanitizer::DEFAULT_AGENT_ERROR_MAX_CHARS,
+        );
+        anyhow::bail!(
+            "git {:?} failed (exit {:?}): {}",
+            args,
+            out.status.code(),
+            stderr
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+pub(crate) fn resolve_diff_base_for_commit(git_dir: &Path, target_sha: &str) -> Option<String> {
+    for candidate in ["main", "origin/main", "master"] {
+        if let Ok(base) = run_git_text(git_dir, &["merge-base", candidate, target_sha]) {
+            let trimmed = base.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(target_sha.trim()) {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn is_reviewable_bundle_diff_path(rel_path: &str) -> bool {
+    let norm = rel_path.trim().replace('\\', "/");
+    let norm = norm.trim_start_matches("./");
+    if norm.is_empty()
+        || norm.starts_with(".harness/")
+        || norm.starts_with(".cloud-harness/")
+        || norm.starts_with("graphify-out/")
+        || norm.starts_with(".codegraph/")
+        || norm.to_ascii_lowercase().contains("transcript.jsonl")
+    {
+        return false;
+    }
+    true
+}
+
+pub(crate) fn collect_all_reviewable_diff_paths(
+    git_dir: &Path,
+    reviewed_head_sha: &str,
+) -> Result<Vec<String>> {
+    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha) {
+        let range = format!("{base}...{reviewed_head_sha}");
+        run_git_text(git_dir, &["diff", "--name-only", &range])?
+    } else {
+        run_git_text(
+            git_dir,
+            &[
+                "diff-tree",
+                "--no-commit-id",
+                "--name-only",
+                "-r",
+                "--root",
+                reviewed_head_sha,
+            ],
+        )?
+    };
+    let mut set = BTreeSet::new();
+    for line in raw.lines() {
+        let norm = line.trim().replace('\\', "/");
+        if is_reviewable_bundle_diff_path(&norm) {
+            set.insert(norm);
+        }
+    }
+    Ok(set.into_iter().collect())
+}
+
+/// Resolves whether `--pre-c3-fast` should defer diff mutation (`REQ-WT78A-07`, `L5_FAIL_CLOSED`).
+///
+/// When `--pre-c3-fast` is requested on a verified `ZERO_PROD_DIFF` worktree, returns `false` so
+/// `run_diff_mutation_gate` executes its `< 50ms` `ZERO_PROD_DIFF_MUTATION_SKIPPED` fast lane
+/// and finalizes an immediately sealable `ACCEPTED` verdict instead of `PRE_C3_FAST_PASSED`.
+/// Any production diff or classification error keeps `true` (fail-closed).
+pub(crate) fn resolve_effective_pre_c3_fast(repo_root: &Path, requested_pre_c3_fast: bool) -> bool {
+    if !requested_pre_c3_fast {
+        return false;
+    }
+    !matches!(
+        evaluate_repo_zero_prod_diff(repo_root),
+        Ok(ref z) if z.is_zero_prod_diff
+    )
 }
 
 #[cfg(test)]
@@ -3081,6 +3415,131 @@ mod tests {
             if let Err(e) = fs::remove_dir_all(p) {
                 eprintln!("{e}");
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78a_stage1_live_c3_no_deadlock_and_pre_c3_zero_prod_diff_fast_lane() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo = std::env::temp_dir().join(format!("wt78a_f5b_f7_{ns}"));
+        let git = |dir: &Path, args: &[&str]| -> Result<()> {
+            let o = Command::new("git").current_dir(dir).args(args).output()?;
+            anyhow::ensure!(
+                o.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&o.stderr)
+            );
+            Ok(())
+        };
+        fs::create_dir_all(repo.join("crates/demo/src"))?;
+        fs::create_dir_all(repo.join(".agents/rules"))?;
+        fs::write(
+            repo.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"crates/demo\"]\nresolver = \"2\"\n",
+        )?;
+        fs::write(
+            repo.join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::ok(), 1); }\n}\n",
+        )?;
+        git(&repo, &["init", "-b", "main"])?;
+        git(&repo, &["config", "user.email", "t@e.com"])?;
+        git(&repo, &["config", "user.name", "T"])?;
+        git(&repo, &["add", "."])?;
+        git(&repo, &["commit", "-m", "init"])?;
+        git(&repo, &["checkout", "-b", "feat/wt78a-demo"])?;
+
+        // 1. REQ-WT78A-05 (F5b): Historical oversized commit must NOT deadlock Stage 1 once working tree is compacted
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            format!(
+                "pub fn ok() -> usize {{ 1 }}\n// {}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{ assert_eq!(super::ok(), 1); }}\n}}\n",
+                "x".repeat(130_000)
+            ),
+        )?;
+        git(&repo, &["add", "."])?;
+        git(&repo, &["commit", "-m", "oversized"])?;
+        let blk = evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-78A"))?;
+        assert!(
+            blk.as_ref()
+                .is_some_and(|(t, _)| *t == "STAGE 1 - C3 BUNDLE PROD TRUNCATED"),
+            "expected oversized commit to block: {blk:?}"
+        );
+
+        // Compact back in working tree (before commit): Stage 1 must now pass so compaction commit is unblocked
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::ok(), 1); }\n    #[test]\n    fn t2() { assert_eq!(super::ok(), 1); }\n}\n",
+        )?;
+        let unblocked = evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-78A"))?;
+        assert!(
+            unblocked.is_none(),
+            "compacted live working tree must NOT deadlock Stage 1: {unblocked:?}"
+        );
+
+        // 1b. REQ-WT78A-05 (F5b) security negative: staging oversized blob then shrinking working tree MUST still block
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            format!(
+                "pub fn ok() -> usize {{ 1 }}\n// {}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{ assert_eq!(super::ok(), 1); }}\n}}\n",
+                "y".repeat(130_000)
+            ),
+        )?;
+        git(&repo, &["add", "crates/demo/src/lib.rs"])?;
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::ok(), 1); }\n    #[test]\n    fn t2() { assert_eq!(super::ok(), 1); }\n}\n",
+        )?;
+        let smuggle_blk =
+            evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-78A"))?;
+        assert!(
+            smuggle_blk
+                .as_ref()
+                .is_some_and(|(t, _)| *t == "STAGE 1 - C3 BUNDLE PROD TRUNCATED"),
+            "staged oversized blob must NOT bypass Stage 1 via smaller working tree: {smuggle_blk:?}"
+        );
+
+        // 2. REQ-WT78A-07 (F7): --pre-c3-fast on ZERO_PROD_DIFF resolves effective_pre_c3_fast=false -> fast-lane ZERO_PROD_DIFF_MUTATION_SKIPPED
+        git(&repo, &["add", "."])?;
+        git(&repo, &["commit", "-m", "compact test-only"])?;
+        assert!(
+            !resolve_effective_pre_c3_fast(&repo, true),
+            "ZERO_PROD_DIFF worktree must bypass pre-C3 mutation deferral"
+        );
+        assert!(
+            !resolve_effective_pre_c3_fast(&repo, false),
+            "requested_pre_c3_fast=false must stay false"
+        );
+        let mut findings_z = Vec::new();
+        crate::mutation_freeze_gate::run_diff_mutation_gate(&repo, "WT-78A", &mut findings_z)?;
+        assert!(
+            findings_z
+                .iter()
+                .any(|f| f.rule_id == "ZERO_PROD_DIFF_MUTATION_SKIPPED"),
+            "expected ZERO_PROD_DIFF_MUTATION_SKIPPED fast lane, got: {findings_z:?}"
+        );
+
+        // 3. REQ-WT78A-07 (F7) negative: prod edit MUST keep effective_pre_c3_fast=true (mutation deferred)
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 2 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn t() { assert_eq!(super::ok(), 2); }\n}\n",
+        )?;
+        git(&repo, &["add", "."])?;
+        git(&repo, &["commit", "-m", "prod change"])?;
+        assert!(
+            resolve_effective_pre_c3_fast(&repo, true),
+            "prod-diff worktree must keep effective_pre_c3_fast=true"
+        );
+
+        if let Err(e) = fs::remove_dir_all(&repo) {
+            eprintln!("{e}");
         }
         Ok(())
     }
