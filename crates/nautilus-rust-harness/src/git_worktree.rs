@@ -1782,7 +1782,14 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
             run_git(&["show", "--format=", head_sha, "--", rel])
                 .with_context(|| format!("Failed generating git show diff for `{rel}`"))?
         };
-        return Ok((chunk, fs::read_to_string(wt_dir.join(rel)).ok()));
+        let committed_src = if wt_dir.join(rel).is_file() {
+            Some(fs::read_to_string(wt_dir.join(rel)).with_context(|| {
+                format!("Failed reading committed file `{rel}` for C3 bundle split")
+            })?)
+        } else {
+            None
+        };
+        return Ok((chunk, committed_src));
     }
     let wt_diff = if let Some(base) = base_ref {
         run_git(&["diff", base, "--", rel])
@@ -1819,17 +1826,37 @@ pub(crate) fn fetch_c3_diff_chunk_for_mode(
         );
         return Ok((synth, Some(body)));
     }
-    let matching_src = if use_staged_source {
-        run_git(&["show", &format!(":{rel}")]).ok()
-    } else {
-        fs::read_to_string(wt_dir.join(rel)).ok()
-    };
+    let matching_src =
+        if use_staged_source {
+            read_staged_blob_for_c3(wt_dir, rel, &live_diff)?
+        } else if wt_dir.join(rel).is_file() {
+            Some(fs::read_to_string(wt_dir.join(rel)).with_context(|| {
+                format!("Failed reading live file `{rel}` for Stage 1 C3 precheck")
+            })?)
+        } else {
+            None
+        };
     Ok((live_diff, matching_src))
+}
+
+/// Reads the staged git index blob `:<rel>` for inline-test splitting (`REQ-WT78A-05`, `L5_FAIL_CLOSED`).
+/// Returns `Ok(None)` only for pure staged deletions; propagates any `git show` failure as `Err`.
+pub(crate) fn read_staged_blob_for_c3(
+    wt_dir: &Path,
+    rel: &str,
+    live_diff: &str,
+) -> Result<Option<String>> {
+    if live_diff.contains("\ndeleted file mode ") {
+        return Ok(None);
+    }
+    let staged_text = run_git_text(wt_dir, &["show", &format!(":{rel}")])
+        .with_context(|| format!("Failed reading staged blob `:{rel}` for Stage 1 C3 precheck"))?;
+    Ok(Some(staged_text))
 }
 
 /// Returns `true` ONLY when `raw_porcelain_line` refers to THIS active WT's own
 /// `docs/reports/reviewer_attestation_<wt_slug>.json` (non-symlink) and it is untracked (`??`)
-/// or tracked-modified (`M`/`MM`/`AM`/`A`) with a non-`APPROVED` verdict (`REQ-WT78A-03`, `L5_FAIL_CLOSED`).
+/// or tracked-modified (` M`/`M `/`MM`/`AM`/`A `) with a verified `REJECTED_P0_P1` verdict (`REQ-WT78A-03`, `L5_FAIL_CLOSED`).
 pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     wt_dir: &Path,
     wt_slug: &str,
@@ -1842,7 +1869,14 @@ pub(crate) fn is_rerunnable_active_wt_attestation_dirty_entry(
     {
         return false;
     }
-    let Some((status_raw, path_raw)) = raw_porcelain_line.trim().split_once(' ') else {
+    let (status_raw, path_raw) = if raw_porcelain_line.len() >= 4
+        && raw_porcelain_line.as_bytes().get(2) == Some(&b' ')
+        && raw_porcelain_line.starts_with([' ', '?', 'M', 'A'])
+    {
+        (&raw_porcelain_line[..2], &raw_porcelain_line[3..])
+    } else if let Some((s, p)) = raw_porcelain_line.trim().split_once(' ') {
+        (s, p)
+    } else {
         return false;
     };
     let status = status_raw.trim();
@@ -3519,6 +3553,23 @@ mod tests {
             resolve_effective_pre_c3_fast(&repo, true),
             "prod-diff worktree must keep effective_pre_c3_fast=true"
         );
+
+        // 4. REQ-WT78A-05 fail-closed: read_staged_blob_for_c3 propagates git show failure and handles pure deletion
+        let missing_staged = read_staged_blob_for_c3(
+            &repo,
+            "crates/demo/src/nonexistent_staged.rs",
+            "+fn f(){}\n",
+        );
+        assert!(
+            missing_staged.is_err(),
+            "missing staged blob must propagate Err instead of silently returning None: {missing_staged:?}"
+        );
+        let deleted_staged = read_staged_blob_for_c3(
+            &repo,
+            "crates/demo/src/deleted.rs",
+            "diff --git a/x b/x\ndeleted file mode 100644\n",
+        )?;
+        assert!(deleted_staged.is_none());
 
         if let Err(e) = fs::remove_dir_all(&repo) {
             eprintln!("{e}");

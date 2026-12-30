@@ -4488,6 +4488,33 @@ mod tests {
         )?;
         fs::write(&own_att, "{\"verdict\":\"REJECTED_P0_P1\",\"round\":2}\n")?;
         assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2).is_ok());
+        // Direct porcelain 2-char status parser coverage (unstaged ` M`, staged `M `, both `MM`, deleted ` D`)
+        for raw_ok in [
+            " M docs/reports/reviewer_attestation_wt78a.json",
+            "M  docs/reports/reviewer_attestation_wt78a.json",
+            "MM docs/reports/reviewer_attestation_wt78a.json",
+        ] {
+            assert!(
+                crate::git_worktree::is_rerunnable_active_wt_attestation_dirty_entry(
+                    &tmp, "wt78a", raw_ok
+                ),
+                "porcelain line `{raw_ok}` with REJECTED_P0_P1 must be rerunnable"
+            );
+        }
+        assert!(
+            !crate::git_worktree::is_rerunnable_active_wt_attestation_dirty_entry(
+                &tmp,
+                "wt78a",
+                " D docs/reports/reviewer_attestation_wt78a.json"
+            ),
+            "deleted attestation must not be treated as rerunnable"
+        );
+        // Staged tracked modification (`M  `) end-to-end through verify_c3_preconditions_before_invocation
+        let _ = run_git_text(
+            &tmp,
+            &["add", "docs/reports/reviewer_attestation_wt78a.json"],
+        )?;
+        assert!(verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2).is_ok());
 
         fs::write(&own_att, "{\"verdict\":\"APPROVED\"}\n")?;
         let appr_err = verify_c3_preconditions_before_invocation(&tmp, "WT-78A", &head_tree2)

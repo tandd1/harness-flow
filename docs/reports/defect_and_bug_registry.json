@@ -2694,5 +2694,27 @@
     "lesson_candidate": "Remove the unrequested 32-character limit or update the SPEC to explicitly define and justify that bound.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "0e149002668af4d1",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The attestation dirty-entry parser uses split_once(' ') on porcelain status lines. Tracked modifications commonly appear as \" M path\"; splitting at the first space produces an empty status and leaves \"M path\" as the path, so the active rejected attestation is not exempted. The required tracked-modified rerun flow therefore remains blocked. (crates/nautilus-rust-harness/src/git_worktree.rs:1810)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1810`: The attestation dirty-entry parser uses split_once(' ') on porcelain status lines. Tracked modifications commonly appear as \" M path\"; splitting at the first space produces an empty status and leaves \"M path\" as the path, so the active rejected attestation is not exempted. The required tracked-modified rerun flow therefore remains blocked.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Parse the two-character porcelain status field and path according to porcelain format, including leading spaces, then test ordinary unstaged and staged tracked modifications.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-78A",
+    "failure_signature_hash": "39a5c384f95dfd64",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] A failed `git show :<rel>` for the staged source is converted to `None` with `.ok()`, silently swallowing an error while building the Stage 1 C3 bundle. This can leave the diff chunk present but skip source-dependent inline-test splitting. (crates/nautilus-rust-harness/src/git_worktree.rs:1859)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:1859`: A failed `git show :<rel>` for the staged source is converted to `None` with `.ok()`, silently swallowing an error while building the Stage 1 C3 bundle. This can leave the diff chunk present but skip source-dependent inline-test splitting.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate the `git show` error with context when staged source is required, and add a failure-path test.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]
