@@ -807,6 +807,84 @@ fn synthesize_candidate_ast_yaml(cand: &RuleGraduationCandidate) -> Result<(Stri
     Ok((format!("{slug}.yml"), yaml))
 }
 
+fn unquote_ast_pattern_scalar(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        let inner = &trimmed[1..trimmed.len() - 1];
+        let unescaped = if trimmed.starts_with('"') {
+            inner
+                .replace("\\\"", "\"")
+                .replace("\\n", "\n")
+                .replace("\\\\", "\\")
+        } else {
+            inner.replace("''", "'")
+        };
+        return unescaped.trim().to_string();
+    }
+    trimmed.to_string()
+}
+
+/// Extracts and normalizes the `pattern:` scalar value from an AST rule's `rule:` YAML block
+/// independently of sibling fields (`not:`, `inside:`, `has:`, comments) (`REQ-WT78B-02`).
+pub fn extract_normalized_ast_pattern(rule_block: &str) -> Option<String> {
+    let lines: Vec<&str> = rule_block.lines().collect();
+    let mut idx = 0usize;
+    while idx < lines.len() {
+        let raw_line = lines[idx].trim_end_matches('\r');
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            idx += 1;
+            continue;
+        }
+        let line_indent = raw_line.len().saturating_sub(raw_line.trim_start().len());
+        let key_part = trimmed
+            .strip_prefix("- ")
+            .map(str::trim_start)
+            .unwrap_or(trimmed);
+        if let Some(after_key) = key_part.strip_prefix("pattern:") {
+            let val = after_key.trim();
+            if matches!(val, "|" | "|-" | "|+" | ">" | ">-" | ">+") {
+                let fold = val.starts_with('>');
+                let mut block_parts = Vec::new();
+                idx += 1;
+                while idx < lines.len() {
+                    let sub_raw = lines[idx].trim_end_matches('\r');
+                    let sub_trimmed = sub_raw.trim();
+                    if sub_trimmed.is_empty() {
+                        idx += 1;
+                        continue;
+                    }
+                    let sub_indent = sub_raw.len().saturating_sub(sub_raw.trim_start().len());
+                    if sub_indent <= line_indent {
+                        break;
+                    }
+                    block_parts.push(sub_trimmed);
+                    idx += 1;
+                }
+                let joined = if fold {
+                    block_parts.join(" ")
+                } else {
+                    block_parts.join("\n")
+                };
+                let norm = joined.trim().to_string();
+                if !norm.is_empty() {
+                    return Some(norm);
+                }
+                continue;
+            }
+            let norm = unquote_ast_pattern_scalar(val);
+            if !norm.is_empty() {
+                return Some(norm);
+            }
+        }
+        idx += 1;
+    }
+    None
+}
+
 fn normalize_ast_rule_block(rule_block: &str) -> String {
     rule_block
         .lines()
@@ -836,6 +914,7 @@ fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<
             dir.display()
         );
     }
+    let incoming_pattern = extract_normalized_ast_pattern(&incoming.rule_block);
     let incoming_block = normalize_ast_rule_block(&incoming.rule_block);
     let mut entries = Vec::new();
     for entry in fs::read_dir(&dir)
@@ -875,9 +954,19 @@ fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<
                 existing_path.display()
             );
         }
-        if normalize_ast_rule_block(&existing.rule_block) == incoming_block {
+        let existing_pattern = extract_normalized_ast_pattern(&existing.rule_block);
+        if let (Some(inc_pat), Some(ext_pat)) = (&incoming_pattern, &existing_pattern) {
+            if inc_pat == ext_pat {
+                anyhow::bail!(
+                    "[PROMOTE_POLICY_DUPLICATE_RULE] Rule pattern `{inc_pat}` for `{}` duplicates existing rule `{}` in `{}`.",
+                    incoming.id,
+                    existing.id,
+                    existing_path.display()
+                );
+            }
+        } else if normalize_ast_rule_block(&existing.rule_block) == incoming_block {
             anyhow::bail!(
-                "[PROMOTE_POLICY_DUPLICATE_RULE] Rule pattern for `{}` duplicates existing rule `{}` in `{}`.",
+                "[PROMOTE_POLICY_DUPLICATE_RULE] Rule block for `{}` duplicates existing rule `{}` in `{}`.",
                 incoming.id,
                 existing.id,
                 existing_path.display()
@@ -1211,11 +1300,40 @@ fn score_jit_lesson_for_path(
     best
 }
 
-/// Ranks active (`VALID`) JIT lessons with a qualifying module-path anchor strictly by the 3 SPEC
-/// anchor tiers (`exact path/basename > crate > directory prefix`) followed by effectiveness order
-/// (excluding zero-score unrelated/text-only lessons) and caps output to `1..=5` (`REQ-WT78B-03`).
-pub fn select_module_scoped_jit_lessons(
-    lessons: &[JitLessonEntry],
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JitScopedQueryRow {
+    lesson_id: String,
+    title: String,
+    rule_text: String,
+    #[serde(default)]
+    source_anchors: Vec<String>,
+    effectiveness_score: f64,
+}
+
+/// Builds the PostgreSQL query loading active (`VALID`) lessons together with their explicit
+/// `effectiveness_score` for module-scoped `--jit-lessons <path>` ranking (`REQ-WT78B-03`).
+pub fn build_scoped_jit_lessons_with_effectiveness_sql(project_id: &str, limit: usize) -> String {
+    let esc_proj = project_id.replace('\'', "''");
+    let capped = limit.clamp(1, 200);
+    format!(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
+            SELECT l.lesson_id, l.title, l.rule_text, \
+                   COALESCE(l.source_anchors, ARRAY[]::text[]) AS source_anchors, \
+                   COALESCE(l.effectiveness_score, 0.0)::double precision AS effectiveness_score \
+            FROM harness.lessons_learned l \
+            WHERE l.validity_state = 'VALID' AND (l.project_id = '{esc_proj}' OR l.project_id = 'shared') \
+            ORDER BY l.effectiveness_score DESC, l.lesson_id ASC \
+            LIMIT {capped}\
+         ) t;"
+    )
+}
+
+/// Ranks active (`VALID`) `(lesson, effectiveness_score)` pairs with a qualifying module-path anchor
+/// strictly by the 3 SPEC anchor tiers (`exact path/basename > crate > directory prefix`), then by
+/// explicit `effectiveness_score DESC`, then `lesson_id ASC` (`REQ-WT78B-03`, `L5_FAIL_CLOSED`).
+pub fn select_module_scoped_jit_lessons_by_effectiveness(
+    lessons: &[(JitLessonEntry, f64)],
     target_path: &str,
     limit: usize,
 ) -> Result<Vec<JitLessonEntry>> {
@@ -1234,21 +1352,46 @@ pub fn select_module_scoped_jit_lessons(
         .map(|(d, _)| d)
         .filter(|d| !d.is_empty());
 
-    let mut scored: Vec<(u8, usize, &JitLessonEntry)> = lessons
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, entry)| {
-            let score =
-                score_jit_lesson_for_path(entry, &norm_lower, basename, crate_name, dir_prefix);
-            (score > 0).then_some((score, idx, entry))
-        })
-        .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let mut scored: Vec<(u8, f64, &JitLessonEntry)> = Vec::new();
+    for (entry, effectiveness) in lessons {
+        if !effectiveness.is_finite() {
+            anyhow::bail!(
+                "[JIT_LESSONS_INVALID_EFFECTIVENESS] Non-finite effectiveness_score `{effectiveness}` for lesson `{}` (`L5_FAIL_CLOSED`).",
+                entry.lesson_id
+            );
+        }
+        let tier = score_jit_lesson_for_path(entry, &norm_lower, basename, crate_name, dir_prefix);
+        if tier > 0 {
+            scored.push((tier, *effectiveness, entry));
+        }
+    }
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| b.1.total_cmp(&a.1))
+            .then_with(|| a.2.lesson_id.cmp(&b.2.lesson_id))
+    });
     Ok(scored
         .into_iter()
         .take(limit)
         .map(|(_, _, entry)| entry.clone())
         .collect())
+}
+
+/// Ranks active (`VALID`) JIT lessons with a qualifying module-path anchor strictly by the 3 SPEC
+/// anchor tiers (`exact path/basename > crate > directory prefix`) followed by effectiveness order
+/// (excluding zero-score unrelated/text-only lessons) and caps output to `1..=5` (`REQ-WT78B-03`).
+pub fn select_module_scoped_jit_lessons(
+    lessons: &[JitLessonEntry],
+    target_path: &str,
+    limit: usize,
+) -> Result<Vec<JitLessonEntry>> {
+    let total = lessons.len();
+    let weighted: Vec<(JitLessonEntry, f64)> = lessons
+        .iter()
+        .enumerate()
+        .map(|(idx, entry)| (entry.clone(), total.saturating_sub(idx) as f64))
+        .collect();
+    select_module_scoped_jit_lessons_by_effectiveness(&weighted, target_path, limit)
 }
 
 /// On-demand CLI handler for `--jit-lessons <path> [--limit N]` (`REQ-WT78B-03`, zero Always-On bloat).
@@ -1262,17 +1405,53 @@ pub fn handle_jit_lessons_for_path_cli(
     if !(1..=5).contains(&limit) {
         anyhow::bail!("[JIT_LESSONS_INVALID_LIMIT] Limit must be in 1..=5, got `{limit}`.");
     }
-    let candidates = crate::learning_loop_engine::fetch_jit_lessons(
-        store,
-        &config.repo.project_id,
-        &norm,
-        crate::learning_loop_engine::MAX_JIT_CANDIDATES,
-    )?;
-    let selected = select_module_scoped_jit_lessons(&candidates, &norm, limit)?;
+    let scored_candidates: Vec<(JitLessonEntry, f64)> = if store.backend == StateBackend::Postgres {
+        let sql = build_scoped_jit_lessons_with_effectiveness_sql(&config.repo.project_id, 100);
+        let raw = store.pg.exec_sql(&sql).with_context(|| {
+            format!(
+                "[JIT_LESSONS_DB_FAILED] Fail-closed: unable to query active JIT lessons from PostgreSQL :{} for `{}`",
+                store.pg.cfg.port, config.repo.project_id
+            )
+        })?;
+        let rows: Vec<JitScopedQueryRow> = serde_json::from_str(raw.trim()).with_context(|| {
+            format!(
+                "[JIT_LESSONS_PARSE_FAILED] Empty or corrupt json_agg payload from PostgreSQL :{}",
+                store.pg.cfg.port
+            )
+        })?;
+        rows.into_iter()
+            .map(|r| {
+                (
+                    JitLessonEntry {
+                        lesson_id: r.lesson_id,
+                        title: r.title,
+                        rule_summary: r.rule_text,
+                        anchors: r.source_anchors,
+                    },
+                    r.effectiveness_score,
+                )
+            })
+            .collect()
+    } else {
+        let fallback_rows = crate::learning_loop_engine::fetch_jit_lessons(
+            store,
+            &config.repo.project_id,
+            &norm,
+            crate::learning_loop_engine::MAX_JIT_CANDIDATES,
+        )?;
+        let n = fallback_rows.len();
+        fallback_rows
+            .into_iter()
+            .enumerate()
+            .map(|(idx, e)| (e, n.saturating_sub(idx) as f64))
+            .collect()
+    };
+    let selected =
+        select_module_scoped_jit_lessons_by_effectiveness(&scored_candidates, &norm, limit)?;
     println!(
         "📚 [JIT_LESSONS] path=`{norm}` | returned={}/{} (limit={limit})",
         selected.len(),
-        candidates.len()
+        scored_candidates.len()
     );
     for entry in &selected {
         let anchors = if entry.anchors.is_empty() {
@@ -1288,8 +1467,24 @@ pub fn handle_jit_lessons_for_path_cli(
     Ok(selected)
 }
 
+fn extract_bracketed_symptom_tag(symptom: &str) -> Option<String> {
+    let start = symptom.find('[')?;
+    let rest = &symptom[start + 1..];
+    let end = rest.find(']')?;
+    let tag = rest[..end].trim();
+    if tag.is_empty()
+        || !tag
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ':')
+    {
+        return None;
+    }
+    Some(tag.to_string())
+}
+
 /// Backfills missing `detected_stage` / `root_cause_bucket` metadata across all registry entries
-/// for `wt_id` using their `root_cause` scope prefix and bracketed rule tag (`REQ-WT78B-01`).
+/// for `wt_id` using their `root_cause` scope prefix and valid bracketed `[TAG]` in `symptom`.
+/// Entries lacking a valid `[TAG]` are left un-stamped and reported to stderr (zero synthetic tag fabrication) (`REQ-WT78B-01`).
 pub fn backfill_wt_defect_stages_and_buckets(
     defects: &mut [crate::domain::DefectRegistryEntry],
     wt_id: &str,
@@ -1308,16 +1503,14 @@ pub fn backfill_wt_defect_stages_and_buckets(
                     .map(str::trim)
                     .is_none_or(str::is_empty))
         {
+            let Some(tag) = extract_bracketed_symptom_tag(&d.symptom) else {
+                eprintln!(
+                    "⚠️ [DEFECT_STAGE_BACKFILL_MISSING_TAG] Preserving missing stage/bucket for `{}` (`{}`): symptom lacks a valid bracketed `[TAG]`.",
+                    d.wt_id, d.failure_signature_hash
+                );
+                continue;
+            };
             let is_gate = d.root_cause.starts_with(gate_root_cause_prefix);
-            let tag = d
-                .symptom
-                .find('[')
-                .and_then(|s| {
-                    d.symptom[s + 1..]
-                        .find(']')
-                        .map(|e| d.symptom[s + 1..s + 1 + e].trim().to_string())
-                })
-                .unwrap_or_else(|| "AUDIT_FAIL".to_string());
             if crate::telemetry_soak_gate::stamp_audit_defect_stage_and_bucket(d, is_gate, &tag) {
                 updated = true;
             }
@@ -3148,6 +3341,213 @@ mod tests {
                 "bad_limit={bad_limit} err={err}"
             );
         }
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_pattern_dedup_extra_fields_jit_effectiveness_and_no_synthetic_tag() -> Result<()>
+    {
+        let dir = mk_tmp("wt78b_r3_p1s")?;
+        fs::create_dir_all(dir.join(AST_RULES_REL_DIR))?;
+        fs::create_dir_all(dir.join("crates/demo/src"))?;
+        fs::write(
+            dir.join("crates/demo/src/lib.rs"),
+            "pub fn ok(x: Option<i32>) -> Option<i32> { x }\n",
+        )?;
+
+        let existing_rule = [
+            "id: existing-unwrap-rule",
+            "language: Rust",
+            "severity: error",
+            "message: \"No unwrap\"",
+            "note: \"Use ?\"",
+            "metadata:",
+            "  must_match:",
+            "    - \"fn bad(x: Option<i32>) -> i32 { x.unwrap() }\"",
+            "  must_not_match:",
+            "    - \"fn good(x: Option<i32>) -> Option<i32> { x }\"",
+            "rule:",
+            "  pattern: $EXPR.unwrap()",
+            "",
+        ]
+        .join("\n");
+        fs::write(
+            dir.join(AST_RULES_REL_DIR).join("existing_unwrap_rule.yml"),
+            &existing_rule,
+        )?;
+        let repo = RepoContext::from_repo_root(dir.clone());
+
+        // 1. Same trimmed pattern with DIFFERENT id, DIFFERENT metadata, AND extra rule-block fields (`not:`) -> REJECTED
+        let extra_fields_dup = [
+            "id: brand-new-id-extra-rule-fields",
+            "language: Rust",
+            "severity: warning",
+            "message: \"Different message\"",
+            "note: \"Different hint\"",
+            "metadata:",
+            "  must_match:",
+            "    - \"fn bad(x: Option<i32>) -> i32 { x.unwrap() }\"",
+            "  must_not_match:",
+            "    - \"fn good(x: Option<i32>) -> Option<i32> { x }\"",
+            "rule:",
+            "  pattern: \"  $EXPR.unwrap()  \"",
+            "  not:",
+            "    inside:",
+            "      kind: function_item",
+            "",
+        ]
+        .join("\n");
+        let extra_path = dir.join("extra_dup.yml");
+        fs::write(&extra_path, &extra_fields_dup)?;
+        let err_extra = handle_promote_policy_cli(&repo, "EXTRA-DUP", extra_path.to_str(), true)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err_extra.contains("PROMOTE_POLICY_DUPLICATE_RULE"),
+            "Same trimmed pattern with extra rule fields must fail closed: {err_extra}"
+        );
+        assert_eq!(
+            extract_normalized_ast_pattern("  pattern: |\n    $EXPR.unwrap()\n  not:\n    kind: x"),
+            Some("$EXPR.unwrap()".to_string())
+        );
+
+        // 2. Explicit effectiveness_score tie-break in SAME tier with deliberately REVERSED input order
+        let sql = build_scoped_jit_lessons_with_effectiveness_sql("harness-flow", 50);
+        assert!(sql.contains("validity_state = 'VALID'"));
+        assert!(sql.contains("effectiveness_score"));
+        assert!(sql.contains("LIMIT 50"));
+
+        let reversed_scored = vec![
+            (
+                JitLessonEntry {
+                    lesson_id: "HL-UNRELATED-TOP".into(),
+                    title: "Unrelated high score".into(),
+                    rule_summary: "Should be excluded".into(),
+                    anchors: vec!["crates/other/src/z.rs:1".into()],
+                },
+                1.00,
+            ),
+            (
+                JitLessonEntry {
+                    lesson_id: "HL-CRATE-LOW".into(),
+                    title: "Crate low".into(),
+                    rule_summary: "Low effectiveness".into(),
+                    anchors: vec!["crates/nautilus-rust-harness/src/a.rs:1".into()],
+                },
+                0.20,
+            ),
+            (
+                JitLessonEntry {
+                    lesson_id: "HL-CRATE-MID".into(),
+                    title: "Crate mid".into(),
+                    rule_summary: "Mid effectiveness".into(),
+                    anchors: vec!["crates/nautilus-rust-harness/src/b.rs:2".into()],
+                },
+                0.60,
+            ),
+            (
+                JitLessonEntry {
+                    lesson_id: "HL-CRATE-HIGH".into(),
+                    title: "Crate high".into(),
+                    rule_summary: "High effectiveness".into(),
+                    anchors: vec!["crates/nautilus-rust-harness/src/c.rs:3".into()],
+                },
+                0.95,
+            ),
+            (
+                JitLessonEntry {
+                    lesson_id: "HL-EXACT-LOW".into(),
+                    title: "Exact path low eff".into(),
+                    rule_summary: "Exact anchor wins tier".into(),
+                    anchors: vec!["crates/nautilus-rust-harness/src/ast_policy_gate.rs:42".into()],
+                },
+                0.10,
+            ),
+        ];
+        let ranked_eff = select_module_scoped_jit_lessons_by_effectiveness(
+            &reversed_scored,
+            "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+            5,
+        )?;
+        let eff_ids: Vec<&str> = ranked_eff.iter().map(|e| e.lesson_id.as_str()).collect();
+        assert_eq!(
+            eff_ids,
+            vec![
+                "HL-EXACT-LOW",
+                "HL-CRATE-HIGH",
+                "HL-CRATE-MID",
+                "HL-CRATE-LOW"
+            ]
+        );
+        for non_finite in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let err_nf = select_module_scoped_jit_lessons_by_effectiveness(
+                &[(reversed_scored[4].0.clone(), non_finite)],
+                "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+                3,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                err_nf.contains("JIT_LESSONS_INVALID_EFFECTIVENESS"),
+                "non_finite={non_finite} err={err_nf}"
+            );
+        }
+
+        // 3. Zero synthetic `AUDIT_FAIL` tag backfill when symptom lacks valid `[TAG]`
+        let mut defects = vec![
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "sig_no_tag".into(),
+                attempt_count: 1,
+                symptom: "plain unstructured error without bracketed rule tag".into(),
+                root_cause: "Quality gate failed".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "none".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "sig_empty_tag".into(),
+                attempt_count: 1,
+                symptom: "[] malformed empty tag".into(),
+                root_cause: "Quality gate failed".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "none".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            crate::domain::DefectRegistryEntry {
+                wt_id: "WT-78B".into(),
+                failure_signature_hash: "sig_valid_tag".into(),
+                attempt_count: 1,
+                symptom: "[AST_FAIL_OPEN_SUBPROCESS] fail open".into(),
+                root_cause: "Quality gate `AST_FAIL_OPEN_SUBPROCESS` failed".into(),
+                fix_applied: "PENDING_FIX".into(),
+                lesson_candidate: "fix".into(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+        ];
+        let changed =
+            backfill_wt_defect_stages_and_buckets(&mut defects, "WT-78B", "Lifecycle gate `");
+        assert!(changed);
+        assert!(
+            defects[0].detected_stage.is_none() && defects[0].root_cause_bucket.is_none(),
+            "Missing bracketed tag must preserve None (never fabricate synthetic AUDIT_FAIL): {:?}",
+            defects[0]
+        );
+        assert!(
+            defects[1].detected_stage.is_none() && defects[1].root_cause_bucket.is_none(),
+            "Empty bracketed tag must preserve None: {:?}",
+            defects[1]
+        );
+        assert_eq!(defects[2].detected_stage.as_deref(), Some("PRE_COMMIT"));
+        assert_eq!(defects[2].root_cause_bucket.as_deref(), Some("FAIL_OPEN"));
 
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");

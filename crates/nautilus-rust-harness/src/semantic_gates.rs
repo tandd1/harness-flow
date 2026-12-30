@@ -1290,6 +1290,37 @@ pub fn audit_ast_fail_open_on_safety_domain(
         (compact, line_of_byte)
     }
 
+    fn find_statement_prefix_start(compact: &str, end_pos: usize) -> usize {
+        let bytes = compact.as_bytes();
+        let floor = end_pos.saturating_sub(4_096);
+        let mut paren_depth: i32 = 0;
+        let mut bracket_depth: i32 = 0;
+        let mut brace_depth: i32 = 0;
+        let mut i = end_pos;
+        while i > floor {
+            i -= 1;
+            match bytes[i] {
+                b')' => paren_depth += 1,
+                b'(' => paren_depth = (paren_depth - 1).max(0),
+                b']' => bracket_depth += 1,
+                b'[' => bracket_depth = (bracket_depth - 1).max(0),
+                b'}' => brace_depth += 1,
+                b'{' => {
+                    if brace_depth > 0 {
+                        brace_depth -= 1;
+                    } else {
+                        return i + 1;
+                    }
+                }
+                b';' if paren_depth == 0 && bracket_depth == 0 && brace_depth == 0 => {
+                    return i + 1;
+                }
+                _ => {}
+            }
+        }
+        floor
+    }
+
     fn find_compact_needle_spans(
         compact: &str,
         line_of_byte: &[usize],
@@ -1303,7 +1334,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
                 let start = offset + pos;
                 let end = start + needle.len() - 1;
                 let prefix_ok = required_prefix_ctx.is_none_or(|req| {
-                    let window_start = start.saturating_sub(256);
+                    let window_start = find_statement_prefix_start(compact, start);
                     compact[window_start..start].contains(req)
                 });
                 if prefix_ok
@@ -2937,6 +2968,81 @@ mod tests {
                 .iter()
                 .any(|f| f.location.ends_with(":9") || f.location.ends_with(":18")),
             "Proper Result propagation (L9) and #[cfg(test)] (L18) must not trigger"
+        );
+
+        let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt78b_subprocess_fail_open_multiline_whitespace_and_long_chain_variants() {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt78b_sem_multiline_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _pre = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+
+        let src = r#"use std::process::Command;
+
+struct Dummy;
+impl Dummy {
+    fn output(&self) -> Result<(), ()> { Ok(()) }
+}
+
+fn run_multiline_and_long_chains() {
+    let _safe_non_cmd = Dummy.output().ok();
+    let _multiline_output = Command::new("git")
+        .arg("status")
+        .output()
+        // inline comment between .output() and .ok()
+        .ok();
+    let _spaced_status = Command :: new ("git")
+        .args(["diff", "--stat"]) /* block comment */
+        .status ( ) /* between status and ok */
+        .ok ( );
+    let _long_chain = Command::new("git")
+        .env("A_LONG_ENV_KEY_01", "val1")
+        .env("A_LONG_ENV_KEY_02", "val2")
+        .env("A_LONG_ENV_KEY_03", "val3")
+        .env("A_LONG_ENV_KEY_04", "val4")
+        .env("A_LONG_ENV_KEY_05", "val5")
+        .env("A_LONG_ENV_KEY_06", "val6")
+        .env("A_LONG_ENV_KEY_07", "val7")
+        .env("A_LONG_ENV_KEY_08", "val8")
+        .env("A_LONG_ENV_KEY_09", "val9")
+        .env("A_LONG_ENV_KEY_10", "val10")
+        .env("A_LONG_ENV_KEY_11", "val11")
+        .env("A_LONG_ENV_KEY_12", "val12")
+        .output()
+        .ok();
+}
+"#;
+        let rel = "crates/demo/src/multiline_cmd.rs";
+        fs::write(root.join(rel), src).expect("write");
+
+        let mut added = BTreeMap::new();
+        added.insert(rel.to_string(), BTreeSet::from([9usize, 14, 18, 33]));
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+
+        let sub_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SUBPROCESS")
+            .collect();
+        assert_eq!(
+            sub_hits.len(),
+            3,
+            "Expected 3 multiline/whitespace/long-chain AST_FAIL_OPEN_SUBPROCESS hits (L14, L18, L33), got {sub_hits:?}"
+        );
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":14")));
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":18")));
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":33")));
+        assert!(
+            !sub_hits.iter().any(|f| f.location.ends_with(":9")),
+            "Non-Command Dummy.output().ok() (L9) must not trigger AST_FAIL_OPEN_SUBPROCESS: {sub_hits:?}"
         );
 
         let _removed = fs::remove_dir_all(&root);

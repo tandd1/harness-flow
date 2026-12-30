@@ -27,7 +27,7 @@ Plan: [`PLAN_WT78B`](../plans/PLAN_WT78B_CLOSED_LOOP_LEARNING_AND_ANTI_BYPASS.md
 
 ## Requirements (EARS)
 - **REQ-WT78B-01 (`GAP-LL-01` — PG Defect Sync & Stage Backfill)**:
-  - WHEN `quality_audit::sync_audit_defects_to_registry` runs for `wt_id`, IT SHALL backfill missing `detected_stage` and `root_cause_bucket` on ALL entries of `wt_id` via `telemetry_soak_gate::stamp_audit_defect_stage_and_bucket` (inferring gate vs quality scope from `root_cause` and tag from `symptom`).
+  - WHEN `quality_audit::sync_audit_defects_to_registry` runs for `wt_id`, IT SHALL backfill missing `detected_stage` and `root_cause_bucket` on ALL entries of `wt_id` whose `symptom` carries a valid bracketed `[TAG]` via `telemetry_soak_gate::stamp_audit_defect_stage_and_bucket` (inferring gate vs quality scope from `root_cause` and tag from `symptom`); entries lacking a valid `[TAG]` SHALL preserve `None` and emit a stderr diagnostic (zero synthetic `"AUDIT_FAIL"` tag fabrication).
   - WHEN `changed == true` and `StateBackend::Postgres` is active, IT SHALL execute `build_sync_defect_registry_sql(&cfg.repo.project_id, &wt_defects)` fail-closed (`?`) so PostgreSQL `harness.defect_registry` stays 100% synchronized with `defect_and_bug_registry.json`.
 - **REQ-WT78B-02 (`GAP-LL-02` — Policy Promotion Deduplication & Auto-Eviction)**:
   - WHEN `ast_policy_gate::handle_promote_policy_cli` promotes a rule (from candidate or `--rule-file`), IT SHALL scan existing `.agents/ast_rules/*.yml` and fail closed with `[PROMOTE_POLICY_DUPLICATE_RULE]` if any existing rule already has the same `id` or identical trimmed `pattern`.
