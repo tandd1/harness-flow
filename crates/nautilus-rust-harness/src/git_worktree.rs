@@ -217,8 +217,8 @@ pub fn is_untracked_ephemeral_harness_artifact(rel: &str, is_untracked: bool) ->
     norm == ".harness" || norm.starts_with(".harness/")
 }
 
-/// Returns `true` when `rel` is either the expected C3 attestation receipt or one of the 5
-/// pre-commit auto-generated Living Doct metadata artifacts (`SPEC_WT64` R2).
+/// Returns `true` when `rel` is the expected C3 attestation receipt, the auto-transitioned
+/// defect registry (`REQ-WT78B-06`), or one of the 5 pre-commit Living Doct metadata artifacts (`SPEC_WT64` R2).
 pub fn is_permitted_attestation_commit_file(rel: &str, expected_attestation_rel: &str) -> bool {
     let norm = rel.trim().replace('\\', "/");
     let expected_norm = expected_attestation_rel.trim().replace('\\', "/");
@@ -230,6 +230,7 @@ pub fn is_permitted_attestation_commit_file(rel: &str, expected_attestation_rel:
                 | "docs/reports/migration_audit_summary.json"
                 | "docs/reports/living_architecture_interactive.html"
                 | "docs/reports/living_architecture_snapshot_prev.json"
+                | "docs/reports/defect_and_bug_registry.json"
         )
 }
 
@@ -3700,5 +3701,22 @@ mod tests {
             eprintln!("{e}");
         }
         Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_attestation_commit_allows_defect_registry_rejects_other_reports() {
+        let expected = "docs/reports/reviewer_attestation_wt78b.json";
+        assert!(is_permitted_attestation_commit_file(
+            "docs/reports/defect_and_bug_registry.json",
+            expected
+        ));
+        assert!(!is_permitted_attestation_commit_file(
+            "docs/reports/other_arbitrary_report.json",
+            expected
+        ));
+        assert!(!is_permitted_attestation_commit_file(
+            "crates/nautilus-rust-harness/src/git_worktree.rs",
+            expected
+        ));
     }
 }

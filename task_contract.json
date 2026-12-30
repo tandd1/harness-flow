@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT78A",
-      "description": "Maintain DO-178C 6-section execution trace for WT-78A",
-      "evidence_path": "docs/traces/TRACE_WT78A.md",
+      "ac_id": "AC-TRACE-WT78B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-78B",
+      "evidence_path": "docs/traces/TRACE_WT78B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT78A.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-78A"
+      "target_file": "docs/traces/TRACE_WT78B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-78B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT78A",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-78A",
+      "ac_id": "AC-DOCT-SSOT-WT78B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-78B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,35 +19,31 @@
   ],
   "allowed_paths": [
     "task_contract.json",
-    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
-    ".agents/hooks/stop_verify_gate.ps1",
-    ".agents/hooks/pre_tool_guard.ps1",
     "docs/**"
   ],
   "allowed_source_files": [
-    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
-  "approved_ssot_version_bumps": [{"from": "assert!(wt_sub.join(\".agents/harness_runtime_lock.json\").is_file());", "to": "assert!(!wt_sub.join(\".agents/harness_runtime_lock.json\").exists());"}],
+  "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT78A",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-78A",
-      "evidence_path": "docs/reports/ac_behavior_wt78a.log",
+      "ac_id": "AC-BEHAVIOR-WT78B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-78B",
+      "evidence_path": "docs/reports/ac_behavior_wt78b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/harness-core-pure/**",
+      "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt78A-friction-fixes-and-hook-hardening",
-  "created_epoch_secs": 1798604373,
+  "branch_name": "feat/wt78B-closed-loop-learning-and-anti-bypass",
+  "created_epoch_secs": 1798625382,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-78A SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-78B SPEC"
   },
   "jit_lessons": [
     {
@@ -79,7 +75,7 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT78A_FRICTION_FIXES_AND_HOOK_HARDENING.md",
+  "plan_path": "docs/plans/PLAN_WT78B_CLOSED_LOOP_LEARNING_AND_ANTI_BYPASS.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -87,19 +83,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798604373,
+    "epoch_secs": 1798625382,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT78A_FRICTION_FIXES_AND_HOOK_HARDENING.md",
+  "spec_path": "docs/specs/SPEC_WT78B_CLOSED_LOOP_LEARNING_AND_ANTI_BYPASS.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-78A",
-  "work_package_id": "WT-78A",
-  "worktree": "wt78A-friction-fixes-and-hook-hardening",
+  "task_id": "WT-78B",
+  "work_package_id": "WT-78B",
+  "worktree": "wt78B-closed-loop-learning-and-anti-bypass",
   "worktree_binding": {
-    "base_commit_sha": "b4443b29ed93ffae6b37b0b6aae93a241dff144a",
-    "branch_name": "feat/wt78A-friction-fixes-and-hook-hardening",
-    "worktree_root": "D:/harness-flow/.worktrees/wt78A-friction-fixes-and-hook-hardening"
+    "base_commit_sha": "8717610dab8056478aae6e0d5be05d2e816ec475",
+    "branch_name": "feat/wt78B-closed-loop-learning-and-anti-bypass",
+    "worktree_root": "D:/harness-flow/.worktrees/wt78B-closed-loop-learning-and-anti-bypass"
   },
   "wt_kind": "feature"
 }

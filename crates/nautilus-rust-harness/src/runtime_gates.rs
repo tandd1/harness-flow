@@ -1169,7 +1169,7 @@ pub fn extract_rust_sql_table_references(crates_dir: &Path) -> Vec<(String, usiz
     ];
     for entry in rs_files {
         let path_str = entry.to_string_lossy().replace('\\', "/");
-        if path_str.contains("/tests/") || path_str.contains("mock") {
+        if path_str.contains("/tests/") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&entry) else {
@@ -2322,6 +2322,17 @@ pub fn sample() {
         assert!(
             names.contains(&"canonical_position_state"),
             "Lowercase from public.table must be extracted: {names:?}"
+        );
+        // REQ-WT78B-04: Production files named with `mock` must NOT bypass SQL table reference extraction
+        fs::write(
+            src_dir.join("mock_repo.rs"),
+            "pub fn q() { let _s = \"SELECT * FROM public.mock_orders_table\"; }\n",
+        )?;
+        let refs_with_mock = extract_rust_sql_table_references(&root);
+        let mock_names: Vec<&str> = refs_with_mock.iter().map(|(_, _, n)| n.as_str()).collect();
+        assert!(
+            mock_names.contains(&"mock_orders_table"),
+            "Production mock_repo.rs must not be skipped by SQL table scanner: {mock_names:?}"
         );
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");

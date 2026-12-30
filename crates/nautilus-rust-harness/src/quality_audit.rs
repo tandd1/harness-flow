@@ -15,7 +15,7 @@ use crate::domain::DefectRegistryEntry;
 use crate::git_worktree::{current_tree_digest, resolve_main_root};
 use crate::pg_store::{
     PgExecutor, StateStore, contract_matches_wt_id, find_spec_and_plan_paths, load_defect_registry,
-    normalize_wt_id_parts, save_defect_registry,
+    normalize_wt_id_parts,
 };
 use crate::universal_gates;
 use crate::vault_crypto::compute_fnv1a64_hex;
@@ -1436,6 +1436,14 @@ pub fn sync_audit_defects_to_registry(
         }
     }
 
+    if crate::ast_policy_gate::backfill_wt_defect_stages_and_buckets(
+        &mut defects,
+        wt_id,
+        DefectAuditScope::GateAudit.root_cause_prefix(),
+    ) {
+        changed = true;
+    }
+
     let wt_defects: Vec<DefectRegistryEntry> = defects
         .iter()
         .filter(|d| d.wt_id == wt_id)
@@ -1443,18 +1451,12 @@ pub fn sync_audit_defects_to_registry(
         .collect();
 
     if changed {
-        save_defect_registry(repo_root, &defects)?;
-        let cfg = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
-        if cfg.state_backend == StateBackend::Postgres || cfg.repo.main_state_json_path().exists() {
-            let store = StateStore::new(&cfg);
-            if let Ok(cards) = store.load_cards()
-                && let Some(mut card) = cards.into_iter().find(|c| c.wt_id == wt_id)
-                && card.defects_logged != wt_defects.len()
-            {
-                card.defects_logged = wt_defects.len();
-                store.upsert_card(&card)?;
-            }
-        }
+        crate::ast_policy_gate::persist_and_sync_wt_defects(
+            repo_root,
+            wt_id,
+            &defects,
+            &wt_defects,
+        )?;
     }
 
     Ok(wt_defects)
@@ -1941,7 +1943,7 @@ pub(crate) fn execute_quality_audit_with_mode(
                 .unwrap_or(&entry)
                 .to_string_lossy()
                 .replace('\\', "/");
-            if rel.contains("/tests/") || rel.contains("mock") {
+            if rel.contains("/tests/") {
                 continue;
             }
             if let Ok(content) = fs::read_to_string(&entry) {
@@ -2476,6 +2478,7 @@ pub fn matches_allowed_path_boundary(file: &str, pattern: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pg_store::save_defect_registry;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn unique_temp_dir(prefix: &str) -> PathBuf {
@@ -4099,6 +4102,84 @@ mod tests {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_defect_stage_backfill_on_all_entries_and_no_mock_prod_bypass() -> Result<()> {
+        let tmp = unique_temp_dir("wt78b_qa_backfill_mock");
+        fs::create_dir_all(tmp.join("docs/reports"))?;
+
+        // 1. REQ-WT78B-01: Legacy entries for wt_id without detected_stage/root_cause_bucket are backfilled even when findings=[]
+        let seeded = vec![
+            DefectRegistryEntry {
+                wt_id: "WT-78B".to_string(),
+                failure_signature_hash: "sig_qa_1".to_string(),
+                attempt_count: 1,
+                symptom: "[AST_FAIL_OPEN_SAFETY] fail open in prod".to_string(),
+                root_cause: "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/a.rs:1`."
+                    .to_string(),
+                fix_applied: "RESOLVED_ON_REVERIFY".to_string(),
+                lesson_candidate: "fix".to_string(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+            DefectRegistryEntry {
+                wt_id: "WT-78B".to_string(),
+                failure_signature_hash: "sig_gate_2".to_string(),
+                attempt_count: 1,
+                symptom: "[PREFLIGHT_SPEC_HASH_DRIFT] drift".to_string(),
+                root_cause: "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed at `close-prepare`."
+                    .to_string(),
+                fix_applied: "RESOLVED_ON_REVERIFY".to_string(),
+                lesson_candidate: "fix".to_string(),
+                detected_stage: None,
+                root_cause_bucket: None,
+            },
+        ];
+        save_defect_registry(&tmp, &seeded)?;
+
+        let backfilled = sync_audit_defects_to_registry(
+            &tmp,
+            "WT-78B",
+            DefectAuditScope::QualityAudit,
+            &[],
+            &[],
+        )?;
+        assert_eq!(backfilled.len(), 2);
+        assert_eq!(backfilled[0].detected_stage.as_deref(), Some("PRE_COMMIT"));
+        assert_eq!(
+            backfilled[0].root_cause_bucket.as_deref(),
+            Some("FAIL_OPEN")
+        );
+        assert_eq!(backfilled[1].detected_stage.as_deref(), Some("PRE_SEAL"));
+        assert_eq!(
+            backfilled[1].root_cause_bucket.as_deref(),
+            Some("SSOT_DRIFT")
+        );
+        let reloaded = load_defect_registry(&tmp);
+        assert!(
+            reloaded
+                .iter()
+                .all(|d| d.detected_stage.is_some() && d.root_cause_bucket.is_some())
+        );
+
+        // 2. REQ-WT78B-04: A production file with `mock` in its name must NOT bypass Layer 1 naked unwrap scanner
+        fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        fs::write(
+            tmp.join("crates/demo/src/mock_gateway.rs"),
+            "pub fn bad(x: Option<i32>) -> i32 { x.unwrap() }\n",
+        )?;
+        let out = execute_quality_audit_with_mode(&tmp, "WT-78B", &[], None, true)?;
+        assert!(!out.passed);
+        let findings_raw = fs::read_to_string(tmp.join("docs/reports/audit_findings_wt78b.json"))?;
+        assert!(
+            findings_raw.contains("UNSLOP_NAKED_UNWRAP_OR_EXPECT")
+                && findings_raw.contains("mock_gateway.rs"),
+            "Production mock_gateway.rs must be scanned for naked unwrap(): {findings_raw}"
+        );
+
+        cleanup_temp_dir(&tmp);
         Ok(())
     }
 }

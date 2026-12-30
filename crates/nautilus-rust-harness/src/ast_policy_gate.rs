@@ -7,8 +7,11 @@
 //! @q3_bounds: Fail-closed on missing ast-grep/sg binary, malformed YAML rules, non-zero Tricorder dry-run false positives, or corrupt/mismatched per-file mutation cache entries; skips #[cfg(test)] regions
 //! @q4_test: crates/nautilus-rust-harness/src/ast_policy_gate.rs::test_wt72_ast_policy_gate_tricorder_and_per_file_cache
 
-use crate::config::{RepoContext, resolve_control_plane_policy_file};
-use crate::learning_loop_engine::{RuleGraduationCandidate, write_file_atomic};
+use crate::config::{
+    HarnessRuntimeConfig, RepoContext, StateBackend, resolve_control_plane_policy_file,
+};
+use crate::learning_loop_engine::{JitLessonEntry, RuleGraduationCandidate, write_file_atomic};
+use crate::pg_store::StateStore;
 use crate::universal_gates::{AuditFinding, AuditFindingsReport, FindingSeverity};
 use crate::vault_crypto::compute_sha256_hex;
 use anyhow::{Context, Result};
@@ -804,7 +807,117 @@ fn synthesize_candidate_ast_yaml(cand: &RuleGraduationCandidate) -> Result<(Stri
     Ok((format!("{slug}.yml"), yaml))
 }
 
-/// Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing Tricorder verification (`REQ-WT72-03`).
+fn normalize_ast_rule_block(rule_block: &str) -> String {
+    rule_block
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<()> {
+    let dir = repo_root.join(AST_RULES_REL_DIR);
+    let dir_meta = match fs::metadata(&dir) {
+        Ok(m) => m,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => {
+            return Err(err).with_context(|| {
+                format!(
+                    "[PROMOTE_POLICY_DIR_STAT_FAILED] Cannot inspect `{}`",
+                    dir.display()
+                )
+            });
+        }
+    };
+    if !dir_meta.is_dir() {
+        anyhow::bail!(
+            "[PROMOTE_POLICY_DIR_INVALID] `{}` exists but is not a directory.",
+            dir.display()
+        );
+    }
+    let incoming_block = normalize_ast_rule_block(&incoming.rule_block);
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(&dir)
+        .with_context(|| format!("[PROMOTE_POLICY_DIR_UNREADABLE] `{}`", dir.display()))?
+    {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_file()
+            && path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
+                })
+        {
+            entries.push(path);
+        }
+    }
+    entries.sort();
+    for existing_path in entries {
+        let raw = fs::read_to_string(&existing_path).with_context(|| {
+            format!(
+                "[PROMOTE_POLICY_EXISTING_RULE_UNREADABLE] Failed reading `{}`",
+                existing_path.display()
+            )
+        })?;
+        let existing = parse_ast_rule_yaml(&raw).map_err(|e| {
+            anyhow::anyhow!(
+                "[PROMOTE_POLICY_EXISTING_RULE_INVALID] `{}`: {e}",
+                existing_path.display()
+            )
+        })?;
+        if existing.id.eq_ignore_ascii_case(&incoming.id) {
+            anyhow::bail!(
+                "[PROMOTE_POLICY_DUPLICATE_RULE] Rule id `{}` already exists in `{}`.",
+                incoming.id,
+                existing_path.display()
+            );
+        }
+        if normalize_ast_rule_block(&existing.rule_block) == incoming_block {
+            anyhow::bail!(
+                "[PROMOTE_POLICY_DUPLICATE_RULE] Rule pattern for `{}` duplicates existing rule `{}` in `{}`.",
+                incoming.id,
+                existing.id,
+                existing_path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn evict_promoted_linked_lessons(
+    repo_root: &Path,
+    rule_id: &str,
+    linked_lesson_ids: &[String],
+) -> Result<usize> {
+    let unique_ids: BTreeSet<String> = linked_lesson_ids
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if unique_ids.is_empty() {
+        return Ok(0);
+    }
+    let cfg = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
+    if cfg.state_backend != StateBackend::Postgres {
+        eprintln!(
+            "⚠️ [PROMOTE_POLICY_AUTO_EVICT_SKIPPED_FILE_ONLY] Promoted `{rule_id}` in FileOnly mode; {} linked lesson(s) not evicted from PG.",
+            unique_ids.len()
+        );
+        return Ok(0);
+    }
+    let store = StateStore::new(&cfg);
+    for lid in &unique_ids {
+        crate::learning_loop_engine::mark_lesson_graduated(&store, lid, rule_id)?;
+    }
+    Ok(unique_ids.len())
+}
+
+/// Promotes a `HOT_POLICY_NOW` graduation candidate (or explicit `--rule-file`) after passing
+/// duplicate-rule deduplication, Tricorder verification, and optional PG linked-lesson auto-eviction (`REQ-WT72-03`, `REQ-WT78B-02`).
 pub fn handle_promote_policy_cli(
     repo: &RepoContext,
     grad_id: &str,
@@ -812,14 +925,27 @@ pub fn handle_promote_policy_cli(
     dry_run: bool,
 ) -> Result<PathBuf> {
     let repo_root = &repo.repo_root;
-    let (file_name, yaml_content) = if let Some(override_path) = rule_file_override {
+    let (file_name, yaml_content, linked_lesson_ids) = if let Some(override_path) =
+        rule_file_override
+    {
         let p = PathBuf::from(override_path);
         let raw = fs::read_to_string(&p).with_context(|| {
             format!("[PROMOTE_POLICY_READ_ERR] Failed reading `{override_path}`")
         })?;
         let spec = parse_ast_rule_yaml(&raw).map_err(anyhow::Error::msg)?;
+        if spec.id.trim().is_empty()
+            || !spec
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            anyhow::bail!(
+                "[PROMOTE_POLICY_INVALID_RULE_ID] Rule id `{}` must contain only ASCII alphanumeric, `-`, or `_`.",
+                spec.id
+            );
+        }
         let fname = format!("{}.yml", spec.id.replace('-', "_"));
-        (fname, raw)
+        (fname, raw, Vec::new())
     } else {
         let cand_path = repo_root.join("docs/reports/rule_graduation_candidates.json");
         let raw = fs::read_to_string(&cand_path).with_context(|| {
@@ -867,8 +993,12 @@ pub fn handle_promote_policy_cli(
                 cand.target_left_stage
             );
         }
-        synthesize_candidate_ast_yaml(cand)?
+        let (fname, yaml) = synthesize_candidate_ast_yaml(cand)?;
+        (fname, yaml, cand.linked_lesson_ids.clone())
     };
+
+    let incoming_spec = parse_ast_rule_yaml(&yaml_content).map_err(anyhow::Error::msg)?;
+    check_duplicate_ast_rule(repo_root, &incoming_spec)?;
 
     let report = run_tricorder_ast_rule_verification(repo_root, &yaml_content)?;
     if !report.repo_false_positives.is_empty() {
@@ -887,20 +1017,268 @@ pub fn handle_promote_policy_cli(
     }
 
     let dest = repo_root.join(AST_RULES_REL_DIR).join(&file_name);
-    if !dry_run {
+    let evicted = if !dry_run {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent)?;
         }
         write_file_atomic(&dest, yaml_content.as_bytes())?;
-    }
+        match evict_promoted_linked_lessons(repo_root, &report.rule_id, &linked_lesson_ids) {
+            Ok(n) => n,
+            Err(err) => {
+                if let Err(rm_err) = fs::remove_file(&dest) {
+                    return Err(err.context(format!(
+                        "Failed rolling back `{}` after eviction error: {rm_err}",
+                        dest.display()
+                    )));
+                }
+                return Err(err);
+            }
+        }
+    } else {
+        0
+    };
     println!(
-        "🛡️ [PROMOTE_POLICY_TRICORDER_PASS] rule=`{}` | fixtures=({}+/{}-) | repo_fp=0 | dry_run={dry_run} | target=`{}`",
+        "🛡️ [PROMOTE_POLICY_TRICORDER_PASS] rule=`{}` | fixtures=({}+/{}-) | repo_fp=0 | evicted_lessons={evicted} | dry_run={dry_run} | target=`{}`",
         report.rule_id,
         report.positive_fixtures_passed,
         report.negative_fixtures_passed,
         dest.display()
     );
     Ok(dest)
+}
+
+fn validate_jit_target_path(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) || trimmed.contains(':') {
+        anyhow::bail!(
+            "[JIT_LESSONS_INVALID_PATH] Invalid module path `{raw}`: must be a non-empty repo-relative path without control chars or drive prefixes."
+        );
+    }
+    let norm = trimmed.replace('\\', "/");
+    if norm.starts_with('/') {
+        anyhow::bail!(
+            "[JIT_LESSONS_INVALID_PATH] Invalid module path `{raw}`: absolute paths are forbidden."
+        );
+    }
+    let cleaned = norm.trim_start_matches("./");
+    if cleaned.is_empty() || cleaned.split('/').any(|seg| seg == "..") {
+        anyhow::bail!(
+            "[JIT_LESSONS_INVALID_PATH] Invalid module path `{raw}`: `..` traversal or empty path is forbidden."
+        );
+    }
+    Ok(cleaned.to_string())
+}
+
+fn normalize_anchor_path(raw: &str) -> String {
+    let without_sym = raw.trim().split("::").next().unwrap_or("").trim();
+    let norm = without_sym.replace('\\', "/");
+    let stripped = match norm.rsplit_once(':') {
+        Some((head, tail)) if !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) => head,
+        _ => norm.as_str(),
+    };
+    stripped.trim_start_matches("./").to_ascii_lowercase()
+}
+
+fn score_jit_lesson_for_path(
+    entry: &JitLessonEntry,
+    norm_lower: &str,
+    basename: &str,
+    crate_name: Option<&str>,
+    dir_prefix: Option<&str>,
+) -> u8 {
+    let mut best = 0u8;
+    for anchor in &entry.anchors {
+        let a = normalize_anchor_path(anchor);
+        if a.is_empty() {
+            continue;
+        }
+        let exact_or_basename = a == norm_lower
+            || norm_lower.ends_with(&format!("/{a}"))
+            || a.ends_with(&format!("/{norm_lower}"))
+            || (!basename.is_empty() && (a == basename || a.ends_with(&format!("/{basename}"))));
+        if exact_or_basename {
+            best = best.max(4);
+            continue;
+        }
+        if crate_name.is_some_and(|c| {
+            a == c || a.contains(&format!("crates/{c}/")) || a.starts_with(&format!("{c}/"))
+        }) {
+            best = best.max(3);
+            continue;
+        }
+        if dir_prefix.is_some_and(|d| !d.is_empty() && (a == d || a.starts_with(&format!("{d}/"))))
+        {
+            best = best.max(2);
+        }
+    }
+    if best == 0 {
+        let hay = format!("{} {}", entry.title, entry.rule_summary).to_ascii_lowercase();
+        if (!basename.is_empty() && hay.contains(basename))
+            || crate_name.is_some_and(|c| hay.contains(c))
+        {
+            best = 1;
+        }
+    }
+    best
+}
+
+/// Ranks active (`VALID`) JIT lessons for a specific module path (exact path/basename > crate >
+/// directory prefix > text match > effectiveness order) and caps output strictly to `1..=5` (`REQ-WT78B-03`).
+pub fn select_module_scoped_jit_lessons(
+    lessons: &[JitLessonEntry],
+    target_path: &str,
+    limit: usize,
+) -> Result<Vec<JitLessonEntry>> {
+    let norm = validate_jit_target_path(target_path)?;
+    if !(1..=5).contains(&limit) {
+        anyhow::bail!("[JIT_LESSONS_INVALID_LIMIT] Limit must be in 1..=5, got `{limit}`.");
+    }
+    let norm_lower = norm.to_ascii_lowercase();
+    let basename = norm_lower.rsplit('/').next().unwrap_or("");
+    let crate_name = norm_lower
+        .strip_prefix("crates/")
+        .and_then(|rest| rest.split('/').next())
+        .filter(|c| !c.is_empty());
+    let dir_prefix = norm_lower
+        .rsplit_once('/')
+        .map(|(d, _)| d)
+        .filter(|d| !d.is_empty());
+
+    let mut scored: Vec<(u8, usize, &JitLessonEntry)> = lessons
+        .iter()
+        .enumerate()
+        .map(|(idx, entry)| {
+            (
+                score_jit_lesson_for_path(entry, &norm_lower, basename, crate_name, dir_prefix),
+                idx,
+                entry,
+            )
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    Ok(scored
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, entry)| entry.clone())
+        .collect())
+}
+
+/// On-demand CLI handler for `--jit-lessons <path> [--limit N]` (`REQ-WT78B-03`, zero Always-On bloat).
+pub fn handle_jit_lessons_for_path_cli(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    target_path: &str,
+    limit: usize,
+) -> Result<Vec<JitLessonEntry>> {
+    let norm = validate_jit_target_path(target_path)?;
+    if !(1..=5).contains(&limit) {
+        anyhow::bail!("[JIT_LESSONS_INVALID_LIMIT] Limit must be in 1..=5, got `{limit}`.");
+    }
+    let candidates = crate::learning_loop_engine::fetch_jit_lessons(
+        store,
+        &config.repo.project_id,
+        &norm,
+        crate::learning_loop_engine::MAX_JIT_CANDIDATES,
+    )?;
+    let selected = select_module_scoped_jit_lessons(&candidates, &norm, limit)?;
+    println!(
+        "📚 [JIT_LESSONS] path=`{norm}` | returned={}/{} (limit={limit})",
+        selected.len(),
+        candidates.len()
+    );
+    for entry in &selected {
+        let anchors = if entry.anchors.is_empty() {
+            "-".to_string()
+        } else {
+            entry.anchors.join(", ")
+        };
+        println!(
+            "  - [{}] {} | {} (anchors: {})",
+            entry.lesson_id, entry.title, entry.rule_summary, anchors
+        );
+    }
+    Ok(selected)
+}
+
+/// Backfills missing `detected_stage` / `root_cause_bucket` metadata across all registry entries
+/// for `wt_id` using their `root_cause` scope prefix and bracketed rule tag (`REQ-WT78B-01`).
+pub fn backfill_wt_defect_stages_and_buckets(
+    defects: &mut [crate::domain::DefectRegistryEntry],
+    wt_id: &str,
+    gate_root_cause_prefix: &str,
+) -> bool {
+    let mut updated = false;
+    for d in defects {
+        if d.wt_id == wt_id
+            && (d
+                .detected_stage
+                .as_deref()
+                .map(str::trim)
+                .is_none_or(str::is_empty)
+                || d.root_cause_bucket
+                    .as_deref()
+                    .map(str::trim)
+                    .is_none_or(str::is_empty))
+        {
+            let is_gate = d.root_cause.starts_with(gate_root_cause_prefix);
+            let tag = d
+                .symptom
+                .find('[')
+                .and_then(|s| {
+                    d.symptom[s + 1..]
+                        .find(']')
+                        .map(|e| d.symptom[s + 1..s + 1 + e].trim().to_string())
+                })
+                .unwrap_or_else(|| "AUDIT_FAIL".to_string());
+            if crate::telemetry_soak_gate::stamp_audit_defect_stage_and_bucket(d, is_gate, &tag) {
+                updated = true;
+            }
+        }
+    }
+    updated
+}
+
+/// Atomically syncs `wt_defects` to PostgreSQL `harness.defect_registry` (fail-closed before JSON write
+/// so JSON never outpaces PG on transient DB errors), persists `defect_and_bug_registry.json`, and
+/// refreshes `worktree_cards.defects_logged` (`REQ-WT78B-01`, `L5_FAIL_CLOSED`).
+pub fn persist_and_sync_wt_defects(
+    repo_root: &Path,
+    wt_id: &str,
+    all_defects: &[crate::domain::DefectRegistryEntry],
+    wt_defects: &[crate::domain::DefectRegistryEntry],
+) -> Result<()> {
+    let cfg = HarnessRuntimeConfig::for_repo_root(repo_root.to_path_buf());
+    let has_store =
+        cfg.state_backend == StateBackend::Postgres || cfg.repo.main_state_json_path().exists();
+    if has_store && cfg.state_backend == StateBackend::Postgres && !wt_defects.is_empty() {
+        let store = StateStore::new(&cfg);
+        let mut batch = String::from("BEGIN;\n");
+        for defect in wt_defects {
+            batch.push_str(&crate::pg_store::build_sync_defect_registry_sql(
+                &cfg.repo.project_id,
+                defect,
+            ));
+            batch.push('\n');
+        }
+        batch.push_str("COMMIT;\n");
+        store.pg.exec_sql_batch(&batch).with_context(|| {
+            format!(
+                "[DEFECT_REGISTRY_PG_SYNC_FAILED] Fail-closed: unable to sync `{wt_id}` defects to PostgreSQL `harness.defect_registry`"
+            )
+        })?;
+    }
+    crate::pg_store::save_defect_registry(repo_root, all_defects)?;
+    if has_store {
+        let store = StateStore::new(&cfg);
+        let cards = store.load_cards()?;
+        if let Some(mut card) = cards.into_iter().find(|c| c.wt_id == wt_id)
+            && card.defects_logged != wt_defects.len()
+        {
+            card.defects_logged = wt_defects.len();
+            store.upsert_card(&card)?;
+        }
+    }
+    Ok(())
 }
 
 /// Resolves per-file mutation cache file under `<repo_root>/.harness/mutation_per_file_cache_<wt_slug>.json`.
@@ -1649,7 +2027,7 @@ mod tests {
             dir.join("docs/reports/rule_graduation_candidates.json"),
             r#"{"schema_version":"1.0.0","project_id":"demo","candidate_count":2,"candidates":[
                 {"proposed_rule_id":"GRAD-COMP","defect_class":"late_footer","distinct_wt_ids":["WT-1","WT-2"],"occurrence_count":2,"sample_symptom":"missing footer","sample_remedy":"shift left","recommended_gate_type":"semantic_gates_or_structural_test","target_left_stage":"STAGE_2_LOCAL_AUDIT","upgrade_lane":"COMPILED_ENGINE_NEXT","remediation_hint":"compile in next NRH","linked_lesson_ids":[]},
-                {"proposed_rule_id":"GRAD-HOT","defect_class":"silent_ok","distinct_wt_ids":["WT-1","WT-2"],"occurrence_count":3,"sample_symptom":"silent ok().unwrap_or_default()","sample_remedy":"propagate Result","recommended_gate_type":"harness_invariants.json::forbidden_patterns","target_left_stage":"STAGE_1_PRE_COMMIT","upgrade_lane":"HOT_POLICY_NOW","remediation_hint":"use ?","linked_lesson_ids":[]}
+                {"proposed_rule_id":"GRAD-HOT","defect_class":"silent_ok","distinct_wt_ids":["WT-1","WT-2"],"occurrence_count":3,"sample_symptom":"uses unwrap_or_default","sample_remedy":"propagate Result","recommended_gate_type":"harness_invariants.json::forbidden_patterns","target_left_stage":"STAGE_1_PRE_COMMIT","upgrade_lane":"HOT_POLICY_NOW","remediation_hint":"use ?","linked_lesson_ids":[]}
             ]}"#,
         )?;
         let repo = RepoContext::from_repo_root(dir.clone());
@@ -2428,6 +2806,118 @@ mod tests {
             "{}",
             findings[0].message
         );
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_promote_policy_dedup_and_module_scoped_jit_lessons() -> Result<()> {
+        let dir = mk_tmp("wt78b_dedup_jit")?;
+        fs::create_dir_all(dir.join(AST_RULES_REL_DIR))?;
+        fs::create_dir_all(dir.join("crates/demo/src"))?;
+        fs::write(
+            dir.join("crates/demo/src/lib.rs"),
+            "pub fn clean(x: Result<i32, ()>) -> Result<i32, ()> { x }\n",
+        )?;
+        let existing_rule = [
+            "id: existing-no-unwrap",
+            "language: Rust",
+            "severity: error",
+            "message: \"No unwrap\"",
+            "note: \"Use ?\"",
+            "metadata:",
+            "  must_match:",
+            "    - \"fn bad(x: Option<i32>) -> i32 { x.unwrap() }\"",
+            "  must_not_match:",
+            "    - \"fn good(x: Option<i32>) -> Option<i32> { x }\"",
+            "rule:",
+            "  pattern: $EXPR.unwrap()",
+            "",
+        ]
+        .join("\n");
+        fs::write(
+            dir.join(AST_RULES_REL_DIR).join("existing_no_unwrap.yml"),
+            &existing_rule,
+        )?;
+        let repo = RepoContext::from_repo_root(dir.clone());
+
+        // 1. REQ-WT78B-02: Duplicate ID fails closed with PROMOTE_POLICY_DUPLICATE_RULE
+        let dup_id_path = dir.join("dup_id.yml");
+        fs::write(
+            &dup_id_path,
+            existing_rule.replace("pattern: $EXPR.unwrap()", "pattern: $EXPR.expect($MSG)"),
+        )?;
+        let err_id = handle_promote_policy_cli(&repo, "DUP-ID", dup_id_path.to_str(), true)
+            .unwrap_err()
+            .to_string();
+        assert!(err_id.contains("PROMOTE_POLICY_DUPLICATE_RULE"), "{err_id}");
+
+        // 2. REQ-WT78B-02: Different ID but identical trimmed pattern fails closed
+        let dup_pat_path = dir.join("dup_pat.yml");
+        fs::write(
+            &dup_pat_path,
+            existing_rule.replace("id: existing-no-unwrap", "id: different-id-same-pat"),
+        )?;
+        let err_pat = handle_promote_policy_cli(&repo, "DUP-PAT", dup_pat_path.to_str(), true)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err_pat.contains("PROMOTE_POLICY_DUPLICATE_RULE"),
+            "{err_pat}"
+        );
+
+        // 3. REQ-WT78B-03: Module-scoped JIT ranking (exact path/basename > crate > dir > general) & bounds
+        let pool = vec![
+            JitLessonEntry {
+                lesson_id: "HL-GEN".into(),
+                title: "General".into(),
+                rule_summary: "Always fail closed".into(),
+                anchors: vec!["docs/README.md".into()],
+            },
+            JitLessonEntry {
+                lesson_id: "HL-CRATE".into(),
+                title: "Crate rule".into(),
+                rule_summary: "Keep module tight".into(),
+                anchors: vec!["crates/nautilus-rust-harness/src/other.rs:10".into()],
+            },
+            JitLessonEntry {
+                lesson_id: "HL-EXACT".into(),
+                title: "Exact file rule".into(),
+                rule_summary: "Validate AST dedup".into(),
+                anchors: vec!["ast_policy_gate.rs:808".into()],
+            },
+        ];
+        let ranked = select_module_scoped_jit_lessons(
+            &pool,
+            "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+            2,
+        )?;
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].lesson_id, "HL-EXACT");
+        assert_eq!(ranked[1].lesson_id, "HL-CRATE");
+
+        // Negative bounds: traversal, empty, absolute path, limit 0 and limit 6 fail closed
+        for bad_path in ["", "   ", "../etc/passwd", "/abs/path.rs", "C:\\win\\a.rs"] {
+            let err = select_module_scoped_jit_lessons(&pool, bad_path, 3)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("JIT_LESSONS_INVALID_PATH"),
+                "bad_path={bad_path} err={err}"
+            );
+        }
+        for bad_limit in [0usize, 6] {
+            let err = select_module_scoped_jit_lessons(&pool, "crates/demo/src/lib.rs", bad_limit)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("JIT_LESSONS_INVALID_LIMIT"),
+                "bad_limit={bad_limit} err={err}"
+            );
+        }
+
         if let Err(err) = fs::remove_dir_all(&dir) {
             eprintln!("cleanup warn: {err}");
         }

@@ -1449,6 +1449,39 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
+    if args.iter().any(|a| a == "--jit-lessons") {
+        let target_path = get_arg_value(args, "--jit-lessons")
+            .filter(|v| !v.starts_with("--"))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "[JIT_LESSONS_INVALID_PATH] Missing `<path>` argument after `--jit-lessons`."
+                )
+            })?;
+        let limit = if args.iter().any(|a| a == "--limit") {
+            let raw = get_arg_value(args, "--limit")
+                .filter(|v| !v.starts_with("--"))
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "[JIT_LESSONS_INVALID_LIMIT] Missing integer value after `--limit` (allowed: 1..=5)."
+                    )
+                })?;
+            raw.trim().parse::<usize>().map_err(|_| {
+                anyhow::anyhow!(
+                    "[JIT_LESSONS_INVALID_LIMIT] `--limit` must be an integer in 1..=5, got `{raw}`."
+                )
+            })?
+        } else {
+            5
+        };
+        let _ = crate::ast_policy_gate::handle_jit_lessons_for_path_cli(
+            config,
+            store,
+            &target_path,
+            limit,
+        )?;
+        return Ok(true);
+    }
+
     if let Some(wt_id) = get_arg_value(args, "--prepare-wt") {
         run_prepare_wt(config, store, &wt_id, args)?;
         return Ok(true);
@@ -3775,5 +3808,66 @@ mod tests {
         assert!(!is_close_seal_accepted_verdict(false, "ACCEPTED"));
         assert!(!is_close_seal_accepted_verdict(true, "BLOCKED"));
         assert!(!is_close_seal_accepted_verdict(true, ""));
+    }
+
+    #[test]
+    fn test_wt78b_jit_lessons_cli_dispatch_and_fail_closed_validation() -> Result<()> {
+        let tmp = std::env::temp_dir().join(format!(
+            "wt78b_jit_cli_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(tmp.join("docs/traces"))?;
+        fs::write(
+            tmp.join("docs/traces/ENGINEERING_LESSONS_LEDGER.md"),
+            "| Lesson ID | Category | Severity | Title | Summary | Rule |\n| --- | --- | --- | --- | --- | --- |\n| L-100 | RUST_CORE | HIGH | Guard | Fail closed | Check `ast_policy_gate.rs` |\n",
+        )?;
+        let cfg = HarnessRuntimeConfig::for_repo_root(tmp.clone());
+        let store = StateStore::new(&cfg);
+
+        // 1. Valid CLI invocation succeeds in FileOnly mode
+        let ok_args: Vec<String> = [
+            "nrh",
+            "--jit-lessons",
+            "crates/nautilus-rust-harness/src/ast_policy_gate.rs",
+            "--limit",
+            "3",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        assert!(try_handle_fast_cli_command(&cfg, &store, &ok_args)?);
+
+        // 2. Non-numeric or out-of-range --limit fails closed
+        for bad_args in [
+            vec!["nrh", "--jit-lessons", "crates/a.rs", "--limit", "abc"],
+            vec!["nrh", "--jit-lessons", "crates/a.rs", "--limit"],
+            vec!["nrh", "--jit-lessons", "crates/a.rs", "--limit", "9"],
+        ] {
+            let owned: Vec<String> = bad_args.into_iter().map(String::from).collect();
+            let err = try_handle_fast_cli_command(&cfg, &store, &owned)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("JIT_LESSONS_INVALID_LIMIT"), "{err}");
+        }
+
+        // 3. Missing path or traversal fails closed
+        for bad_args in [
+            vec!["nrh", "--jit-lessons"],
+            vec!["nrh", "--jit-lessons", "../escape.rs"],
+        ] {
+            let owned: Vec<String> = bad_args.into_iter().map(String::from).collect();
+            let err = try_handle_fast_cli_command(&cfg, &store, &owned)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains("JIT_LESSONS_INVALID_PATH"), "{err}");
+        }
+
+        if let Err(err) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
     }
 }
