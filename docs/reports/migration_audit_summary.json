@@ -2,7 +2,7 @@
   "repository_root": "D:/harness-flow",
   "elapsed_ms": 0,
   "rust_files_scanned": 33,
-  "public_symbols_indexed": 827,
+  "public_symbols_indexed": 833,
   "config_files_count": 1,
   "sql_files_count": 8,
   "markdown_links_verified": 255,
@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 32,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "84961feb4e4d7c7fe6686daaf9711e6f0c6fc8a0",
+  "atlas_commit_sha": "5967b5f1941503935cde22acf192f716a3de478e",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "84961feb",
+  "graphify_commit_sha": "5967b5f1",
   "active_db_objects_count": 79,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -1885,8 +1885,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/architecture_db_sync.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2139,
-      "executable_code_lines": 1944,
+      "total_lines": 2147,
+      "executable_code_lines": 1952,
       "safety_guard_count": 39,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/architecture_db_sync.rs::test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness",
@@ -1977,98 +1977,98 @@
         {
           "kind": "enum",
           "name": "PathProbeKind",
-          "line": 701,
+          "line": 709,
           "doc_summary": "Shared fail-closed filesystem path classification (`REQ-WT79A-06` / `RC-2`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "probe_path_kind",
-          "line": 714,
+          "line": 722,
           "doc_summary": "Inspects `path` metadata fail-closed (`REQ-WT79A-06` / `RC-2`): maps `NotFound` and",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "classify_optional_file_stat",
-          "line": 764,
+          "line": 772,
           "doc_summary": "Classifies an optional regular-file `fs::metadata` result fail-closed:",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_hsm8_tombstone_stale_query_sql",
-          "line": 773,
+          "line": 781,
           "doc_summary": "Builds the read-only SQL query against `harness.v_hsm8_stale_lesson_candidates` (`SPEC_WT75B` R1 / `REQ-WT77B-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_hsm8_tombstone_stale_rows",
-          "line": 787,
+          "line": 795,
           "doc_summary": "Parses and validates `harness.v_hsm8_stale_lesson_candidates` JSON rows fail-closed,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_supersede_tombstone_lesson_sql",
-          "line": 825,
+          "line": 833,
           "doc_summary": "Builds the fail-closed SQL statement transitioning a tombstone-anchored lesson `VALID -> SUPERSEDED` (`SPEC_WT75B` R1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "merge_tombstone_stale_decisions",
-          "line": 847,
+          "line": 855,
           "doc_summary": "Merges `harness.v_hsm8_stale_lesson_candidates` tombstone matches into `prune_stale_lessons` decisions (`SPEC_WT75B` R1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_local_tombstones_optional",
-          "line": 917,
+          "line": 925,
           "doc_summary": "Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_local_tombstones_file",
-          "line": 945,
+          "line": 953,
           "doc_summary": "Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json` (`FileOnly` / local fallback).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_tombstone_guards_for_prepare",
-          "line": 961,
+          "line": 969,
           "doc_summary": "Loads up to `limit.min(MAX_JIT_TOMBSTONE_GUARDS)` tombstone guard entries for Station 1 `--prepare-wt`",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "print_prepare_wt_tombstone_guards",
-          "line": 1029,
+          "line": 1037,
           "doc_summary": "Prints the Station 1 `[ARCHIVED / TOMBSTONE GUARD]` warning block during `--prepare-wt` (`SPEC_WT75B` R1).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "persist_five_section_handoff_for_trace",
-          "line": 1044,
+          "line": 1052,
           "doc_summary": "Persists `docs/reports/handoff_5section_<wt_slug>.json` and returns compact 5-section summary metadata (`SPEC_WT75B` R5).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "InitProjectResult",
-          "line": 1142,
+          "line": 1150,
           "doc_summary": "Result summary emitted by `--init-project` (`SPEC_WT75B` R5).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "execute_init_project",
-          "line": 1162,
+          "line": 1170,
           "doc_summary": "Onboards a new satellite repository with the exact 6 canonical `docs/` directories,",
           "is_associated_item": false
         }
@@ -2801,12 +2801,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1190,
-      "executable_code_lines": 1106,
-      "safety_guard_count": 15,
+      "total_lines": 1792,
+      "executable_code_lines": 1691,
+      "safety_guard_count": 26,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
-      "test_assertion_count": 28,
+      "test_assertion_count": 50,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2823,78 +2823,120 @@
         {
           "kind": "struct",
           "name": "SqlAstSchemaExtract",
-          "line": 35,
+          "line": 42,
           "doc_summary": "Parsed SQL DDL nodes, columns, and schema edges (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
+          "name": "reconcile_sql_schema_files_with_sqlparser",
+          "line": 273,
+          "doc_summary": "Reconciles ordered SQL DDL files against optional baseline SSOT columns (`REQ-WT79A-03`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
           "name": "parse_sql_schema_with_sqlparser",
-          "line": 266,
-          "doc_summary": "Parses PostgreSQL DDL via `sqlparser` into table/view nodes, columns, and FK/view edges (`REQ-WT79A-03`).",
+          "line": 507,
+          "doc_summary": "Parses a single PostgreSQL DDL file via `sqlparser` (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_and_icd_edges",
-          "line": 473,
+          "line": 573,
           "doc_summary": "Parses Rust AST with `syn` to extract `Calls` and `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_pg_depend_rows",
-          "line": 519,
-          "doc_summary": "Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges.",
+          "line": 619,
+          "doc_summary": "Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges (fail-closed on malformed rows).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "load_existing_architecture_columns_from_pg",
+          "line": 654,
+          "doc_summary": "Loads existing active `harness.architecture_columns` from PG for cross-migration ALTER reconciliation.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "query_live_pg_depend_edges",
-          "line": 543,
+          "line": 687,
           "doc_summary": "Queries live PG `pg_depend` for view-to-table `DependsOnView` edges (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_architecture_columns_upsert_statements",
-          "line": 567,
+          "line": 711,
           "doc_summary": "Builds inner SQL statements for idempotent `harness.architecture_columns` sync (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enrich_architecture_graph_with_cia_edges",
-          "line": 596,
+          "line": 753,
           "doc_summary": "Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`) edges.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_cia_impact_check",
-          "line": 727,
+          "line": 957,
           "doc_summary": "Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "struct",
+          "name": "CiaGateMachineEvidence",
+          "line": 987,
+          "doc_summary": "Trusted machine verification evidence evaluated at Gate B time (`REQ-WT79A-04`).",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "compute_live_cia_diff_fingerprint",
+          "line": 1053,
+          "doc_summary": "Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "write_signed_cia_machine_proof",
+          "line": 1095,
+          "doc_summary": "Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.",
+          "is_associated_item": false
+        },
+        {
+          "kind": "fn",
+          "name": "load_verified_cia_machine_evidence",
+          "line": 1126,
+          "doc_summary": "Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_preflight_cia_gate_a",
-          "line": 794,
+          "line": 1176,
           "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stage1_cia_gate_b",
-          "line": 822,
-          "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks tampered or unresolved `BREAKING` CIA checklists.",
+          "line": 1207,
+          "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_cia_cli",
-          "line": 875,
-          "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--json]`.",
+          "line": 1309,
+          "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify] [--json]`.",
           "is_associated_item": false
         }
       ],
@@ -3312,12 +3354,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3901,
-      "executable_code_lines": 3600,
+      "total_lines": 3921,
+      "executable_code_lines": 3619,
       "safety_guard_count": 81,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
-      "test_assertion_count": 218,
+      "test_assertion_count": 220,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -4103,8 +4145,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3917,
-      "executable_code_lines": 3614,
+      "total_lines": 3925,
+      "executable_code_lines": 3622,
       "safety_guard_count": 62,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -4167,49 +4209,49 @@
         {
           "kind": "fn",
           "name": "run_pre_sign_audit",
-          "line": 681,
+          "line": 682,
           "doc_summary": "Stage 2 (Canonical Pass 1): Single Pre-Sign Audit path shared identically by `--close-prepare` AND `--pipeline` Pass 1.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 989,
+          "line": 997,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 1049,
+          "line": 1057,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 1096,
+          "line": 1104,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1303,
+          "line": 1311,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1349,
+          "line": 1357,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1388,
+          "line": 1396,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
           "is_associated_item": false
         }
