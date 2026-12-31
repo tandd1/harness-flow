@@ -10,7 +10,7 @@
 use crate::architecture_db_sync::{PathProbeKind, probe_path_kind, read_head_commit_info};
 use crate::config::{HarnessRuntimeConfig, PgConnectionConfig, get_arg_value};
 use crate::pg_store::PgExecutor;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow, bail};
 use harness_core_pure::architecture_ssot::{
     ArchitectureEdge, ArchitectureNode, EdgeKind, NodeKind, NodeStatus, StorageEngine,
     compute_ssot_fnv1a64_hex, validate_project_id, validate_safe_rel_path,
@@ -20,8 +20,8 @@ use harness_core_pure::cia_engine::{
     compute_cia_report_hash, parse_graphify_rust_call_edges, render_vcrm_table,
 };
 use sqlparser::ast::{
-    AlterTableOperation, ColumnOption, ObjectName, ObjectType, Query, SetExpr, Statement,
-    TableConstraint, TableFactor, TableWithJoins,
+    AlterColumnOperation, AlterTableOperation, ColumnOption, ObjectName, ObjectType, Query,
+    SetExpr, Statement, TableConstraint, TableFactor, TableWithJoins,
 };
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
@@ -41,59 +41,61 @@ pub struct SqlAstSchemaExtract {
     pub edges: Vec<ArchitectureEdge>,
 }
 
-fn detect_sql_storage_engine(rel: &str, sql: &str) -> StorageEngine {
-    let (p, s) = (rel.to_ascii_lowercase(), sql.to_ascii_lowercase());
-    if p.contains("timescale") || s.contains("create_hypertable") || s.contains("timescaledb") {
-        StorageEngine::Timescale5443
-    } else {
-        StorageEngine::Postgres5442
-    }
+struct NodeCtx<'a> {
+    proj: &'a str,
+    rel: &'a str,
+    hash: &'a str,
+    sha: &'a str,
+    eng: StorageEngine,
+    pfx: &'static str,
 }
 
-fn normalize_sql_object_name(name: &ObjectName) -> String {
-    let parts: Vec<String> = name
-        .0
-        .iter()
-        .map(|p| {
-            p.to_string()
-                .trim_matches(|c| c == '"' || c == '`')
-                .to_ascii_lowercase()
-        })
-        .filter(|s| !s.is_empty())
-        .collect();
-    if parts.len() == 1 {
-        format!("public.{}", parts[0])
-    } else {
-        parts.join(".")
+impl<'a> NodeCtx<'a> {
+    fn key(&self, n: &ObjectName) -> String {
+        format!("{}:{}", self.pfx, norm_name(n))
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn mk_node(
-    proj: &str,
-    key: &str,
-    kind: NodeKind,
-    engine: StorageEngine,
-    pillar: Option<&str>,
-    rel: &str,
-    hash: &str,
-    sha: &str,
-) -> ArchitectureNode {
-    ArchitectureNode {
-        project_id: proj.into(),
-        node_key: key.into(),
-        node_kind: kind,
-        storage_engine: engine,
-        pillar: pillar.map(str::to_string),
-        source_path: rel.into(),
-        status: NodeStatus::Active,
-        introduced_wt: None,
-        retired_wt: None,
-        superseded_by_key: None,
-        archive_reason: None,
-        source_hash: hash.into(),
-        last_commit_sha: sha.into(),
-        metadata: BTreeMap::new(),
+    fn node(&self, key: &str, kind: NodeKind, pillar: Option<&str>) -> ArchitectureNode {
+        ArchitectureNode {
+            project_id: self.proj.into(),
+            node_key: key.into(),
+            node_kind: kind,
+            storage_engine: self.eng,
+            pillar: pillar.map(str::to_string),
+            source_path: self.rel.into(),
+            status: NodeStatus::Active,
+            introduced_wt: None,
+            retired_wt: None,
+            superseded_by_key: None,
+            archive_reason: None,
+            source_hash: self.hash.into(),
+            last_commit_sha: self.sha.into(),
+            metadata: BTreeMap::new(),
+        }
+    }
+    fn edge(&self, from: &str, to: &str, kind: EdgeKind) -> ArchitectureEdge {
+        mk_edge(self.proj, from, to, kind, self.rel, self.sha)
+    }
+    fn col(
+        &self,
+        tbl: &str,
+        name: &str,
+        dt: String,
+        null: bool,
+        ord: u32,
+    ) -> Result<ArchitectureColumn> {
+        let c = ArchitectureColumn {
+            project_id: self.proj.into(),
+            table_node_key: tbl.into(),
+            column_name: name.into(),
+            data_type: dt,
+            is_nullable: null,
+            ordinal_position: ord,
+            source_path: self.rel.into(),
+            last_commit_sha: self.sha.into(),
+            is_active: true,
+        };
+        c.validate().map_err(|e| anyhow!("{e}"))?;
+        Ok(c)
     }
 }
 
@@ -116,40 +118,37 @@ fn mk_edge(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn mk_col(
-    proj: &str,
-    tbl: &str,
-    name: &str,
-    dtype: String,
-    nullable: bool,
-    ord: u32,
-    rel: &str,
-    sha: &str,
-) -> Result<ArchitectureColumn> {
-    let c = ArchitectureColumn {
-        project_id: proj.into(),
-        table_node_key: tbl.into(),
-        column_name: name.into(),
-        data_type: dtype,
-        is_nullable: nullable,
-        ordinal_position: ord,
-        source_path: rel.into(),
-        last_commit_sha: sha.into(),
-        is_active: true,
-    };
-    c.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
-    Ok(c)
+fn detect_eng(rel: &str, sql: &str) -> StorageEngine {
+    let (p, s) = (rel.to_ascii_lowercase(), sql.to_ascii_lowercase());
+    if p.contains("timescale") || s.contains("create_hypertable") || s.contains("timescaledb") {
+        StorageEngine::Timescale5443
+    } else {
+        StorageEngine::Postgres5442
+    }
 }
 
-fn find_dollar_tag(s: &str) -> Option<(String, bool)> {
+fn norm_name(name: &ObjectName) -> String {
+    let ps: Vec<String> = name
+        .0
+        .iter()
+        .map(|p| p.to_string().trim_matches(['"', '`']).to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if ps.len() == 1 {
+        format!("public.{}", ps[0])
+    } else {
+        ps.join(".")
+    }
+}
+
+fn dollar_tag(s: &str) -> Option<(String, bool)> {
     let i = s.find('$')?;
     let j = s[i + 1..].find('$')?;
-    let tag = &s[i..=i + 1 + j];
-    Some((tag.to_string(), !s[i + 2 + j..].contains(tag)))
+    let t = &s[i..=i + 1 + j];
+    Some((t.into(), !s[i + 2 + j..].contains(t)))
 }
 
-const SKIP_DDL_PREFIXES: &[&str] = &[
+const SKIP_DDL: &[&str] = &[
     "CREATE FUNCTION ",
     "CREATE OR REPLACE FUNCTION ",
     "CREATE SEQUENCE ",
@@ -163,29 +162,33 @@ const SKIP_DDL_PREFIXES: &[&str] = &[
 ];
 
 fn strip_pg_do_blocks(sql_raw: &str) -> String {
-    let mut out = String::with_capacity(sql_raw.len());
-    let (mut in_dollar, mut in_skip, mut tag) = (false, false, String::new());
+    let (mut out, mut in_d, mut in_s, mut tag) = (
+        String::with_capacity(sql_raw.len()),
+        false,
+        false,
+        String::new(),
+    );
     for line in sql_raw.split_inclusive('\n') {
         let t = line.trim();
-        if t.starts_with('\\') && !in_dollar {
+        if t.starts_with('\\') && !in_d {
             out.push('\n');
             continue;
         }
-        if !in_dollar && !in_skip {
+        if !in_d && !in_s {
             let u = t.to_ascii_uppercase();
             if u.starts_with("DO ")
-                && let Some((dt, open)) = find_dollar_tag(t)
+                && let Some((dt, open)) = dollar_tag(t)
             {
-                (tag, in_dollar) = (dt, open);
+                (tag, in_d) = (dt, open);
                 out.push('\n');
-            } else if SKIP_DDL_PREFIXES.iter().any(|p| u.starts_with(p))
+            } else if SKIP_DDL.iter().any(|p| u.starts_with(p))
                 || (u.starts_with("ALTER TABLE ")
                     && (u.contains("ADD GENERATED ") || u.contains(" SET (")))
             {
-                if let Some((dt, open)) = find_dollar_tag(t) {
-                    (tag, in_dollar) = (dt, open);
+                if let Some((dt, open)) = dollar_tag(t) {
+                    (tag, in_d) = (dt, open);
                 } else if !t.ends_with(';') {
-                    in_skip = true;
+                    in_s = true;
                 }
                 out.push('\n');
             } else if u.starts_with("WITH NO DATA;") || u.starts_with("WITH DATA;") {
@@ -194,21 +197,21 @@ fn strip_pg_do_blocks(sql_raw: &str) -> String {
                 out.push_str("AS\n");
             } else if u.starts_with("CREATE MATERIALIZED VIEW IF NOT EXISTS ") {
                 out.push_str("CREATE MATERIALIZED VIEW ");
-                out.push_str(&t["CREATE MATERIALIZED VIEW IF NOT EXISTS ".len()..]);
+                out.push_str(&t[39..]);
                 out.push('\n');
             } else {
                 out.push_str(line);
             }
-        } else if in_skip {
-            if let Some((dt, open)) = find_dollar_tag(t) {
-                (in_skip, tag, in_dollar) = (false, dt, open);
+        } else if in_s {
+            if let Some((dt, open)) = dollar_tag(t) {
+                (in_s, tag, in_d) = (false, dt, open);
             } else if t.ends_with(';') {
-                in_skip = false;
+                in_s = false;
             }
             out.push('\n');
         } else {
             if !tag.is_empty() && t.contains(&tag) {
-                in_dollar = false;
+                in_d = false;
                 tag.clear();
             }
             out.push('\n');
@@ -217,46 +220,46 @@ fn strip_pg_do_blocks(sql_raw: &str) -> String {
     out
 }
 
-fn collect_tables_from_factor(f: &TableFactor, out: &mut BTreeSet<String>) {
+fn tables_factor(f: &TableFactor, out: &mut BTreeSet<String>) {
     if let TableFactor::Table { name, .. } = f {
-        out.insert(normalize_sql_object_name(name));
+        out.insert(norm_name(name));
     } else if let TableFactor::Derived { subquery, .. } = f {
-        collect_tables_from_query(subquery, out);
+        tables_query(subquery, out);
     } else if let TableFactor::NestedJoin {
         table_with_joins, ..
     } = f
     {
-        collect_tables_from_twj(table_with_joins, out);
+        tables_twj(table_with_joins, out);
     }
 }
 
-fn collect_tables_from_twj(twj: &TableWithJoins, out: &mut BTreeSet<String>) {
-    collect_tables_from_factor(&twj.relation, out);
+fn tables_twj(twj: &TableWithJoins, out: &mut BTreeSet<String>) {
+    tables_factor(&twj.relation, out);
     for j in &twj.joins {
-        collect_tables_from_factor(&j.relation, out);
+        tables_factor(&j.relation, out);
     }
 }
 
-fn collect_tables_from_set_expr(expr: &SetExpr, out: &mut BTreeSet<String>) {
-    if let SetExpr::Select(s) = expr {
+fn tables_set(e: &SetExpr, out: &mut BTreeSet<String>) {
+    if let SetExpr::Select(s) = e {
         for twj in &s.from {
-            collect_tables_from_twj(twj, out);
+            tables_twj(twj, out);
         }
-    } else if let SetExpr::Query(q) = expr {
-        collect_tables_from_query(q, out);
-    } else if let SetExpr::SetOperation { left, right, .. } = expr {
-        collect_tables_from_set_expr(left, out);
-        collect_tables_from_set_expr(right, out);
+    } else if let SetExpr::Query(q) = e {
+        tables_query(q, out);
+    } else if let SetExpr::SetOperation { left, right, .. } = e {
+        tables_set(left, out);
+        tables_set(right, out);
     }
 }
 
-fn collect_tables_from_query(q: &Query, out: &mut BTreeSet<String>) {
+fn tables_query(q: &Query, out: &mut BTreeSet<String>) {
     if let Some(w) = &q.with {
         for cte in &w.cte_tables {
-            collect_tables_from_query(&cte.query, out);
+            tables_query(&cte.query, out);
         }
     }
-    collect_tables_from_set_expr(&q.body, out);
+    tables_set(&q.body, out);
 }
 
 /// Parses PostgreSQL DDL via `sqlparser` into table/view nodes, columns, and FK/view edges (`REQ-WT79A-03`).
@@ -266,15 +269,22 @@ pub fn parse_sql_schema_with_sqlparser(
     sql_raw: &str,
     commit_sha: &str,
 ) -> Result<SqlAstSchemaExtract> {
-    let proj = validate_project_id(project_id).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let rel = validate_safe_rel_path(rel_path).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
+    let rel = validate_safe_rel_path(rel_path).map_err(|e| anyhow!("{e}"))?;
     let sha = commit_sha.trim();
     if sha.is_empty() {
-        anyhow::bail!("[CIA_SQL_EMPTY_COMMIT] commit_sha cannot be empty.");
+        bail!("[CIA_SQL_EMPTY_COMMIT] commit_sha cannot be empty.");
     }
-    let eng = detect_sql_storage_engine(&rel, sql_raw);
-    let pfx = eng.key_prefix();
+    let eng = detect_eng(&rel, sql_raw);
     let hash = compute_ssot_fnv1a64_hex(sql_raw.as_bytes());
+    let ctx = NodeCtx {
+        proj: &proj,
+        rel: &rel,
+        hash: &hash,
+        sha,
+        eng,
+        pfx: eng.key_prefix(),
+    };
     let stmts = Parser::parse_sql(&PostgreSqlDialect {}, &strip_pg_do_blocks(sql_raw))
         .with_context(|| format!("[CIA_SQLPARSER_INVALID_DDL] Invalid PostgreSQL DDL `{rel}`"))?;
     let (mut nodes, mut cols, mut ords, mut edges) = (
@@ -287,14 +297,11 @@ pub fn parse_sql_schema_with_sqlparser(
 
     for stmt in stmts {
         if let Statement::CreateTable(ct) = stmt {
-            let key = format!("{pfx}:{}", normalize_sql_object_name(&ct.name));
-            nodes.insert(
-                key.clone(),
-                mk_node(&proj, &key, NodeKind::DbTable, eng, p3, &rel, &hash, sha),
-            );
-            for (idx, c) in ct.columns.iter().enumerate() {
-                let cname = c.name.value.trim().to_ascii_lowercase();
-                let mut nullable = true;
+            let key = ctx.key(&ct.name);
+            nodes.insert(key.clone(), ctx.node(&key, NodeKind::DbTable, p3));
+            for (i, c) in ct.columns.iter().enumerate() {
+                let cn = c.name.value.trim().to_ascii_lowercase();
+                let mut null = true;
                 for o in &c.options {
                     if matches!(
                         o.option,
@@ -304,61 +311,41 @@ pub fn parse_sql_schema_with_sqlparser(
                                 ..
                             }
                     ) {
-                        nullable = false;
+                        null = false;
                     } else if let ColumnOption::ForeignKey { foreign_table, .. } = &o.option {
-                        let to = format!("{pfx}:{}", normalize_sql_object_name(foreign_table));
-                        edges.insert(mk_edge(&proj, &key, &to, EdgeKind::ForeignKey, &rel, sha));
+                        edges.insert(ctx.edge(&key, &ctx.key(foreign_table), EdgeKind::ForeignKey));
                     }
                 }
-                let ord = u32::try_from(idx + 1)
-                    .map_err(|e| anyhow::anyhow!("[CIA_COLUMN_ORDINAL_OVERFLOW] {e}"))?;
+                let ord = u32::try_from(i + 1)
+                    .map_err(|e| anyhow!("[CIA_COLUMN_ORDINAL_OVERFLOW] {e}"))?;
                 ords.insert(key.clone(), ord);
                 cols.insert(
-                    (key.clone(), cname.clone()),
-                    mk_col(
-                        &proj,
-                        &key,
-                        &cname,
-                        c.data_type.to_string(),
-                        nullable,
-                        ord,
-                        &rel,
-                        sha,
-                    )?,
+                    (key.clone(), cn.clone()),
+                    ctx.col(&key, &cn, c.data_type.to_string(), null, ord)?,
                 );
             }
             for c in &ct.constraints {
                 if let TableConstraint::ForeignKey { foreign_table, .. } = c {
-                    let to = format!("{pfx}:{}", normalize_sql_object_name(foreign_table));
-                    edges.insert(mk_edge(&proj, &key, &to, EdgeKind::ForeignKey, &rel, sha));
+                    edges.insert(ctx.edge(&key, &ctx.key(foreign_table), EdgeKind::ForeignKey));
                 }
             }
         } else if let Statement::AlterTable {
             name, operations, ..
         } = stmt
         {
-            let key = format!("{pfx}:{}", normalize_sql_object_name(&name));
+            let key = ctx.key(&name);
             for op in operations {
-                if let AlterTableOperation::AddColumn { column_def, .. } = op {
-                    let cname = column_def.name.value.trim().to_ascii_lowercase();
-                    let nullable = !column_def
+                if let AlterTableOperation::AddColumn { column_def: d, .. } = op {
+                    let cn = d.name.value.trim().to_ascii_lowercase();
+                    let null = !d
                         .options
                         .iter()
                         .any(|o| matches!(o.option, ColumnOption::NotNull));
                     let ord = ords.get(&key).copied().unwrap_or(0).saturating_add(1);
                     ords.insert(key.clone(), ord);
                     cols.insert(
-                        (key.clone(), cname.clone()),
-                        mk_col(
-                            &proj,
-                            &key,
-                            &cname,
-                            column_def.data_type.to_string(),
-                            nullable,
-                            ord,
-                            &rel,
-                            sha,
-                        )?,
+                        (key.clone(), cn.clone()),
+                        ctx.col(&key, &cn, d.data_type.to_string(), null, ord)?,
                     );
                 } else if let AlterTableOperation::DropColumn { column_name, .. } = op {
                     if let Some(c) =
@@ -373,15 +360,11 @@ pub fn parse_sql_schema_with_sqlparser(
                     if let Some(c) =
                         cols.get_mut(&(key.clone(), column_name.value.trim().to_ascii_lowercase()))
                     {
-                        if matches!(op, sqlparser::ast::AlterColumnOperation::SetNotNull) {
+                        if matches!(op, AlterColumnOperation::SetNotNull) {
                             c.is_nullable = false;
-                        } else if matches!(op, sqlparser::ast::AlterColumnOperation::DropNotNull) {
+                        } else if matches!(op, AlterColumnOperation::DropNotNull) {
                             c.is_nullable = true;
-                        } else if let sqlparser::ast::AlterColumnOperation::SetDataType {
-                            data_type,
-                            ..
-                        } = op
-                        {
+                        } else if let AlterColumnOperation::SetDataType { data_type, .. } = op {
                             c.data_type = data_type.to_string();
                         }
                     }
@@ -390,8 +373,7 @@ pub fn parse_sql_schema_with_sqlparser(
                     ..
                 }) = op
                 {
-                    let to = format!("{pfx}:{}", normalize_sql_object_name(&foreign_table));
-                    edges.insert(mk_edge(&proj, &key, &to, EdgeKind::ForeignKey, &rel, sha));
+                    edges.insert(ctx.edge(&key, &ctx.key(&foreign_table), EdgeKind::ForeignKey));
                 }
             }
         } else if let Statement::CreateView {
@@ -401,22 +383,19 @@ pub fn parse_sql_schema_with_sqlparser(
             ..
         } = stmt
         {
-            let vk = format!("{pfx}:{}", normalize_sql_object_name(&name));
+            let vk = ctx.key(&name);
             let kind = if materialized {
                 NodeKind::DbMatview
             } else {
                 NodeKind::DbView
             };
-            nodes.insert(
-                vk.clone(),
-                mk_node(&proj, &vk, kind, eng, p3, &rel, &hash, sha),
-            );
+            nodes.insert(vk.clone(), ctx.node(&vk, kind, p3));
             let mut refs = BTreeSet::new();
-            collect_tables_from_query(&query, &mut refs);
+            tables_query(&query, &mut refs);
             for r in refs {
-                let to = format!("{pfx}:{r}");
+                let to = format!("{}:{r}", ctx.pfx);
                 if to != vk {
-                    edges.insert(mk_edge(&proj, &vk, &to, EdgeKind::DependsOnView, &rel, sha));
+                    edges.insert(ctx.edge(&vk, &to, EdgeKind::DependsOnView));
                 }
             }
         } else if let Statement::Drop {
@@ -426,7 +405,7 @@ pub fn parse_sql_schema_with_sqlparser(
         } = stmt
         {
             for n in names {
-                let key = format!("{pfx}:{}", normalize_sql_object_name(&n));
+                let key = ctx.key(&n);
                 nodes.remove(&key);
                 cols.retain(|(t, _), _| t != &key);
             }
@@ -449,23 +428,19 @@ impl<'ast> Visit<'ast> for RustIcdSqlVisitor {
         if let syn::UseTree::Path(p) = tree
             && p.ident == "crate"
         {
-            match &*p.tree {
-                syn::UseTree::Path(sub) => {
-                    self.crate_mods.insert(sub.ident.to_string());
-                }
-                syn::UseTree::Name(n) => {
+            let mut add = |u: &syn::UseTree| {
+                if let syn::UseTree::Path(s) = u {
+                    self.crate_mods.insert(s.ident.to_string());
+                } else if let syn::UseTree::Name(n) = u {
                     self.crate_mods.insert(n.ident.to_string());
                 }
-                syn::UseTree::Group(g) => {
-                    for item in &g.items {
-                        if let syn::UseTree::Path(sub) = item {
-                            self.crate_mods.insert(sub.ident.to_string());
-                        } else if let syn::UseTree::Name(n) = item {
-                            self.crate_mods.insert(n.ident.to_string());
-                        }
-                    }
+            };
+            if let syn::UseTree::Group(g) = &*p.tree {
+                for i in &g.items {
+                    add(i);
                 }
-                syn::UseTree::Rename(_) | syn::UseTree::Glob(_) => {}
+            } else {
+                add(&p.tree);
             }
         }
         syn::visit::visit_use_tree(self, tree);
@@ -475,49 +450,23 @@ impl<'ast> Visit<'ast> for RustIcdSqlVisitor {
         if let Ok(args) = mac.parse_body_with(
             syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated,
         ) {
-            for expr in &args {
-                self.visit_expr(expr);
+            for e in &args {
+                self.visit_expr(e);
             }
         }
         syn::visit::visit_macro(self, mac);
     }
 
     fn visit_lit_str(&mut self, lit: &'ast syn::LitStr) {
-        let val = lit.value();
-        let upper = val.to_ascii_uppercase();
-        if upper.contains("FROM ")
-            || upper.contains("JOIN ")
-            || upper.contains("INTO ")
-            || upper.contains("UPDATE ")
-            || upper.contains("DELETE ")
+        let v = lit.value();
+        let u = v.to_ascii_uppercase();
+        if ["FROM ", "JOIN ", "INTO ", "UPDATE ", "DELETE "]
+            .iter()
+            .any(|k| u.contains(k))
         {
-            self.sql_literals.push(val);
+            self.sql_literals.push(v);
         }
     }
-}
-
-fn scan_sql_literal_for_table_refs(
-    lit: &str,
-    known_tables_by_suffix: &BTreeMap<String, String>,
-) -> Vec<(String, EdgeKind)> {
-    let tokens: Vec<&str> = lit
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
-        .filter(|s| !s.is_empty())
-        .collect();
-    let mut found: Vec<(String, EdgeKind)> = Vec::new();
-    for pair in tokens.windows(2) {
-        let kw = pair[0].to_ascii_uppercase();
-        let kind = match kw.as_str() {
-            "FROM" | "JOIN" => EdgeKind::ReadsDb,
-            "INTO" | "UPDATE" => EdgeKind::WritesDb,
-            _ => continue,
-        };
-        let raw_ident = pair[1].to_ascii_lowercase();
-        if let Some(node_key) = known_tables_by_suffix.get(&raw_ident) {
-            found.push((node_key.clone(), kind));
-        }
-    }
-    found
 }
 
 /// Parses Rust AST with `syn` to extract `Calls` and `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).
@@ -529,8 +478,8 @@ pub fn extract_rust_sql_and_icd_edges(
     known_rust_nodes_by_stem: &BTreeMap<String, String>,
     known_tables_by_ident: &BTreeMap<String, String>,
 ) -> Result<Vec<ArchitectureEdge>> {
-    let proj = validate_project_id(project_id).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let rel = validate_safe_rel_path(rel_path).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
+    let rel = validate_safe_rel_path(rel_path).map_err(|e| anyhow!("{e}"))?;
     let parsed = syn::parse_file(rust_src)
         .with_context(|| format!("[CIA_SYN_PARSE_FAILED] Invalid Rust AST `{rel}`"))?;
     let mut v = RustIcdSqlVisitor {
@@ -548,8 +497,19 @@ pub fn extract_rust_sql_and_icd_edges(
         }
     }
     for lit in &v.sql_literals {
-        for (to, kind) in scan_sql_literal_for_table_refs(lit, known_tables_by_ident) {
-            edges.insert(mk_edge(&proj, &from, &to, kind, &rel, commit_sha));
+        let toks: Vec<&str> = lit
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+            .filter(|s| !s.is_empty())
+            .collect();
+        for w in toks.windows(2) {
+            let kind = match w[0].to_ascii_uppercase().as_str() {
+                "FROM" | "JOIN" => EdgeKind::ReadsDb,
+                "INTO" | "UPDATE" => EdgeKind::WritesDb,
+                _ => continue,
+            };
+            if let Some(to) = known_tables_by_ident.get(&w[1].to_ascii_lowercase()) {
+                edges.insert(mk_edge(&proj, &from, to, kind, &rel, commit_sha));
+            }
         }
     }
     Ok(edges.into_iter().collect())
@@ -561,24 +521,22 @@ pub fn parse_pg_depend_rows(
     commit_sha: &str,
     raw: &str,
 ) -> Result<Vec<ArchitectureEdge>> {
-    let proj = validate_project_id(project_id).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let mut edges = Vec::new();
-    for line in raw.lines() {
-        let Some((v, d)) = line.trim().split_once('|') else {
-            continue;
-        };
-        if !v.is_empty() && !d.is_empty() && v != d {
-            edges.push(mk_edge(
+    let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
+    Ok(raw
+        .lines()
+        .filter_map(|l| l.trim().split_once('|'))
+        .filter(|(v, d)| !v.is_empty() && !d.is_empty() && v != d)
+        .map(|(v, d)| {
+            mk_edge(
                 &proj,
                 &format!("pg5442:{}", v.to_ascii_lowercase()),
                 &format!("pg5442:{}", d.to_ascii_lowercase()),
                 EdgeKind::DependsOnView,
                 "pg5442:pg_depend",
                 commit_sha,
-            ));
-        }
-    }
-    Ok(edges)
+            )
+        })
+        .collect())
 }
 
 /// Queries live PG `pg_depend` for view-to-table `DependsOnView` edges (`REQ-WT79A-03`).
@@ -587,7 +545,7 @@ pub fn query_live_pg_depend_edges(
     project_id: &str,
     commit_sha: &str,
 ) -> Result<Vec<ArchitectureEdge>> {
-    let proj = validate_project_id(project_id).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
     let sql = "SELECT DISTINCT vns.nspname||'.'||vc.relname||'|'||dns.nspname||'.'||dc.relname \
         FROM pg_depend d JOIN pg_rewrite rw ON rw.oid=d.objid JOIN pg_class vc ON vc.oid=rw.ev_class \
         JOIN pg_namespace vns ON vns.oid=vc.relnamespace JOIN pg_class dc ON dc.oid=d.refobjid \
@@ -601,7 +559,7 @@ pub fn query_live_pg_depend_edges(
     parse_pg_depend_rows(&proj, commit_sha, &raw)
 }
 
-fn sql_quote(raw: &str) -> String {
+fn sq(raw: &str) -> String {
     format!("'{}'", raw.replace('\'', "''"))
 }
 
@@ -610,34 +568,25 @@ pub fn build_architecture_columns_upsert_statements(
     project_id: &str,
     columns: &[ArchitectureColumn],
 ) -> Result<String> {
-    let proj = validate_project_id(project_id).map_err(|e| anyhow::anyhow!("{e}"))?;
-    let pq = sql_quote(&proj);
+    let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
+    let pq = sq(&proj);
     let mut out =
         format!("UPDATE harness.architecture_columns SET is_active=FALSE WHERE project_id={pq};\n");
     for c in columns {
-        c.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+        c.validate().map_err(|e| anyhow!("{e}"))?;
         if c.project_id != proj {
-            anyhow::bail!(
+            bail!(
                 "[CIA_COL_SQL_PROJECT_MISMATCH] `{}` != `{proj}`.",
                 c.project_id
             );
         }
+        let b = |x: bool| if x { "TRUE" } else { "FALSE" };
         out.push_str(&format!(
-            "INSERT INTO harness.architecture_columns (project_id,table_node_key,column_name,\
-             data_type,is_nullable,ordinal_position,source_path,last_commit_sha,is_active,updated_at) \
+            "INSERT INTO harness.architecture_columns (project_id,table_node_key,column_name,data_type,is_nullable,ordinal_position,source_path,last_commit_sha,is_active,updated_at) \
              VALUES ({pq},{},{},{},{},{},{},{},{},NOW()) \
-             ON CONFLICT (project_id,table_node_key,column_name) DO UPDATE SET \
-             data_type=EXCLUDED.data_type,is_nullable=EXCLUDED.is_nullable,\
-             ordinal_position=EXCLUDED.ordinal_position,source_path=EXCLUDED.source_path,\
-             last_commit_sha=EXCLUDED.last_commit_sha,is_active=EXCLUDED.is_active,updated_at=NOW();\n",
-            sql_quote(&c.table_node_key),
-            sql_quote(&c.column_name),
-            sql_quote(&c.data_type),
-            if c.is_nullable { "TRUE" } else { "FALSE" },
-            c.ordinal_position,
-            sql_quote(&c.source_path),
-            sql_quote(&c.last_commit_sha),
-            if c.is_active { "TRUE" } else { "FALSE" },
+             ON CONFLICT (project_id,table_node_key,column_name) DO UPDATE SET data_type=EXCLUDED.data_type,is_nullable=EXCLUDED.is_nullable,ordinal_position=EXCLUDED.ordinal_position,source_path=EXCLUDED.source_path,last_commit_sha=EXCLUDED.last_commit_sha,is_active=EXCLUDED.is_active,updated_at=NOW();\n",
+            sq(&c.table_node_key), sq(&c.column_name), sq(&c.data_type), b(c.is_nullable),
+            c.ordinal_position, sq(&c.source_path), sq(&c.last_commit_sha), b(c.is_active),
         ));
     }
     Ok(out)
@@ -656,7 +605,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
     for sp in sql_files {
         let rel = sp
             .strip_prefix(repo_root)
-            .map_err(|_| anyhow::anyhow!("[CIA_SQL_PATH_OUTSIDE_REPO] `{}`", sp.display()))?
+            .map_err(|_| anyhow!("[CIA_SQL_PATH_OUTSIDE_REPO] `{}`", sp.display()))?
             .to_string_lossy()
             .replace('\\', "/");
         let ext = parse_sql_schema_with_sqlparser(
@@ -679,20 +628,20 @@ pub fn enrich_architecture_graph_with_cia_edges(
             NodeKind::DbTable | NodeKind::DbView | NodeKind::DbMatview => {
                 if let Some((_, fqn)) = n.node_key.split_once(':') {
                     tbls.insert(fqn.to_ascii_lowercase(), n.node_key.clone());
-                    if let Some((_, short)) = fqn.split_once('.') {
-                        tbls.entry(short.to_ascii_lowercase())
+                    if let Some((_, s)) = fqn.split_once('.') {
+                        tbls.entry(s.to_ascii_lowercase())
                             .or_insert_with(|| n.node_key.clone());
                     }
                 }
             }
             NodeKind::RustModule => {
-                if let Some(stem) = Path::new(&n.source_path)
+                if let Some(s) = Path::new(&n.source_path)
                     .file_stem()
                     .and_then(|s| s.to_str())
-                    && stem != "lib"
-                    && stem != "main"
+                    && s != "lib"
+                    && s != "main"
                 {
-                    mods.insert(stem.to_string(), n.node_key.clone());
+                    mods.insert(s.into(), n.node_key.clone());
                 }
             }
             NodeKind::ConfigFile
@@ -706,23 +655,21 @@ pub fn enrich_architecture_graph_with_cia_edges(
         PathProbeKind::File => {
             edges_set.extend(
                 parse_graphify_rust_call_edges(project_id, &fs::read_to_string(&gp)?, commit_sha)
-                    .map_err(|e| anyhow::anyhow!("{e}"))?,
+                    .map_err(|e| anyhow!("{e}"))?,
             );
         }
         PathProbeKind::Missing => {}
-        PathProbeKind::Dir | PathProbeKind::Other => {
-            anyhow::bail!(
-                "[CIA_GRAPHIFY_NON_FILE] `{}` must be a regular file.",
-                gp.display()
-            );
-        }
+        PathProbeKind::Dir | PathProbeKind::Other => bail!(
+            "[CIA_GRAPHIFY_NON_FILE] `{}` must be a regular file.",
+            gp.display()
+        ),
     }
-    let rust_paths: Vec<String> = nodes_by_key
+    let rpaths: Vec<String> = nodes_by_key
         .values()
         .filter(|n| n.node_kind == NodeKind::RustModule && n.status == NodeStatus::Active)
         .map(|n| n.source_path.clone())
         .collect();
-    for rel in rust_paths {
+    for rel in rpaths {
         let full = repo_root.join(&rel);
         if probe_path_kind(&full, "CIA_RUST_STAT_FAILED")? == PathProbeKind::File {
             edges_set.extend(extract_rust_sql_and_icd_edges(
@@ -738,7 +685,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
     Ok(cols)
 }
 
-fn collect_files_with_ext(root: &Path, sub: &str, ext: &str) -> Result<Vec<PathBuf>> {
+fn collect_ext(root: &Path, sub: &str, ext: &str) -> Result<Vec<PathBuf>> {
     let base = root.join(sub);
     if probe_path_kind(&base, "CIA_SCAN_DIR_STAT_FAILED")? != PathProbeKind::Dir {
         return Ok(Vec::new());
@@ -765,13 +712,13 @@ fn collect_files_with_ext(root: &Path, sub: &str, ext: &str) -> Result<Vec<PathB
     Ok(out)
 }
 
-fn validate_cia_wt_id_slug(wt_id: &str) -> Result<String> {
+fn wt_slug(wt_id: &str) -> Result<String> {
     let t = wt_id.trim();
     let Some(s) = t.strip_prefix("WT-") else {
-        anyhow::bail!("[CIA_INVALID_WT_ID] `{t}` must start with `WT-`.");
+        bail!("[CIA_INVALID_WT_ID] `{t}` must start with `WT-`.");
     };
     if s.is_empty() || s.len() > 24 || !s.chars().all(|c| c.is_ascii_alphanumeric()) {
-        anyhow::bail!("[CIA_INVALID_WT_ID] `{t}` must match `WT-<alnum>` (1..=24).");
+        bail!("[CIA_INVALID_WT_ID] `{t}` must match `WT-<alnum>` (1..=24).");
     }
     Ok(format!("wt{}", s.to_ascii_lowercase()))
 }
@@ -785,44 +732,40 @@ pub fn run_cia_impact_check(
     allowed_paths: &[String],
     verified_targets: &BTreeSet<String>,
 ) -> Result<CiaReport> {
-    let slug = wt_id.map(validate_cia_wt_id_slug).transpose()?;
+    let slug = wt_id.map(wt_slug).transpose()?;
     let sha = if probe_path_kind(&repo_root.join(".git"), "CIA_GIT_STAT_FAILED")?
         == PathProbeKind::Missing
     {
-        "0000000".to_string()
+        "0000000".into()
     } else {
         read_head_commit_info(repo_root)?.0
     };
     let (mut nodes_map, mut edges_set) = (BTreeMap::new(), BTreeSet::new());
-    for rf in collect_files_with_ext(repo_root, "crates", "rs")? {
+    for rf in collect_ext(repo_root, "crates", "rs")? {
         let rel = rf
             .strip_prefix(repo_root)?
             .to_string_lossy()
             .replace('\\', "/");
         let key = format!("rust:{rel}");
         let h = compute_ssot_fnv1a64_hex(&fs::read(&rf)?);
-        nodes_map.insert(
-            key.clone(),
-            mk_node(
-                project_id,
-                &key,
-                NodeKind::RustModule,
-                StorageEngine::None,
-                None,
-                &rel,
-                &h,
-                &sha,
-            ),
-        );
+        let ctx = NodeCtx {
+            proj: project_id,
+            rel: &rel,
+            hash: &h,
+            sha: &sha,
+            eng: StorageEngine::None,
+            pfx: "rust",
+        };
+        nodes_map.insert(key.clone(), ctx.node(&key, NodeKind::RustModule, None));
     }
-    let sql_files = collect_files_with_ext(repo_root, "sql", "sql")?;
+    let sqls = collect_ext(repo_root, "sql", "sql")?;
     let _ = enrich_architecture_graph_with_cia_edges(
         repo_root,
         project_id,
         &sha,
         &mut nodes_map,
         &mut edges_set,
-        &sql_files,
+        &sqls,
     )?;
     let nodes: Vec<_> = nodes_map.into_values().collect();
     let edges: Vec<_> = edges_set.into_iter().collect();
@@ -835,7 +778,7 @@ pub fn run_cia_impact_check(
         &edges,
         verified_targets,
     )
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
+    .map_err(|e| anyhow!("{e}"))?;
     if let Some(s) = slug {
         let dir = repo_root.join("docs/reports");
         fs::create_dir_all(&dir)?;
@@ -877,28 +820,28 @@ pub fn evaluate_preflight_cia_gate_a(
 
 /// Gate B (`Stage 1` & `--close-prepare`): blocks tampered or unresolved `BREAKING` CIA checklists.
 pub fn evaluate_stage1_cia_gate_b(repo_root: &Path, wt_id: &str) -> Result<Option<String>> {
-    let slug = validate_cia_wt_id_slug(wt_id)?;
-    let p = repo_root.join(format!("docs/reports/cia_checklist_{slug}.json"));
+    let p = repo_root.join(format!(
+        "docs/reports/cia_checklist_{}.json",
+        wt_slug(wt_id)?
+    ));
     match probe_path_kind(&p, "CIA_CHECKLIST_STAT_FAILED")? {
         PathProbeKind::Missing => return Ok(None),
         PathProbeKind::File => {}
-        PathProbeKind::Dir | PathProbeKind::Other => {
-            anyhow::bail!(
-                "[CIA_CHECKLIST_NON_FILE] `{}` must be a regular file.",
-                p.display()
-            );
-        }
+        PathProbeKind::Dir | PathProbeKind::Other => bail!(
+            "[CIA_CHECKLIST_NON_FILE] `{}` must be a regular file.",
+            p.display()
+        ),
     }
     let rep: CiaReport = serde_json::from_str(&fs::read_to_string(&p)?)
         .with_context(|| format!("[CIA_CHECKLIST_MALFORMED] Invalid JSON `{}`", p.display()))?;
-    let expected = compute_cia_report_hash(
+    let exp = compute_cia_report_hash(
         &rep.project_id,
         rep.wt_id.as_deref(),
         &rep.touched_paths,
         &rep.items,
     )
-    .map_err(|e| anyhow::anyhow!("[CIA_CHECKLIST_HASH_ERROR] {e}"))?;
-    if rep.report_hash != expected {
+    .map_err(|e| anyhow!("[CIA_CHECKLIST_HASH_ERROR] {e}"))?;
+    if rep.report_hash != exp {
         return Ok(Some(format!(
             "[CIA_CHECKLIST_TAMPERED] `{}` hash mismatch.",
             p.display()
@@ -941,9 +884,7 @@ pub fn try_handle_cia_cli(config: &HarnessRuntimeConfig, args: &[String]) -> Res
         .filter(|s| !s.is_empty())
         .collect();
     if touched.is_empty() {
-        anyhow::bail!(
-            "[CIA_IMPACT_EMPTY_PATHS] Supply `--paths <rel1,rel2>` with `--impact-check`."
-        );
+        bail!("[CIA_IMPACT_EMPTY_PATHS] Supply `--paths <rel1,rel2>` with `--impact-check`.");
     }
     let rep = run_cia_impact_check(
         &config.repo.repo_root,

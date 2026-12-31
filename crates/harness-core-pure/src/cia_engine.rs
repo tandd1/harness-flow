@@ -47,7 +47,7 @@ impl ArchitectureColumn {
     pub fn validate(&self) -> Result<(), String> {
         validate_project_id(&self.project_id)?;
         if self.table_node_key.trim().is_empty() {
-            return Err("[CIA_EMPTY_TABLE_KEY] table_node_key cannot be empty.".into());
+            return Err("[CIA_EMPTY_TABLE_KEY] empty.".into());
         }
         if !is_valid_sql_ident(&self.column_name) {
             return Err(format!("[CIA_INVALID_COLUMN_NAME] `{}`.", self.column_name));
@@ -57,13 +57,13 @@ impl ArchitectureColumn {
         }
         if self.ordinal_position == 0 {
             return Err(format!(
-                "[CIA_INVALID_ORDINAL] `{}` must be >= 1.",
+                "[CIA_INVALID_ORDINAL] `{}` >= 1.",
                 self.column_name
             ));
         }
         validate_safe_rel_path(&self.source_path)?;
         if self.last_commit_sha.trim().is_empty() {
-            return Err("[CIA_EMPTY_COMMIT_SHA] last_commit_sha cannot be empty.".into());
+            return Err("[CIA_EMPTY_COMMIT_SHA] empty.".into());
         }
         Ok(())
     }
@@ -206,25 +206,19 @@ fn is_valid_sql_ident(raw: &str) -> bool {
 pub fn cia_path_matches_allowed(rel_path: &str, allowed_patterns: &[String]) -> bool {
     let n = rel_path.trim().replace('\\', "/");
     let n = n.strip_prefix("./").unwrap_or(&n);
-    for raw in allowed_patterns {
+    allowed_patterns.iter().any(|raw| {
         let p = raw.trim().replace('\\', "/");
         let p = p.strip_prefix("./").unwrap_or(&p);
-        if p.is_empty() {
-            continue;
-        }
-        if p == n
-            || p.strip_suffix("/**")
-                .is_some_and(|x| n == x || n.starts_with(&format!("{x}/")))
-            || p.strip_suffix("/*").is_some_and(|x| {
-                n.strip_prefix(&format!("{x}/"))
-                    .is_some_and(|r| !r.contains('/'))
-            })
-            || (p.ends_with('/') && n.starts_with(p))
-        {
-            return true;
-        }
-    }
-    false
+        !p.is_empty()
+            && (p == n
+                || p.strip_suffix("/**")
+                    .is_some_and(|x| n == x || n.starts_with(&format!("{x}/")))
+                || p.strip_suffix("/*").is_some_and(|x| {
+                    n.strip_prefix(&format!("{x}/"))
+                        .is_some_and(|r| !r.contains('/'))
+                })
+                || (p.ends_with('/') && n.starts_with(p)))
+    })
 }
 
 fn classify_edge(
@@ -292,64 +286,63 @@ pub fn compute_cia_report(
 ) -> Result<CiaReport, String> {
     let proj = validate_project_id(project_id)?;
     let mut touched_set = BTreeSet::new();
-    for raw in touched_paths {
-        touched_set.insert(validate_safe_rel_path(raw)?);
+    for r in touched_paths {
+        touched_set.insert(validate_safe_rel_path(r)?);
     }
     let norm_touched: Vec<String> = touched_set.iter().cloned().collect();
 
-    let mut by_key: BTreeMap<&str, &ArchitectureNode> = BTreeMap::new();
-    let mut by_path: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let (mut by_key, mut by_path) = (BTreeMap::new(), BTreeMap::<&str, Vec<&str>>::new());
     for n in nodes.iter().filter(|n| n.status == NodeStatus::Active) {
-        by_key.insert(&n.node_key, n);
-        by_path.entry(&n.source_path).or_default().push(&n.node_key);
+        by_key.insert(n.node_key.as_str(), n);
+        by_path
+            .entry(n.source_path.as_str())
+            .or_default()
+            .push(n.node_key.as_str());
     }
-
-    let mut rev_adj: BTreeMap<&str, Vec<(&str, EdgeKind)>> = BTreeMap::new();
+    let mut rev: BTreeMap<&str, Vec<(&str, EdgeKind)>> = BTreeMap::new();
     for e in edges.iter().filter(|e| {
         e.is_active
             && e.from_node_key != e.to_node_key
             && by_key.contains_key(e.from_node_key.as_str())
             && by_key.contains_key(e.to_node_key.as_str())
     }) {
-        rev_adj
-            .entry(&e.to_node_key)
+        rev.entry(&e.to_node_key)
             .or_default()
             .push((&e.from_node_key, e.edge_kind));
     }
-    for v in rev_adj.values_mut() {
+    for v in rev.values_mut() {
         v.sort_unstable();
         v.dedup();
     }
 
-    let (mut seeds, mut q, mut visited) = (BTreeSet::new(), VecDeque::new(), BTreeMap::new());
+    let (mut seeds, mut q, mut vis) = (BTreeSet::new(), VecDeque::new(), BTreeMap::new());
     for p in &norm_touched {
         for &k in by_path.get(p.as_str()).into_iter().flatten() {
             if seeds.insert(k) {
-                visited.insert(k, 0u8);
+                vis.insert(k, 0u8);
                 q.push_back((k, p.as_str(), 0u8));
             }
         }
     }
-
     let mut best: BTreeMap<&str, (u8, CiaSeverity, CiaBoundary, &str, &'static str)> =
         BTreeMap::new();
-    while let Some((curr, origin, d)) = q.pop_front() {
+    while let Some((cur, orig, d)) = q.pop_front() {
         if d >= MAX_CIA_TRAVERSAL_DEPTH {
             continue;
         }
         let nd = d.saturating_add(1);
-        for &(dep, ek) in rev_adj.get(curr).into_iter().flatten() {
+        for &(dep, ek) in rev.get(cur).into_iter().flatten() {
             if seeds.contains(dep) {
                 continue;
             }
             let Some(dn) = by_key.get(dep) else { continue };
             let (b, sev, act) = classify_edge(ek, dn.node_kind, nd);
             if best.get(dep).is_none_or(|p| (sev, nd) < (p.1, p.0)) {
-                best.insert(dep, (nd, sev, b, origin, act));
+                best.insert(dep, (nd, sev, b, orig, act));
             }
-            if visited.get(dep).copied().is_none_or(|pd| nd < pd) {
-                visited.insert(dep, nd);
-                q.push_back((dep, origin, nd));
+            if vis.get(dep).copied().is_none_or(|pd| nd < pd) {
+                vis.insert(dep, nd);
+                q.push_back((dep, orig, nd));
             }
         }
     }
@@ -366,29 +359,24 @@ pub fn compute_cia_report(
 
     let (mut items, mut oos, mut unres) =
         (Vec::with_capacity(rows.len()), BTreeSet::new(), Vec::new());
-    for (idx, (sev, depth, dep_key, boundary, origin, action, tpath)) in
-        rows.into_iter().enumerate()
-    {
-        let cid = format!("CIA-{:02}", idx + 1);
-        let (status, evidence) = if touched_set.contains(tpath) {
+    for (i, (sev, depth, dep, boundary, orig, act, tp)) in rows.into_iter().enumerate() {
+        let cid = format!("CIA-{:02}", i + 1);
+        let (status, ev) = if touched_set.contains(tp) {
+            (CiaStatus::Verified, "Co-modified in worktree diff")
+        } else if verified_target_paths.contains(tp) || verified_target_paths.contains(dep) {
             (
                 CiaStatus::Verified,
-                "Co-modified in worktree diff".to_string(),
-            )
-        } else if verified_target_paths.contains(tpath) || verified_target_paths.contains(dep_key) {
-            (
-                CiaStatus::Verified,
-                "Verified by compile/test/dbtest evidence".to_string(),
+                "Verified by compile/test/dbtest evidence",
             )
         } else {
             (
                 CiaStatus::Open,
-                "Awaiting co-update or machine verification".to_string(),
+                "Awaiting co-update or machine verification",
             )
         };
         if sev == CiaSeverity::Breaking {
-            if !allowed_paths.is_empty() && !cia_path_matches_allowed(tpath, allowed_paths) {
-                oos.insert(tpath.to_string());
+            if !allowed_paths.is_empty() && !cia_path_matches_allowed(tp, allowed_paths) {
+                oos.insert(tp.into());
             }
             if status == CiaStatus::Open {
                 unres.push(cid.clone());
@@ -397,14 +385,14 @@ pub fn compute_cia_report(
         items.push(CiaChecklistItem {
             cid,
             boundary,
-            source_path: origin.into(),
-            impacted_target: dep_key.into(),
-            target_path: tpath.into(),
+            source_path: orig.into(),
+            impacted_target: dep.into(),
+            target_path: tp.into(),
             depth,
             severity: sev,
-            required_action: action.into(),
+            required_action: act.into(),
             status,
-            evidence,
+            evidence: ev.into(),
         });
     }
     let report_hash = compute_cia_report_hash(&proj, wt_id, &norm_touched, &items)?;
@@ -456,22 +444,20 @@ pub fn render_vcrm_table(report: &CiaReport) -> String {
 }
 
 #[derive(Debug, Deserialize)]
-struct GraphifyFileDoc {
-    nodes: Vec<GraphifyNodeDoc>,
-    links: Vec<GraphifyLinkDoc>,
+struct GDoc {
+    nodes: Vec<GNode>,
+    links: Vec<GLink>,
 }
-
 #[derive(Debug, Deserialize)]
-struct GraphifyNodeDoc {
+struct GNode {
     id: String,
     #[serde(default)]
     file_type: Option<String>,
     #[serde(default)]
     source_file: Option<String>,
 }
-
 #[derive(Debug, Deserialize)]
-struct GraphifyLinkDoc {
+struct GLink {
     source: String,
     target: String,
     #[serde(default)]
@@ -489,30 +475,26 @@ pub fn parse_graphify_rust_call_edges(
     if sha.is_empty() {
         return Err("[CIA_GRAPHIFY_EMPTY_COMMIT] commit_sha cannot be empty.".into());
     }
-    let doc: GraphifyFileDoc = serde_json::from_str(graph_json_raw)
+    let doc: GDoc = serde_json::from_str(graph_json_raw)
         .map_err(|e| format!("[CIA_GRAPHIFY_JSON_INVALID] {e}"))?;
     let mut files = BTreeMap::new();
     for n in &doc.nodes {
-        if n.file_type.as_deref() != Some("code") {
-            continue;
-        }
-        let Some(raw) = n.source_file.as_deref() else {
-            continue;
-        };
-        let norm = raw.trim().replace('\\', "/");
-        if norm.ends_with(".rs") && norm.starts_with("crates/") {
-            files.insert(n.id.as_str(), validate_safe_rel_path(&norm)?);
+        if n.file_type.as_deref() == Some("code")
+            && let Some(raw) = n.source_file.as_deref()
+        {
+            let norm = raw.trim().replace('\\', "/");
+            if norm.ends_with(".rs") && norm.starts_with("crates/") {
+                files.insert(n.id.as_str(), validate_safe_rel_path(&norm)?);
+            }
         }
     }
     let mut edges = BTreeSet::new();
     for l in &doc.links {
-        if !matches!(
+        if matches!(
             l.relation.as_deref().unwrap_or(""),
             "calls" | "imports_from" | "depends_on" | "references"
-        ) {
-            continue;
-        }
-        if let (Some(f), Some(t)) = (files.get(l.source.as_str()), files.get(l.target.as_str()))
+        ) && let (Some(f), Some(t)) =
+            (files.get(l.source.as_str()), files.get(l.target.as_str()))
             && f != t
         {
             edges.insert(ArchitectureEdge {

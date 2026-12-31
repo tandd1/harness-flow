@@ -2800,7 +2800,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `build_architecture_columns_upsert_sql` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_gate.rs:706`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_gate.rs:706`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -2811,7 +2811,7 @@
     "attempt_count": 1,
     "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-79A` exceeds C3 120KB Clean Context Bundle cap (truncated: crates/nautilus-rust-harness/src/cia_gate.rs (25578/45662B)). Compact diff or split WT before invoking `--run-c3-review`.",
     "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `crates/nautilus-rust-harness/src/cia_gate.rs (25578/45662B)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/cia_gate.rs (25578/45662B)`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2820,7 +2820,7 @@
     "wt_id": "WT-79A",
     "failure_signature_hash": "b64386ef7626f1d2",
     "attempt_count": 1,
-    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `84325174`, HEAD is `08df866`; run `graphify update .` and `codegraph sync .`.",
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`eaa4dc21` vs HEAD `84961fe` / base `8432517`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt79A-universal-aerospace-cia-engine-and-rc1-rc3` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
     "fix_applied": "PENDING_FIX",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
@@ -2833,8 +2833,19 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT79A.md` documents 2 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT79A.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT79A.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "66d234e24188789e",
+    "attempt_count": 1,
+    "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-79A` exceeds C3 120KB Clean Context Bundle cap (truncated: crates/nautilus-rust-harness/src/cia_gate.rs (26657/36286B)). Compact diff or split WT before invoking `--run-c3-review`.",
+    "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `crates/nautilus-rust-harness/src/cia_gate.rs (26657/36286B)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/cia_gate.rs (26657/36286B)`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
   }

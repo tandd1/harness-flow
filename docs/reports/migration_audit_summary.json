@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 32,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "08df86632a537092895ac10206d4eda3025875e8",
+  "atlas_commit_sha": "84961feb4e4d7c7fe6686daaf9711e6f0c6fc8a0",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "84325174",
+  "graphify_commit_sha": "84961feb",
   "active_db_objects_count": 79,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -472,8 +472,8 @@
     {
       "rel_path": "crates/harness-core-pure/src/cia_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 744,
-      "executable_code_lines": 631,
+      "total_lines": 726,
+      "executable_code_lines": 617,
       "safety_guard_count": 10,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants",
@@ -585,28 +585,28 @@
         {
           "kind": "fn",
           "name": "compute_cia_report_hash",
-          "line": 274,
+          "line": 268,
           "doc_summary": "Computes tamper-evident hash binding `(project_id, wt_id, touched_paths, items)`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_cia_report",
-          "line": 284,
+          "line": 278,
           "doc_summary": "Computes bounded reverse-BFS (`d=1`, `d=2`) Aerospace CIA report from architecture nodes & edges.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "render_vcrm_table",
-          "line": 423,
+          "line": 411,
           "doc_summary": "Renders a compact `<= 15`-row Aerospace VCRM table.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_graphify_rust_call_edges",
-          "line": 482,
+          "line": 468,
           "doc_summary": "Parses `graphify-out/graph.json` (pure Rust, zero C deps) into Rust `EdgeKind::Calls` edges.",
           "is_associated_item": false
         }
@@ -2801,8 +2801,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1249,
-      "executable_code_lines": 1164,
+      "total_lines": 1190,
+      "executable_code_lines": 1106,
       "safety_guard_count": 15,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
@@ -2830,70 +2830,70 @@
         {
           "kind": "fn",
           "name": "parse_sql_schema_with_sqlparser",
-          "line": 263,
+          "line": 266,
           "doc_summary": "Parses PostgreSQL DDL via `sqlparser` into table/view nodes, columns, and FK/view edges (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_and_icd_edges",
-          "line": 524,
+          "line": 473,
           "doc_summary": "Parses Rust AST with `syn` to extract `Calls` and `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_pg_depend_rows",
-          "line": 559,
+          "line": 519,
           "doc_summary": "Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "query_live_pg_depend_edges",
-          "line": 585,
+          "line": 543,
           "doc_summary": "Queries live PG `pg_depend` for view-to-table `DependsOnView` edges (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_architecture_columns_upsert_statements",
-          "line": 609,
+          "line": 567,
           "doc_summary": "Builds inner SQL statements for idempotent `harness.architecture_columns` sync (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enrich_architecture_graph_with_cia_edges",
-          "line": 647,
+          "line": 596,
           "doc_summary": "Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`) edges.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_cia_impact_check",
-          "line": 780,
+          "line": 727,
           "doc_summary": "Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_preflight_cia_gate_a",
-          "line": 851,
+          "line": 794,
           "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stage1_cia_gate_b",
-          "line": 879,
+          "line": 822,
           "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks tampered or unresolved `BREAKING` CIA checklists.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_cia_cli",
-          "line": 932,
+          "line": 875,
           "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--json]`.",
           "is_associated_item": false
         }
