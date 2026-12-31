@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 32,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "bc35eb404dce3697269ddf851615e35e70004c88",
+  "atlas_commit_sha": "5cdfbf9e1b4fedc42e2291bcbd8ea22d9a348f0c",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "bc35eb40",
+  "graphify_commit_sha": "5cdfbf9e",
   "active_db_objects_count": 79,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -472,8 +472,8 @@
     {
       "rel_path": "crates/harness-core-pure/src/cia_engine.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 719,
-      "executable_code_lines": 610,
+      "total_lines": 732,
+      "executable_code_lines": 623,
       "safety_guard_count": 10,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants",
@@ -606,7 +606,7 @@
         {
           "kind": "fn",
           "name": "parse_graphify_rust_call_edges",
-          "line": 461,
+          "line": 465,
           "doc_summary": "Parses `graphify-out/graph.json` (pure Rust, zero C deps) into Rust `EdgeKind::Calls` edges.",
           "is_associated_item": false
         }
@@ -2801,8 +2801,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1753,
-      "executable_code_lines": 1641,
+      "total_lines": 1761,
+      "executable_code_lines": 1649,
       "safety_guard_count": 31,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
@@ -2879,56 +2879,56 @@
         {
           "kind": "fn",
           "name": "run_cia_impact_check",
-          "line": 915,
+          "line": 923,
           "doc_summary": "Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "CiaGateMachineEvidence",
-          "line": 945,
+          "line": 953,
           "doc_summary": "Trusted machine verification evidence for Gate B (`REQ-WT79A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_live_cia_diff_fingerprint",
-          "line": 995,
+          "line": 1003,
           "doc_summary": "Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_signed_cia_machine_proof",
-          "line": 1022,
+          "line": 1030,
           "doc_summary": "Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_verified_cia_machine_evidence",
-          "line": 1050,
+          "line": 1058,
           "doc_summary": "Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_preflight_cia_gate_a",
-          "line": 1085,
+          "line": 1093,
           "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stage1_cia_gate_b",
-          "line": 1115,
+          "line": 1123,
           "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_cia_cli",
-          "line": 1202,
+          "line": 1210,
           "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.",
           "is_associated_item": false
         }

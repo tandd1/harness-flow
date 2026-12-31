@@ -793,7 +793,15 @@ pub fn enrich_architecture_graph_with_cia_edges(
     if probe_opt_file(&gp, "CIA_GRAPHIFY_STAT_FAILED", "CIA_GRAPHIFY_NON_FILE")? {
         let ge = parse_graphify_rust_call_edges(project_id, &fs::read_to_string(&gp)?, commit_sha)
             .map_err(|e| anyhow!("{e}"))?;
-        edges_set.extend(ge);
+        let is_act = |k: &str| {
+            nodes_by_key.get(k).is_some_and(|n| {
+                n.node_kind == NodeKind::RustModule && n.status == NodeStatus::Active
+            })
+        };
+        edges_set.extend(
+            ge.into_iter()
+                .filter(|e| is_act(&e.from_node_key) && is_act(&e.to_node_key)),
+        );
     }
     let rpaths: Vec<String> = nodes_by_key
         .values()
@@ -1236,11 +1244,11 @@ pub fn try_handle_cia_cli(config: &HarnessRuntimeConfig, args: &[String]) -> Res
         }
         let st = Command::new("cargo")
             .current_dir(&config.repo.repo_root)
-            .args(["check", "--workspace", "--all-targets"])
+            .args(["test", "--workspace"])
             .status()
             .context("[CIA_VERIFY_CARGO_FAILED]")?;
         if !st.success() {
-            bail!("[CIA_VERIFY_CHECK_FAILED] `cargo check --workspace --all-targets` failed.");
+            bail!("[CIA_VERIFY_TEST_FAILED] `cargo test --workspace` failed.");
         }
         let ev = CiaGateMachineEvidence {
             workspace_tests_passed: true,

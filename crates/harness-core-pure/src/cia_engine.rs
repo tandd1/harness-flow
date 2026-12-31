@@ -448,6 +448,10 @@ struct GNode {
     file_type: Option<String>,
     #[serde(default)]
     source_file: Option<String>,
+    #[serde(default)]
+    is_active: Option<bool>,
+    #[serde(default)]
+    status: Option<String>,
 }
 #[derive(Debug, Deserialize)]
 struct GLink {
@@ -472,7 +476,12 @@ pub fn parse_graphify_rust_call_edges(
         .map_err(|e| format!("[CIA_GRAPHIFY_JSON_INVALID] {e}"))?;
     let mut files = BTreeMap::new();
     for n in &doc.nodes {
-        if n.file_type.as_deref() == Some("code")
+        let active = n.is_active.unwrap_or(true)
+            && n.status
+                .as_deref()
+                .is_none_or(|s| s.eq_ignore_ascii_case("active"));
+        if active
+            && n.file_type.as_deref() == Some("code")
             && let Some(raw) = n.source_file.as_deref()
         {
             let norm = raw.trim().replace('\\', "/");
@@ -683,17 +692,21 @@ mod tests {
             &["sql/**".into()]
         ));
 
-        // 3. Graphify JSON pure parser (valid + fail-closed invalid)
+        // 3. Graphify JSON pure parser (active vs inactive/archived + fail-closed invalid)
         let graph_json = r#"{
           "nodes": [
-            {"id": "n1", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/lifecycle.rs"},
+            {"id": "n1", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/lifecycle.rs", "is_active": true, "status": "ACTIVE"},
             {"id": "n2", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/pg_store.rs"},
-            {"id": "n3", "file_type": "document", "source_file": "docs/README.md"}
+            {"id": "n3", "file_type": "document", "source_file": "docs/README.md"},
+            {"id": "n4", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/retired.rs", "is_active": false},
+            {"id": "n5", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/archived.rs", "status": "ARCHIVED"}
           ],
           "links": [
             {"source": "n1", "target": "n2", "relation": "calls"},
             {"source": "n1", "target": "n1", "relation": "calls"},
             {"source": "n1", "target": "n3", "relation": "references"},
+            {"source": "n1", "target": "n4", "relation": "calls"},
+            {"source": "n1", "target": "n5", "relation": "calls"},
             {"source": "n2", "target": "n1", "relation": "contains"}
           ]
         }"#;
