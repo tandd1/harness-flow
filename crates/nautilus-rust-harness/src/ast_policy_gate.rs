@@ -1013,7 +1013,7 @@ pub fn build_atomic_graduate_lessons_sql(lesson_ids: &[String], rule_id: &str) -
     ))
 }
 
-/// Builds the read-only PG verification query for graduated `lesson_ids` (`REQ-WT78B-02`).
+/// Builds PG graduation verification SQL (`REQ-WT78B-02`).
 pub fn build_check_graduated_lessons_sql(lesson_ids: &[String], rule_id: &str) -> Result<String> {
     let (r, il, _) = validate_and_quote_grad_ids(lesson_ids, rule_id)?;
     Ok(format!(
@@ -1022,7 +1022,7 @@ pub fn build_check_graduated_lessons_sql(lesson_ids: &[String], rule_id: &str) -
     ))
 }
 
-/// Parses PG graduation row-count into committed (`true`), uncommitted (`false`), or fail-closed error (`REQ-WT78B-02`).
+/// Parses PG graduation count (`REQ-WT78B-02`).
 pub fn parse_pg_graduation_status(raw: &str, expected: usize, rule_id: &str) -> Result<bool> {
     if expected == 0 {
         anyhow::bail!("[PROMOTE_POLICY_RECONCILE_INVALID] `{rule_id}`");
@@ -1039,7 +1039,7 @@ pub fn parse_pg_graduation_status(raw: &str, expected: usize, rule_id: &str) -> 
     }
 }
 
-/// Queries PG to reconcile whether all `linked_lesson_ids` were graduated for `rule_id` (`REQ-WT78B-02`).
+/// Queries PG graduation state (`REQ-WT78B-02`).
 pub fn check_promoted_lessons_graduated_in_pg(
     repo_root: &Path,
     rule_id: &str,
@@ -1136,7 +1136,7 @@ fn rollback_uncommitted_rule_file(dest: &Path, j: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Reconciles `.pending_tx` against PG commit state, rolling forward or back (`REQ-WT78B-02`).
+/// Reconciles `.pending_tx` via PG (`REQ-WT78B-02`).
 pub fn recover_uncommitted_rule_with_reconciler<R>(
     rule_path: &Path,
     reconcile_pg: R,
@@ -1186,7 +1186,7 @@ fn recover_uncommitted_rule(rule_path: &Path) -> Result<bool> {
     })
 }
 
-/// Durably publishes a promoted AST rule with `.pending_tx` journaling and PG-reconciled recovery (`REQ-WT78B-02`).
+/// Durably publishes promoted AST rule (`REQ-WT78B-02`).
 pub fn publish_promoted_rule_with_evictor<F, R>(
     dest: &Path,
     yaml: &str,
@@ -4062,6 +4062,25 @@ mod tests {
             );
             let _rm_b = fs::remove_dir_all(&br);
         }
+        let l1 = ["L1".into()];
+        let t = |_: &str, _: &[String]| Ok(true);
+        let p = parse_pg_graduation_status;
+        assert!(build_check_graduated_lessons_sql(&l1, "r")?.contains(":r"));
+        assert!(p("2", 2, "r")?);
+        assert!(!p("0", 2, "r")?);
+        assert!(p("1", 2, "r").is_err());
+        assert!(p("0", 0, "r").is_err());
+        assert_eq!(rm_note(&dl), "");
+        assert!(rm_note(&dl).starts_with(" ("));
+        write_durable_file(&erj, jp)?;
+        assert!(!recover_uncommitted_rule_with_reconciler(&er, t)?);
+        let e =
+            publish_promoted_rule_with_evictor(&dl, "id:d\n", "r", &l1, || anyhow::bail!("e"), t);
+        assert!(format!("{e:?}").contains("POST_COMMIT"));
+        let cf = dir.join(".agents/harness_runtime_config.json");
+        fs::write(cf, r#"{"state_backend":"file_only"}"#)?;
+        let g = check_promoted_lessons_graduated_in_pg(&dir, "r", &l1);
+        assert!(format!("{g:?}").contains("PG_REQUIRED"));
         let _cleanup = fs::remove_dir_all(&dir);
         Ok(())
     }
