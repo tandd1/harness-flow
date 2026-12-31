@@ -656,7 +656,7 @@ pub fn sync_architecture_ssot_snapshot(
             pg_cfg,
             &enriched_snapshot.project_id,
         )?;
-        let reconciled = crate::cia_gate::reconcile_sql_schema_files_with_sqlparser(
+        let reconciled = crate::cia_gate::parse_sql_schema_with_sqlparser(
             &enriched_snapshot.project_id,
             &loaded_sql_files,
             &enriched_snapshot.commit_sha,

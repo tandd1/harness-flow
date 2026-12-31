@@ -269,8 +269,8 @@ fn tables_query(q: &Query, out: &mut BTreeSet<String>) {
     tables_set(&q.body, out);
 }
 
-/// Reconciles ordered SQL DDL files against optional baseline SSOT columns (`REQ-WT79A-03`).
-pub fn reconcile_sql_schema_files_with_sqlparser(
+/// Parses and reconciles ordered PostgreSQL DDL files via `sqlparser` against optional baseline SSOT columns (`REQ-WT79A-03`).
+pub fn parse_sql_schema_with_sqlparser(
     project_id: &str,
     sql_files: &[(String, String)],
     commit_sha: &str,
@@ -501,21 +501,6 @@ pub fn reconcile_sql_schema_files_with_sqlparser(
         columns: cols.into_values().collect(),
         edges: edges.into_iter().collect(),
     })
-}
-
-/// Parses a single PostgreSQL DDL file via `sqlparser` (`REQ-WT79A-03`).
-pub fn parse_sql_schema_with_sqlparser(
-    project_id: &str,
-    rel_path: &str,
-    sql_raw: &str,
-    commit_sha: &str,
-) -> Result<SqlAstSchemaExtract> {
-    reconcile_sql_schema_files_with_sqlparser(
-        project_id,
-        &[(rel_path.to_string(), sql_raw.to_string())],
-        commit_sha,
-        &[],
-    )
 }
 
 struct RustIcdSqlVisitor {
@@ -794,7 +779,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
             .replace('\\', "/");
         loaded_sql.push((rel, fs::read_to_string(sp)?));
     }
-    let ext = reconcile_sql_schema_files_with_sqlparser(project_id, &loaded_sql, commit_sha, &[])?;
+    let ext = parse_sql_schema_with_sqlparser(project_id, &loaded_sql, commit_sha, &[])?;
     for n in ext.nodes {
         nodes_by_key.entry(n.node_key.clone()).or_insert(n);
     }
@@ -1335,9 +1320,9 @@ mod tests {
             SELECT symbol FROM public.bars_1m;";
         let ts = parse_sql_schema_with_sqlparser(
             "nautilus-rust-v2",
-            "sql/timescale_ticks/t.sql",
-            ts_ddl,
+            &[("sql/timescale_ticks/t.sql".into(), ts_ddl.into())],
             "8432517",
+            &[],
         )?;
         assert!(
             ts.nodes
@@ -1352,7 +1337,12 @@ mod tests {
                     && e.to_node_key == "ts5443:public.bars_1m")
         );
 
-        let ext = parse_sql_schema_with_sqlparser("harness-flow", "sql/t.sql", ddl, "8432517")?;
+        let ext = parse_sql_schema_with_sqlparser(
+            "harness-flow",
+            &[("sql/t.sql".into(), ddl.into())],
+            "8432517",
+            &[],
+        )?;
         assert!(
             ext.nodes
                 .iter()
@@ -1385,13 +1375,21 @@ mod tests {
         assert!(
             parse_sql_schema_with_sqlparser(
                 "harness-flow",
-                "sql/bad.sql",
-                "CREATE TABL ???;",
-                "8432517"
+                &[("sql/bad.sql".into(), "CREATE TABL ???;".into())],
+                "8432517",
+                &[],
             )
             .is_err()
         );
-        assert!(parse_sql_schema_with_sqlparser("harness-flow", "sql/a.sql", ddl, "  ").is_err());
+        assert!(
+            parse_sql_schema_with_sqlparser(
+                "harness-flow",
+                &[("sql/a.sql".into(), ddl.into())],
+                "  ",
+                &[],
+            )
+            .is_err()
+        );
 
         // Reconcile all real sql/*.sql migrations across files (CREATE + cross-file ALTER)
         let sql_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sql");
@@ -1404,8 +1402,7 @@ mod tests {
             }
         }
         assert!(real_sql.len() >= 8);
-        let full =
-            reconcile_sql_schema_files_with_sqlparser("harness-flow", &real_sql, "8432517", &[])?;
+        let full = parse_sql_schema_with_sqlparser("harness-flow", &real_sql, "8432517", &[])?;
         assert!(
             full.nodes
                 .iter()
@@ -1425,11 +1422,14 @@ mod tests {
         // ALTER-only reconciliation against baseline + unknown table/column fail-closed
         let base = parse_sql_schema_with_sqlparser(
             "harness-flow",
-            "sql/01_b.sql",
-            "CREATE TABLE harness.t_rec (id BIGINT PRIMARY KEY, tag VARCHAR(16));",
+            &[(
+                "sql/01_b.sql".into(),
+                "CREATE TABLE harness.t_rec (id BIGINT PRIMARY KEY, tag VARCHAR(16));".into(),
+            )],
             "8432517",
+            &[],
         )?;
-        let alt = reconcile_sql_schema_files_with_sqlparser("harness-flow", &[("sql/02_a.sql".into(), "ALTER TABLE harness.t_rec ALTER COLUMN tag TYPE VARCHAR(64), ADD COLUMN extra TEXT NOT NULL;".into())], "8432517", &base.columns)?;
+        let alt = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/02_a.sql".into(), "ALTER TABLE harness.t_rec ALTER COLUMN tag TYPE VARCHAR(64), ADD COLUMN extra TEXT NOT NULL;".into())], "8432517", &base.columns)?;
         assert_eq!(alt.columns.len(), 3);
         assert!(
             alt.columns
@@ -1447,7 +1447,7 @@ mod tests {
                 .any(|c| c.column_name == "extra" && !c.is_nullable && c.ordinal_position == 3)
         );
         assert!(
-            reconcile_sql_schema_files_with_sqlparser(
+            parse_sql_schema_with_sqlparser(
                 "harness-flow",
                 &[(
                     "sql/b.sql".into(),
@@ -1461,7 +1461,7 @@ mod tests {
             .contains("[CIA_SQL_ALTER_UNKNOWN_TABLE]")
         );
         assert!(
-            reconcile_sql_schema_files_with_sqlparser(
+            parse_sql_schema_with_sqlparser(
                 "harness-flow",
                 &[(
                     "sql/c.sql".into(),
