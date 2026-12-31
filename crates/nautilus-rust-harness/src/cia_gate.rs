@@ -1662,10 +1662,11 @@ assert!(e1(&format!("{ct}h.e4(id INT);{at}h.e4 RENAME COLUMN id TO i2;"),"UNSUPP
 assert!(e1(&format!("{at}h.g ADD CONSTRAINT gp PRIMARY KEY(id);"),"UNKNOWN_TABLE]"));
 let idg=p1("sql/e6.sql",&format!("{ct}h.e6(id INT);\n{at}h.e6 ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (\n SEQUENCE NAME h.s\n START WITH 1\n);\n{at}h.e6 ADD COLUMN d TEXT DEFAULT ' SET (';\n"))?;
 assert!(hc(&idg.columns,"id",false)&&idg.nodes[0].metadata.get("identity:id").map(String::as_str)==Some("1"));
-assert!(e1(&format!("{ct}h.e6(id INT);\n{at}h.e6 ALTER COLUMN z ADD GENERATED ALWAYS AS IDENTITY (START WITH 1);"),"UNKNOWN_COLUMN]"));
-assert!(e1(&format!("{ct}h.e6(id INT);\n{at}h.e6 ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (START WITH 1), RENAME TO e7;"),"UNSUPPORTED_ALTER_OP]"));
+let(e6,ag,uo,s0,pn,ip,dr)=("h.e6(id INT);\n","ADD GENERATED ALWAYS AS IDENTITY (START WITH 1)","UNSUPPORTED_ALTER_OP]","crates/d/src/","w79a-m_1","INVALID_PACKAGE]","DBTEST_REQUIRED]");
+assert!(e1(&format!("{ct}{e6}{at}h.e6 ALTER COLUMN z {ag};"),"UNKNOWN_COLUMN]"));
+assert!(e1(&format!("{ct}{e6}{at}h.e6 ALTER COLUMN id {ag}, RENAME TO e7;"),uo));
 assert!(e1(&format!("{at}h.no SET (fillfactor=80);"),"UNKNOWN_TABLE]"));
-assert!(e1(&format!("{ct}h.e6(id INT);\n{at}h.e6 SET (fillfactor=80), RENAME TO e7;"),"UNSUPPORTED_ALTER_OP]"));
+assert!(e1(&format!("{ct}{e6}{at}h.e6 SET (fillfactor=80), RENAME TO e7;"),uo));
 let(m1,m2)=("pg5442:h.mv1","pg5442:h.mv2");
 let mvd=psc(hf,&[("sql/mv.sql","DROP MATERIALIZED VIEW IF EXISTS h.mv1 CASCADE;\nDROP MATERIALIZED VIEW IF EXISTS h.mv2;\nCREATE MATERIALIZED VIEW h.mv2 AS SELECT 1;")],"a",&[col(m1,"id","INT",false,1)])?;
 assert!(nst(&mvd.nodes,m1,DM,Drp));assert!(hasc(&mvd.columns,|c|c.table_node_key==m1&&!c.is_active));assert!(nst(&mvd.nodes,m2,DM,Act));
@@ -1680,22 +1681,23 @@ assert!(cv(" , ").is_err());assert!(eh(cv("rust:crates/d/src/no.rs"),"UNKNOWN_TA
 assert_eq!(ot("test b::t1 ... ok\ntest foo_b::t2 ... ok\ntest b::t3 ... ignored\ntest b::t4 ... FAILED\n","test b::"),1);
 wr(&tmp.join("Cargo.toml"),"[bad\n")?;assert!(eh(cv(bt),"TEST_FAILED]"));
 wr(&tmp.join("Cargo.toml"),"[workspace]\nmembers=[\"crates/d\"]\nresolver=\"2\"\n")?;
-wr(&tmp.join("crates/d/Cargo.toml"),"[package]\nname=\"w79a_m\"\nversion=\"0.1.0\"\nedition=\"2021\"\n")?;
+let(dt,rf)=(&tmp.join("crates/d/Cargo.toml"),|x:&str|rt(&tmp,&format!("{s0}{x}")));
+let pk=|n:&str|wr(dt,&format!("[package]\nname=\"{n}\"\nversion=\"0.1.0\"\nedition=\"2021\"\n"));
+pk("")?;assert!(eh(rf("b.rs"),ip));pk("bad pkg")?;assert!(eh(rf("b.rs"),ip));pk(pn)?;
 wr(&ds.join("lib.rs"),"pub mod a;pub mod b;\n#[test] fn l(){}\n")?;
-let rtf=|s:&str|rt(&tmp,s);
-assert_eq!(rtf("crates/d/src/b.rs")?,(vs(&["test","-p","w79a_m","--lib","b::"]),"test b::".into()));
-assert_eq!(rtf("crates/d/src/lib.rs")?,(vs(&["test","-p","w79a_m","--lib"]),"test ".into()));
-assert_eq!(rtf("crates/d/src/main.rs")?,(vs(&["test","-p","w79a_m","--bin","w79a_m"]),"test ".into()));
-assert!(rtf("sql/s.sql").is_err());assert!(rtf("crates/d/src/x.txt").is_err());assert!(rtf("crates/d/src/tests/t.rs").is_err());
+assert_eq!(rf("b.rs")?,(vs(&["test","-p",pn,"--lib","b::"]),"test b::".into()));
+assert_eq!(rf("lib.rs")?,(vs(&["test","-p",pn,"--lib"]),"test ".into()));
+assert_eq!(rf("main.rs")?,(vs(&["test","-p",pn,"--bin",pn]),"test ".into()));
+assert!(rt(&tmp,"sql/s.sql").is_err());assert!(rf("x.txt").is_err());assert!(rf("tests/t.rs").is_err());
 assert!(eh(cv(bt),"TARGET_UNVERIFIED]"));
 wr(&ds.join("b.rs"),"use crate::a;\npub fn b(){a::a();}\n#[test] fn tb(){b();}\n")?;
 let rv=run_cia_impact_check(&tmp,hf,Some("WT-79A"),&[ap.into()],&[],&BTreeSet::new())?;
 let vm=|r:&CiaReport,d:bool|vt(&tmp,r,&bs(&[bt]),d);
 assert_eq!(vm(&rv,false)?,bs(&[bt]));
 let mut rd=rv.clone();rd.items[0].boundary=CB::DbQuery;
-assert!(eh(vm(&rd,false),"DBTEST_REQUIRED]"));assert_eq!(vm(&rd,true)?,bs(&[bt]));
+assert!(eh(vm(&rd,false),dr));assert_eq!(vm(&rd,true)?,bs(&[bt]));
 let mut rsq=rv;rsq.items[0].target_path="sql/s.sql".into();
-assert!(eh(vm(&rsq,false),"DBTEST_REQUIRED]"));assert_eq!(vm(&rsq,true)?,bs(&[bt]));
+assert!(eh(vm(&rsq,false),dr));assert_eq!(vm(&rsq,true)?,bs(&[bt]));
 rm(&tmp);Ok(())
 }
 }

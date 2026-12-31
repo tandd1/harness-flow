@@ -2791,12 +2791,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1701,
-    "executable_code_lines": 1626,
+    "total_lines": 1703,
+    "executable_code_lines": 1628,
     "safety_guard_count": 50,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
-    "test_assertion_count": 97,
+    "test_assertion_count": 98,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
