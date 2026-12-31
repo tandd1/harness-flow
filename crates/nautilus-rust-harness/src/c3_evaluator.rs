@@ -630,6 +630,7 @@ fn is_required_c3_diff_path(rel_path: &str) -> bool {
         || norm.starts_with(".cloud-harness/")
         || norm.starts_with("graphify-out/")
         || norm.starts_with(".codegraph/")
+        || norm.starts_with("bin/releases/")
     {
         return false;
     }
@@ -644,7 +645,7 @@ pub fn collect_required_c3_diff_paths(
     git_dir: &Path,
     reviewed_head_sha: &str,
 ) -> Result<Vec<String>> {
-    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha) {
+    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha, false) {
         let range = format!("{base}...{reviewed_head_sha}");
         run_git_text(git_dir, &["diff", "--name-only", &range])?
     } else {
@@ -1485,7 +1486,7 @@ fn build_clean_c3_context_bundle_inner(
         .unwrap_or_else(|_| "HEAD".to_string());
     let base_ref = explicit_base_ref
         .map(str::to_string)
-        .or_else(|| resolve_diff_base_for_commit(wt_dir, &head_sha));
+        .or_else(|| resolve_diff_base_for_commit(wt_dir, &head_sha, live_working_tree));
 
     let (required_diff_paths, mut priority_paths) = if live_working_tree {
         (

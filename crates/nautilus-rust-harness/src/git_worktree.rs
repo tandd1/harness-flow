@@ -2024,11 +2024,17 @@ pub(crate) fn run_git_text(git_dir: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-pub(crate) fn resolve_diff_base_for_commit(git_dir: &Path, target_sha: &str) -> Option<String> {
+pub(crate) fn resolve_diff_base_for_commit(
+    git_dir: &Path,
+    target_sha: &str,
+    allow_self_base: bool,
+) -> Option<String> {
     for candidate in ["main", "origin/main", "master"] {
         if let Ok(base) = run_git_text(git_dir, &["merge-base", candidate, target_sha]) {
             let trimmed = base.trim();
-            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(target_sha.trim()) {
+            if !trimmed.is_empty()
+                && (allow_self_base || !trimmed.eq_ignore_ascii_case(target_sha.trim()))
+            {
                 return Some(trimmed.to_string());
             }
         }
@@ -2044,6 +2050,7 @@ pub(crate) fn is_reviewable_bundle_diff_path(rel_path: &str) -> bool {
         || norm.starts_with(".cloud-harness/")
         || norm.starts_with("graphify-out/")
         || norm.starts_with(".codegraph/")
+        || norm.starts_with("bin/releases/")
         || norm.to_ascii_lowercase().contains("transcript.jsonl")
     {
         return false;
@@ -2055,7 +2062,7 @@ pub(crate) fn collect_all_reviewable_diff_paths(
     git_dir: &Path,
     reviewed_head_sha: &str,
 ) -> Result<Vec<String>> {
-    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha) {
+    let raw = if let Some(base) = resolve_diff_base_for_commit(git_dir, reviewed_head_sha, false) {
         let range = format!("{base}...{reviewed_head_sha}");
         run_git_text(git_dir, &["diff", "--name-only", &range])?
     } else {
@@ -3516,6 +3523,17 @@ mod tests {
             exact_diff.stdout.len(),
             crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
         );
+        assert_eq!(
+            stage1_live_prod_diff_bytes(&tmp)?,
+            crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES
+        );
+        let (exact_title, exact_msgs) =
+            evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?
+                .expect("128KB raw diff plus fixed C3 prompt exceeds 128KB bundle");
+        assert_eq!(exact_title, "STAGE 1 - C3 BUNDLE PROD TRUNCATED");
+        assert!(exact_msgs[0].contains("C3_BUNDLE_PROD_TRUNCATED"));
+        let fit_diff = wr_diff(64_000)?;
+        assert!(fit_diff.stdout.len() < crate::c3_evaluator::C3_CLEAN_BUNDLE_MAX_BYTES);
         assert!(
             evaluate_stage1_shift_left_halt_details(&tmp, Some(128), Some("WT-77B"))?.is_none()
         );
@@ -3812,5 +3830,112 @@ mod tests {
             "crates/nautilus-rust-harness/src/git_worktree.rs",
             expected
         ));
+    }
+
+    #[test]
+    fn test_wt80_stage1_live_c3_base_and_release_binary_exclusion() -> Result<()> {
+        // 1. Reviewable bundle path excludes compiled bin/releases/ payloads but keeps source files
+        assert!(!is_reviewable_bundle_diff_path(
+            "bin/releases/NRH-2.0.13/nautilus-rust-harness.exe"
+        ));
+        assert!(!is_reviewable_bundle_diff_path(
+            "./bin/releases/NRH-2.0.13/runtime_manifest.json"
+        ));
+        assert!(is_reviewable_bundle_diff_path("crates/demo/src/lib.rs"));
+
+        // 2. Repo whose latest `main` commit adds a non-UTF-8 binary under `bin/releases/`
+        let ns = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo = std::env::temp_dir().join(format!("wt80_stage1_release_head_{ns}"));
+        let git = |dir: &Path, args: &[&str]| -> Result<()> {
+            let out = Command::new("git").current_dir(dir).args(args).output()?;
+            anyhow::ensure!(
+                out.status.success(),
+                "git {args:?} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            Ok(())
+        };
+        fs::create_dir_all(repo.join("crates/demo/src"))?;
+        fs::create_dir_all(repo.join("bin/releases/NRH-9.9.9"))?;
+        fs::write(
+            repo.join("Cargo.toml"),
+            "[workspace]\nmembers=[\"crates/demo\"]\n",
+        )?;
+        fs::write(
+            repo.join("crates/demo/Cargo.toml"),
+            "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 1 }\n",
+        )?;
+        fs::write(
+            repo.join("bin/releases/NRH-9.9.9/nautilus-rust-harness.exe"),
+            [0x4Du8, 0x5A, 0xFF, 0xFE, 0x00, 0x01],
+        )?;
+        git(&repo, &["init", "-b", "main"])?;
+        git(&repo, &["config", "user.email", "t@e.com"])?;
+        git(&repo, &["config", "user.name", "T"])?;
+        git(&repo, &["add", "."])?;
+        git(&repo, &["commit", "-m", "release(NRH-9.9.9): binary"])?;
+        let head_sha = current_head_sha(&repo)?.as_str().to_string();
+
+        // Single-commit main: allow_self_base=false -> None; allow_self_base=true -> Some(head_sha)
+        assert_eq!(resolve_diff_base_for_commit(&repo, &head_sha, false), None);
+        assert_eq!(
+            resolve_diff_base_for_commit(&repo, &head_sha, true).as_deref(),
+            Some(head_sha.as_str())
+        );
+
+        // Committed diff collectors (`allow_self_base=false`) still inspect commit files while skipping `bin/releases/`
+        let required = crate::c3_evaluator::collect_required_c3_diff_paths(&repo, &head_sha)?;
+        assert!(required.iter().any(|p| p == "crates/demo/src/lib.rs"));
+        let reviewable = collect_all_reviewable_diff_paths(&repo, &head_sha)?;
+        assert!(reviewable.iter().any(|p| p == "crates/demo/src/lib.rs"));
+        assert!(!reviewable.iter().any(|p| p.starts_with("bin/releases/")));
+
+        // 3. New feature branch at HEAD == main (before first commit): staged prod edit succeeds & is included
+        git(&repo, &["checkout", "-b", "feat/wt80-demo"])?;
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            "pub fn ok() -> usize { 1 }\npub fn wt80_first_commit_marker() -> usize { 42 }\n",
+        )?;
+        git(&repo, &["add", "crates/demo/src/lib.rs"])?;
+        let bundle =
+            crate::c3_evaluator::build_stage1_live_c3_context_bundle(&repo, "WT-80", None)?;
+        assert!(
+            bundle.payload.contains("wt80_first_commit_marker"),
+            "Stage 1 live bundle on first commit (HEAD == main) must include staged edit"
+        );
+        assert!(
+            !bundle.payload.contains("bin/releases/NRH-9.9.9"),
+            "Stage 1 live bundle must NOT pull main's release binary commit"
+        );
+        let ok_precheck = evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-80"))?;
+        assert!(
+            ok_precheck.is_none(),
+            "Normal first commit above binary release must pass Stage 1: {ok_precheck:?}"
+        );
+
+        // 4. Fail-closed parity: oversized (>120KB) staged prod edit on first commit (HEAD == main) MUST still block
+        let pad = "z".repeat(130_000);
+        fs::write(
+            repo.join("crates/demo/src/lib.rs"),
+            format!("pub fn ok() -> usize {{ 1 }}\npub const BIG: &str = \"{pad}\";\n"),
+        )?;
+        git(&repo, &["add", "crates/demo/src/lib.rs"])?;
+        let blk = evaluate_stage1_shift_left_halt_details(&repo, Some(128), Some("WT-80"))?;
+        assert!(
+            blk.as_ref()
+                .is_some_and(|(t, _)| *t == "STAGE 1 - C3 BUNDLE PROD TRUNCATED"),
+            "Oversized first commit at HEAD == main must still block Stage 1: {blk:?}"
+        );
+
+        if let Err(e) = fs::remove_dir_all(&repo) {
+            eprintln!("{e}");
+        }
+        Ok(())
     }
 }

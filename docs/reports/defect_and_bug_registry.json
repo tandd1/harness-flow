@@ -2782,5 +2782,71 @@
     "lesson_candidate": "Reject binary or invalid UTF-8 untracked review inputs with a clear fail-closed error, or generate a correctly encoded diff through Git while preserving the actual content.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-80",
+    "failure_signature_hash": "f2adf7e8799b5902",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT80` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-80/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-80/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80",
+    "failure_signature_hash": "21b3d2de659f2fb1",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test test_t7_structural_anti_debt_line_ceilings_and_workspace_lints ... FAILED | thread 'test_t7_structural_anti_debt_line_ceilings_and_workspace_lints' panicked at crates\\nautilus-rust-harness\\tests\\lifecycle_e2e_test.rs:908:9: | test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.54s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80`)",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-80",
+    "failure_signature_hash": "481d72e447c45a98",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT80.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT80.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT80.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80",
+    "failure_signature_hash": "a69a2e8974c98305",
+    "attempt_count": 1,
+    "symptom": "cargo-mutants exited with Some(0) and INFO No mutants to filter without writing outcomes.json on macro/const/test-only diff (WT-70E), triggering MUTATION_OUTCOMES_MISSING",
+    "root_cause": "execute_cargo_mutants_once treated every missing outcomes.json as a tooling failure without checking for explicit zero-mutatable-diff exit 0 sentinel",
+    "fix_applied": "Added pure fail-closed is_cargo_mutants_zero_mutatable_diff in harness-core-pure::mutation_policy and reused parse_and_evaluate_mutants_outcomes in execute_cargo_mutants_once",
+    "lesson_candidate": "Handle legitimate external tool zero-work exit 0 sentinels explicitly while keeping non-zero/error/empty-stderr paths strictly fail-closed",
+    "detected_stage": "LIVE_RUNTIME",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80",
+    "failure_signature_hash": "5df0db1e898c1c63",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The classifier rejects ERROR and error: markers only when they begin a trimmed line. A stderr line with a prefix such as a timestamp or logger name can contain the required error marker but pass classification alongside the zero-mutant marker, contrary to REQ-WT80-01. (crates/harness-core-pure/src/mutation_policy.rs:1162)",
+    "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/mutation_policy.rs:1162`: The classifier rejects ERROR and error: markers only when they begin a trimmed line. A stderr line with a prefix such as a timestamp or logger name can contain the required error marker but pass classification alongside the zero-mutant marker, contrary to REQ-WT80-01.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Check each stderr line for the specified error markers with contains (including \"ERROR \" and \"error:\") and add tests for prefixed error-marker lines.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80",
+    "failure_signature_hash": "699e20addbbf87c6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The negative tests cover error markers only at the beginning of a line, leaving the classifier's prefixed-error fail-open case untested. (crates/harness-core-pure/src/mutation_policy.rs:1970)",
+    "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/mutation_policy.rs:1970`: The negative tests cover error markers only at the beginning of a line, leaving the classifier's prefixed-error fail-open case untested.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add negative cases where a timestamp or logger prefix precedes \"ERROR \" and \"error:\" on the same stderr line.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "FAIL_OPEN"
   }
 ]
