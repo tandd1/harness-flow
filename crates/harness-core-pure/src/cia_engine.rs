@@ -529,105 +529,37 @@ mod tests {
     }
 
     #[test]
+    #[rustfmt::skip]
     fn test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants() {
         // 1. ArchitectureColumn validation (positive + negative guards)
-        let valid_col = ArchitectureColumn {
-            project_id: "harness-flow".into(),
-            table_node_key: "pg5442:harness.architecture_nodes".into(),
-            column_name: "node_key".into(),
-            data_type: "VARCHAR(255)".into(),
-            is_nullable: false,
-            ordinal_position: 1,
-            source_path: "sql/08_unified_living_architecture_ssot.sql".into(),
-            last_commit_sha: "8432517".into(),
-            is_active: true,
-        };
+        let valid_col = ArchitectureColumn { project_id: "harness-flow".into(), table_node_key: "pg5442:harness.architecture_nodes".into(), column_name: "node_key".into(), data_type: "VARCHAR(255)".into(), is_nullable: false, ordinal_position: 1, source_path: "sql/08_unified_living_architecture_ssot.sql".into(), last_commit_sha: "8432517".into(), is_active: true };
         assert!(valid_col.validate().is_ok());
-
-        let mut bad_col = valid_col.clone();
-        bad_col.ordinal_position = 0;
-        assert!(bad_col.validate().is_err());
-
-        let mut bad_ident = valid_col.clone();
-        bad_ident.column_name = "bad;DROP".into();
-        assert!(bad_ident.validate().is_err());
-
-        let mut empty_tbl = valid_col.clone();
-        empty_tbl.table_node_key = "   ".into();
-        assert!(empty_tbl.validate().is_err());
-
-        let mut empty_dt = valid_col.clone();
-        empty_dt.data_type = String::new();
-        assert!(empty_dt.validate().is_err());
-
-        let mut empty_sha = valid_col;
-        empty_sha.last_commit_sha = String::new();
-        assert!(empty_sha.validate().is_err());
+        let mut bad_col = valid_col.clone(); bad_col.ordinal_position = 0; assert!(bad_col.validate().is_err());
+        let mut bad_ident = valid_col.clone(); bad_ident.column_name = "bad;DROP".into(); assert!(bad_ident.validate().is_err());
+        let mut empty_tbl = valid_col.clone(); empty_tbl.table_node_key = "   ".into(); assert!(empty_tbl.validate().is_err());
+        let mut empty_dt = valid_col.clone(); empty_dt.data_type = String::new(); assert!(empty_dt.validate().is_err());
+        let mut empty_sha = valid_col; empty_sha.last_commit_sha = String::new(); assert!(empty_sha.validate().is_err());
 
         // 2. Reverse BFS d=1 (BREAKING) + d=2 (CONTRACT_SYNC/VERIFY_ONLY) + Gate A & Gate B
         let nodes = vec![
-            mk_node(
-                "pg5442:harness.worktree_cards",
-                NodeKind::DbTable,
-                "sql/01_harness.sql",
-            ),
-            mk_node(
-                "pg5442:harness.v_active_cards",
-                NodeKind::DbView,
-                "sql/02_views.sql",
-            ),
-            mk_node(
-                "rust:crates/nautilus-rust-harness/src/pg_store.rs",
-                NodeKind::RustModule,
-                "crates/nautilus-rust-harness/src/pg_store.rs",
-            ),
-            mk_node(
-                "rust:crates/nautilus-rust-harness/src/lifecycle.rs",
-                NodeKind::RustModule,
-                "crates/nautilus-rust-harness/src/lifecycle.rs",
-            ),
+            mk_node("pg5442:harness.worktree_cards", NodeKind::DbTable, "sql/01_harness.sql"),
+            mk_node("pg5442:harness.v_active_cards", NodeKind::DbView, "sql/02_views.sql"),
+            mk_node("rust:crates/nautilus-rust-harness/src/pg_store.rs", NodeKind::RustModule, "crates/nautilus-rust-harness/src/pg_store.rs"),
+            mk_node("rust:crates/nautilus-rust-harness/src/lifecycle.rs", NodeKind::RustModule, "crates/nautilus-rust-harness/src/lifecycle.rs"),
         ];
         let edges = vec![
-            mk_edge(
-                "pg5442:harness.v_active_cards",
-                "pg5442:harness.worktree_cards",
-                EdgeKind::DependsOnView,
-                "sql/02_views.sql",
-            ),
-            mk_edge(
-                "rust:crates/nautilus-rust-harness/src/pg_store.rs",
-                "pg5442:harness.worktree_cards",
-                EdgeKind::ReadsDb,
-                "crates/nautilus-rust-harness/src/pg_store.rs",
-            ),
-            mk_edge(
-                "rust:crates/nautilus-rust-harness/src/lifecycle.rs",
-                "rust:crates/nautilus-rust-harness/src/pg_store.rs",
-                EdgeKind::Calls,
-                "crates/nautilus-rust-harness/src/lifecycle.rs",
-            ),
+            mk_edge("pg5442:harness.v_active_cards", "pg5442:harness.worktree_cards", EdgeKind::DependsOnView, "sql/02_views.sql"),
+            mk_edge("rust:crates/nautilus-rust-harness/src/pg_store.rs", "pg5442:harness.worktree_cards", EdgeKind::ReadsDb, "crates/nautilus-rust-harness/src/pg_store.rs"),
+            mk_edge("rust:crates/nautilus-rust-harness/src/lifecycle.rs", "rust:crates/nautilus-rust-harness/src/pg_store.rs", EdgeKind::Calls, "crates/nautilus-rust-harness/src/lifecycle.rs"),
         ];
 
         let touched = vec!["sql/01_harness.sql".to_string()];
         let narrow_allowed = vec!["sql/**".to_string()];
-        let rep_res = compute_cia_report(
-            "harness-flow",
-            Some("WT-79A"),
-            &touched,
-            &narrow_allowed,
-            &nodes,
-            &edges,
-            &BTreeSet::new(),
-        );
+        let rep_res = compute_cia_report("harness-flow", Some("WT-79A"), &touched, &narrow_allowed, &nodes, &edges, &BTreeSet::new());
         assert!(rep_res.is_ok());
-        let Ok(rep) = rep_res else {
-            return;
-        };
+        let Ok(rep) = rep_res else { return; };
         assert_eq!(rep.items.len(), 3);
-        assert_eq!(
-            rep.out_of_scope_breaking,
-            vec!["crates/nautilus-rust-harness/src/pg_store.rs".to_string()]
-        );
+        assert_eq!(rep.out_of_scope_breaking, vec!["crates/nautilus-rust-harness/src/pg_store.rs".to_string()]);
         assert_eq!(rep.unresolved_blocking.len(), 2);
         let tbl = render_vcrm_table(&rep);
         assert!(tbl.contains("AEROSPACE_CIA_REPORT"));
@@ -640,67 +572,26 @@ mod tests {
         verified.insert("sql/02_views.sql".to_string());
         verified.insert("crates/nautilus-rust-harness/src/pg_store.rs".to_string());
         let wide_allowed = vec!["sql/**".to_string(), "crates/**".to_string()];
-        let rep_ok_res = compute_cia_report(
-            "harness-flow",
-            Some("WT-79A"),
-            &touched,
-            &wide_allowed,
-            &nodes,
-            &edges,
-            &verified,
-        );
+        let rep_ok_res = compute_cia_report("harness-flow", Some("WT-79A"), &touched, &wide_allowed, &nodes, &edges, &verified);
         assert!(rep_ok_res.is_ok());
-        let Ok(rep_ok) = rep_ok_res else {
-            return;
-        };
+        let Ok(rep_ok) = rep_ok_res else { return; };
         assert!(rep_ok.out_of_scope_breaking.is_empty());
         assert!(rep_ok.unresolved_blocking.is_empty());
 
         // Path glob helper checks
         assert!(cia_path_matches_allowed("sql/01.sql", &["sql/*".into()]));
-        assert!(!cia_path_matches_allowed(
-            "sql/sub/01.sql",
-            &["sql/*".into()]
-        ));
-        assert!(cia_path_matches_allowed(
-            "sql/sub/01.sql",
-            &["sql/**".into()]
-        ));
+        assert!(!cia_path_matches_allowed("sql/sub/01.sql", &["sql/*".into()]));
+        assert!(cia_path_matches_allowed("sql/sub/01.sql", &["sql/**".into()]));
 
         // 3. Graphify JSON pure parser (active vs inactive/archived + fail-closed invalid)
-        let graph_json = r#"{
-          "nodes": [
-            {"id": "n1", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/lifecycle.rs", "is_active": true, "status": "ACTIVE"},
-            {"id": "n2", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/pg_store.rs"},
-            {"id": "n3", "file_type": "document", "source_file": "docs/README.md"},
-            {"id": "n4", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/retired.rs", "is_active": false},
-            {"id": "n5", "file_type": "code", "source_file": "crates/nautilus-rust-harness/src/archived.rs", "status": "ARCHIVED"}
-          ],
-          "links": [
-            {"source": "n1", "target": "n2", "relation": "calls"},
-            {"source": "n1", "target": "n1", "relation": "calls"},
-            {"source": "n1", "target": "n3", "relation": "references"},
-            {"source": "n1", "target": "n4", "relation": "calls"},
-            {"source": "n1", "target": "n5", "relation": "calls"},
-            {"source": "n2", "target": "n1", "relation": "contains"}
-          ]
-        }"#;
+        let graph_json = r#"{"nodes":[{"id":"n1","file_type":"code","source_file":"crates/nautilus-rust-harness/src/lifecycle.rs","is_active":true,"status":"ACTIVE"},{"id":"n2","file_type":"code","source_file":"crates/nautilus-rust-harness/src/pg_store.rs"},{"id":"n3","file_type":"document","source_file":"docs/README.md"},{"id":"n4","file_type":"code","source_file":"crates/nautilus-rust-harness/src/retired.rs","is_active":false},{"id":"n5","file_type":"code","source_file":"crates/nautilus-rust-harness/src/archived.rs","status":"ARCHIVED"}],"links":[{"source":"n1","target":"n2","relation":"calls"},{"source":"n1","target":"n1","relation":"calls"},{"source":"n1","target":"n3","relation":"references"},{"source":"n1","target":"n4","relation":"calls"},{"source":"n1","target":"n5","relation":"calls"},{"source":"n2","target":"n1","relation":"contains"}]}"#;
         let call_res = parse_graphify_rust_call_edges("harness-flow", graph_json, "8432517");
         assert!(call_res.is_ok());
-        let Ok(call_edges) = call_res else {
-            return;
-        };
+        let Ok(call_edges) = call_res else { return; };
         assert_eq!(call_edges.len(), 1);
         assert_eq!(call_edges[0].edge_kind, EdgeKind::Calls);
-        assert_eq!(
-            call_edges[0].from_node_key,
-            "rust:crates/nautilus-rust-harness/src/lifecycle.rs"
-        );
-        assert_eq!(
-            call_edges[0].to_node_key,
-            "rust:crates/nautilus-rust-harness/src/pg_store.rs"
-        );
-
+        assert_eq!(call_edges[0].from_node_key, "rust:crates/nautilus-rust-harness/src/lifecycle.rs");
+        assert_eq!(call_edges[0].to_node_key, "rust:crates/nautilus-rust-harness/src/pg_store.rs");
         assert!(parse_graphify_rust_call_edges("harness-flow", "{bad json", "8432517").is_err());
         assert!(parse_graphify_rust_call_edges("harness-flow", graph_json, "   ").is_err());
     }
@@ -718,8 +609,8 @@ mod tests {
         let es = vec![mk_edge(kr, kc, EdgeKind::Calls, r), mk_edge(kg, kc, EdgeKind::Calls, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, EdgeKind::Calls, c), mk_edge(kc, kc, EdgeKind::Calls, c), off_e, mk_edge(kz, kc, EdgeKind::Calls, z), mk_edge(kr, "rust:crates/a/src/g.rs", EdgeKind::Calls, r)];
         let rep = compute_cia_report("harness-flow", Some("WT-79A"), &[c.into()], &[], &ns, &es, &BTreeSet::new()).expect("r");
         assert_eq!(rep.items.len(), 2);
-        assert_eq!(rep.items[0].severity, CiaSeverity::Breaking);
-        assert_eq!(rep.items[1].severity, CiaSeverity::VerifyOnly);
+        assert!(rep.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
+        assert!(rep.items.iter().any(|i| i.impacted_target == kg && i.severity == CiaSeverity::VerifyOnly));
         let h2 = compute_cia_report_hash("harness-flow", Some("WT-79A"), &rep.touched_paths, &[]).expect("h2");
         assert!(!rep.report_hash.is_empty() && rep.report_hash != "xyzzy" && rep.report_hash != h2);
         let mut r15 = rep.clone(); r15.items = (0..MAX_VCRM_TABLE_ROWS).map(|_| rep.items[0].clone()).collect();

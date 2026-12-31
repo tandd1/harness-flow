@@ -475,15 +475,27 @@ pub fn parse_sql_schema_with_sqlparser(
                     edges.insert(ctx.edge(&vk, &to, EdgeKind::DependsOnView));
                 }
             } else if let Stmt::Drop {
-                object_type: ObjectType::Table | ObjectType::View,
-                names,
-                ..
+                object_type, names, ..
             } = stmt
+                && matches!(object_type, ObjectType::Table | ObjectType::View)
             {
+                let dk = if matches!(object_type, ObjectType::Table) {
+                    NodeKind::DbTable
+                } else {
+                    NodeKind::DbView
+                };
                 for k in names.iter().map(|n| ctx.key(n)) {
-                    nodes.remove(&k);
-                    cols.retain(|(t, _), _| t != &k);
-                    ords.remove(&k);
+                    let node = nodes
+                        .entry(k.clone())
+                        .or_insert_with(|| ctx.node(&k, dk, p3));
+                    (node.source_path, node.source_hash, node.last_commit_sha) =
+                        (rel.clone(), hash.clone(), sha.into());
+                    for ((t, _), c) in cols.iter_mut() {
+                        if t == &k {
+                            (c.is_active, c.source_path, c.last_commit_sha) =
+                                (false, rel.clone(), sha.into());
+                        }
+                    }
                 }
             }
         }
@@ -578,13 +590,21 @@ pub fn extract_rust_sql_and_icd_edges(
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
             .filter(|s| !s.is_empty())
             .collect();
-        for w in toks.windows(2) {
-            let kind = match w[0].to_ascii_uppercase().as_str() {
+        for (i, w) in toks.windows(2).enumerate() {
+            let kw = w[0].to_ascii_uppercase();
+            let prev_del = i > 0 && toks[i - 1].eq_ignore_ascii_case("DELETE");
+            let kind = match kw.as_str() {
+                "FROM" if prev_del => EdgeKind::WritesDb,
                 "FROM" | "JOIN" => EdgeKind::ReadsDb,
                 "INTO" | "UPDATE" => EdgeKind::WritesDb,
                 _ => continue,
             };
-            if let Some(to) = known_tables_by_ident.get(&w[1].to_ascii_lowercase()) {
+            let tgt = if w[1].eq_ignore_ascii_case("ONLY") {
+                toks.get(i + 2).copied()
+            } else {
+                Some(w[1])
+            };
+            if let Some(to) = tgt.and_then(|t| known_tables_by_ident.get(&t.to_ascii_lowercase())) {
                 edges.insert(mk_edge(&proj, &from, to, kind, &rel, commit_sha));
             }
         }
@@ -1346,65 +1366,29 @@ mod tests {
         let mut bad_c = base.columns[0].clone(); bad_c.project_id = "other-proj".into();
         assert!(build_architecture_columns_upsert_statements("harness-flow", &[bad_c]).is_err());
 
-        // syn Rust ICD + SQL literal extractor
-        let rust_src = "use crate::pg_store::StateStore;\nfn run() { let _q1 = format!(\"SELECT id FROM harness.alpha WHERE id = {}\", 1); let _q2 = \"INSERT INTO harness.beta VALUES (1, 2)\"; }";
+        // syn Rust ICD + SQL literal extractor (incl. DELETE FROM / DELETE FROM ONLY -> WritesDb)
+        let rust_src = "use crate::pg_store::StateStore;\nfn run() { let _q0 = \"FROM harness.alpha\"; let _q1 = format!(\"SELECT id FROM harness.alpha WHERE id = {}\", 1); let _q2 = \"INSERT INTO harness.beta VALUES (1, 2)\"; let _q3 = \"DELETE FROM harness.gamma WHERE id = 1\"; let _q4 = \"DELETE FROM ONLY harness.delta\"; }";
         let kr = BTreeMap::from([("pg_store".into(), "rust:crates/nautilus-rust-harness/src/pg_store.rs".into())]);
-        let kt = BTreeMap::from([("harness.alpha".into(), "pg5442:harness.alpha".into()), ("harness.beta".into(), "pg5442:harness.beta".into())]);
+        let kt = BTreeMap::from([("harness.alpha".into(), "pg5442:harness.alpha".into()), ("harness.beta".into(), "pg5442:harness.beta".into()), ("harness.gamma".into(), "pg5442:harness.gamma".into()), ("harness.delta".into(), "pg5442:harness.delta".into())]);
         let se = extract_rust_sql_and_icd_edges("harness-flow", "crates/nautilus-rust-harness/src/demo.rs", rust_src, "8432517", &kr, &kt)?;
         assert!(se.iter().any(|e| e.edge_kind == EdgeKind::Calls));
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb));
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb));
+        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb && e.to_node_key == "pg5442:harness.alpha"));
+        assert!(!se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == "pg5442:harness.alpha"));
+        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == "pg5442:harness.beta"));
+        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == "pg5442:harness.gamma") && !se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb && e.to_node_key == "pg5442:harness.gamma"));
+        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == "pg5442:harness.delta") && !se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb && e.to_node_key == "pg5442:harness.delta"));
 
         // Gate A & Gate B E2E: missing .git/roots/checklist, anti-forgery, HMAC proof, co-mod
         let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let tmp = std::env::temp_dir().join(format!("wt79a_cia_gate_{}_{ns}", std::process::id()));
-        fs::create_dir_all(tmp.join("sql"))?;
-        fs::create_dir_all(tmp.join("crates/demo/src"))?;
-        fs::write(tmp.join("sql/schema.sql"), ddl)?;
-        fs::write(tmp.join("crates/demo/src/reader.rs"), rust_src)?;
-        assert!(
-            run_cia_impact_check(
-                &tmp,
-                "harness-flow",
-                Some("WT-79A"),
-                &["sql/schema.sql".into()],
-                &["sql/**".into()],
-                &BTreeSet::new()
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("[CIA_GIT_METADATA_MISSING]")
-        );
-
-        let git = |a: &[&str]| -> Result<()> {
-            assert!(
-                Command::new("git")
-                    .current_dir(&tmp)
-                    .args(a)
-                    .status()?
-                    .success()
-            );
-            Ok(())
-        };
-        for a in [
-            &["init", "-b", "main"][..],
-            &["config", "user.email", "t@e.com"],
-            &["config", "user.name", "T"],
-            &["add", "."],
-            &["commit", "-m", "init"],
-            &["checkout", "-b", "feat/wt79a-test"],
-        ] {
-            git(a)?;
-        }
-
+        fs::create_dir_all(tmp.join("sql"))?; fs::create_dir_all(tmp.join("crates/demo/src"))?;
+        fs::write(tmp.join("sql/schema.sql"), ddl)?; fs::write(tmp.join("crates/demo/src/reader.rs"), rust_src)?;
+        assert!(run_cia_impact_check(&tmp, "harness-flow", Some("WT-79A"), &["sql/schema.sql".into()], &["sql/**".into()], &BTreeSet::new()).unwrap_err().to_string().contains("[CIA_GIT_METADATA_MISSING]"));
+        let git = |a: &[&str]| -> Result<()> { assert!(Command::new("git").current_dir(&tmp).args(a).status()?.success()); Ok(()) };
+        for a in [&["init", "-b", "main"][..], &["config", "user.email", "t@e.com"], &["config", "user.name", "T"], &["add", "."], &["commit", "-m", "init"], &["checkout", "-b", "feat/wt79a-test"]] { git(a)?; }
         let bad_r = std::env::temp_dir().join(format!("wt79a_br_{}_{ns}", std::process::id()));
         fs::create_dir_all(&bad_r)?;
-        assert!(
-            collect_ext(&bad_r, "crates", "rs")
-                .unwrap_err()
-                .to_string()
-                .contains("[CIA_SCAN_ROOT_MISSING]")
-        );
+        assert!(collect_ext(&bad_r, "crates", "rs").unwrap_err().to_string().contains("[CIA_SCAN_ROOT_MISSING]"));
         fs::write(bad_r.join("sql"), "x")?;
         assert!(
             collect_ext(&bad_r, "sql", "sql")
@@ -1416,191 +1400,86 @@ mod tests {
             eprintln!("{e}");
         }
 
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
-                .as_deref()
-                .is_some_and(|m| m.contains("[CIA_CHECKLIST_MISSING]"))
-        );
-        assert!(
-            evaluate_preflight_cia_gate_a(
-                &tmp,
-                "harness-flow",
-                "WT-79A",
-                &["sql/schema.sql".into()],
-                &[]
-            )?
-            .as_deref()
-            .is_some_and(|m| m.contains("[CIA_ALLOWED_PATHS_EMPTY]"))
-        );
-        assert!(
-            evaluate_preflight_cia_gate_a(
-                &tmp,
-                "harness-flow",
-                "WT-79A",
-                &["sql/schema.sql".into()],
-                &["sql/**".into()]
-            )?
-            .as_deref()
-            .is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]"))
-        );
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
-                .as_deref()
-                .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
-        );
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_MISSING]")));
+        assert!(evaluate_preflight_cia_gate_a(&tmp, "harness-flow", "WT-79A", &["sql/schema.sql".into()], &[])?.as_deref().is_some_and(|m| m.contains("[CIA_ALLOWED_PATHS_EMPTY]")));
+        assert!(evaluate_preflight_cia_gate_a(&tmp, "harness-flow", "WT-79A", &["sql/schema.sql".into()], &["sql/**".into()])?.as_deref().is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]")));
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
 
         let chk = tmp.join("docs/reports/cia_checklist_wt79a.json");
         let mut rep: CiaReport = serde_json::from_str(&fs::read_to_string(&chk)?)?;
         rep.report_hash = "deadbeef".into();
         fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
-                .as_deref()
-                .is_some_and(|m| m.contains("[CIA_CHECKLIST_TAMPERED]"))
-        );
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_TAMPERED]")));
 
         // Anti-forgery: caller editing OPEN -> VERIFIED + recomputing report_hash MUST STILL BLOCK
-        for i in &mut rep.items {
-            i.status = CiaStatus::Verified;
-        }
+        for i in &mut rep.items { i.status = CiaStatus::Verified; }
         rep.unresolved_blocking.clear();
-        rep.report_hash = compute_cia_report_hash(
-            &rep.project_id,
-            rep.wt_id.as_deref(),
-            &rep.touched_paths,
-            &rep.items,
-        )
-        .map_err(|e| anyhow!("{e}"))?;
+        rep.report_hash = compute_cia_report_hash(&rep.project_id, rep.wt_id.as_deref(), &rep.touched_paths, &rep.items).map_err(|e| anyhow!("{e}"))?;
         fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
-                .as_deref()
-                .is_some_and(
-                    |m| m.contains("[CIA_CHECKLIST_UNRESOLVED]") && m.contains("UNVERIFIED_CLAIM")
-                )
-        );
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]") && m.contains("UNVERIFIED_CLAIM")));
 
         // Adversarial C3 check: generic workspace+DB pass WITHOUT item-specific verified_targets MUST BLOCK
-        let ev_blanket = CiaGateMachineEvidence {
-            workspace_tests_passed: true,
-            dbtest_passed: true,
-            verified_targets: BTreeSet::new(),
-        };
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_blanket)?
-                .as_deref()
-                .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
-        );
+        let ev_blanket = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: true, verified_targets: BTreeSet::new() };
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_blanket)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
 
         // DB boundary requires BOTH workspace_tests_passed + dbtest_passed + item-specific target
-        let mut vt_set = BTreeSet::new();
-        vt_set.insert("rust:crates/demo/src/reader.rs".to_string());
-        let ev_partial = CiaGateMachineEvidence {
-            workspace_tests_passed: true,
-            dbtest_passed: false,
-            verified_targets: vt_set.clone(),
-        };
-        let ev_full = CiaGateMachineEvidence {
-            workspace_tests_passed: true,
-            dbtest_passed: true,
-            verified_targets: vt_set,
-        };
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_partial)?
-                .as_deref()
-                .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
-        );
+        let mut vt_set = BTreeSet::new(); vt_set.insert("rust:crates/demo/src/reader.rs".to_string());
+        let ev_partial = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: false, verified_targets: vt_set.clone() };
+        let ev_full = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: true, verified_targets: vt_set };
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_partial)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
         assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_full)?.is_none());
 
         // Vault-HMAC machine proof: valid on matching diff, preserves verified_targets, invalidated on edit, rejected on tamper
-        let vt = tmp.join(".test_vault");
-        fs::create_dir_all(&vt)?;
-        fs::write(vt.join(".vault.key"), "0123456789abcdef0123456789abcdef")?;
+        let vt = tmp.join(".test_vault"); fs::create_dir_all(&vt)?; fs::write(vt.join(".vault.key"), "0123456789abcdef0123456789abcdef")?;
         let pf = write_signed_cia_machine_proof(&tmp, "WT-79A", &ev_full, &vt)?;
         let loaded = load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)?;
-        assert!(
-            loaded.workspace_tests_passed
-                && loaded.dbtest_passed
-                && loaded
-                    .verified_targets
-                    .contains("rust:crates/demo/src/reader.rs")
-        );
-        // Tampering verified_targets in receipt MUST fail HMAC verification
-        let tampered_targets = fs::read_to_string(&pf)?.replace(
-            "rust:crates/demo/src/reader.rs",
-            "rust:crates/demo/src/other.rs",
-        );
+        assert!(loaded.workspace_tests_passed && loaded.dbtest_passed && loaded.verified_targets.contains("rust:crates/demo/src/reader.rs"));
+        let tampered_targets = fs::read_to_string(&pf)?.replace("rust:crates/demo/src/reader.rs", "rust:crates/demo/src/other.rs");
         fs::write(&pf, tampered_targets)?;
-        assert!(
-            load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)
-                .unwrap_err()
-                .to_string()
-                .contains("[CIA_PROOF_HMAC_INVALID]")
-        );
+        assert!(load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt).unwrap_err().to_string().contains("[CIA_PROOF_HMAC_INVALID]"));
         let pf = write_signed_cia_machine_proof(&tmp, "WT-79A", &ev_full, &vt)?;
-        fs::write(
-            tmp.join("crates/demo/src/reader.rs"),
-            format!("{rust_src}\n// co-mod\n"),
-        )?;
+        fs::write(tmp.join("crates/demo/src/reader.rs"), format!("{rust_src}\n// co-mod\n"))?;
         let stale = load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)?;
-        assert!(
-            !stale.workspace_tests_passed
-                && !stale.dbtest_passed
-                && stale.verified_targets.is_empty()
-        );
-        let orig_sig = serde_json::from_str::<CiaMachineProofReceipt>(&fs::read_to_string(&pf)?)?
-            .harness_hmac_sha256;
-        fs::write(
-            &pf,
-            fs::read_to_string(&pf)?.replace(&orig_sig, &"0".repeat(64)),
-        )?;
-        assert!(
-            load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)
-                .unwrap_err()
-                .to_string()
-                .contains("[CIA_PROOF_HMAC_INVALID]")
-        );
+        assert!(!stale.workspace_tests_passed && !stale.dbtest_passed && stale.verified_targets.is_empty());
+        let orig_sig = serde_json::from_str::<CiaMachineProofReceipt>(&fs::read_to_string(&pf)?)?.harness_hmac_sha256;
+        fs::write(&pf, fs::read_to_string(&pf)?.replace(&orig_sig, &"0".repeat(64)))?;
+        assert!(load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt).unwrap_err().to_string().contains("[CIA_PROOF_HMAC_INVALID]"));
         // Co-modified target STILL requires passing machine evidence (ev0 blocks; ev_blanket passes)
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
-                .as_deref()
-                .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
-        );
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
         assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_blanket)?.is_none());
+
+        // DROP + VIEW/TABLE MUST keep active tombstone nodes/edges so Gate A & Gate B catch breaking drops
+        fs::write(tmp.join("crates/demo/src/reader.rs"), rust_src)?;
+        fs::write(tmp.join("crates/demo/src/view_reader.rs"), "fn v() { let _q = \"SELECT id FROM harness.v_beta\"; }\n")?;
+        run_git(&tmp, &["add", "crates/demo/src/reader.rs", "crates/demo/src/view_reader.rs"])?;
+        run_git(&tmp, &["commit", "-m", "add view reader"])?;
+        let drop_ddl = format!("{0} VIEW harness.v_beta;\n{0} TABLE harness.alpha;\n", "DROP");
+        fs::write(tmp.join("sql/z_drop.sql"), &drop_ddl)?;
+        let drop_ext = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/schema.sql".into(), ddl.into()), ("sql/z_drop.sql".into(), drop_ddl)], "8432517", &[])?;
+        assert!(drop_ext.nodes.iter().any(|n| n.node_key == "pg5442:harness.alpha" && n.node_kind == NodeKind::DbTable && n.source_path == "sql/z_drop.sql"));
+        assert!(drop_ext.nodes.iter().any(|n| n.node_key == "pg5442:harness.v_beta" && n.node_kind == NodeKind::DbView && n.source_path == "sql/z_drop.sql"));
+        assert!(drop_ext.columns.iter().filter(|c| c.table_node_key == "pg5442:harness.alpha").all(|c| !c.is_active));
+        assert!(drop_ext.columns.iter().any(|c| c.table_node_key == "pg5442:harness.beta" && c.is_active));
+        assert!(evaluate_preflight_cia_gate_a(&tmp, "harness-flow", "WT-79D", &["sql/z_drop.sql".into()], &["sql/**".into()])?.as_deref().is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]") && m.contains("crates/demo/src/reader.rs") && m.contains("crates/demo/src/view_reader.rs")));
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79D", &ev_blanket)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
+        let ev_drop = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: true, verified_targets: BTreeSet::from(["rust:crates/demo/src/reader.rs".into(), "rust:crates/demo/src/view_reader.rs".into(), "pg5442:harness.beta".into()]) };
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79D", &ev_drop)?.is_none());
 
         assert!(evaluate_stage1_cia_gate_b(&tmp, "../evil", &ev0).is_err());
         assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-", &ev0).is_err());
         fs::create_dir_all(tmp.join("docs/reports/cia_checklist_wt99.json"))?;
-        assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-99", &ev0)
-                .unwrap_err()
-                .to_string()
-                .contains("[CIA_CHECKLIST_NON_FILE]")
-        );
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-99", &ev0).unwrap_err().to_string().contains("[CIA_CHECKLIST_NON_FILE]"));
 
         // RC-3: GHA mutate-shard timeout-minutes <= 20
-        let wf = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../.github/workflows/harness_flow_mutation_offload.yml"),
-        )?;
+        let wf = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/harness_flow_mutation_offload.yml"))?;
         let (mut in_ms, mut tm) = (false, None::<u32>);
         for l in wf.lines() {
-            if l.starts_with("  mutate-shard:") {
-                in_ms = true;
-                continue;
-            }
-            if in_ms && l.starts_with("  ") && !l.starts_with("    ") {
-                break;
-            }
-            if in_ms && let Some(v) = l.trim().strip_prefix("timeout-minutes:") {
-                tm = v.trim().parse().ok();
-                break;
-            }
+            if l.starts_with("  mutate-shard:") { in_ms = true; continue; }
+            if in_ms && l.starts_with("  ") && !l.starts_with("    ") { break; }
+            if in_ms && let Some(v) = l.trim().strip_prefix("timeout-minutes:") { tm = v.trim().parse().ok(); break; }
         }
         assert!(tm.is_some_and(|t| t > 0 && t <= 20));
-        if let Err(e) = fs::remove_dir_all(&tmp) {
-            eprintln!("{e}");
-        }
+        if let Err(e) = fs::remove_dir_all(&tmp) { eprintln!("{e}"); }
         Ok(())
     }
 
