@@ -18,6 +18,7 @@ target_files:
   - crates/nautilus-rust-harness/src/lifecycle.rs
   - sql/08_unified_living_architecture_ssot.sql
   - .github/workflows/harness_flow_mutation_offload.yml
+  - .github/workflows/harness_flow_ci.yml
   - docs/specs/SPEC_WT79A_UNIVERSAL_AEROSPACE_CIA_ENGINE_AND_RC1_RC3.md
   - docs/plans/PLAN_WT79A_UNIVERSAL_AEROSPACE_CIA_ENGINE_AND_RC1_RC3.md
   - docs/traces/TRACE_WT79A.md

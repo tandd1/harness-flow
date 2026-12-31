@@ -53,7 +53,7 @@
     }
   ],
   "branch_name": "feat/wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
-  "created_epoch_secs": 1798693917,
+  "created_epoch_secs": 1798725510,
   "forbidden_paths": [
     "bin/releases/**"
   ],
@@ -107,7 +107,7 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798693917,
+    "epoch_secs": 1798725510,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
@@ -117,7 +117,7 @@
   "work_package_id": "WT-79A",
   "worktree": "wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
   "worktree_binding": {
-    "base_commit_sha": "84325174c1ba3e82cdf4f1937915fd2de591f4cc",
+    "base_commit_sha": "32105c42e396d48c180531ad69870f118b63f184",
     "branch_name": "feat/wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
     "worktree_root": "D:/harness-flow/.worktrees/wt79A-universal-aerospace-cia-engine-and-rc1-rc3"
   },
