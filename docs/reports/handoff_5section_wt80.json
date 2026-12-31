@@ -1,0 +1,24 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-80",
+  "config_pin_hash": "02045a5712edd999",
+  "verified_outcomes": [
+    "tier3_verified_files=25",
+    "defects_logged=6",
+    "c_h_score=0.2000"
+  ],
+  "failed_approaches": [
+    "`NRH_2_0_13_ZERO_MUTANTS_OUTCOMES_MISSING`: Downstream `WT-70E` added `pub const` + `macro_rules!` + `#[cfg(test)]` parity assertions (zero mutatable Rust production functions). `c",
+    "`C3_R1_PREFIXED_ERROR_MARKERS`: C3 Round #1 flagged `trimmed.starts_with(\"ERROR \")` and `trimmed.starts_with(\"error:\")` in `is_cargo_mutants_zero_mutatable_diff` as vulnerable to t",
+    "`NRH_2_0_13_STAGE1_BINARY_RELEASE_DEADLOCK`: Rebasing `WT-80` directly onto `2c8c7a7` (`release(NRH-2.0.13)`) revealed that `resolve_diff_base_for_commit` returned `None` when `HEA",
+    "`FRICTION-WT80-01`: Initial single-file draft pushed `mutation_freeze_gate.rs` above the T7 `2500`-line production ceiling (`lifecycle_e2e_test.rs:908`); resolved cleanly by moving",
+    "`FRICTION-WT80-02`: Fixing `resolve_diff_base_for_commit(..., allow_self_base = true)` surfaced that `test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict` relied on the old first-"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}
