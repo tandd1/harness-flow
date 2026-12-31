@@ -453,12 +453,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/cia_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 624,
-    "executable_code_lines": 534,
-    "safety_guard_count": 10,
+    "total_lines": 642,
+    "executable_code_lines": 551,
+    "safety_guard_count": 13,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants",
-    "test_assertion_count": 40,
+    "test_assertion_count": 48,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -566,28 +566,28 @@
       {
         "kind": "fn",
         "name": "compute_cia_report_hash",
-        "line": 266,
+        "line": 262,
         "doc_summary": "Computes tamper-evident hash binding `(project_id, wt_id, touched_paths, items)`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_cia_report",
-        "line": 276,
+        "line": 272,
         "doc_summary": "Computes bounded reverse-BFS (`d=1`, `d=2`) Aerospace CIA report from architecture nodes & edges.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "render_vcrm_table",
-        "line": 416,
+        "line": 408,
         "doc_summary": "Renders a compact `<= 15`-row Aerospace VCRM table.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_graphify_rust_call_edges",
-        "line": 477,
+        "line": 471,
         "doc_summary": "Parses `graphify-out/graph.json` into Rust `EdgeKind::Calls` edges, requiring explicit membership in `active_rust_nodes`.",
         "is_associated_item": false
       }

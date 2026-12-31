@@ -2,58 +2,63 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-79A",
-  "reviewed_head_sha": "079fbe563ea0b6eee8c42c6cf05b38a5c9615e5b",
-  "reviewed_tree_sha": "1b694b02a6d52f779de3b0f1a7e54fccf65708a3",
+  "reviewed_head_sha": "d9d7f857af95caea27adc2ff995b23145850fa3e",
+  "reviewed_tree_sha": "04118c181abb33fde6bfa9f79a536e7f9a059f6b",
   "maker_model": "gemini",
   "maker_conversation_id": "5f5a7b77-aec7-4923-ae38-496b1674160b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2cd0e-d220-7902-b882-cb462e5d7463",
-  "reviewer_transcript_sha256": "106099d15f0db2acf1de81b1ef903687d5dc1f1ec8c00a63967945722f4cc8e2",
+  "reviewer_session_id": "01a2cd26-cf19-7bc2-8379-9379ddc7bf88",
+  "reviewer_transcript_sha256": "908d5a1cab396c49ed38b6cfa4a9f5762cd7040781ee0b0d1bcdaaee80f73746",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:164"
+        "crates/harness-core-pure/src/cia_engine.rs:511",
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1018"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:1023"
+        "crates/harness-core-pure/src/cia_engine.rs:537"
       ]
     },
     "fail_closed_and_auth_boundary": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:1043"
+        "crates/harness-core-pure/src/cia_engine.rs:537",
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1018"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:575",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1449"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:578",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1452"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:1658"
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1701",
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:696"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "FAIL",
+      "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:164"
+        "task_contract.json:50",
+        "crates/nautilus-rust-harness/src/Cargo.toml:31"
       ]
     }
   },
   "paths_checked": [
     ".github/workflows/harness_flow_ci.yml",
     ".github/workflows/harness_flow_mutation_offload.yml",
+    "Cargo.lock",
     "crates/harness-core-pure/src/cia_engine.rs",
     "crates/harness-core-pure/src/lib.rs",
     "crates/nautilus-rust-harness/Cargo.toml",
@@ -63,21 +68,20 @@
     "crates/nautilus-rust-harness/src/lib.rs",
     "crates/nautilus-rust-harness/src/lifecycle.rs",
     "sql/08_unified_living_architecture_ssot.sql",
-    "task_contract.json",
-    "Cargo.lock"
+    "task_contract.json"
   ],
   "p0_p1_findings": [
     {
       "severity": "P1",
-      "file_line": "crates/nautilus-rust-harness/src/cia_gate.rs:164",
-      "axis": "spec_and_scope_fidelity",
-      "summary": "The SQL preprocessing step silently skips ALTER TABLE statements containing ADD GENERATED or SET (. The SPEC requires unsupported ALTER operations to return an error, so these DDL changes can be omitted from the extracted architecture and column SSOT without failing closed.",
-      "remediation": "Remove these ALTER TABLE skip conditions and pass the statements to sqlparser and the supported-operation validator, which should reject unsupported operations with an error."
+      "file_line": "crates/harness-core-pure/src/cia_engine.rs:537",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Graphify links with a missing relation field are silently discarded: the parser substitutes an empty string and then filters the link out. A structurally incomplete graph can therefore produce a successful but incomplete call-edge result.",
+      "remediation": "Validate that every link has a supported relation and return an error for missing or malformed relation fields before extracting edges."
     }
   ],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
   "verdict": "REJECTED_P0_P1",
-  "issued_at_utc": "epoch:1798736674",
-  "harness_hmac_sha256": "e15b425befae3a90ad777240c41c5c614bc0b936b6d475dc6204ff649eb63485"
+  "issued_at_utc": "epoch:1798738255",
+  "harness_hmac_sha256": "3a13afccd99ca8e218ebd7552cec63e539d502307911e45fdb22be3b5fbeb03e"
 }

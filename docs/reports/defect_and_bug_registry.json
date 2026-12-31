@@ -3068,5 +3068,16 @@
     "lesson_candidate": "Remove these ALTER TABLE skip conditions and pass the statements to sqlparser and the supported-operation validator, which should reject unsupported operations with an error.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "571392dc6738eb43",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Graphify links with a missing relation field are silently discarded: the parser substitutes an empty string and then filters the link out. A structurally incomplete graph can therefore produce a successful but incomplete call-edge result. (crates/harness-core-pure/src/cia_engine.rs:537)",
+    "root_cause": "C3 Round #18 P1 on `crates/harness-core-pure/src/cia_engine.rs:537`: Graphify links with a missing relation field are silently discarded: the parser substitutes an empty string and then filters the link out. A structurally incomplete graph can therefore produce a successful but incomplete call-edge result.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Validate that every link has a supported relation and return an error for missing or malformed relation fields before extracting edges.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

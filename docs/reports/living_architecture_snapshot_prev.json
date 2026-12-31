@@ -15,9 +15,9 @@
       "file": "crates/harness-core-pure/src/cia_engine.rs",
       "pillar": "P2_DOMAIN_MODELS_AND_STATE_MACHINES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 534,
-      "safety_guard_count": 10,
-      "test_assertion_count": 40
+      "executable_code_lines": 551,
+      "safety_guard_count": 13,
+      "test_assertion_count": 48
     },
     "crates/harness-core-pure/src/lib.rs": {
       "file": "crates/harness-core-pure/src/lib.rs",
