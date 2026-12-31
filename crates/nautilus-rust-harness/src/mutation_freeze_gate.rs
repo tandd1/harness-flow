@@ -1799,7 +1799,20 @@ pub(crate) fn execute_cargo_mutants_once(
     };
 
     if !outcomes_path.is_file() {
-        let stderr_tail: String = String::from_utf8_lossy(&captured.stderr)
+        let stderr_raw = String::from_utf8_lossy(&captured.stderr);
+        if harness_core_pure::mutation_policy::is_cargo_mutants_zero_mutatable_diff(
+            exit_status.success(),
+            &stderr_raw,
+        ) {
+            let mut eval = parse_and_evaluate_mutants_outcomes(
+                r#"{"outcomes":[{"scenario":"Baseline","summary":"Success"}]}"#,
+                repo_root,
+                touched_rs,
+            )?;
+            eval.baseline_skipped = true;
+            return Ok(Ok(eval));
+        }
+        let stderr_tail: String = stderr_raw
             .lines()
             .rev()
             .take(8)
@@ -4876,6 +4889,203 @@ mod tests {
                 .iter()
                 .any(|f| f.rule_id == "ATOMIC_SCOPE_CAP_EXCEEDED")
         );
+
+        let _cleanup = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt80_zero_mutatable_diff_classifier_and_evaluation_fail_closed() -> Result<()> {
+        use harness_core_pure::mutation_policy::is_cargo_mutants_zero_mutatable_diff;
+
+        // 1. Positive sentinels require exit_success == true and zero error/panic lines.
+        assert!(is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\n"
+        ));
+        assert!(is_cargo_mutants_zero_mutatable_diff(
+            true,
+            "Found 0 mutants to test\n"
+        ));
+
+        // 2. Fail-closed negative cases: non-zero exit, missing sentinel, or any error/panic marker.
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            false,
+            " INFO No mutants to filter\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(true, ""));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            "INFO compiling workspace\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\nERROR failed to parse manifest\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\nerror: could not compile crate\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\nthread 'main' panicked at src/main.rs:1\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\n2026-12-31T00:00:00Z ERROR failed to parse manifest\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\n[cargo] error: could not compile crate\n"
+        ));
+
+        // 3. End-to-end subprocess check via execute_cargo_mutants_once (core, standard, fail-closed).
+        let root = make_temp_dir("wt80_zero_mutants_once");
+        let patch_path = root.join("wt_diff.patch");
+        fs::write(
+            &patch_path,
+            "diff --git a/crates/common-icd/src/lib.rs b/crates/common-icd/src/lib.rs\n",
+        )?;
+        let out_dir = root.join("mutants_out");
+        fs::create_dir_all(&out_dir)?;
+
+        #[cfg(windows)]
+        let (zero_ok_prog, zero_fail_prog) = {
+            let ok_cmd = root.join("fake_zero_ok.cmd");
+            fs::write(
+                &ok_cmd,
+                "@echo off\r\necho  INFO No mutants to filter 1>&2\r\nexit /b 0\r\n",
+            )?;
+            let fail_cmd = root.join("fake_zero_fail.cmd");
+            fs::write(
+                &fail_cmd,
+                "@echo off\r\necho  INFO No mutants to filter 1>&2\r\nexit /b 1\r\n",
+            )?;
+            (
+                ok_cmd.to_string_lossy().into_owned(),
+                fail_cmd.to_string_lossy().into_owned(),
+            )
+        };
+        #[cfg(not(windows))]
+        let (zero_ok_prog, zero_fail_prog) = {
+            use std::os::unix::fs::PermissionsExt;
+            let ok_sh = root.join("fake_zero_ok.sh");
+            fs::write(
+                &ok_sh,
+                "#!/bin/sh\necho ' INFO No mutants to filter' >&2\nexit 0\n",
+            )?;
+            fs::set_permissions(&ok_sh, fs::Permissions::from_mode(0o755))?;
+            let fail_sh = root.join("fake_zero_fail.sh");
+            fs::write(
+                &fail_sh,
+                "#!/bin/sh\necho ' INFO No mutants to filter' >&2\nexit 1\n",
+            )?;
+            fs::set_permissions(&fail_sh, fs::Permissions::from_mode(0o755))?;
+            (
+                ok_sh.to_string_lossy().into_owned(),
+                fail_sh.to_string_lossy().into_owned(),
+            )
+        };
+
+        let opts = MutationInvocationOptions {
+            examine_re: None,
+            exclude_globs: &[],
+            exclude_regexes: &[],
+            skip_baseline: false,
+            copy_target: false,
+            target_filter: MutationCargoTargetFilter::LibOnly,
+            shard: None,
+        };
+        let core_touched = vec!["crates/common-icd/src/lib.rs".to_string()];
+
+        let ok_res = execute_cargo_mutants_once(
+            &root,
+            "WT-80",
+            &zero_ok_prog,
+            &patch_path,
+            &out_dir,
+            None,
+            false,
+            false,
+            1,
+            1,
+            None,
+            &opts,
+            false,
+            &core_touched,
+        )?;
+        let core_eval = match ok_res {
+            Ok(ev) => ev,
+            Err(finding) => anyhow::bail!("expected zero-mutatable-diff pass, got {finding:?}"),
+        };
+        assert_eq!(core_eval.total_viable, 0);
+        assert_eq!(core_eval.caught, 0);
+        assert_eq!(core_eval.missed, 0);
+        assert_eq!(core_eval.timeout, 0);
+        assert_eq!(core_eval.unviable, 0);
+        assert!((core_eval.kill_rate - 1.0).abs() < 1e-12);
+        assert!(core_eval.is_core_crate);
+        assert!((core_eval.required_threshold - CORE_CRATE_MUTATION_THRESHOLD).abs() < 1e-12);
+        assert!(core_eval.baseline_ok);
+        assert!(core_eval.baseline_skipped);
+        assert!(!core_eval.timeout_saturated);
+        assert!(core_eval.missed_details.is_empty());
+        assert!(core_eval.safety_branch_missed.is_empty());
+        assert!(is_mutation_eval_passing(&core_eval));
+
+        let std_touched = vec!["crates/demo/src/lib.rs".to_string()];
+        let std_res = execute_cargo_mutants_once(
+            &root,
+            "WT-80",
+            &zero_ok_prog,
+            &patch_path,
+            &out_dir,
+            None,
+            false,
+            false,
+            1,
+            1,
+            None,
+            &opts,
+            false,
+            &std_touched,
+        )?;
+        let std_eval = match std_res {
+            Ok(ev) => ev,
+            Err(finding) => {
+                anyhow::bail!("expected standard zero-mutatable-diff pass, got {finding:?}")
+            }
+        };
+        assert_eq!(std_eval.total_viable, 0);
+        assert!((std_eval.kill_rate - 1.0).abs() < 1e-12);
+        assert!(!std_eval.is_core_crate);
+        assert!((std_eval.required_threshold - STANDARD_CRATE_MUTATION_THRESHOLD).abs() < 1e-12);
+        assert!(std_eval.baseline_ok);
+        assert!(std_eval.baseline_skipped);
+        assert!(!std_eval.timeout_saturated);
+        assert!(is_mutation_eval_passing(&std_eval));
+
+        let fail_res = execute_cargo_mutants_once(
+            &root,
+            "WT-80",
+            &zero_fail_prog,
+            &patch_path,
+            &out_dir,
+            None,
+            false,
+            false,
+            1,
+            1,
+            None,
+            &opts,
+            false,
+            &core_touched,
+        )?;
+        let missing = match fail_res {
+            Err(finding) => finding,
+            Ok(ev) => anyhow::bail!("expected fail-closed MUTATION_OUTCOMES_MISSING, got {ev:?}"),
+        };
+        assert_eq!(missing.rule_id, "MUTATION_OUTCOMES_MISSING");
 
         let _cleanup = fs::remove_dir_all(&root);
         Ok(())

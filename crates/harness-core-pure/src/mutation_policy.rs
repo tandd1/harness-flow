@@ -1147,6 +1147,27 @@ pub fn classify_zero_prod_diff_for_file(
     seen_hunk
 }
 
+/// Classifies whether a missing `outcomes.json` after `cargo-mutants --in-diff` represents a legitimate
+/// zero-mutatable-diff completion (e.g., diffs touching only `const`, `macro_rules!`, docs, or tests)
+/// rather than a tooling failure (`L5_FAIL_CLOSED`, `SPEC_WT80` REQ-WT80-01).
+pub fn is_cargo_mutants_zero_mutatable_diff(exit_success: bool, stderr: &str) -> bool {
+    if !exit_success {
+        return false;
+    }
+    let has_zero_marker = stderr.lines().any(|line| {
+        let trimmed = line.trim();
+        trimmed.contains("No mutants to filter") || trimmed.contains("Found 0 mutants to test")
+    });
+    if !has_zero_marker {
+        return false;
+    }
+    let has_error = stderr.lines().any(|line| {
+        let trimmed = line.trim();
+        trimmed.contains("ERROR ") || trimmed.contains("error:") || trimmed.contains("panicked at")
+    });
+    !has_error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1934,5 +1955,46 @@ similarity index 99%
         assert!(is_zero_prod_diff_governed_non_rust_path(".github/x.rs"));
         assert!(is_zero_prod_diff_governed_non_rust_path("sql/x.rs"));
         assert_eq!(MECHANICAL_TEST_ONLY_SCOPE_BLOCK_LIMIT, 50);
+    }
+
+    #[test]
+    fn test_wt80_is_cargo_mutants_zero_mutatable_diff_fail_closed() {
+        assert!(is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\n"
+        ));
+        assert!(is_cargo_mutants_zero_mutatable_diff(
+            true,
+            "Found 0 mutants to test\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            false,
+            " INFO No mutants to filter\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(true, ""));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            "INFO compiling workspace\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\nERROR failed to parse manifest\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\nerror: could not compile crate\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\nthread 'main' panicked at src/main.rs:1\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\n2026-12-31T00:00:00Z ERROR failed to parse manifest\n"
+        ));
+        assert!(!is_cargo_mutants_zero_mutatable_diff(
+            true,
+            " INFO No mutants to filter\n[cargo] error: could not compile crate\n"
+        ));
     }
 }
