@@ -1472,61 +1472,55 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
 }
 
 fn parse_diff_git_b_path(header_line: &str) -> Option<String> {
-    let rest = header_line.strip_prefix("diff --git ")?;
-    let (_, b_part) = rest.rsplit_once(" b/")?;
-    let trimmed = b_part.trim().trim_matches('"');
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
+    let (_, b) = header_line
+        .strip_prefix("diff --git ")?
+        .rsplit_once(" b/")?;
+    let t = b.trim().trim_matches('"');
+    (!t.is_empty()).then(|| t.to_string())
 }
 
-/// Computes production-only diff bytes from a unified `git diff` over `crates/` (`REQ-WT79A-05` / `RC-1`):
-/// strips inline `#[cfg(test)]` hunks via `c3_evaluator::split_rust_diff_prod_and_inline_tests` so unit
-/// tests added inside `.rs` files never trigger false `[C3_BUNDLE_PROD_TRUNCATED]` halts.
+/// Computes production-only diff bytes over `crates/` (`REQ-WT79A-05` / `RC-1`), stripping inline `#[cfg(test)]` hunks.
 pub(crate) fn compute_live_prod_diff_bytes(repo_root: &Path, raw_diff: &str) -> Result<usize> {
+    use crate::architecture_db_sync::{PathProbeKind, probe_path_kind};
+    use crate::c3_evaluator::{find_inline_cfg_test_line, split_rust_diff_prod_and_inline_tests};
     if raw_diff.is_empty() {
         return Ok(0);
     }
     let mut chunks: Vec<(Option<String>, String)> = Vec::new();
     for line in raw_diff.split_inclusive('\n') {
         if line.starts_with("diff --git ") {
-            chunks.push((parse_diff_git_b_path(line), line.to_string()));
+            chunks.push((parse_diff_git_b_path(line), line.into()));
         } else if let Some((_, buf)) = chunks.last_mut() {
             buf.push_str(line);
         } else {
-            chunks.push((None, line.to_string()));
+            chunks.push((None, line.into()));
         }
     }
-    let mut total_prod_bytes: usize = 0;
+    let mut total: usize = 0;
     for (rel_opt, chunk) in chunks {
         let Some(rel) = rel_opt else {
-            total_prod_bytes = total_prod_bytes.saturating_add(chunk.len());
+            total = total.saturating_add(chunk.len());
             continue;
         };
         if rel.contains("/tests/") || rel.starts_with("tests/") {
             continue;
         }
-        if rel.ends_with(".rs") {
+        let add = if rel.ends_with(".rs") {
             let full = repo_root.join(&rel);
-            let kind =
-                crate::architecture_db_sync::probe_path_kind(&full, "STAGE1_DIFF_STAT_FAILED")?;
-            let cfg_test_line = if kind == crate::architecture_db_sync::PathProbeKind::File {
-                let src = fs::read_to_string(&full).with_context(|| {
-                    format!(
-                        "[STAGE1_DIFF_READ_FAILED] Failed reading `{}`",
-                        full.display()
-                    )
-                })?;
-                crate::c3_evaluator::find_inline_cfg_test_line(&src)
+            let ln = if probe_path_kind(&full, "STAGE1_DIFF_STAT_FAILED")? == PathProbeKind::File {
+                let src = fs::read_to_string(&full)
+                    .with_context(|| format!("[STAGE1_DIFF_READ_FAILED] `{}`", full.display()))?;
+                find_inline_cfg_test_line(&src)
             } else {
                 None
             };
-            let (prod_diff, _) =
-                crate::c3_evaluator::split_rust_diff_prod_and_inline_tests(&chunk, cfg_test_line);
-            total_prod_bytes = total_prod_bytes.saturating_add(prod_diff.len());
+            split_rust_diff_prod_and_inline_tests(&chunk, ln).0.len()
         } else {
-            total_prod_bytes = total_prod_bytes.saturating_add(chunk.len());
-        }
+            chunk.len()
+        };
+        total = total.saturating_add(add);
     }
-    Ok(total_prod_bytes)
+    Ok(total)
 }
 
 fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usize> {
@@ -1534,15 +1528,14 @@ fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usi
         .current_dir(repo_root)
         .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
         .output()
-        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] git diff {base_oid}"))?;
+        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] {base_oid}"))?;
     if !out.status.success() {
         anyhow::bail!(
             "[STAGE1_GIT_DIFF_FAILED] {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    let raw = String::from_utf8(out.stdout)
-        .context("[STAGE1_GIT_DIFF_UTF8_ERROR] Non-UTF-8 git diff output")?;
+    let raw = String::from_utf8(out.stdout).context("[STAGE1_GIT_DIFF_UTF8_ERROR]")?;
     compute_live_prod_diff_bytes(repo_root, &raw)
 }
 
@@ -1555,7 +1548,7 @@ fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
             .current_dir(repo_root)
             .args(["merge-base", r, "HEAD"])
             .output()
-            .context("[STAGE1_GIT_DIFF_FAILED] merge-base")?;
+            .context("[STAGE1_GIT_DIFF_FAILED]")?;
         let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && !oid.is_empty() {
             return run_stage1_prod_diff_for_base(repo_root, &oid);

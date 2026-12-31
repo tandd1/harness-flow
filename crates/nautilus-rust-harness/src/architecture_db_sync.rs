@@ -603,78 +603,54 @@ pub fn sync_architecture_ssot_snapshot(
         .with_context(|| format!("Failed writing `{}`", out_path.display()))?;
 
     if backend == StateBackend::Postgres {
-        let mut enriched_snapshot = snapshot.clone();
-        let known_node_keys: BTreeSet<&str> = enriched_snapshot
+        let mut snap = snapshot.clone();
+        let keys: BTreeSet<&str> = snap.nodes.iter().map(|n| n.node_key.as_str()).collect();
+        let deps = crate::cia_gate::query_live_pg_depend_edges(
+            pg_cfg,
+            &snap.project_id,
+            &snap.commit_sha,
+        )?;
+        let mut eset: BTreeSet<ArchitectureEdge> = snap.edges.iter().cloned().collect();
+        eset.extend(deps.into_iter().filter(|e| {
+            keys.contains(e.from_node_key.as_str()) && keys.contains(e.to_node_key.as_str())
+        }));
+        snap.edges = eset.into_iter().collect();
+
+        let sql_rels: BTreeSet<String> = snap
             .nodes
             .iter()
-            .map(|n| n.node_key.as_str())
+            .filter(|n| n.status == NodeStatus::Active && n.source_path.ends_with(".sql"))
+            .map(|n| n.source_path.clone())
             .collect();
-        let live_dep_edges = crate::cia_gate::query_live_pg_depend_edges(
-            pg_cfg,
-            &enriched_snapshot.project_id,
-            &enriched_snapshot.commit_sha,
-        )?;
-        let mut edge_set: BTreeSet<ArchitectureEdge> =
-            enriched_snapshot.edges.iter().cloned().collect();
-        for edge in live_dep_edges {
-            if known_node_keys.contains(edge.from_node_key.as_str())
-                && known_node_keys.contains(edge.to_node_key.as_str())
-            {
-                edge_set.insert(edge);
-            }
-        }
-        enriched_snapshot.edges = edge_set.into_iter().collect();
-
-        let mut active_sql_rels: BTreeSet<String> = BTreeSet::new();
-        for node in &enriched_snapshot.nodes {
-            if node.status == NodeStatus::Active && node.source_path.ends_with(".sql") {
-                active_sql_rels.insert(node.source_path.clone());
-            }
-        }
-        let mut loaded_sql_files: Vec<(String, String)> = Vec::with_capacity(active_sql_rels.len());
-        for rel in active_sql_rels {
+        let mut loaded = Vec::with_capacity(sql_rels.len());
+        for rel in sql_rels {
             let sp = repo_ctx.repo_root.join(&rel);
             match probe_path_kind(&sp, "ARCH_SQL_STAT_FAILED")? {
-                PathProbeKind::File => {
-                    loaded_sql_files.push((rel, fs::read_to_string(&sp)?));
-                }
-                PathProbeKind::Missing => {
-                    anyhow::bail!(
-                        "[ARCH_SQL_MISSING] Active SQL source `{}` is missing on disk.",
-                        sp.display()
-                    );
-                }
+                PathProbeKind::File => loaded.push((rel, fs::read_to_string(&sp)?)),
+                PathProbeKind::Missing => anyhow::bail!("[ARCH_SQL_MISSING] `{}`", sp.display()),
                 PathProbeKind::Dir | PathProbeKind::Other => {
-                    anyhow::bail!(
-                        "[ARCH_SQL_NON_FILE] SQL source `{}` is not a regular file.",
-                        sp.display()
-                    );
+                    anyhow::bail!("[ARCH_SQL_NON_FILE] `{}`", sp.display())
                 }
             }
         }
-        let baseline_cols = crate::cia_gate::load_existing_architecture_columns_from_pg(
-            pg_cfg,
-            &enriched_snapshot.project_id,
+        let base_cols =
+            crate::cia_gate::load_existing_architecture_columns_from_pg(pg_cfg, &snap.project_id)?;
+        let rec = crate::cia_gate::parse_sql_schema_with_sqlparser(
+            &snap.project_id,
+            &loaded,
+            &snap.commit_sha,
+            &base_cols,
         )?;
-        let reconciled = crate::cia_gate::parse_sql_schema_with_sqlparser(
-            &enriched_snapshot.project_id,
-            &loaded_sql_files,
-            &enriched_snapshot.commit_sha,
-            &baseline_cols,
+        let base_sql = build_architecture_ssot_upsert_sql(&snap)?;
+        let col_sql = crate::cia_gate::build_architecture_columns_upsert_statements(
+            &snap.project_id,
+            &rec.columns,
         )?;
-        let base_sql = build_architecture_ssot_upsert_sql(&enriched_snapshot)?;
-        let col_stmts = crate::cia_gate::build_architecture_columns_upsert_statements(
-            &enriched_snapshot.project_id,
-            &reconciled.columns,
-        )?;
-        let atomic_sql = match base_sql.strip_suffix("COMMIT;\n") {
-            Some(prefix) => format!("{prefix}{col_stmts}COMMIT;\n"),
-            None => anyhow::bail!(
-                "[ARCH_SQL_TX_MALFORMED] Expected COMMIT terminator in architecture SSOT batch."
-            ),
+        let Some(pfx) = base_sql.strip_suffix("COMMIT;\n") else {
+            anyhow::bail!("[ARCH_SQL_TX_MALFORMED] missing COMMIT terminator.");
         };
         PgExecutor::new(pg_cfg.clone())
-            .exec_sql_batch(&atomic_sql)
+            .exec_sql_batch(&format!("{pfx}{col_sql}COMMIT;\n"))
             .context("Failed atomically syncing Unified Living Architecture SSOT + columns to PostgreSQL :5442")?;
     }
 
@@ -717,13 +693,14 @@ pub enum PathProbeKind {
     Other,
 }
 
-/// Inspects `path` metadata fail-closed (`REQ-WT79A-06` / `RC-2`): maps `NotFound` and
-/// `NotADirectory` (`ENOTDIR`) to `Ok(PathProbeKind::Missing)` and propagates all other I/O errors.
-pub fn probe_path_kind(path: &Path, err_code: &str) -> Result<PathProbeKind> {
-    match fs::metadata(path) {
-        Ok(meta) if meta.is_file() => Ok(PathProbeKind::File),
-        Ok(meta) if meta.is_dir() => Ok(PathProbeKind::Dir),
-        Ok(_) => Ok(PathProbeKind::Other),
+/// Single canonical fail-closed classifier shared by `probe_path_kind` and `classify_optional_path_stat` (`REQ-WT79A-06` / `RC-2`).
+fn classify_path_probe_result(
+    stat: std::io::Result<PathProbeKind>,
+    path: &Path,
+    err_code: &str,
+) -> Result<PathProbeKind> {
+    match stat {
+        Ok(kind) => Ok(kind),
         Err(err)
             if matches!(
                 err.kind(),
@@ -739,28 +716,39 @@ pub fn probe_path_kind(path: &Path, err_code: &str) -> Result<PathProbeKind> {
     }
 }
 
+/// Inspects `path` metadata fail-closed (`REQ-WT79A-06` / `RC-2`): maps `NotFound` and
+/// `NotADirectory` (`ENOTDIR`) to `Ok(PathProbeKind::Missing)` and propagates all other I/O errors.
+pub fn probe_path_kind(path: &Path, err_code: &str) -> Result<PathProbeKind> {
+    let stat = fs::metadata(path).map(|meta| {
+        if meta.is_file() {
+            PathProbeKind::File
+        } else if meta.is_dir() {
+            PathProbeKind::Dir
+        } else {
+            PathProbeKind::Other
+        }
+    });
+    classify_path_probe_result(stat, path, err_code)
+}
+
 pub(crate) fn classify_optional_path_stat(
     stat: std::io::Result<bool>,
     path: &Path,
     expected_kind: &str,
     err_code: &str,
 ) -> Result<bool> {
-    match stat {
-        Ok(true) => Ok(true),
-        Ok(false) => anyhow::bail!(
-            "[{err_code}] Path `{}` exists but is not {expected_kind}.",
-            path.display()
-        ),
-        Err(err)
-            if matches!(
-                err.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-            ) =>
-        {
-            Ok(false)
+    let mapped = stat.map(|ok| {
+        if ok {
+            PathProbeKind::File
+        } else {
+            PathProbeKind::Other
         }
-        Err(err) => anyhow::bail!(
-            "[{err_code}] Failed inspecting `{}` metadata: {err}",
+    });
+    match classify_path_probe_result(mapped, path, err_code)? {
+        PathProbeKind::File => Ok(true),
+        PathProbeKind::Missing => Ok(false),
+        PathProbeKind::Dir | PathProbeKind::Other => anyhow::bail!(
+            "[{err_code}] Path `{}` exists but is not {expected_kind}.",
             path.display()
         ),
     }

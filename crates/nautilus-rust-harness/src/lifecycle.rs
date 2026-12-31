@@ -575,39 +575,56 @@ pub fn run_preflight_wt(
         );
     }
 
-    // (5c) Aerospace CIA Gate A: fail-closed if BREAKING downstream targets fall outside allowed_paths (`REQ-WT79A-04`)
-    if tc_path.is_file()
-        && let Ok(raw_tc) = fs::read_to_string(&tc_path)
-        && let Ok(tc_val) = serde_json::from_str::<serde_json::Value>(&raw_tc)
+    // (5c) Aerospace CIA Gate A: fail-closed contract load + out-of-scope BREAKING check (`REQ-WT79A-04`)
     {
-        if let Some(arr) = tc_val.get("allowed_paths").and_then(|v| v.as_array()) {
-            let allowed_list: Vec<String> = arr
-                .iter()
-                .filter_map(|x| x.as_str().map(str::to_string))
-                .collect();
-            if allowed_list.len() != arr.len() || allowed_list.is_empty() {
-                failures.push(
-                    "[CIA_CONTRACT_ALLOWED_PATHS_INVALID] task_contract.json `allowed_paths` must be a non-empty string array."
-                        .to_string(),
-                );
-            } else if let Some(cia_scope_err) = crate::cia_gate::evaluate_preflight_cia_gate_a(
-                &wt_dir,
-                &config.repo.project_id,
-                &wt_upper,
-                &spec_targets,
-                &allowed_list,
-            )? {
-                failures.push(cia_scope_err);
-                clarification_questions.push(
-                    "Expand SPEC target_files / task_contract.json allowed_paths to include all BREAKING downstream modules before coding."
-                        .to_string(),
-                );
+        use crate::architecture_db_sync::{PathProbeKind, probe_path_kind};
+        match probe_path_kind(&tc_path, "CIA_CONTRACT_STAT_FAILED") {
+            Err(e) => failures.push(e.to_string()),
+            Ok(PathProbeKind::Missing) => {
+                failures.push(format!("[CIA_CONTRACT_MISSING] `{}`", tc_path.display()));
             }
-        } else {
-            failures.push(
-                "[CIA_CONTRACT_ALLOWED_PATHS_INVALID] task_contract.json missing string array `allowed_paths`."
-                    .to_string(),
-            );
+            Ok(PathProbeKind::Dir | PathProbeKind::Other) => {
+                failures.push(format!("[CIA_CONTRACT_NON_FILE] `{}`", tc_path.display()));
+            }
+            Ok(PathProbeKind::File) => match fs::read_to_string(&tc_path)
+                .map_err(|e| format!("[CIA_CONTRACT_READ_FAILED] `{}`: {e}", tc_path.display()))
+                .and_then(|raw| {
+                    serde_json::from_str::<serde_json::Value>(&raw).map_err(|e| {
+                        format!("[CIA_CONTRACT_MALFORMED] `{}`: {e}", tc_path.display())
+                    })
+                }) {
+                Err(msg) => failures.push(msg),
+                Ok(tc_val) => {
+                    let allowed_list = tc_val
+                        .get("allowed_paths")
+                        .and_then(|v| v.as_array())
+                        .and_then(|a| {
+                            a.iter()
+                                .map(|x| x.as_str().map(str::to_string))
+                                .collect::<Option<Vec<_>>>()
+                        })
+                        .filter(|v| !v.is_empty());
+                    match allowed_list {
+                        None => failures.push(
+                            "[CIA_CONTRACT_ALLOWED_PATHS_INVALID] `allowed_paths` must be a non-empty string array.".into(),
+                        ),
+                        Some(list) => {
+                            if let Some(err) = crate::cia_gate::evaluate_preflight_cia_gate_a(
+                                &wt_dir,
+                                &config.repo.project_id,
+                                &wt_upper,
+                                &spec_targets,
+                                &list,
+                            )? {
+                                failures.push(err);
+                                clarification_questions.push(
+                                    "Expand SPEC target_files / allowed_paths for BREAKING CIA targets.".into(),
+                                );
+                            }
+                        }
+                    }
+                }
+            },
         }
     }
 

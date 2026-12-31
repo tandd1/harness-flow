@@ -227,21 +227,14 @@ fn classify_edge(
     depth: u8,
 ) -> (CiaBoundary, CiaSeverity, &'static str) {
     let (b, act) = match kind {
-        EdgeKind::Calls => (
-            CiaBoundary::RustIcd,
-            "Verify caller signature, imports, and tests",
-        ),
-        EdgeKind::ReadsDb | EdgeKind::WritesDb => (
-            CiaBoundary::DbQuery,
-            "Verify SQL query columns/types and --dbtest-verify",
-        ),
-        EdgeKind::DependsOnView => (CiaBoundary::DbView, "Verify view projection/type parity"),
-        EdgeKind::ForeignKey => (CiaBoundary::DbColumn, "Verify FK type/nullability parity"),
-        EdgeKind::Configures => (
-            CiaBoundary::ConfigSchema,
-            "Verify config keys vs serde loader",
-        ),
-        EdgeKind::Supersedes => (CiaBoundary::DocSsot, "Verify tombstone replacement parity"),
+        EdgeKind::Calls => (CiaBoundary::RustIcd, "Verify caller signature & tests"),
+        EdgeKind::ReadsDb | EdgeKind::WritesDb => {
+            (CiaBoundary::DbQuery, "Verify SQL columns & --dbtest-verify")
+        }
+        EdgeKind::DependsOnView => (CiaBoundary::DbView, "Verify view projection parity"),
+        EdgeKind::ForeignKey => (CiaBoundary::DbColumn, "Verify FK type/nullability"),
+        EdgeKind::Configures => (CiaBoundary::ConfigSchema, "Verify config serde keys"),
+        EdgeKind::Supersedes => (CiaBoundary::DocSsot, "Verify tombstone parity"),
     };
     let sev = if depth <= 1 {
         match kind {
@@ -419,7 +412,7 @@ pub fn render_vcrm_table(report: &CiaReport) -> String {
         report.unresolved_blocking.len(),
     );
     if report.items.is_empty() {
-        out.push_str("  (no downstream impacted targets detected)\n");
+        out.push_str("  (no impacted targets)\n");
         return out;
     }
     out.push_str("| CID | Boundary | Depth | Severity | Status | Impacted Target |\n| :--- | :--- | :---: | :---: | :---: | :--- |\n");
@@ -436,7 +429,7 @@ pub fn render_vcrm_table(report: &CiaReport) -> String {
     }
     if report.items.len() > MAX_VCRM_TABLE_ROWS {
         out.push_str(&format!(
-            "... (+{} additional lower-priority row(s) omitted; full checklist in JSON)\n",
+            "... (+{} more; see JSON)\n",
             report.items.len().saturating_sub(MAX_VCRM_TABLE_ROWS)
         ));
     }

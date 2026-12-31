@@ -26,8 +26,9 @@ use harness_core_pure::cia_engine::{
 };
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::{
-    AlterColumnOperation, AlterTableOperation, ColumnOption, ObjectName, ObjectType, Query,
-    SetExpr, Statement, TableConstraint, TableFactor, TableWithJoins,
+    AlterColumnOperation as ACO, AlterTableOperation as ATO, ColumnOption as CO, ObjectName,
+    ObjectType, Query, SetExpr, Statement as Stmt, TableConstraint as TC, TableFactor,
+    TableWithJoins,
 };
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
@@ -84,16 +85,16 @@ impl<'a> NodeCtx<'a> {
     }
     fn col(
         &self,
-        tbl: &str,
-        name: &str,
+        t: &str,
+        n: &str,
         dt: String,
         null: bool,
         ord: u32,
     ) -> Result<ArchitectureColumn> {
         let c = ArchitectureColumn {
             project_id: self.proj.into(),
-            table_node_key: tbl.into(),
-            column_name: name.into(),
+            table_node_key: t.into(),
+            column_name: n.into(),
             data_type: dt,
             is_nullable: null,
             ordinal_position: ord,
@@ -106,23 +107,42 @@ impl<'a> NodeCtx<'a> {
     }
 }
 
-fn mk_edge(
-    proj: &str,
-    from: &str,
-    to: &str,
-    kind: EdgeKind,
-    ev: &str,
-    sha: &str,
-) -> ArchitectureEdge {
+fn mk_edge(p: &str, f: &str, t: &str, k: EdgeKind, ev: &str, sha: &str) -> ArchitectureEdge {
     ArchitectureEdge {
-        project_id: proj.into(),
-        from_node_key: from.into(),
-        to_node_key: to.into(),
-        edge_kind: kind,
+        project_id: p.into(),
+        from_node_key: f.into(),
+        to_node_key: t.into(),
+        edge_kind: k,
         evidence_path: ev.into(),
         last_commit_sha: sha.into(),
         is_active: true,
     }
+}
+
+fn lo(s: &str) -> String {
+    s.trim().to_ascii_lowercase()
+}
+
+fn rel_of(root: &Path, p: &Path, tag: &str) -> Result<String> {
+    Ok(p.strip_prefix(root)
+        .map_err(|_| anyhow!("[{tag}] `{}`", p.display()))?
+        .to_string_lossy()
+        .replace('\\', "/"))
+}
+
+fn probe_opt_file(p: &Path, stat_tag: &str, nonfile_tag: &str) -> Result<bool> {
+    match probe_path_kind(p, stat_tag)? {
+        PathProbeKind::File => Ok(true),
+        PathProbeKind::Missing => Ok(false),
+        PathProbeKind::Dir | PathProbeKind::Other => bail!("[{nonfile_tag}] `{}`", p.display()),
+    }
+}
+
+fn report_json_path(repo_root: &Path, wt_id: &str) -> Result<PathBuf> {
+    Ok(repo_root.join(format!(
+        "docs/reports/cia_checklist_{}.json",
+        wt_slug(wt_id)?
+    )))
 }
 
 fn detect_eng(rel: &str, sql: &str) -> StorageEngine {
@@ -202,7 +222,7 @@ fn strip_pg_do_blocks(sql_raw: &str) -> String {
                 out.push_str(";\n");
             } else if u.starts_with("WITH (TIMESCALEDB.CONTINUOUS) AS") {
                 out.push_str("AS\n");
-            } else if u.starts_with("CREATE MATERIALIZED VIEW IF NOT EXISTS ") {
+            } else if u.starts_with("CREATE MATERIALIZED VIEW IF NOT EXISTS ") && t.len() >= 39 {
                 out.push_str("CREATE MATERIALIZED VIEW ");
                 out.push_str(&t[39..]);
                 out.push('\n');
@@ -218,8 +238,7 @@ fn strip_pg_do_blocks(sql_raw: &str) -> String {
             out.push('\n');
         } else {
             if !tag.is_empty() && t.contains(&tag) {
-                in_d = false;
-                tag.clear();
+                (in_d, tag) = (false, String::new());
             }
             out.push('\n');
         }
@@ -242,16 +261,14 @@ fn tables_factor(f: &TableFactor, out: &mut BTreeSet<String>) {
 
 fn tables_twj(twj: &TableWithJoins, out: &mut BTreeSet<String>) {
     tables_factor(&twj.relation, out);
-    for j in &twj.joins {
-        tables_factor(&j.relation, out);
-    }
+    twj.joins
+        .iter()
+        .for_each(|j| tables_factor(&j.relation, out));
 }
 
 fn tables_set(e: &SetExpr, out: &mut BTreeSet<String>) {
     if let SetExpr::Select(s) = e {
-        for twj in &s.from {
-            tables_twj(twj, out);
-        }
+        s.from.iter().for_each(|t| tables_twj(t, out));
     } else if let SetExpr::Query(q) = e {
         tables_query(q, out);
     } else if let SetExpr::SetOperation { left, right, .. } = e {
@@ -262,11 +279,17 @@ fn tables_set(e: &SetExpr, out: &mut BTreeSet<String>) {
 
 fn tables_query(q: &Query, out: &mut BTreeSet<String>) {
     if let Some(w) = &q.with {
-        for cte in &w.cte_tables {
-            tables_query(&cte.query, out);
-        }
+        w.cte_tables
+            .iter()
+            .for_each(|c| tables_query(&c.query, out));
     }
     tables_set(&q.body, out);
+}
+
+fn next_ord(ords: &mut BTreeMap<String, u32>, key: &str) -> u32 {
+    let o = ords.get(key).copied().unwrap_or(0).saturating_add(1);
+    ords.insert(key.into(), o);
+    o
 }
 
 /// Parses and reconciles ordered PostgreSQL DDL files via `sqlparser` against optional baseline SSOT columns (`REQ-WT79A-03`).
@@ -276,10 +299,12 @@ pub fn parse_sql_schema_with_sqlparser(
     commit_sha: &str,
     baseline_columns: &[ArchitectureColumn],
 ) -> Result<SqlAstSchemaExtract> {
-    let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
-    let sha = commit_sha.trim();
+    let (proj, sha) = (
+        validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?,
+        commit_sha.trim(),
+    );
     if sha.is_empty() {
-        bail!("[CIA_SQL_EMPTY_COMMIT] commit_sha cannot be empty.");
+        bail!("[CIA_SQL_EMPTY_COMMIT]");
     }
     let (mut nodes, mut cols, mut ords, mut edges) = (
         BTreeMap::<String, ArchitectureNode>::new(),
@@ -290,19 +315,16 @@ pub fn parse_sql_schema_with_sqlparser(
     for bc in baseline_columns {
         bc.validate().map_err(|e| anyhow!("{e}"))?;
         if bc.project_id != proj {
-            bail!(
-                "[CIA_COL_SQL_PROJECT_MISMATCH] baseline `{}` != `{proj}`.",
-                bc.project_id
-            );
+            bail!("[CIA_COL_SQL_PROJECT_MISMATCH] `{}`!={proj}", bc.project_id);
         }
-        let max_o = ords.entry(bc.table_node_key.clone()).or_insert(0);
-        *max_o = (*max_o).max(bc.ordinal_position);
+        let m = ords.entry(bc.table_node_key.clone()).or_insert(0);
+        *m = (*m).max(bc.ordinal_position);
         cols.insert(
             (bc.table_node_key.clone(), bc.column_name.clone()),
             bc.clone(),
         );
     }
-    let mut ordered: Vec<(String, &str)> = Vec::with_capacity(sql_files.len());
+    let mut ordered = Vec::with_capacity(sql_files.len());
     for (rp, raw) in sql_files {
         ordered.push((
             validate_safe_rel_path(rp).map_err(|e| anyhow!("{e}"))?,
@@ -324,174 +346,144 @@ pub fn parse_sql_schema_with_sqlparser(
             pfx: eng.key_prefix(),
         };
         let stmts = Parser::parse_sql(&PostgreSqlDialect {}, &strip_pg_do_blocks(sql_raw))
-            .with_context(|| {
-                format!("[CIA_SQLPARSER_INVALID_DDL] Invalid PostgreSQL DDL `{rel}`")
-            })?;
+            .with_context(|| format!("[CIA_SQLPARSER_INVALID_DDL] `{rel}`"))?;
         for stmt in stmts {
-            if let Statement::CreateTable(ct) = stmt {
-                let key = ctx.key(&ct.name);
-                let has_existing = ct.if_not_exists && cols.keys().any(|(t, _)| t == &key);
+            if let Stmt::CreateTable(ct) = stmt {
+                let k = ctx.key(&ct.name);
+                let ex = ct.if_not_exists && cols.keys().any(|(t, _)| t == &k);
                 nodes
-                    .entry(key.clone())
-                    .or_insert_with(|| ctx.node(&key, NodeKind::DbTable, p3));
-                if !has_existing {
-                    cols.retain(|(t, _), _| t != &key);
-                    ords.insert(key.clone(), 0);
+                    .entry(k.clone())
+                    .or_insert_with(|| ctx.node(&k, NodeKind::DbTable, p3));
+                if !ex {
+                    cols.retain(|(t, _), _| t != &k);
+                    ords.insert(k.clone(), 0);
                 }
                 for c in &ct.columns {
-                    let cn = c.name.value.trim().to_ascii_lowercase();
-                    let mut null = true;
+                    let (cn, mut null) = (lo(&c.name.value), true);
                     for o in &c.options {
                         if matches!(
                             o.option,
-                            ColumnOption::NotNull
-                                | ColumnOption::Unique {
+                            CO::NotNull
+                                | CO::Unique {
                                     is_primary: true,
                                     ..
                                 }
                         ) {
                             null = false;
-                        } else if let ColumnOption::ForeignKey { foreign_table, .. } = &o.option {
+                        } else if let CO::ForeignKey { foreign_table, .. } = &o.option {
                             edges.insert(ctx.edge(
-                                &key,
+                                &k,
                                 &ctx.key(foreign_table),
                                 EdgeKind::ForeignKey,
                             ));
                         }
                     }
-                    if has_existing && cols.contains_key(&(key.clone(), cn.clone())) {
-                        continue;
+                    if !(ex && cols.contains_key(&(k.clone(), cn.clone()))) {
+                        let o = next_ord(&mut ords, &k);
+                        let dt = c.data_type.to_string();
+                        cols.insert((k.clone(), cn.clone()), ctx.col(&k, &cn, dt, null, o)?);
                     }
-                    let ord = ords.get(&key).copied().unwrap_or(0).saturating_add(1);
-                    ords.insert(key.clone(), ord);
-                    cols.insert(
-                        (key.clone(), cn.clone()),
-                        ctx.col(&key, &cn, c.data_type.to_string(), null, ord)?,
-                    );
                 }
                 for c in &ct.constraints {
-                    if let TableConstraint::ForeignKey { foreign_table, .. } = c {
-                        edges.insert(ctx.edge(&key, &ctx.key(foreign_table), EdgeKind::ForeignKey));
+                    if let TC::ForeignKey { foreign_table, .. } = c {
+                        edges.insert(ctx.edge(&k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
                     }
                 }
-            } else if let Statement::AlterTable {
+            } else if let Stmt::AlterTable {
                 name, operations, ..
             } = stmt
             {
-                let key = ctx.key(&name);
-                let table_known = nodes.contains_key(&key) || cols.keys().any(|(t, _)| t == &key);
+                let k = ctx.key(&name);
+                let known = nodes.contains_key(&k) || cols.keys().any(|(t, _)| t == &k);
                 for op in operations {
-                    if let AlterTableOperation::AddColumn {
+                    if let ATO::AddColumn {
                         column_def: d,
                         if_not_exists,
                         ..
                     } = op
                     {
-                        if !table_known {
-                            bail!(
-                                "[CIA_SQL_ALTER_UNKNOWN_TABLE] `{rel}` alters unknown table `{key}`."
-                            );
+                        if !known {
+                            bail!("[CIA_SQL_ALTER_UNKNOWN_TABLE] `{rel}`:`{k}`");
                         }
-                        let cn = d.name.value.trim().to_ascii_lowercase();
-                        let null = !d
-                            .options
-                            .iter()
-                            .any(|o| matches!(o.option, ColumnOption::NotNull));
-                        if let Some(ex) = cols.get_mut(&(key.clone(), cn.clone())) {
+                        let cn = lo(&d.name.value);
+                        let null = !d.options.iter().any(|o| matches!(o.option, CO::NotNull));
+                        if let Some(c) = cols.get_mut(&(k.clone(), cn.clone())) {
                             if !if_not_exists {
-                                ex.data_type = d.data_type.to_string();
-                                ex.is_nullable = null;
+                                (c.data_type, c.is_nullable) = (d.data_type.to_string(), null);
                             }
-                            ex.is_active = true;
-                            ex.source_path = rel.clone();
-                            ex.last_commit_sha = sha.into();
+                            (c.is_active, c.source_path, c.last_commit_sha) =
+                                (true, rel.clone(), sha.into());
                         } else {
-                            let ord = ords.get(&key).copied().unwrap_or(0).saturating_add(1);
-                            ords.insert(key.clone(), ord);
-                            cols.insert(
-                                (key.clone(), cn.clone()),
-                                ctx.col(&key, &cn, d.data_type.to_string(), null, ord)?,
-                            );
+                            let o = next_ord(&mut ords, &k);
+                            let dt = d.data_type.to_string();
+                            cols.insert((k.clone(), cn.clone()), ctx.col(&k, &cn, dt, null, o)?);
                         }
-                    } else if let AlterTableOperation::DropColumn {
+                    } else if let ATO::DropColumn {
                         column_name,
                         if_exists,
                         ..
                     } = op
                     {
-                        let cn = column_name.value.trim().to_ascii_lowercase();
-                        if let Some(c) = cols.get_mut(&(key.clone(), cn.clone())) {
-                            c.is_active = false;
-                            c.source_path = rel.clone();
-                            c.last_commit_sha = sha.into();
+                        let cn = lo(&column_name.value);
+                        if let Some(c) = cols.get_mut(&(k.clone(), cn.clone())) {
+                            (c.is_active, c.source_path, c.last_commit_sha) =
+                                (false, rel.clone(), sha.into());
                         } else if !if_exists {
-                            bail!(
-                                "[CIA_SQL_ALTER_UNKNOWN_COLUMN] `{rel}` drops unknown column `{key}.{cn}`."
-                            );
+                            bail!("[CIA_SQL_ALTER_UNKNOWN_COLUMN] `{rel}`:`{k}.{cn}`");
                         }
-                    } else if let AlterTableOperation::AlterColumn {
+                    } else if let ATO::AlterColumn {
                         column_name, op, ..
                     } = op
                     {
-                        let cn = column_name.value.trim().to_ascii_lowercase();
-                        let Some(c) = cols.get_mut(&(key.clone(), cn.clone())) else {
-                            bail!(
-                                "[CIA_SQL_ALTER_UNKNOWN_COLUMN] `{rel}` alters unknown column `{key}.{cn}`."
-                            );
+                        let cn = lo(&column_name.value);
+                        let Some(c) = cols.get_mut(&(k.clone(), cn.clone())) else {
+                            bail!("[CIA_SQL_ALTER_UNKNOWN_COLUMN] `{rel}`:`{k}.{cn}`");
                         };
-                        if matches!(op, AlterColumnOperation::SetNotNull) {
+                        if matches!(op, ACO::SetNotNull) {
                             c.is_nullable = false;
-                        } else if matches!(op, AlterColumnOperation::DropNotNull) {
+                        } else if matches!(op, ACO::DropNotNull) {
                             c.is_nullable = true;
-                        } else if let AlterColumnOperation::SetDataType { data_type, .. } = op {
+                        } else if let ACO::SetDataType { data_type, .. } = op {
                             c.data_type = data_type.to_string();
                         }
-                        c.source_path = rel.clone();
-                        c.last_commit_sha = sha.into();
-                    } else if let AlterTableOperation::AddConstraint(
-                        TableConstraint::ForeignKey { foreign_table, .. },
-                    ) = op
-                    {
-                        edges.insert(ctx.edge(
-                            &key,
-                            &ctx.key(&foreign_table),
-                            EdgeKind::ForeignKey,
-                        ));
+                        (c.source_path, c.last_commit_sha) = (rel.clone(), sha.into());
+                    } else if let ATO::AddConstraint(TC::ForeignKey { foreign_table, .. }) = op {
+                        edges.insert(ctx.edge(&k, &ctx.key(&foreign_table), EdgeKind::ForeignKey));
                     }
                 }
-            } else if let Statement::CreateView {
+            } else if let Stmt::CreateView {
                 name,
                 materialized,
                 query,
                 ..
             } = stmt
             {
-                let vk = ctx.key(&name);
                 let kind = if materialized {
                     NodeKind::DbMatview
                 } else {
                     NodeKind::DbView
                 };
+                let vk = ctx.key(&name);
                 nodes.insert(vk.clone(), ctx.node(&vk, kind, p3));
                 let mut refs = BTreeSet::new();
                 tables_query(&query, &mut refs);
-                for r in refs {
-                    let to = format!("{}:{r}", ctx.pfx);
-                    if to != vk {
-                        edges.insert(ctx.edge(&vk, &to, EdgeKind::DependsOnView));
-                    }
+                for to in refs
+                    .into_iter()
+                    .map(|r| format!("{}:{r}", ctx.pfx))
+                    .filter(|t| t != &vk)
+                {
+                    edges.insert(ctx.edge(&vk, &to, EdgeKind::DependsOnView));
                 }
-            } else if let Statement::Drop {
+            } else if let Stmt::Drop {
                 object_type: ObjectType::Table | ObjectType::View,
                 names,
                 ..
             } = stmt
             {
-                for n in names {
-                    let key = ctx.key(&n);
-                    nodes.remove(&key);
-                    cols.retain(|(t, _), _| t != &key);
-                    ords.remove(&key);
+                for k in names.iter().map(|n| ctx.key(n)) {
+                    nodes.remove(&k);
+                    cols.retain(|(t, _), _| t != &k);
+                    ords.remove(&k);
                 }
             }
         }
@@ -600,7 +592,7 @@ pub fn extract_rust_sql_and_icd_edges(
     Ok(edges.into_iter().collect())
 }
 
-/// Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges (fail-closed on malformed rows).
+/// Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges (fail-closed).
 pub fn parse_pg_depend_rows(
     project_id: &str,
     commit_sha: &str,
@@ -608,29 +600,23 @@ pub fn parse_pg_depend_rows(
 ) -> Result<Vec<ArchitectureEdge>> {
     let proj = validate_project_id(project_id).map_err(|e| anyhow!("{e}"))?;
     let mut out = Vec::new();
-    for line in raw.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-            continue;
-        }
-        let Some((v, d)) = t.split_once('|') else {
-            bail!("[CIA_PG_DEPEND_MALFORMED_ROW] Invalid pg_depend row `{t}`.");
+    for t in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some((v, d)) = t.split_once('|').map(|(a, b)| (a.trim(), b.trim())) else {
+            bail!("[CIA_PG_DEPEND_MALFORMED_ROW] `{t}`");
         };
-        let (v, d) = (v.trim(), d.trim());
         if v.is_empty() || d.is_empty() || d.contains('|') {
-            bail!("[CIA_PG_DEPEND_MALFORMED_ROW] Invalid pg_depend row `{t}`.");
+            bail!("[CIA_PG_DEPEND_MALFORMED_ROW] `{t}`");
         }
-        if v == d {
-            continue;
+        if v != d {
+            out.push(mk_edge(
+                &proj,
+                &format!("pg5442:{}", v.to_ascii_lowercase()),
+                &format!("pg5442:{}", d.to_ascii_lowercase()),
+                EdgeKind::DependsOnView,
+                "pg5442:pg_depend",
+                commit_sha,
+            ));
         }
-        out.push(mk_edge(
-            &proj,
-            &format!("pg5442:{}", v.to_ascii_lowercase()),
-            &format!("pg5442:{}", d.to_ascii_lowercase()),
-            EdgeKind::DependsOnView,
-            "pg5442:pg_depend",
-            commit_sha,
-        ));
     }
     Ok(out)
 }
@@ -653,19 +639,16 @@ pub fn load_existing_architecture_columns_from_pg(
          'project_id',project_id,'table_node_key',table_node_key,'column_name',column_name,\
          'data_type',data_type,'is_nullable',is_nullable,'ordinal_position',ordinal_position,\
          'source_path',source_path,'last_commit_sha',last_commit_sha,'is_active',is_active\
-         ) ORDER BY table_node_key, ordinal_position), '[]'::json)::text \
+         ) ORDER BY table_node_key,ordinal_position),'[]'::json)::text \
          FROM harness.architecture_columns WHERE project_id={} AND is_active=TRUE;",
         sq(&proj)
     );
-    let raw = exec
-        .exec_sql(&sql)
-        .context("[CIA_PG_COLS_LOAD_FAILED] Failed loading existing architecture_columns")?;
+    let raw = exec.exec_sql(&sql).context("[CIA_PG_COLS_LOAD_FAILED]")?;
     let t = raw.trim();
     if t.is_empty() {
         return Ok(Vec::new());
     }
-    serde_json::from_str::<Vec<ArchitectureColumn>>(t)
-        .context("[CIA_PG_COLS_JSON_MALFORMED] Malformed architecture_columns JSON from PG")
+    serde_json::from_str::<Vec<ArchitectureColumn>>(t).context("[CIA_PG_COLS_JSON_MALFORMED]")
 }
 
 /// Queries live PG `pg_depend` for view-to-table `DependsOnView` edges (`REQ-WT79A-03`).
@@ -684,7 +667,7 @@ pub fn query_live_pg_depend_edges(
         AND dns.nspname NOT IN ('pg_catalog','information_schema') ORDER BY 1;";
     let raw = PgExecutor::new(pg_cfg.clone())
         .exec_sql(sql)
-        .context("[CIA_PG_DEPEND_QUERY_FAILED] pg_depend query failed")?;
+        .context("[CIA_PG_DEPEND_QUERY_FAILED]")?;
     parse_pg_depend_rows(&proj, commit_sha, &raw)
 }
 
@@ -772,11 +755,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
     let mut loaded_sql = Vec::with_capacity(sql_files.len());
     for sp in sql_files {
         ensure_file(sp, "CIA_SQL_STAT_FAILED", "CIA_SQL_SOURCE_INVALID")?;
-        let rel = sp
-            .strip_prefix(repo_root)
-            .map_err(|_| anyhow!("[CIA_SQL_PATH_OUTSIDE_REPO] `{}`", sp.display()))?
-            .to_string_lossy()
-            .replace('\\', "/");
+        let rel = rel_of(repo_root, sp, "CIA_SQL_PATH_OUTSIDE_REPO")?;
         loaded_sql.push((rel, fs::read_to_string(sp)?));
     }
     let ext = parse_sql_schema_with_sqlparser(project_id, &loaded_sql, commit_sha, &[])?;
@@ -789,44 +768,32 @@ pub fn enrich_architecture_graph_with_cia_edges(
         .values()
         .filter(|n| n.status == NodeStatus::Active)
     {
-        match n.node_kind {
-            NodeKind::DbTable | NodeKind::DbView | NodeKind::DbMatview => {
-                if let Some((_, fqn)) = n.node_key.split_once(':') {
-                    tbls.insert(fqn.to_ascii_lowercase(), n.node_key.clone());
-                    if let Some((_, s)) = fqn.split_once('.') {
-                        tbls.entry(s.to_ascii_lowercase())
-                            .or_insert_with(|| n.node_key.clone());
-                    }
+        if matches!(
+            n.node_kind,
+            NodeKind::DbTable | NodeKind::DbView | NodeKind::DbMatview
+        ) {
+            if let Some((_, fqn)) = n.node_key.split_once(':') {
+                tbls.insert(fqn.to_ascii_lowercase(), n.node_key.clone());
+                if let Some((_, s)) = fqn.split_once('.') {
+                    tbls.entry(s.to_ascii_lowercase())
+                        .or_insert_with(|| n.node_key.clone());
                 }
             }
-            NodeKind::RustModule => {
-                if let Some(s) = Path::new(&n.source_path)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    && s != "lib"
-                    && s != "main"
-                {
-                    mods.insert(s.into(), n.node_key.clone());
-                }
-            }
-            NodeKind::ConfigFile
-            | NodeKind::Container
-            | NodeKind::WorkflowFlow
-            | NodeKind::SpecDoc => {}
+        } else if n.node_kind == NodeKind::RustModule
+            && let Some(s) = Path::new(&n.source_path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+            && s != "lib"
+            && s != "main"
+        {
+            mods.insert(s.into(), n.node_key.clone());
         }
     }
     let gp = repo_root.join("graphify-out/graph.json");
-    match probe_path_kind(&gp, "CIA_GRAPHIFY_STAT_FAILED")? {
-        PathProbeKind::File => {
-            let ge =
-                parse_graphify_rust_call_edges(project_id, &fs::read_to_string(&gp)?, commit_sha)
-                    .map_err(|e| anyhow!("{e}"))?;
-            edges_set.extend(ge);
-        }
-        PathProbeKind::Missing => {}
-        PathProbeKind::Dir | PathProbeKind::Other => {
-            bail!("[CIA_GRAPHIFY_NON_FILE] `{}`", gp.display())
-        }
+    if probe_opt_file(&gp, "CIA_GRAPHIFY_STAT_FAILED", "CIA_GRAPHIFY_NON_FILE")? {
+        let ge = parse_graphify_rust_call_edges(project_id, &fs::read_to_string(&gp)?, commit_sha)
+            .map_err(|e| anyhow!("{e}"))?;
+        edges_set.extend(ge);
     }
     let rpaths: Vec<String> = nodes_by_key
         .values()
@@ -848,11 +815,10 @@ pub fn enrich_architecture_graph_with_cia_edges(
     Ok(ext.columns)
 }
 
-fn collect_ext(root: &Path, sub: &str, ext: &str, required: bool) -> Result<Vec<PathBuf>> {
+fn collect_ext(root: &Path, sub: &str, ext: &str) -> Result<Vec<PathBuf>> {
     let base = root.join(sub);
     match probe_path_kind(&base, "CIA_SCAN_DIR_STAT_FAILED")? {
         PathProbeKind::Dir => {}
-        PathProbeKind::Missing if !required => return Ok(Vec::new()),
         PathProbeKind::Missing => bail!("[CIA_SCAN_ROOT_MISSING] `{}`", base.display()),
         PathProbeKind::File | PathProbeKind::Other => {
             bail!("[CIA_SCAN_ROOT_NOT_DIR] `{}`", base.display())
@@ -863,11 +829,13 @@ fn collect_ext(root: &Path, sub: &str, ext: &str, required: bool) -> Result<Vec<
         for e in fs::read_dir(&dir)? {
             let e = e?;
             let (p, ft) = (e.path(), e.file_type()?);
-            if ft.is_dir() {
-                let n = e.file_name();
-                if n != "target" && n != ".git" && n != ".worktrees" {
-                    stack.push(p);
-                }
+            if ft.is_dir()
+                && !matches!(
+                    e.file_name().to_str(),
+                    Some("target" | ".git" | ".worktrees")
+                )
+            {
+                stack.push(p);
             } else if ft.is_file()
                 && p.extension().and_then(|x| x.to_str()) == Some(ext)
                 && !p.to_string_lossy().replace('\\', "/").contains("/tests/")
@@ -902,11 +870,8 @@ fn compute_live_cia_report(
     ensure_git_repo(repo_root)?;
     let sha = read_head_commit_info(repo_root)?.0;
     let (mut nodes_map, mut edges_set) = (BTreeMap::new(), BTreeSet::new());
-    for rf in collect_ext(repo_root, "crates", "rs", true)? {
-        let rel = rf
-            .strip_prefix(repo_root)?
-            .to_string_lossy()
-            .replace('\\', "/");
+    for rf in collect_ext(repo_root, "crates", "rs")? {
+        let rel = rel_of(repo_root, &rf, "CIA_RUST_PATH_OUTSIDE_REPO")?;
         let (key, h) = (
             format!("rust:{rel}"),
             compute_ssot_fnv1a64_hex(&fs::read(&rf)?),
@@ -921,7 +886,7 @@ fn compute_live_cia_report(
         };
         nodes_map.insert(key.clone(), ctx.node(&key, NodeKind::RustModule, None));
     }
-    let sqls = collect_ext(repo_root, "sql", "sql", true)?;
+    let sqls = collect_ext(repo_root, "sql", "sql")?;
     let _ = enrich_architecture_graph_with_cia_edges(
         repo_root,
         project_id,
@@ -1085,12 +1050,8 @@ pub fn load_verified_cia_machine_evidence(
         ".harness/cia_machine_proof_{}.json",
         wt_slug(wt_id)?
     ));
-    match probe_path_kind(&p, "CIA_PROOF_STAT_FAILED")? {
-        PathProbeKind::Missing => return Ok(CiaGateMachineEvidence::default()),
-        PathProbeKind::File => {}
-        PathProbeKind::Dir | PathProbeKind::Other => {
-            bail!("[CIA_PROOF_NON_FILE] `{}`", p.display())
-        }
+    if !probe_opt_file(&p, "CIA_PROOF_STAT_FAILED", "CIA_PROOF_NON_FILE")? {
+        return Ok(CiaGateMachineEvidence::default());
     }
     let rec: CiaMachineProofReceipt = serde_json::from_str(&fs::read_to_string(&p)?)
         .with_context(|| format!("[CIA_PROOF_MALFORMED] `{}`", p.display()))?;
@@ -1101,12 +1062,9 @@ pub fn load_verified_cia_machine_evidence(
         workspace_tests_passed: rec.workspace_tests_passed,
         dbtest_passed: rec.dbtest_passed,
     };
-    if !verify_c3_attestation_payload(
-        &cia_proof_bytes(&rec.wt_id, &rec.live_diff_sha256, ev)?,
-        &rec.harness_hmac_sha256,
-        vault_root,
-    )
-    .context("[CIA_PROOF_HMAC_VERIFY_FAILED]")?
+    let raw = cia_proof_bytes(&rec.wt_id, &rec.live_diff_sha256, ev)?;
+    if !verify_c3_attestation_payload(&raw, &rec.harness_hmac_sha256, vault_root)
+        .context("[CIA_PROOF_HMAC_VERIFY_FAILED]")?
     {
         bail!("[CIA_PROOF_HMAC_INVALID] `{}`", p.display());
     }
@@ -1152,21 +1110,12 @@ pub fn evaluate_stage1_cia_gate_b(
     wt_id: &str,
     evidence: CiaGateMachineEvidence,
 ) -> Result<Option<String>> {
-    let p = repo_root.join(format!(
-        "docs/reports/cia_checklist_{}.json",
-        wt_slug(wt_id)?
-    ));
-    match probe_path_kind(&p, "CIA_CHECKLIST_STAT_FAILED")? {
-        PathProbeKind::Missing => {
-            return Ok(Some(format!(
-                "[CIA_CHECKLIST_MISSING] `{}` missing for `{wt_id}`; run `--preflight-wt {wt_id}`.",
-                p.display()
-            )));
-        }
-        PathProbeKind::File => {}
-        PathProbeKind::Dir | PathProbeKind::Other => {
-            bail!("[CIA_CHECKLIST_NON_FILE] `{}`", p.display())
-        }
+    let p = report_json_path(repo_root, wt_id)?;
+    if !probe_opt_file(&p, "CIA_CHECKLIST_STAT_FAILED", "CIA_CHECKLIST_NON_FILE")? {
+        return Ok(Some(format!(
+            "[CIA_CHECKLIST_MISSING] `{}` missing for `{wt_id}`; run `--preflight-wt {wt_id}`.",
+            p.display()
+        )));
     }
     let rep: CiaReport = serde_json::from_str(&fs::read_to_string(&p)?)
         .with_context(|| format!("[CIA_CHECKLIST_MALFORMED] `{}`", p.display()))?;
@@ -1189,9 +1138,9 @@ pub fn evaluate_stage1_cia_gate_b(
     let live_changed = collect_git_changed_paths_since_base(repo_root)?;
     let mut seeds: BTreeSet<String> = rep.touched_paths.iter().cloned().collect();
     for ch in &live_changed {
-        let code_sql = (ch.starts_with("crates/") && ch.ends_with(".rs"))
+        let ok = (ch.starts_with("crates/") && ch.ends_with(".rs"))
             || (ch.starts_with("sql/") && ch.ends_with(".sql"));
-        if code_sql && !ch.contains("/tests/") {
+        if ok && !ch.contains("/tests/") {
             seeds.insert(ch.clone());
         }
     }
@@ -1220,11 +1169,7 @@ pub fn evaluate_stage1_cia_gate_b(
             item.boundary,
             CiaBoundary::DbColumn | CiaBoundary::DbView | CiaBoundary::DbQuery
         );
-        let ev_ok = if is_db {
-            evidence.workspace_tests_passed && evidence.dbtest_passed
-        } else {
-            evidence.workspace_tests_passed
-        };
+        let ev_ok = evidence.workspace_tests_passed && (!is_db || evidence.dbtest_passed);
         if !(live_changed.contains(&item.target_path) || ev_ok) {
             let tag = if claimed.contains(item.impacted_target.as_str()) {
                 "(UNVERIFIED_CLAIM)"
@@ -1581,14 +1526,14 @@ mod tests {
         let bad_r = std::env::temp_dir().join(format!("wt79a_br_{}_{ns}", std::process::id()));
         fs::create_dir_all(&bad_r)?;
         assert!(
-            collect_ext(&bad_r, "crates", "rs", true)
+            collect_ext(&bad_r, "crates", "rs")
                 .unwrap_err()
                 .to_string()
                 .contains("[CIA_SCAN_ROOT_MISSING]")
         );
         fs::write(bad_r.join("sql"), "x")?;
         assert!(
-            collect_ext(&bad_r, "sql", "sql", true)
+            collect_ext(&bad_r, "sql", "sql")
                 .unwrap_err()
                 .to_string()
                 .contains("[CIA_SCAN_ROOT_NOT_DIR]")
