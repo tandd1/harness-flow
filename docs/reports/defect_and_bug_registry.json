@@ -2819,8 +2819,8 @@
   {
     "wt_id": "WT-79A",
     "failure_signature_hash": "b64386ef7626f1d2",
-    "attempt_count": 1,
-    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `911afd38`, HEAD is `bc35eb4`; run `graphify update .` and `codegraph sync .`.",
+    "attempt_count": 2,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `2e6818c5`, HEAD is `11f6f31`; run `graphify update .` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
