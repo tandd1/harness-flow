@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT79",
-      "description": "Maintain DO-178C 6-section execution trace for WT-79",
-      "evidence_path": "docs/traces/TRACE_WT79.md",
+      "ac_id": "AC-TRACE-WT78C",
+      "description": "Maintain DO-178C 6-section execution trace for WT-78C",
+      "evidence_path": "docs/traces/TRACE_WT78C.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT79.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-79"
+      "target_file": "docs/traces/TRACE_WT78C.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-78C"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT79",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-79",
+      "ac_id": "AC-DOCT-SSOT-WT78C",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-78C",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,31 +19,18 @@
   ],
   "allowed_paths": [
     "task_contract.json",
-    "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
-  "allowed_source_files": [
-    "crates/nautilus-rust-harness/**"
-  ],
+  "allowed_source_files": [],
   "approved_ssot_version_bumps": [],
-  "behavioral_acs": [
-    {
-      "ac_id": "AC-BEHAVIOR-WT79",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-79",
-      "evidence_path": "docs/reports/ac_behavior_wt79.log",
-      "evidence_sha256": null,
-      "expected_exit_code": 0,
-      "target_file": "crates/nautilus-rust-harness/**",
-      "verification_command": "cargo test --workspace"
-    }
-  ],
-  "branch_name": "feat/wt79-attestation-commit-living-doct-md-parity",
-  "created_epoch_secs": 1798645254,
+  "behavioral_acs": [],
+  "branch_name": "feat/wt78C-task",
+  "created_epoch_secs": 1798706364,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-79 SPEC"
+    "nautilus-rust-harness": ""
   },
   "jit_lessons": [
     {
@@ -75,27 +62,27 @@
     }
   ],
   "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT79_ATTESTATION_COMMIT_LIVING_DOCT_MD_PARITY.md",
+  "plan_path": ".worktrees/wt78C-task/docs/plans/PLAN_WT78C_DIAMOND_MERGE_PROVENANCE_SEAL.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
-  "requires_independent_reviewer": true,
-  "risk_lane": "high_risk",
+  "requires_independent_reviewer": false,
+  "risk_lane": "standard",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798645254,
-    "selected_lane": "high_risk"
+    "epoch_secs": 1798706364,
+    "selected_lane": "standard"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT79_ATTESTATION_COMMIT_LIVING_DOCT_MD_PARITY.md",
+  "spec_path": ".worktrees/wt78C-task/docs/specs/SPEC_WT78C_DIAMOND_MERGE_PROVENANCE_SEAL.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-79",
-  "work_package_id": "WT-79",
-  "worktree": "wt79-attestation-commit-living-doct-md-parity",
+  "task_id": "WT-78C",
+  "work_package_id": "WT-78C",
+  "worktree": "wt78C-task",
   "worktree_binding": {
-    "base_commit_sha": "8717610dab8056478aae6e0d5be05d2e816ec475",
-    "branch_name": "feat/wt79-attestation-commit-living-doct-md-parity",
-    "worktree_root": "D:/harness-flow/.worktrees/wt79-attestation-commit-living-doct-md-parity"
+    "base_commit_sha": "84325174c1ba3e82cdf4f1937915fd2de591f4cc",
+    "branch_name": "feat/wt78C-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt78C-task"
   },
   "wt_kind": "feature"
 }
