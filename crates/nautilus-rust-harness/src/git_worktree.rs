@@ -1455,6 +1455,64 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
     evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())
 }
 
+fn parse_diff_git_b_path(header_line: &str) -> Option<String> {
+    let rest = header_line.strip_prefix("diff --git ")?;
+    let (_, b_part) = rest.rsplit_once(" b/")?;
+    let trimmed = b_part.trim().trim_matches('"');
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+/// Computes production-only diff bytes from a unified `git diff` over `crates/` (`REQ-WT79A-05` / `RC-1`):
+/// strips inline `#[cfg(test)]` hunks via `c3_evaluator::split_rust_diff_prod_and_inline_tests` so unit
+/// tests added inside `.rs` files never trigger false `[C3_BUNDLE_PROD_TRUNCATED]` halts.
+pub(crate) fn compute_live_prod_diff_bytes(repo_root: &Path, raw_diff: &str) -> Result<usize> {
+    if raw_diff.is_empty() {
+        return Ok(0);
+    }
+    let mut chunks: Vec<(Option<String>, String)> = Vec::new();
+    for line in raw_diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            chunks.push((parse_diff_git_b_path(line), line.to_string()));
+        } else if let Some((_, buf)) = chunks.last_mut() {
+            buf.push_str(line);
+        } else {
+            chunks.push((None, line.to_string()));
+        }
+    }
+    let mut total_prod_bytes: usize = 0;
+    for (rel_opt, chunk) in chunks {
+        let Some(rel) = rel_opt else {
+            total_prod_bytes = total_prod_bytes.saturating_add(chunk.len());
+            continue;
+        };
+        if rel.contains("/tests/") || rel.starts_with("tests/") {
+            continue;
+        }
+        if rel.ends_with(".rs") {
+            let full = repo_root.join(&rel);
+            let kind =
+                crate::architecture_db_sync::probe_path_kind(&full, "STAGE1_DIFF_STAT_FAILED")?;
+            let cfg_test_line = if kind == crate::architecture_db_sync::PathProbeKind::File {
+                let src = fs::read_to_string(&full).with_context(|| {
+                    format!(
+                        "[STAGE1_DIFF_READ_FAILED] Failed reading `{}`",
+                        full.display()
+                    )
+                })?;
+                crate::c3_evaluator::find_inline_cfg_test_line(&src)
+            } else {
+                None
+            };
+            let (prod_diff, _) =
+                crate::c3_evaluator::split_rust_diff_prod_and_inline_tests(&chunk, cfg_test_line);
+            total_prod_bytes = total_prod_bytes.saturating_add(prod_diff.len());
+        } else {
+            total_prod_bytes = total_prod_bytes.saturating_add(chunk.len());
+        }
+    }
+    Ok(total_prod_bytes)
+}
+
 fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usize> {
     let out = Command::new("git")
         .current_dir(repo_root)
@@ -1467,7 +1525,9 @@ fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usi
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(out.stdout.len())
+    let raw = String::from_utf8(out.stdout)
+        .context("[STAGE1_GIT_DIFF_UTF8_ERROR] Non-UTF-8 git diff output")?;
+    compute_live_prod_diff_bytes(repo_root, &raw)
 }
 
 fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
@@ -1536,12 +1596,13 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
             )));
         }
         let ge = repo_root.join(".git");
-        if !crate::architecture_db_sync::classify_optional_path_stat(
-            fs::metadata(&ge).map(|m| m.is_dir() || m.is_file()),
-            &ge,
-            "a git dir/file",
-            "STAGE1_GIT_METADATA_ERROR",
-        )? {
+        let git_kind =
+            crate::architecture_db_sync::probe_path_kind(&ge, "STAGE1_GIT_METADATA_ERROR")?;
+        if !matches!(
+            git_kind,
+            crate::architecture_db_sync::PathProbeKind::Dir
+                | crate::architecture_db_sync::PathProbeKind::File
+        ) {
             return Ok(Some((
                 "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
                 vec![format!(
@@ -1584,6 +1645,12 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                     vec![format!("[C3_BUNDLE_PRECHECK_FAILED] `{wt_id}`: {err}")],
                 )));
             }
+        }
+        if let Some(cia_err) = crate::cia_gate::evaluate_stage1_cia_gate_b(repo_root, wt_id)? {
+            return Ok(Some((
+                "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED",
+                vec![cia_err],
+            )));
         }
     }
     Ok(None)
@@ -3596,6 +3663,24 @@ mod tests {
                 .expect("orp");
         assert_eq!(orp_title, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
         assert!(orp_msgs[0].contains("STAGE1_GIT_DIFF_FAILED"));
+
+        // RC-1: +50 KB inline #[cfg(test)] with tiny prod edit MUST stay under 120 KB prod diff cap
+        let test_only_src = format!(
+            "pub fn prod_ok() -> usize {{ 1 }}\n#[cfg(test)]\nmod tests {{\n    // {}\n}}\n",
+            "x".repeat(55_000)
+        );
+        fs::write(linked_wt.join("crates/demo/src/lib.rs"), &test_only_src)?;
+        let prod_bytes = stage1_live_prod_diff_bytes(&linked_wt)?;
+        assert!(
+            prod_bytes < 4_096,
+            "RC-1: inline #[cfg(test)] must be excluded from prod diff cap, got {prod_bytes}B"
+        );
+        assert!(
+            evaluate_stage1_shift_left_halt_details(&linked_wt, Some(128), Some("WT-79A"))?
+                .is_none(),
+            "RC-1: +55KB inline #[cfg(test)] must NOT halt Stage 1"
+        );
+
         for p in [&orphan_repo, &linked_wt, &tmp] {
             if let Err(e) = fs::remove_dir_all(p) {
                 eprintln!("{e}");

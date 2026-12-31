@@ -10,6 +10,9 @@
 /// Pure zero-I/O Unified Living Architecture SSOT engine: SQL DDL & `-- @archived` parser,
 /// `@doct` lifecycle validator, snapshot diff, dynamic `flowchart TD` Mermaid & 4-marker Atlas renderer (`SPEC_WT75A`).
 pub mod architecture_ssot;
+/// Pure zero-I/O Universal Aerospace Change Impact Analysis (CIA) engine, VCRM checklist renderer,
+/// `ArchitectureColumn` model, and Graphify Rust call-edge extractor (`SPEC_WT79A`).
+pub mod cia_engine;
 /// Pure zero-I/O GitHub Actions mutation offload mode parser, canonical receipt schema, and fail-closed validator (`SPEC_WT73`).
 pub mod mutation_offload;
 /// Pure zero-I/O Aerospace DAL-A protection, Google Arid-Node exclusions, Pass-2 decision engine,

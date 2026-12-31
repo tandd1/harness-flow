@@ -20,6 +20,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std", "r
 sha2 = "0.10"
 pkcs8 = { version = "0.10", features = ["encryption", "pem", "pkcs5"] }
 syn = { version = "2", features = ["full", "visit"] }
+sqlparser = { version = "0.55.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 nonstandard_style = { level = "deny", priority = -1 }

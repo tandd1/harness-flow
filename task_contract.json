@@ -1,26 +1,38 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT80",
-      "description": "Maintain DO-178C 6-section execution trace for WT-80",
-      "evidence_path": "docs/traces/TRACE_WT80.md",
+      "ac_id": "AC-TRACE-WT79A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-79A",
+      "evidence_path": "docs/traces/TRACE_WT79A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT80.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-80"
+      "target_file": "docs/traces/TRACE_WT79A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-79A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT80",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-80",
+      "ac_id": "AC-DOCT-SSOT-WT79A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-79A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT79A",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-79A",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt79a.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-79A"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
+    "Cargo.toml",
+    "Cargo.lock",
     "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
+    "sql/**",
+    ".github/workflows/harness_flow_mutation_offload.yml",
     "docs/**"
   ],
   "allowed_source_files": [
@@ -30,22 +42,22 @@
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT80",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-80",
-      "evidence_path": "docs/reports/ac_behavior_wt80.log",
+      "ac_id": "AC-BEHAVIOR-WT79A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-79A",
+      "evidence_path": "docs/reports/ac_behavior_wt79a.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt80-mutation-zero-mutatable-diff-parity",
-  "created_epoch_secs": 1798709435,
+  "branch_name": "feat/wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
+  "created_epoch_secs": 1798693917,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-80 SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-79A SPEC"
   },
   "jit_lessons": [
     {
@@ -76,28 +88,37 @@
       "title": "Isolate Intra-Project State Sync Across Worktrees"
     }
   ],
-  "permitted_dependencies": [],
-  "plan_path": "docs/plans/PLAN_WT80_MUTATION_ZERO_MUTATABLE_DIFF_PARITY.md",
+  "permitted_dependencies": [
+    "sqlparser"
+  ],
+  "plan_path": "docs/plans/PLAN_WT79A_UNIVERSAL_AEROSPACE_CIA_ENGINE_AND_RC1_RC3.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798709435,
+    "epoch_secs": 1798693917,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT80_MUTATION_ZERO_MUTATABLE_DIFF_PARITY.md",
+  "spec_path": "docs/specs/SPEC_WT79A_UNIVERSAL_AEROSPACE_CIA_ENGINE_AND_RC1_RC3.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-80",
-  "work_package_id": "WT-80",
-  "worktree": "wt80-mutation-zero-mutatable-diff-parity",
+  "task_id": "WT-79A",
+  "work_package_id": "WT-79A",
+  "worktree": "wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
   "worktree_binding": {
-    "base_commit_sha": "54b04efba6a71b1e598e9077000461dbf5095771",
-    "branch_name": "feat/wt80-mutation-zero-mutatable-diff-parity",
-    "worktree_root": "D:/harness-flow/.worktrees/wt80-mutation-zero-mutatable-diff-parity"
+    "base_commit_sha": "84325174c1ba3e82cdf4f1937915fd2de591f4cc",
+    "branch_name": "feat/wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
+    "worktree_root": "D:/harness-flow/.worktrees/wt79A-universal-aerospace-cia-engine-and-rc1-rc3"
   },
   "wt_kind": "feature"
 }

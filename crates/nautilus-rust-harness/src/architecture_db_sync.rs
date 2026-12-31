@@ -424,6 +424,15 @@ pub fn build_live_architecture_snapshot(
         }
     }
 
+    let _ = crate::cia_gate::enrich_architecture_graph_with_cia_edges(
+        &repo_ctx.repo_root,
+        &project_id,
+        commit,
+        &mut nodes_by_key,
+        &mut edges_set,
+        sql_files,
+    )?;
+
     let mut snapshot = ArchitectureSnapshot {
         schema_version: "living-ssot-v1".to_string(),
         project_id,
@@ -594,10 +603,71 @@ pub fn sync_architecture_ssot_snapshot(
         .with_context(|| format!("Failed writing `{}`", out_path.display()))?;
 
     if backend == StateBackend::Postgres {
-        let sql_batch = build_architecture_ssot_upsert_sql(snapshot)?;
+        let mut enriched_snapshot = snapshot.clone();
+        let known_node_keys: BTreeSet<&str> = enriched_snapshot
+            .nodes
+            .iter()
+            .map(|n| n.node_key.as_str())
+            .collect();
+        let live_dep_edges = crate::cia_gate::query_live_pg_depend_edges(
+            pg_cfg,
+            &enriched_snapshot.project_id,
+            &enriched_snapshot.commit_sha,
+        )?;
+        let mut edge_set: BTreeSet<ArchitectureEdge> =
+            enriched_snapshot.edges.iter().cloned().collect();
+        for edge in live_dep_edges {
+            if known_node_keys.contains(edge.from_node_key.as_str())
+                && known_node_keys.contains(edge.to_node_key.as_str())
+            {
+                edge_set.insert(edge);
+            }
+        }
+        enriched_snapshot.edges = edge_set.into_iter().collect();
+
+        let mut active_sql_rels: BTreeSet<String> = BTreeSet::new();
+        for node in &enriched_snapshot.nodes {
+            if node.status == NodeStatus::Active && node.source_path.ends_with(".sql") {
+                active_sql_rels.insert(node.source_path.clone());
+            }
+        }
+        let mut extracted_cols = Vec::new();
+        for rel in active_sql_rels {
+            let sp = repo_ctx.repo_root.join(&rel);
+            match probe_path_kind(&sp, "ARCH_SQL_STAT_FAILED")? {
+                PathProbeKind::File => {
+                    let raw = fs::read_to_string(&sp)?;
+                    let parsed = crate::cia_gate::parse_sql_schema_with_sqlparser(
+                        &enriched_snapshot.project_id,
+                        &rel,
+                        &raw,
+                        &enriched_snapshot.commit_sha,
+                    )?;
+                    extracted_cols.extend(parsed.columns);
+                }
+                PathProbeKind::Missing => {}
+                PathProbeKind::Dir | PathProbeKind::Other => {
+                    anyhow::bail!(
+                        "[ARCH_SQL_NON_FILE] SQL source `{}` is not a regular file.",
+                        sp.display()
+                    );
+                }
+            }
+        }
+        let base_sql = build_architecture_ssot_upsert_sql(&enriched_snapshot)?;
+        let col_stmts = crate::cia_gate::build_architecture_columns_upsert_statements(
+            &enriched_snapshot.project_id,
+            &extracted_cols,
+        )?;
+        let atomic_sql = match base_sql.strip_suffix("COMMIT;\n") {
+            Some(prefix) => format!("{prefix}{col_stmts}COMMIT;\n"),
+            None => anyhow::bail!(
+                "[ARCH_SQL_TX_MALFORMED] Expected COMMIT terminator in architecture SSOT batch."
+            ),
+        };
         PgExecutor::new(pg_cfg.clone())
-            .exec_sql_batch(&sql_batch)
-            .context("Failed syncing Unified Living Architecture SSOT to PostgreSQL :5442")?;
+            .exec_sql_batch(&atomic_sql)
+            .context("Failed atomically syncing Unified Living Architecture SSOT + columns to PostgreSQL :5442")?;
     }
 
     Ok(out_path)
@@ -626,6 +696,41 @@ struct ArchivedTombstoneViewRow {
     archive_reason: Option<String>,
 }
 
+/// Shared fail-closed filesystem path classification (`REQ-WT79A-06` / `RC-2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathProbeKind {
+    /// Path does not exist (`NotFound` or non-directory parent `NotADirectory`/`ENOTDIR`).
+    Missing,
+    /// Existing regular file.
+    File,
+    /// Existing directory.
+    Dir,
+    /// Existing non-file/non-directory entry (e.g. socket/FIFO).
+    Other,
+}
+
+/// Inspects `path` metadata fail-closed (`REQ-WT79A-06` / `RC-2`): maps `NotFound` and
+/// `NotADirectory` (`ENOTDIR`) to `Ok(PathProbeKind::Missing)` and propagates all other I/O errors.
+pub fn probe_path_kind(path: &Path, err_code: &str) -> Result<PathProbeKind> {
+    match fs::metadata(path) {
+        Ok(meta) if meta.is_file() => Ok(PathProbeKind::File),
+        Ok(meta) if meta.is_dir() => Ok(PathProbeKind::Dir),
+        Ok(_) => Ok(PathProbeKind::Other),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(PathProbeKind::Missing)
+        }
+        Err(err) => anyhow::bail!(
+            "[{err_code}] Failed inspecting `{}` metadata: {err}",
+            path.display()
+        ),
+    }
+}
+
 pub(crate) fn classify_optional_path_stat(
     stat: std::io::Result<bool>,
     path: &Path,
@@ -638,7 +743,14 @@ pub(crate) fn classify_optional_path_stat(
             "[{err_code}] Path `{}` exists but is not {expected_kind}.",
             path.display()
         ),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
         Err(err) => anyhow::bail!(
             "[{err_code}] Failed inspecting `{}` metadata: {err}",
             path.display()
@@ -1155,6 +1267,51 @@ pub fn execute_init_project(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_wt79a_rc2_probe_path_kind_fail_closed() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .context("clock")?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt79a_rc2_probe_{}_{ns}", std::process::id()));
+        fs::create_dir_all(&tmp)?;
+        let file_path = tmp.join("regular.txt");
+        fs::write(&file_path, "ok")?;
+
+        assert_eq!(probe_path_kind(&tmp, "PROBE_ERR")?, PathProbeKind::Dir);
+        assert_eq!(
+            probe_path_kind(&file_path, "PROBE_ERR")?,
+            PathProbeKind::File
+        );
+        assert_eq!(
+            probe_path_kind(&tmp.join("absent.txt"), "PROBE_ERR")?,
+            PathProbeKind::Missing
+        );
+        // ENOTDIR / NotADirectory (treating regular file as parent dir) maps cleanly to Missing
+        assert_eq!(
+            probe_path_kind(&file_path.join("child"), "PROBE_ERR")?,
+            PathProbeKind::Missing
+        );
+        // Non-NotFound / non-ENOTDIR errors still fail closed
+        let perm_err = classify_optional_path_stat(
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "denied",
+            )),
+            &file_path,
+            "a regular file",
+            "PROBE_PERM",
+        )
+        .expect_err("permission denied must fail closed")
+        .to_string();
+        assert!(perm_err.contains("PROBE_PERM"));
+
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {e}");
+        }
+        Ok(())
+    }
 
     #[test]
     fn test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness() -> Result<()> {

@@ -136,6 +136,28 @@ CREATE TABLE IF NOT EXISTS harness.architecture_edges (
 CREATE INDEX IF NOT EXISTS idx_arch_edges_project_active
     ON harness.architecture_edges (project_id, is_active);
 
+-- 3b. AUTHORITATIVE ARCHITECTURE COLUMNS (WT-79A Boundary 2 Column-Level DB SSOT)
+CREATE TABLE IF NOT EXISTS harness.architecture_columns (
+    project_id       VARCHAR(32) NOT NULL
+                     REFERENCES harness.project_registry(project_id),
+    table_node_key   VARCHAR(255) NOT NULL,
+    column_name      VARCHAR(128) NOT NULL,
+    data_type        VARCHAR(128) NOT NULL,
+    is_nullable      BOOLEAN NOT NULL DEFAULT TRUE,
+    ordinal_position INTEGER NOT NULL CHECK (ordinal_position >= 1),
+    source_path      TEXT NOT NULL,
+    last_commit_sha  VARCHAR(64) NOT NULL,
+    is_active        BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (project_id, table_node_key, column_name),
+    CONSTRAINT fk_arch_columns_table_node
+        FOREIGN KEY (project_id, table_node_key)
+        REFERENCES harness.architecture_nodes (project_id, node_key) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_arch_columns_project_table
+    ON harness.architecture_columns (project_id, table_node_key, is_active);
+
 -- 4. VIEW 1: ARCHIVED / SUPERSEDED / DROPPED TOMBSTONES WITH REPLACEMENT PATH
 CREATE OR REPLACE VIEW harness.v_archived_tombstones AS
 SELECT

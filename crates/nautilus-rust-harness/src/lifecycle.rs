@@ -575,6 +575,41 @@ pub fn run_preflight_wt(
         );
     }
 
+    // (5c) Aerospace CIA Gate A: fail-closed if BREAKING downstream targets fall outside allowed_paths (`REQ-WT79A-04`)
+    if !spec_targets.is_empty() && tc_path.is_file() {
+        let raw_tc = fs::read_to_string(&tc_path)?;
+        let tc_val: serde_json::Value = serde_json::from_str(&raw_tc)?;
+        if let Some(arr) = tc_val.get("allowed_paths").and_then(|v| v.as_array()) {
+            let allowed_list: Vec<String> = arr
+                .iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect();
+            if allowed_list.len() != arr.len() || allowed_list.is_empty() {
+                failures.push(
+                    "[CIA_CONTRACT_ALLOWED_PATHS_INVALID] task_contract.json `allowed_paths` must be a non-empty string array."
+                        .to_string(),
+                );
+            } else if let Some(cia_scope_err) = crate::cia_gate::evaluate_preflight_cia_gate_a(
+                &wt_dir,
+                &config.repo.project_id,
+                &wt_upper,
+                &spec_targets,
+                &allowed_list,
+            )? {
+                failures.push(cia_scope_err);
+                clarification_questions.push(
+                    "Expand SPEC target_files / task_contract.json allowed_paths to include all BREAKING downstream modules before coding."
+                        .to_string(),
+                );
+            }
+        } else {
+            failures.push(
+                "[CIA_CONTRACT_ALLOWED_PATHS_INVALID] task_contract.json missing string array `allowed_paths`."
+                    .to_string(),
+            );
+        }
+    }
+
     // (6) Emit machine-readable preflight receipt ONLY on PASS; delete any stale receipt on failure (`WT-54` R2)
     let status_label = if failures.is_empty() {
         "PASS"
@@ -830,6 +865,11 @@ pub fn run_pre_sign_audit(
         ));
     }
     enforce_soak_gate_for_audit(config, &target_git_dir, wt_id, &mut audit_errors)?;
+    if let Some(cia_gate_b_err) =
+        crate::cia_gate::evaluate_stage1_cia_gate_b(&target_git_dir, wt_id)?
+    {
+        audit_errors.push(format!("[AUDIT_FAIL: CIA_CHECKLIST] {cia_gate_b_err}"));
+    }
     audit_trace_honesty_for_worktree(&target_git_dir, wt_id, &mut audit_errors);
     let prev_audit_err_len = audit_errors.len();
     let reviewer_gate_status = audit_reviewer_attestation_gate(
@@ -1378,6 +1418,10 @@ pub fn try_handle_fast_cli_command(
     }
 
     if crate::mutation_offload_gate::try_handle_mutation_offload_cli(&config.repo, args)? {
+        return Ok(true);
+    }
+
+    if crate::cia_gate::try_handle_cia_cli(config, args)? {
         return Ok(true);
     }
 
