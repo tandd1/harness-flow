@@ -87,9 +87,9 @@
       "file": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "pillar": "P1_GOVERNANCE_AND_ARCHITECTURE_SSOT",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1584,
-      "safety_guard_count": 49,
-      "test_assertion_count": 92
+      "executable_code_lines": 1626,
+      "safety_guard_count": 50,
+      "test_assertion_count": 97
     },
     "crates/nautilus-rust-harness/src/config.rs": {
       "file": "crates/nautilus-rust-harness/src/config.rs",

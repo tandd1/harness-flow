@@ -3057,5 +3057,16 @@
     "lesson_candidate": "Handle every supported ColumnOption explicitly, preserving UNIQUE and CHECK semantics in the architecture model, and return an error for every unsupported option.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "7d304f24c39fb76e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The SQL preprocessing step silently skips ALTER TABLE statements containing ADD GENERATED or SET (. The SPEC requires unsupported ALTER operations to return an error, so these DDL changes can be omitted from the extracted architecture and column SSOT without failing closed. (crates/nautilus-rust-harness/src/cia_gate.rs:164)",
+    "root_cause": "C3 Round #17 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:164`: The SQL preprocessing step silently skips ALTER TABLE statements containing ADD GENERATED or SET (. The SPEC requires unsupported ALTER operations to return an error, so these DDL changes can be omitted from the extracted architecture and column SSOT without failing closed.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Remove these ALTER TABLE skip conditions and pass the statements to sqlparser and the supported-operation validator, which should reject unsupported operations with an error.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
