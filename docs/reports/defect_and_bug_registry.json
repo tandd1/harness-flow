@@ -2954,7 +2954,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:ssot_cross_layer_parity] Table-level PRIMARY KEY constraints do not update the extracted columns' nullability. Column nullability is derived only from column options, while table constraints are inspected only for foreign keys. A primary-key column declared without inline NOT NULL is therefore persisted as nullable in architecture_columns. (crates/nautilus-rust-harness/src/cia_gate.rs:205)",
     "root_cause": "C3 Round #10 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:205`: Table-level PRIMARY KEY constraints do not update the extracted columns' nullability. Column nullability is derived only from column options, while table constraints are inspected only for foreign keys. A primary-key column declared without inline NOT NULL is therefore persisted as nullable in architecture_columns.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "When processing table-level primary-key constraints, mark each referenced column non-nullable before emitting the column snapshot; add a test for a table-level primary key.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -2965,7 +2965,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] ALTER TABLE operations not matched by the handled AddColumn, DropColumn, AlterColumn, and AddConstraint branches silently return success. Unsupported or unmodeled schema changes can therefore be omitted from the architecture SSOT despite the requirement to parse ALTER TABLE DDL. (crates/nautilus-rust-harness/src/cia_gate.rs:244)",
     "root_cause": "C3 Round #10 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:244`: ALTER TABLE operations not matched by the handled AddColumn, DropColumn, AlterColumn, and AddConstraint branches silently return success. Unsupported or unmodeled schema changes can therefore be omitted from the architecture SSOT despite the requirement to parse ALTER TABLE DDL.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Return an explicit error for every unhandled ALTER TABLE operation, and add coverage proving unsupported operations fail closed.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -2976,7 +2976,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] CREATE TABLE constraints other than foreign keys are silently ignored, including table-level primary keys and unique constraints. This drops schema information and contributes to incorrect column nullability and incomplete architecture metadata. (crates/nautilus-rust-harness/src/cia_gate.rs:312)",
     "root_cause": "C3 Round #10 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:312`: CREATE TABLE constraints other than foreign keys are silently ignored, including table-level primary keys and unique constraints. This drops schema information and contributes to incorrect column nullability and incomplete architecture metadata.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Explicitly model supported table constraints and reject unsupported constraints rather than silently skipping them.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
@@ -2987,7 +2987,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The DDL preprocessor silently skips ALTER MATERIALIZED VIEW statements, so changes to materialized view definitions or properties never reach the SQL AST reconciliation. This violates REQ-WT79A-03's stated ALTER support and can leave architecture SSOT stale without an error. (crates/nautilus-rust-harness/src/cia_gate.rs:90)",
     "root_cause": "C3 Round #11 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:90`: The DDL preprocessor silently skips ALTER MATERIALIZED VIEW statements, so changes to materialized view definitions or properties never reach the SQL AST reconciliation. This violates REQ-WT79A-03's stated ALTER support and can leave architecture SSOT stale without an error.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Remove ALTER MATERIALIZED VIEW from SKIP_DDL and parse supported operations; return an error for unsupported operations.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -2998,7 +2998,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] DROP handling accepts only ObjectType::Table and ObjectType::View. DROP MATERIALIZED VIEW is therefore ignored, leaving its architecture node and related column state active despite REQ-WT79A-03 requiring DROP MATVIEW parsing. (crates/nautilus-rust-harness/src/cia_gate.rs:385)",
     "root_cause": "C3 Round #11 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:385`: DROP handling accepts only ObjectType::Table and ObjectType::View. DROP MATERIALIZED VIEW is therefore ignored, leaving its architecture node and related column state active despite REQ-WT79A-03 requiring DROP MATVIEW parsing.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Handle ObjectType::MaterializedView as a dropped DbMatview and deactivate its associated columns; fail closed for unsupported DROP object types relevant to the architecture graph.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -3009,7 +3009,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] SQL identifier validation accepts names beginning with a digit, such as `1column`. These are not valid unquoted PostgreSQL identifiers, so invalid column names can pass the model’s fail-closed validation and reach architecture_columns persistence. (crates/harness-core-pure/src/cia_engine.rs:51)",
     "root_cause": "C3 Round #12 P1 on `crates/harness-core-pure/src/cia_engine.rs:51`: SQL identifier validation accepts names beginning with a digit, such as `1column`. These are not valid unquoted PostgreSQL identifiers, so invalid column names can pass the model’s fail-closed validation and reach architecture_columns persistence.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Require the first byte to be an ASCII letter or underscore, then allow only ASCII letters, digits, and underscores in the remaining bytes; add negative tests for digit-leading names.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -3020,7 +3020,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The SQL AST dispatcher returns success for statements it does not handle. Unrecognized DDL can therefore be accepted without updating architecture nodes, columns, or edges, leaving the parsed architecture SSOT incomplete while the sync continues. (crates/nautilus-rust-harness/src/cia_gate.rs:357)",
     "root_cause": "C3 Round #13 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:357`: The SQL AST dispatcher returns success for statements it does not handle. Unrecognized DDL can therefore be accepted without updating architecture nodes, columns, or edges, leaving the parsed architecture SSOT incomplete while the sync continues.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Add a final unsupported-statement error in apply_stmt, with explicit allowlisted handling for intentionally ignored statement kinds, and test representative unsupported DDL.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -3031,7 +3031,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Gate B treats a breaking target as resolved whenever its target path appears in the changed-path set. That condition does not establish that the checklist item was verified or that the change resolved the impact; a changed target plus passing workspace tests can satisfy the gate without target-specific verification. (crates/nautilus-rust-harness/src/cia_gate.rs:1072)",
     "root_cause": "C3 Round #13 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1072`: Gate B treats a breaking target as resolved whenever its target path appears in the changed-path set. That condition does not establish that the checklist item was verified or that the change resolved the impact; a changed target plus passing workspace tests can satisfy the gate without target-specific verification.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Require authenticated verified-target evidence for each breaking item, or validate an explicit resolved checklist status and evidence tied to the current diff. Do not infer resolution solely from a path being changed.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
@@ -3042,7 +3042,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] `--verify-targets` is accepted as caller-supplied evidence. The handler runs workspace tests, then places every supplied target into the Vault-HMAC-signed proof without checking that those targets were actually verified. Gate B trusts those labels, so a caller can mark unresolved breaking impacts verified by naming them on the CLI. (crates/nautilus-rust-harness/src/cia_gate.rs:1530)",
     "root_cause": "C3 Round #14 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1530`: `--verify-targets` is accepted as caller-supplied evidence. The handler runs workspace tests, then places every supplied target into the Vault-HMAC-signed proof without checking that those targets were actually verified. Gate B trusts those labels, so a caller can mark unresolved breaking impacts verified by naming them on the CLI.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #15 APPROVED for `WT-79A`)",
     "lesson_candidate": "Derive verified targets from machine-produced verification receipts bound to the current diff and target paths. Reject caller-supplied targets that lack matching evidence, and have Gate B validate each target against that evidence.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
