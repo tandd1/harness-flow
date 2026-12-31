@@ -518,39 +518,14 @@ mod tests {
     use super::*;
     use crate::architecture_ssot::StorageEngine;
 
+    #[rustfmt::skip]
     fn mk_node(key: &str, kind: NodeKind, path: &str) -> ArchitectureNode {
-        ArchitectureNode {
-            project_id: "harness-flow".to_string(),
-            node_key: key.to_string(),
-            node_kind: kind,
-            storage_engine: if kind == NodeKind::RustModule {
-                StorageEngine::None
-            } else {
-                StorageEngine::Postgres5442
-            },
-            pillar: None,
-            source_path: path.to_string(),
-            status: NodeStatus::Active,
-            introduced_wt: None,
-            retired_wt: None,
-            superseded_by_key: None,
-            archive_reason: None,
-            source_hash: "abcd1234".to_string(),
-            last_commit_sha: "8432517".to_string(),
-            metadata: BTreeMap::new(),
-        }
+        ArchitectureNode { project_id: "harness-flow".into(), node_key: key.into(), node_kind: kind, storage_engine: if kind == NodeKind::RustModule { StorageEngine::None } else { StorageEngine::Postgres5442 }, pillar: None, source_path: path.into(), status: NodeStatus::Active, introduced_wt: None, retired_wt: None, superseded_by_key: None, archive_reason: None, source_hash: "abcd1234".into(), last_commit_sha: "8432517".into(), metadata: BTreeMap::new() }
     }
 
+    #[rustfmt::skip]
     fn mk_edge(from: &str, to: &str, kind: EdgeKind, ev: &str) -> ArchitectureEdge {
-        ArchitectureEdge {
-            project_id: "harness-flow".to_string(),
-            from_node_key: from.to_string(),
-            to_node_key: to.to_string(),
-            edge_kind: kind,
-            evidence_path: ev.to_string(),
-            last_commit_sha: "8432517".to_string(),
-            is_active: true,
-        }
+        ArchitectureEdge { project_id: "harness-flow".into(), from_node_key: from.into(), to_node_key: to.into(), edge_kind: kind, evidence_path: ev.into(), last_commit_sha: "8432517".into(), is_active: true }
     }
 
     #[test]
@@ -728,5 +703,30 @@ mod tests {
 
         assert!(parse_graphify_rust_call_edges("harness-flow", "{bad json", "8432517").is_err());
         assert!(parse_graphify_rust_call_edges("harness-flow", graph_json, "   ").is_err());
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn test_wt79a_cia_engine_mut_boundaries() {
+        assert_eq!((CiaStatus::Open.label(), CiaStatus::Verified.label(), CiaStatus::Waived.label()), ("OPEN", "VERIFIED", "WAIVED"));
+        assert!(cia_path_matches_allowed("crates/a.rs", &["crates/".into()]) && !cia_path_matches_allowed("docs/a.md", &["crates/".into()]));
+        let (c, r, o, z) = ("crates/a/src/c.rs", "crates/a/src/r.rs", "crates/a/src/o.rs", "crates/a/src/z.rs");
+        let (kc, kr, ko, kz, kg) = ("rust:crates/a/src/c.rs", "rust:crates/a/src/r.rs", "rust:crates/a/src/o.rs", "rust:crates/a/src/z.rs", "cfg:configs/x.toml");
+        let mut arch = mk_node(kz, NodeKind::RustModule, z); arch.status = NodeStatus::Archived;
+        let ns = vec![mk_node(kc, NodeKind::RustModule, c), mk_node(kr, NodeKind::RustModule, r), mk_node(kg, NodeKind::ConfigFile, "configs/x.toml"), mk_node("rust:crates/a/src/c2.rs", NodeKind::RustModule, c), mk_node(ko, NodeKind::RustModule, o), arch];
+        let mut off_e = mk_edge(ko, kc, EdgeKind::Calls, o); off_e.is_active = false;
+        let es = vec![mk_edge(kr, kc, EdgeKind::Calls, r), mk_edge(kg, kc, EdgeKind::Calls, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, EdgeKind::Calls, c), mk_edge(kc, kc, EdgeKind::Calls, c), off_e, mk_edge(kz, kc, EdgeKind::Calls, z), mk_edge(kr, "rust:crates/a/src/g.rs", EdgeKind::Calls, r)];
+        let rep = compute_cia_report("harness-flow", Some("WT-79A"), &[c.into()], &[], &ns, &es, &BTreeSet::new()).expect("r");
+        assert_eq!(rep.items.len(), 2);
+        assert_eq!(rep.items[0].severity, CiaSeverity::Breaking);
+        assert_eq!(rep.items[1].severity, CiaSeverity::VerifyOnly);
+        let h2 = compute_cia_report_hash("harness-flow", Some("WT-79A"), &rep.touched_paths, &[]).expect("h2");
+        assert!(!rep.report_hash.is_empty() && rep.report_hash != "xyzzy" && rep.report_hash != h2);
+        let mut r15 = rep.clone(); r15.items = (0..MAX_VCRM_TABLE_ROWS).map(|_| rep.items[0].clone()).collect();
+        assert!(!render_vcrm_table(&rep).contains("... (+") && !render_vcrm_table(&r15).contains("... (+"));
+        r15.items.push(rep.items[0].clone());
+        assert!(render_vcrm_table(&r15).contains("... (+1 more; see JSON)"));
+        let g = r#"{"nodes":[{"id":"a","file_type":"code","source_file":"crates/x/src/a.rs"},{"id":"b","file_type":"code","source_file":"scripts/b.rs"},{"id":"c","file_type":"code","source_file":"crates/x/Cargo.toml"}],"links":[{"source":"a","target":"b","relation":"calls"},{"source":"a","target":"c","relation":"calls"}]}"#;
+        assert!(parse_graphify_rust_call_edges("harness-flow", g, "8432517").expect("g").is_empty());
     }
 }

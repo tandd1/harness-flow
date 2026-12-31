@@ -4036,4 +4036,13 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    #[rustfmt::skip]
+    fn test_wt79a_compute_live_prod_diff_bytes_skips_root_and_nested_tests() -> Result<()> {
+        let tmp = std::env::temp_dir();
+        assert_eq!(compute_live_prod_diff_bytes(&tmp, "diff --git a/tests/it.rs b/tests/it.rs\n+++ b/tests/it.rs\n+fn x() {}\n")?, 0);
+        assert_eq!(compute_live_prod_diff_bytes(&tmp, "diff --git a/crates/a/tests/it.rs b/crates/a/tests/it.rs\n+++ b/crates/a/tests/it.rs\n+fn y() {}\n")?, 0);
+        Ok(())
+    }
 }

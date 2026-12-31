@@ -1277,6 +1277,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
+    #[rustfmt::skip]
     fn test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml() -> Result<()> {
         let ev0 = CiaGateMachineEvidence::default();
         let ddl = "CREATE TABLE harness.alpha (id BIGINT PRIMARY KEY, name VARCHAR(64) NOT NULL);\n\
@@ -1292,78 +1293,19 @@ mod tests {
             CREATE MATERIALIZED VIEW IF NOT EXISTS public.cagg_15m\n\
             WITH (timescaledb.continuous) AS\n\
             SELECT symbol FROM public.bars_1m;";
-        let ts = parse_sql_schema_with_sqlparser(
-            "nautilus-rust-v2",
-            &[("sql/timescale_ticks/t.sql".into(), ts_ddl.into())],
-            "8432517",
-            &[],
-        )?;
-        assert!(
-            ts.nodes
-                .iter()
-                .any(|n| n.node_key == "ts5443:public.cagg_15m"
-                    && n.node_kind == NodeKind::DbMatview)
-        );
-        assert!(
-            ts.edges
-                .iter()
-                .any(|e| e.edge_kind == EdgeKind::DependsOnView
-                    && e.to_node_key == "ts5443:public.bars_1m")
-        );
+        let ts = parse_sql_schema_with_sqlparser("nautilus-rust-v2", &[("sql/timescale_ticks/t.sql".into(), ts_ddl.into())], "8432517", &[])?;
+        assert!(ts.nodes.iter().any(|n| n.node_key == "ts5443:public.cagg_15m" && n.node_kind == NodeKind::DbMatview));
+        assert!(ts.edges.iter().any(|e| e.edge_kind == EdgeKind::DependsOnView && e.to_node_key == "ts5443:public.bars_1m"));
 
-        let ext = parse_sql_schema_with_sqlparser(
-            "harness-flow",
-            &[("sql/t.sql".into(), ddl.into())],
-            "8432517",
-            &[],
-        )?;
-        assert!(
-            ext.nodes
-                .iter()
-                .any(|n| n.node_key == "pg5442:harness.alpha" && n.node_kind == NodeKind::DbTable)
-        );
-        assert!(
-            ext.nodes
-                .iter()
-                .any(|n| n.node_key == "pg5442:harness.v_beta" && n.node_kind == NodeKind::DbView)
-        );
-        assert!(
-            ext.columns
-                .iter()
-                .any(|c| c.column_name == "name" && !c.is_nullable)
-        );
-        assert!(
-            ext.columns
-                .iter()
-                .any(|c| c.column_name == "note" && !c.is_active)
-        );
-        assert!(ext.edges.iter().any(
-            |e| e.edge_kind == EdgeKind::ForeignKey && e.to_node_key == "pg5442:harness.alpha"
-        ));
-        assert!(
-            ext.edges
-                .iter()
-                .any(|e| e.edge_kind == EdgeKind::DependsOnView
-                    && e.from_node_key == "pg5442:harness.v_beta")
-        );
-        assert!(
-            parse_sql_schema_with_sqlparser(
-                "harness-flow",
-                &[("sql/bad.sql".into(), "CREATE TABL ???;".into())],
-                "8432517",
-                &[],
-            )
-            .is_err()
-        );
-        assert!(
-            parse_sql_schema_with_sqlparser(
-                "harness-flow",
-                &[("sql/a.sql".into(), ddl.into())],
-                "  ",
-                &[],
-            )
-            .is_err()
-        );
+        let ext = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/t.sql".into(), ddl.into())], "8432517", &[])?;
+        assert!(ext.nodes.iter().any(|n| n.node_key == "pg5442:harness.alpha" && n.node_kind == NodeKind::DbTable));
+        assert!(ext.nodes.iter().any(|n| n.node_key == "pg5442:harness.v_beta" && n.node_kind == NodeKind::DbView));
+        assert!(ext.columns.iter().any(|c| c.column_name == "name" && !c.is_nullable));
+        assert!(ext.columns.iter().any(|c| c.column_name == "note" && !c.is_active));
+        assert!(ext.edges.iter().any(|e| e.edge_kind == EdgeKind::ForeignKey && e.to_node_key == "pg5442:harness.alpha"));
+        assert!(ext.edges.iter().any(|e| e.edge_kind == EdgeKind::DependsOnView && e.from_node_key == "pg5442:harness.v_beta"));
+        assert!(parse_sql_schema_with_sqlparser("harness-flow", &[("sql/bad.sql".into(), "CREATE TABL ???;".into())], "8432517", &[]).is_err());
+        assert!(parse_sql_schema_with_sqlparser("harness-flow", &[("sql/a.sql".into(), ddl.into())], "  ", &[]).is_err());
 
         // Reconcile all real sql/*.sql migrations across files (CREATE + cross-file ALTER)
         let sql_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sql");
@@ -1377,135 +1319,38 @@ mod tests {
         }
         assert!(real_sql.len() >= 8);
         let full = parse_sql_schema_with_sqlparser("harness-flow", &real_sql, "8432517", &[])?;
-        assert!(
-            full.nodes
-                .iter()
-                .any(|n| n.node_key == "pg5442:harness.architecture_columns")
-        );
-        assert!(
-            full.columns
-                .iter()
-                .any(|c| c.table_node_key == "pg5442:harness.lessons_learned"
-                    && c.column_name == "lesson_id"
-                    && c.data_type.to_ascii_uppercase().contains("64"))
-        );
-        assert!(full.columns.iter().any(|c| c.table_node_key
-            == "pg5442:harness.architecture_columns"
-            && c.column_name == "ordinal_position"));
+        assert!(full.nodes.iter().any(|n| n.node_key == "pg5442:harness.architecture_columns"));
+        assert!(full.columns.iter().any(|c| c.table_node_key == "pg5442:harness.lessons_learned" && c.column_name == "lesson_id" && c.data_type.to_ascii_uppercase().contains("64")));
+        assert!(full.columns.iter().any(|c| c.table_node_key == "pg5442:harness.architecture_columns" && c.column_name == "ordinal_position"));
 
         // ALTER-only reconciliation against baseline + unknown table/column fail-closed
-        let base = parse_sql_schema_with_sqlparser(
-            "harness-flow",
-            &[(
-                "sql/01_b.sql".into(),
-                "CREATE TABLE harness.t_rec (id BIGINT PRIMARY KEY, tag VARCHAR(16));".into(),
-            )],
-            "8432517",
-            &[],
-        )?;
+        let base = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/01_b.sql".into(), "CREATE TABLE harness.t_rec (id BIGINT PRIMARY KEY, tag VARCHAR(16));".into())], "8432517", &[])?;
         let alt = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/02_a.sql".into(), "ALTER TABLE harness.t_rec ALTER COLUMN tag TYPE VARCHAR(64), ADD COLUMN extra TEXT NOT NULL;".into())], "8432517", &base.columns)?;
         assert_eq!(alt.columns.len(), 3);
-        assert!(
-            alt.columns
-                .iter()
-                .any(|c| c.column_name == "id" && c.ordinal_position == 1)
-        );
-        assert!(
-            alt.columns
-                .iter()
-                .any(|c| c.column_name == "tag" && c.data_type.to_ascii_uppercase().contains("64"))
-        );
-        assert!(
-            alt.columns
-                .iter()
-                .any(|c| c.column_name == "extra" && !c.is_nullable && c.ordinal_position == 3)
-        );
-        assert!(
-            parse_sql_schema_with_sqlparser(
-                "harness-flow",
-                &[(
-                    "sql/b.sql".into(),
-                    "ALTER TABLE harness.nope ADD COLUMN x INT;".into()
-                )],
-                "8432517",
-                &[]
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("[CIA_SQL_ALTER_UNKNOWN_TABLE]")
-        );
-        assert!(
-            parse_sql_schema_with_sqlparser(
-                "harness-flow",
-                &[(
-                    "sql/c.sql".into(),
-                    "ALTER TABLE harness.t_rec ALTER COLUMN ghost SET NOT NULL;".into()
-                )],
-                "8432517",
-                &base.columns
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("[CIA_SQL_ALTER_UNKNOWN_COLUMN]")
-        );
+        assert!(alt.columns.iter().any(|c| c.column_name == "id" && c.ordinal_position == 1));
+        assert!(alt.columns.iter().any(|c| c.column_name == "tag" && c.data_type.to_ascii_uppercase().contains("64")));
+        assert!(alt.columns.iter().any(|c| c.column_name == "extra" && !c.is_nullable && c.ordinal_position == 3));
+        assert!(parse_sql_schema_with_sqlparser("harness-flow", &[("sql/b.sql".into(), "ALTER TABLE harness.nope ADD COLUMN x INT;".into())], "8432517", &[]).unwrap_err().to_string().contains("[CIA_SQL_ALTER_UNKNOWN_TABLE]"));
+        assert!(parse_sql_schema_with_sqlparser("harness-flow", &[("sql/c.sql".into(), "ALTER TABLE harness.t_rec ALTER COLUMN ghost SET NOT NULL;".into())], "8432517", &base.columns).unwrap_err().to_string().contains("[CIA_SQL_ALTER_UNKNOWN_COLUMN]"));
 
         // pg_depend parser (valid + self-loop skipped + malformed fail-closed)
-        let dep = parse_pg_depend_rows(
-            "harness-flow",
-            "8432517",
-            "harness.v_a|harness.tbl_a\nharness.s|harness.s\n",
-        )?;
+        let dep = parse_pg_depend_rows("harness-flow", "8432517", "harness.v_a|harness.tbl_a\nharness.s|harness.s\n")?;
         assert_eq!(dep.len(), 1);
         assert_eq!(dep[0].edge_kind, EdgeKind::DependsOnView);
-        assert!(
-            parse_pg_depend_rows("harness-flow", "8432517", "bad_line\n")
-                .unwrap_err()
-                .to_string()
-                .contains("[CIA_PG_DEPEND_MALFORMED_ROW]")
-        );
+        assert!(parse_pg_depend_rows("harness-flow", "8432517", "bad_line\n").unwrap_err().to_string().contains("[CIA_PG_DEPEND_MALFORMED_ROW]"));
 
         // Column upsert SQL valid + empty/duplicate/project-mismatch fail-closed
-        assert!(
-            build_architecture_columns_upsert_statements("harness-flow", &full.columns)?
-                .contains("INSERT INTO harness.architecture_columns")
-        );
-        assert!(
-            build_architecture_columns_upsert_statements("harness-flow", &[])
-                .unwrap_err()
-                .to_string()
-                .contains("[CIA_COL_SQL_EMPTY_SNAPSHOT]")
-        );
-        assert!(
-            build_architecture_columns_upsert_statements(
-                "harness-flow",
-                &[base.columns[0].clone(), base.columns[0].clone()]
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("[CIA_COL_SQL_DUPLICATE]")
-        );
-        let mut bad_c = base.columns[0].clone();
-        bad_c.project_id = "other-proj".into();
+        assert!(build_architecture_columns_upsert_statements("harness-flow", &full.columns)?.contains("INSERT INTO harness.architecture_columns"));
+        assert!(build_architecture_columns_upsert_statements("harness-flow", &[]).unwrap_err().to_string().contains("[CIA_COL_SQL_EMPTY_SNAPSHOT]"));
+        assert!(build_architecture_columns_upsert_statements("harness-flow", &[base.columns[0].clone(), base.columns[0].clone()]).unwrap_err().to_string().contains("[CIA_COL_SQL_DUPLICATE]"));
+        let mut bad_c = base.columns[0].clone(); bad_c.project_id = "other-proj".into();
         assert!(build_architecture_columns_upsert_statements("harness-flow", &[bad_c]).is_err());
 
         // syn Rust ICD + SQL literal extractor
         let rust_src = "use crate::pg_store::StateStore;\nfn run() { let _q1 = format!(\"SELECT id FROM harness.alpha WHERE id = {}\", 1); let _q2 = \"INSERT INTO harness.beta VALUES (1, 2)\"; }";
-        let kr = BTreeMap::from([(
-            "pg_store".into(),
-            "rust:crates/nautilus-rust-harness/src/pg_store.rs".into(),
-        )]);
-        let kt = BTreeMap::from([
-            ("harness.alpha".into(), "pg5442:harness.alpha".into()),
-            ("harness.beta".into(), "pg5442:harness.beta".into()),
-        ]);
-        let se = extract_rust_sql_and_icd_edges(
-            "harness-flow",
-            "crates/nautilus-rust-harness/src/demo.rs",
-            rust_src,
-            "8432517",
-            &kr,
-            &kt,
-        )?;
+        let kr = BTreeMap::from([("pg_store".into(), "rust:crates/nautilus-rust-harness/src/pg_store.rs".into())]);
+        let kt = BTreeMap::from([("harness.alpha".into(), "pg5442:harness.alpha".into()), ("harness.beta".into(), "pg5442:harness.beta".into())]);
+        let se = extract_rust_sql_and_icd_edges("harness-flow", "crates/nautilus-rust-harness/src/demo.rs", rust_src, "8432517", &kr, &kt)?;
         assert!(se.iter().any(|e| e.edge_kind == EdgeKind::Calls));
         assert!(se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb));
         assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb));
@@ -1756,6 +1601,54 @@ mod tests {
         if let Err(e) = fs::remove_dir_all(&tmp) {
             eprintln!("{e}");
         }
+        Ok(())
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn test_wt79a_cia_gate_private_helpers_boundaries() -> Result<()> {
+        assert_eq!(detect_eng("sql/timescale_ticks/a.sql", "CREATE TABLE t (id INT);"), StorageEngine::Timescale5443);
+        assert_eq!(detect_eng("sql/p.sql", "SELECT create_hypertable('t','ts');"), StorageEngine::Timescale5443);
+        assert_eq!(detect_eng("sql/p.sql", "-- timescaledb"), StorageEngine::Timescale5443);
+        assert_eq!(detect_eng("sql/p.sql", "CREATE TABLE t (id INT);"), StorageEngine::Postgres5442);
+        assert_eq!(dollar_tag("DO $$ BEGIN"), Some(("$$".into(), true)));
+        assert_eq!(dollar_tag("DO $tag$ x $tag$;"), Some(("$tag$".into(), false)));
+        assert_eq!(dollar_tag("DO $tag$ BEGIN"), Some(("$tag$".into(), true)));
+        assert_eq!(sq("a'b"), "'a''b'");
+        assert!(ensure_file(Path::new("nonexistent_wt79a.sql"), "T1", "T2").is_err());
+        assert!(wt_slug("WT-").is_err());
+        assert_eq!(wt_slug(&format!("WT-{}", "A".repeat(24)))?, format!("wt{}", "a".repeat(24)));
+        assert!(wt_slug(&format!("WT-{}", "A".repeat(25))).is_err());
+        assert!(wt_slug("WT-79_A").is_err());
+        let tmp = std::env::temp_dir().join(format!("wt79a_p_{}_{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
+        fs::create_dir_all(tmp.join("crates/d/src"))?; fs::create_dir_all(tmp.join("crates/d/tests"))?; fs::create_dir_all(tmp.join("sql"))?;
+        fs::write(tmp.join("crates/d/src/a.rs"), "pub fn a() {}\n")?; fs::write(tmp.join("crates/d/src/n.txt"), "x\n")?; fs::write(tmp.join("crates/d/tests/t.rs"), "fn t() {}\n")?;
+        assert!(ensure_file(&tmp.join("crates/d/src"), "T1", "T2").is_err());
+        let rs = collect_ext(&tmp, "crates", "rs")?;
+        assert_eq!(rs.len(), 1);
+        assert!(rs[0].to_string_lossy().ends_with("a.rs"));
+        assert!(parse_pg_depend_rows("harness-flow", "a", "|p.t").is_err() && parse_pg_depend_rows("harness-flow", "a", "p.v|").is_err() && parse_pg_depend_rows("harness-flow", "a", "p.v|a|b").is_err());
+        assert_eq!(parse_pg_depend_rows("harness-flow", "a", "p.v|p.v\np.v|p.t")?.len(), 1);
+        let pg = PgConnectionConfig::from_env();
+        assert!(load_existing_architecture_columns_from_pg(&pg, "BAD/ID").is_err() && query_live_pg_depend_edges(&pg, "BAD/ID", "a").is_err());
+        let col = |n: &str, t: &str, nu: bool, o: u32| ArchitectureColumn { project_id: "harness-flow".into(), table_node_key: "pg5442:h.t".into(), column_name: n.into(), data_type: t.into(), is_nullable: nu, ordinal_position: o, source_path: "sql/0.sql".into(), last_commit_sha: "a".into(), is_active: true };
+        let bc = vec![col("id", "INT", false, 1), col("k", "TEXT", true, 2)];
+        let kr = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/1.sql".into(), "CREATE TABLE IF NOT EXISTS h.t (id TEXT, x BIGINT); ALTER TABLE h.t ADD COLUMN IF NOT EXISTS id TEXT NOT NULL; ALTER TABLE h.t DROP COLUMN IF EXISTS z;".into())], "a", &bc)?;
+        assert!(kr.columns.iter().any(|c| c.column_name == "k") && kr.columns.iter().any(|c| c.column_name == "id" && c.data_type == "INT"));
+        let ov = parse_sql_schema_with_sqlparser("harness-flow", &[("sql/1.sql".into(), "CREATE TABLE h.t (id BIGINT); ALTER TABLE h.t ADD COLUMN id TEXT NOT NULL;".into())], "a", &bc)?;
+        assert!(!ov.columns.iter().any(|c| c.column_name == "k") && ov.columns.iter().any(|c| c.column_name == "id" && c.data_type == "TEXT" && !c.is_nullable));
+        assert!(parse_sql_schema_with_sqlparser("harness-flow", &[("sql/2.sql".into(), "ALTER TABLE h.t DROP COLUMN z;".into())], "a", &bc).is_err());
+        fs::write(tmp.join("crates/d/src/b.rs"), "use crate::a;\npub fn b() {}\n")?;
+        for g in [&["init"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"], &["add", "."], &["commit", "-m", "i"]] { assert!(Command::new("git").current_dir(&tmp).args(g).status()?.success()); }
+        let mut cfg = HarnessRuntimeConfig::for_repo_root(tmp.clone()); cfg.repo.project_id = "harness-flow".into();
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        assert!(!try_handle_cia_cli(&cfg, &a(&["--x"]))?);
+        assert!(try_handle_cia_cli(&cfg, &a(&["--impact-check", "--paths", "crates/d/src/a.rs"]))?);
+        assert!(try_handle_cia_cli(&cfg, &a(&["--impact-check", "--paths", " , "])).is_err());
+        assert!(try_handle_cia_cli(&cfg, &a(&["--impact-check", "--wt-id", "WT-79A", "--paths", "crates/d/src/a.rs", "--verify", "--verify-targets", " , "])).is_err());
+        fs::write(tmp.join("Cargo.toml"), "[bad\n")?;
+        assert!(try_handle_cia_cli(&cfg, &a(&["--impact-check", "--wt-id", "WT-79A", "--paths", "crates/d/src/a.rs", "--verify", "--verify-targets", "rust:crates/d/src/b.rs"])).unwrap_err().to_string().contains("[CIA_VERIFY_TEST_FAILED]"));
+        if let Err(e) = fs::remove_dir_all(&tmp) { eprintln!("{e}"); }
         Ok(())
     }
 }
