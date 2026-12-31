@@ -3013,5 +3013,38 @@
     "lesson_candidate": "Require the first byte to be an ASCII letter or underscore, then allow only ASCII letters, digits, and underscores in the remaining bytes; add negative tests for digit-leading names.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "7021317994097211",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The SQL AST dispatcher returns success for statements it does not handle. Unrecognized DDL can therefore be accepted without updating architecture nodes, columns, or edges, leaving the parsed architecture SSOT incomplete while the sync continues. (crates/nautilus-rust-harness/src/cia_gate.rs:357)",
+    "root_cause": "C3 Round #13 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:357`: The SQL AST dispatcher returns success for statements it does not handle. Unrecognized DDL can therefore be accepted without updating architecture nodes, columns, or edges, leaving the parsed architecture SSOT incomplete while the sync continues.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add a final unsupported-statement error in apply_stmt, with explicit allowlisted handling for intentionally ignored statement kinds, and test representative unsupported DDL.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "edb848ccc046042b",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Gate B treats a breaking target as resolved whenever its target path appears in the changed-path set. That condition does not establish that the checklist item was verified or that the change resolved the impact; a changed target plus passing workspace tests can satisfy the gate without target-specific verification. (crates/nautilus-rust-harness/src/cia_gate.rs:1072)",
+    "root_cause": "C3 Round #13 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1072`: Gate B treats a breaking target as resolved whenever its target path appears in the changed-path set. That condition does not establish that the checklist item was verified or that the change resolved the impact; a changed target plus passing workspace tests can satisfy the gate without target-specific verification.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Require authenticated verified-target evidence for each breaking item, or validate an explicit resolved checklist status and evidence tied to the current diff. Do not infer resolution solely from a path being changed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "0aafd42eb5037788",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] `--verify-targets` is accepted as caller-supplied evidence. The handler runs workspace tests, then places every supplied target into the Vault-HMAC-signed proof without checking that those targets were actually verified. Gate B trusts those labels, so a caller can mark unresolved breaking impacts verified by naming them on the CLI. (crates/nautilus-rust-harness/src/cia_gate.rs:1530)",
+    "root_cause": "C3 Round #14 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1530`: `--verify-targets` is accepted as caller-supplied evidence. The handler runs workspace tests, then places every supplied target into the Vault-HMAC-signed proof without checking that those targets were actually verified. Gate B trusts those labels, so a caller can mark unresolved breaking impacts verified by naming them on the CLI.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Derive verified targets from machine-produced verification receipts bound to the current diff and target paths. Reject caller-supplied targets that lack matching evidence, and have Gate B validate each target against that evidence.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
