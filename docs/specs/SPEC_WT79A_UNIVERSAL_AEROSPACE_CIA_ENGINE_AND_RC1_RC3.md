@@ -45,9 +45,9 @@ Plan: [`PLAN_WT79A`](../plans/PLAN_WT79A_UNIVERSAL_AEROSPACE_CIA_ENGINE_AND_RC1_
 | :--- | :--- | :---: |
 | 1. Origin | Owner-approved Phase 2A (`WT-79A`): `GAP-XM-01`, `GAP-DB-01/02/04/06`, `RC-1..RC-3`, GHA online supply-chain. | `RESOLVED` |
 | 2. Bounds | `7` `.rs <= 2,500` LOC; VCRM `<= 15`; prod diff `<= 122,880 B`; `mutate-shard <= 20m`; `sqlparser 0.55.0` (`2025-03-05`, `std`-only). | `RESOLVED` |
-| 3. Failure | Bad JSON/DDL/unsupported constraint or ALTER -> `Err`; Gate A -> `[CIA_SCOPE_INCOMPLETE]`; Gate B -> `[CIA_CHECKLIST_UNRESOLVED]`. | `RESOLVED` |
+| 3. Failure Behavior (IF) | Bad JSON/DDL/unsupported constraint or ALTER -> `Err`; Gate A -> `[CIA_SCOPE_INCOMPLETE]`; Gate B -> `[CIA_CHECKLIST_UNRESOLVED]`. | `RESOLVED` |
 | 4. Auth | Zero test/Vault/Red-Line weakening; `harness-core-pure` keeps 0 extra deps & 0 I/O. | `RESOLVED` |
-| 5. Impact | Pure `D:\harness-flow` (`+0` LOC `nautilus-rust-v2`); additive PG `:5442` `harness.architecture_columns`. | `RESOLVED` |
+| 5. Cross-Domain Impact | Pure `D:\harness-flow` (`+0` LOC `nautilus-rust-v2`); additive PG `:5442` `harness.architecture_columns`. | `RESOLVED` |
 
 ## Acceptance Criteria
 - **AC-WT79A-01**: Unit tests cover positive & negative paths for `REQ-WT79A-01..07` (BFS `d=1/2`, Gate A/B, `graph.json`, `sqlparser` DDL + PK/UNIQUE/CHECK/unsupported constraints & ALTER ops, `syn` edges, `RC-1` +50KB inline tests PASS vs >120KB prod BLOCK, `RC-2`, `RC-3`).
