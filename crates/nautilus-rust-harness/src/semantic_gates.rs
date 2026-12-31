@@ -1194,27 +1194,21 @@ fn build_compact_prod_buffer(content: &str) -> (String, Vec<usize>) {
     let mut line_of_byte: Vec<usize> = Vec::new();
     let mut in_block = false;
     for (line_no, _, code_only) in extract_production_code_lines(content) {
-        let bytes = code_only.as_bytes();
-        let mut i = 0usize;
-        while i < bytes.len() {
+        let mut iter = code_only.bytes().peekable();
+        while let Some(b) = iter.next() {
             if in_block {
-                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                if b == b'*' && iter.peek() == Some(&b'/') {
                     in_block = false;
-                    i += 2;
-                } else {
-                    i += 1;
+                    iter.next();
                 }
-            } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            } else if b == b'/' && iter.peek() == Some(&b'/') {
                 break;
-            } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            } else if b == b'/' && iter.peek() == Some(&b'*') {
                 in_block = true;
-                i += 2;
-            } else {
-                if bytes[i].is_ascii_graphic() {
-                    compact.push(char::from(bytes[i]));
-                    line_of_byte.push(line_no);
-                }
-                i += 1;
+                iter.next();
+            } else if b.is_ascii_graphic() {
+                compact.push(char::from(b));
+                line_of_byte.push(line_no);
             }
         }
     }
@@ -1227,17 +1221,21 @@ fn find_compact_needles_in_order(
     needles: &[&str],
 ) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
-    let mut i = 0usize;
-    while i < compact.len() {
-        let rest = &compact[i..];
-        if let Some(matched) = needles.iter().find(|n| rest.starts_with(*n)) {
-            let end = i + matched.len() - 1;
-            if let (Some(&start_ln), Some(&end_ln)) = (line_of_byte.get(i), line_of_byte.get(end)) {
-                spans.push((start_ln, end_ln));
+    let mut skip_until = 0usize;
+    for i in 0..compact.len() {
+        if i < skip_until {
+            continue;
+        }
+        if let Some(rest) = compact.get(i..) {
+            if let Some(matched) = needles.iter().find(|n| rest.starts_with(*n)) {
+                let end = i.saturating_add(matched.len()).saturating_sub(1);
+                if let (Some(&start_ln), Some(&end_ln)) =
+                    (line_of_byte.get(i), line_of_byte.get(end))
+                {
+                    spans.push((start_ln, end_ln));
+                }
+                skip_until = i.saturating_add(matched.len());
             }
-            i += matched.len();
-        } else {
-            i += 1;
         }
     }
     spans

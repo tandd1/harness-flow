@@ -844,13 +844,11 @@ fn unquote_ast_pattern_scalar(raw: &str) -> String {
 
 /// Extracts and normalizes `pattern:` from an AST rule's `rule:` YAML block (`REQ-WT78B-02`).
 pub fn extract_normalized_ast_pattern(rule_block: &str) -> Option<String> {
-    let ls: Vec<&str> = rule_block.lines().collect();
-    let mut i = 0;
-    while i < ls.len() {
-        let r = ls[i].trim_end_matches('\r');
+    let mut lines = rule_block.lines().peekable();
+    while let Some(raw_line) = lines.next() {
+        let r = raw_line.trim_end_matches('\r');
         let t = r.trim();
         if t.is_empty() || t.starts_with('#') {
-            i += 1;
             continue;
         }
         let ind = r.len().saturating_sub(r.trim_start().len());
@@ -860,19 +858,18 @@ pub fn extract_normalized_ast_pattern(rule_block: &str) -> Option<String> {
             if matches!(v, "|" | "|-" | "|+" | ">" | ">-" | ">+") {
                 let fold = v.starts_with('>');
                 let mut bp = Vec::new();
-                i += 1;
-                while i < ls.len() {
-                    let sr = ls[i].trim_end_matches('\r');
+                while let Some(&sub_raw) = lines.peek() {
+                    let sr = sub_raw.trim_end_matches('\r');
                     let st = sr.trim();
                     if st.is_empty() {
-                        i += 1;
+                        lines.next();
                         continue;
                     }
                     if sr.len().saturating_sub(sr.trim_start().len()) <= ind {
                         break;
                     }
                     bp.push(st);
-                    i += 1;
+                    lines.next();
                 }
                 let norm = bp.join(if fold { " " } else { "\n" }).trim().to_string();
                 if !norm.is_empty() {
@@ -885,7 +882,6 @@ pub fn extract_normalized_ast_pattern(rule_block: &str) -> Option<String> {
                 return Some(norm);
             }
         }
-        i += 1;
     }
     None
 }
