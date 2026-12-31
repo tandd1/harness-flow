@@ -243,6 +243,37 @@ fn test_wt78b_pg_reconcile_crash_window_and_post_commit_recovery() -> Result<()>
     );
     assert!(clf.is_file());
 
+    // 10. Empty linked_lesson_ids (e.g. --rule-file): published file rolls forward without PG; missing file cleans journal; empty rule_id fails closed
+    let (nl, nlm, bad_rid) = (rd.join("nl.yml"), rd.join("nlm.yml"), rd.join("brid.yml"));
+    let (nlj, nlmj, bridj) = (
+        pending_tx_journal_path(&nl)?,
+        pending_tx_journal_path(&nlm)?,
+        pending_tx_journal_path(&bad_rid)?,
+    );
+    fs::write(&nl, yv)?;
+    fs::write(&nlj, br#"{"rule_id":"r_nl","linked_lesson_ids":["  "]}"#)?;
+    assert!(!recover_uncommitted_rule_with_reconciler(&nl, pg_err)?);
+    assert!(nl.is_file());
+    assert!(!nlj.exists());
+    fs::write(&nlmj, br#"{"rule_id":"r_nl","linked_lesson_ids":[]}"#)?;
+    assert!(recover_uncommitted_rule_with_reconciler(&nlm, pg_err)?);
+    assert!(!nlm.exists());
+    assert!(!nlmj.exists());
+    fs::write(&bad_rid, yv)?;
+    fs::write(&bridj, br#"{"rule_id":"  ","linked_lesson_ids":[]}"#)?;
+    assert!(
+        recover_uncommitted_rule_with_reconciler(&bad_rid, ok_f)
+            .unwrap_err()
+            .to_string()
+            .contains("PROMOTE_POLICY_JOURNAL_CORRUPT")
+    );
+    assert!(
+        publish_promoted_rule_with_evictor(&nlm, yv, "  ", &[], || Ok(0), ok_f)
+            .unwrap_err()
+            .to_string()
+            .contains("PROMOTE_POLICY_INVALID_RULE_ID")
+    );
+
     let _cleanup = fs::remove_dir_all(&dir);
     Ok(())
 }

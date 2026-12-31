@@ -140,6 +140,18 @@ pub fn resolve_ast_grep_program() -> Result<&'static str> {
 
 /// Discovers sorted `.yml` / `.yaml` files under `.agents/ast_rules/` (`REQ-WT72-02`, `SPEC_WT74B` R1).
 pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
+    discover_ast_rule_files_with_reconciler(repo_root, |r, l| {
+        check_promoted_lessons_graduated_in_pg(repo_root, r, l)
+    })
+}
+
+fn discover_ast_rule_files_with_reconciler<R>(
+    repo_root: &Path,
+    reconcile_pg: R,
+) -> Result<Vec<PathBuf>>
+where
+    R: Fn(&str, &[String]) -> Result<bool>,
+{
     let dir = repo_root.join(AST_RULES_REL_DIR);
     if !dir.exists() {
         if repo_root.join("crates").is_dir() || repo_root.join("configs/gates").is_dir() {
@@ -169,7 +181,7 @@ pub fn discover_ast_rule_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
                 .is_some_and(|ext| {
                     ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml")
                 })
-            && !recover_uncommitted_rule(&path)?
+            && !recover_uncommitted_rule_with_reconciler(&path, &reconcile_pg)?
         {
             files.push(path);
         }
@@ -887,6 +899,19 @@ fn normalize_ast_rule_block(b: &str) -> String {
 }
 
 fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<()> {
+    check_duplicate_ast_rule_with_reconciler(repo_root, incoming, |r, l| {
+        check_promoted_lessons_graduated_in_pg(repo_root, r, l)
+    })
+}
+
+fn check_duplicate_ast_rule_with_reconciler<R>(
+    repo_root: &Path,
+    incoming: &AstRuleSpec,
+    reconcile_pg: R,
+) -> Result<()>
+where
+    R: Fn(&str, &[String]) -> Result<bool>,
+{
     let dir = repo_root.join(AST_RULES_REL_DIR);
     let m = match fs::metadata(&dir) {
         Ok(m) => m,
@@ -911,7 +936,7 @@ fn check_duplicate_ast_rule(repo_root: &Path, incoming: &AstRuleSpec) -> Result<
             && p.extension()
                 .and_then(|x| x.to_str())
                 .is_some_and(|x| x.eq_ignore_ascii_case("yml") || x.eq_ignore_ascii_case("yaml"))
-            && !recover_uncommitted_rule(&p)?
+            && !recover_uncommitted_rule_with_reconciler(&p, &reconcile_pg)?
         {
             es.push(p);
         }
@@ -1131,7 +1156,20 @@ where
         &fs::read_to_string(&j).context("[PROMOTE_POLICY_JOURNAL_UNREADABLE]")?,
     )
     .context("[PROMOTE_POLICY_JOURNAL_CORRUPT]")?;
-    if !tx.linked_lesson_ids.is_empty() && reconcile_pg(&tx.rule_id, &tx.linked_lesson_ids)? {
+    let rid = tx.rule_id.trim();
+    if rid.is_empty() {
+        anyhow::bail!("[PROMOTE_POLICY_JOURNAL_CORRUPT] empty rule_id");
+    }
+    let lids = dedup_lesson_ids(&tx.linked_lesson_ids);
+    if lids.is_empty() {
+        if rule_path.is_file() {
+            fs::remove_file(&j).context("[PROMOTE_POLICY_COMMIT_JOURNAL_CLEANUP_FAILED]")?;
+            return Ok(false);
+        }
+        rollback_uncommitted_rule_file(rule_path, &j)?;
+        return Ok(true);
+    }
+    if reconcile_pg(rid, &lids)? {
         if !rule_path.is_file() {
             anyhow::bail!(
                 "[PROMOTE_POLICY_COMMITTED_RULE_MISSING] {}",
@@ -1145,6 +1183,7 @@ where
     Ok(true)
 }
 
+#[cfg(test)]
 fn recover_uncommitted_rule(rule_path: &Path) -> Result<bool> {
     recover_uncommitted_rule_with_reconciler(rule_path, |r, l| {
         check_promoted_lessons_graduated_in_pg(repo_root_from_ast_rule_path(rule_path)?, r, l)
@@ -1164,6 +1203,10 @@ where
     F: FnOnce() -> Result<usize>,
     R: Fn(&str, &[String]) -> Result<bool>,
 {
+    let rid = rule_id.trim();
+    if rid.is_empty() {
+        anyhow::bail!("[PROMOTE_POLICY_INVALID_RULE_ID]");
+    }
     recover_uncommitted_rule_with_reconciler(dest, &reconcile_pg)?;
     if dest.exists() {
         anyhow::bail!("[PROMOTE_POLICY_DUPLICATE_RULE] {}", dest.display());
@@ -1172,7 +1215,7 @@ where
         fs::create_dir_all(p)?;
     }
     let tx = PendingTxJournal {
-        rule_id: rule_id.trim().to_string(),
+        rule_id: rid.to_string(),
         linked_lesson_ids: dedup_lesson_ids(linked_lesson_ids),
     };
     let j = pending_tx_journal_path(dest)?;
@@ -3868,6 +3911,8 @@ mod tests {
             )
         };
         let je = br#"{"rule_id":"r","linked_lesson_ids":[]}"#;
+        let jp = br#"{"rule_id":"r","linked_lesson_ids":["L-1"]}"#;
+        let no_pg = |_: &str, _: &[String]| Ok(false);
         let (ye, yv) = (
             mk("l", "std::process::exit($X)"),
             mk("d", "std::env::var($X)"),
@@ -3885,19 +3930,30 @@ mod tests {
         fs::write(&live, &ye)?;
         let oj = pending_tx_journal_path(&orph)?;
         fs::write(&orph, &ye)?;
-        write_durable_file(&oj, je)?;
-        assert_eq!(discover_ast_rule_files(&dir)?, vec![live]);
+        write_durable_file(&oj, jp)?;
+        assert_eq!(
+            discover_ast_rule_files_with_reconciler(&dir, no_pg)?,
+            vec![live.clone()]
+        );
         assert!(!orph.exists());
         assert!(!oj.exists());
         let dj = pending_tx_journal_path(&dup)?;
         fs::write(&dup, &yv)?;
-        write_durable_file(&dj, je)?;
+        write_durable_file(&dj, jp)?;
         let inc = parse_ast_rule_yaml(&yv).map_err(anyhow::Error::msg)?;
-        check_duplicate_ast_rule(&dir, &inc)?;
+        check_duplicate_ast_rule_with_reconciler(&dir, &inc, no_pg)?;
         assert!(!dup.exists());
         assert!(!dj.exists());
+        let comm = rd.join("z_no_lesson.yml");
+        let commj = pending_tx_journal_path(&comm)?;
+        fs::write(&comm, &yv)?;
+        write_durable_file(&commj, je)?;
+        assert_eq!(discover_ast_rule_files(&dir)?, vec![live, comm.clone()]);
+        assert!(comm.is_file());
+        assert!(!commj.exists());
+        assert!(check_duplicate_ast_rule(&dir, &inc).is_err());
+        fs::remove_file(&comm)?;
         let rj = pending_tx_journal_path(&ro)?;
-        let no_pg = |_: &str, _: &[String]| Ok(false);
         let ro_ev = || {
             assert!(ro.is_file());
             assert!(rj.is_file());
@@ -3914,7 +3970,7 @@ mod tests {
         assert!(!rj.exists());
         let recj = pending_tx_journal_path(&rec)?;
         fs::write(&rec, "id: s\n")?;
-        write_durable_file(&recj, je)?;
+        write_durable_file(&recj, jp)?;
         assert_eq!(
             publish_promoted_rule_with_evictor(&rec, "id: ok\n", "ok", &[], || Ok(1), no_pg)?,
             1
