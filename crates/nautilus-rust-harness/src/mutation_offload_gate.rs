@@ -501,9 +501,22 @@ fn persist_mutation_offload_telemetry(
 fn parse_matching_gh_run(runs_json: &str, target_sha: &str) -> Result<Option<GhRunListItem>> {
     let runs: Vec<GhRunListItem> = serde_json::from_str(runs_json)
         .map_err(|err| anyhow::anyhow!("Invalid JSON from `gh run list`: {err}"))?;
-    Ok(runs
+    let matching: Vec<GhRunListItem> = runs
         .into_iter()
-        .find(|r| !r.head_sha.is_empty() && r.head_sha.eq_ignore_ascii_case(target_sha)))
+        .filter(|r| !r.head_sha.is_empty() && r.head_sha.eq_ignore_ascii_case(target_sha))
+        .collect();
+    if let Some(passed) = matching.iter().find(|r| {
+        r.status.eq_ignore_ascii_case("completed") && r.conclusion.eq_ignore_ascii_case("success")
+    }) {
+        return Ok(Some(passed.clone()));
+    }
+    if let Some(non_cancelled) = matching.iter().find(|r| {
+        !r.conclusion.eq_ignore_ascii_case("cancelled")
+            && !r.status.eq_ignore_ascii_case("cancelled")
+    }) {
+        return Ok(Some(non_cancelled.clone()));
+    }
+    Ok(matching.into_iter().next())
 }
 
 fn try_run_github_actions_mutation_offload_with_runner(
@@ -513,6 +526,44 @@ fn try_run_github_actions_mutation_offload_with_runner(
     download_artifact: ArtifactDownloadFn<'_>,
     findings: &mut Vec<AuditFinding>,
 ) -> Result<bool> {
+    let mode_unset = mode_raw.map(str::trim).filter(|s| !s.is_empty()).is_none();
+    if mode_unset && !ctx.touched_rs.is_empty() {
+        let workflow_path = ctx
+            .repo_root
+            .join(".github")
+            .join("workflows")
+            .join(MUTATION_OFFLOAD_WORKFLOW_FILE);
+        let workflow_present = match fs::metadata(&workflow_path) {
+            Ok(meta) => meta.is_file(),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => {
+                push_blocked_and_clear(
+                    ctx,
+                    findings,
+                    "MUTATION_OFFLOAD_MODE_UNSET",
+                    "HARNESS_MUTATION_OFFLOAD",
+                    format!(
+                        "[MUTATION_OFFLOAD_MODE_UNSET] Failed inspecting `{}`: {err}",
+                        workflow_path.display()
+                    ),
+                );
+                return Ok(true);
+            }
+        };
+        if workflow_present {
+            push_blocked_and_clear(
+                ctx,
+                findings,
+                "MUTATION_OFFLOAD_MODE_UNSET",
+                "HARNESS_MUTATION_OFFLOAD",
+                format!(
+                    "[MUTATION_OFFLOAD_MODE_UNSET] `.github/workflows/{MUTATION_OFFLOAD_WORKFLOW_FILE}` is configured for this repo; explicitly set `HARNESS_MUTATION_OFFLOAD=github_actions` (recommended, ~8 min CI) or `HARNESS_MUTATION_OFFLOAD=local` (~65 min local) instead of silently defaulting to local."
+                ),
+            );
+            return Ok(true);
+        }
+    }
+
     let mode = match parse_mutation_offload_mode(mode_raw) {
         Ok(m) => m,
         Err(msg) => {
@@ -3705,6 +3756,170 @@ mod tests {
             );
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_unset_offload_mode_blocks_with_workflow_and_prefers_success_run() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!(
+            "nrh_wt78b_offload_f10_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(dir.join(".github/workflows"))?;
+        fs::write(
+            dir.join(".github/workflows")
+                .join(MUTATION_OFFLOAD_WORKFLOW_FILE),
+            "name: Mutation Offload\n",
+        )?;
+        let policy = MutationPolicySsot::default();
+        let touched = vec!["crates/demo/src/lib.rs".to_string()];
+        let cache_key = "a".repeat(64);
+        let ctx = MutationOffloadCheckContext {
+            repo_root: &dir,
+            wt_id: "WT-78B",
+            touched_rs: &touched,
+            diff_patch: "+pub fn f() -> i32 { 1 }\n",
+            policy: &policy,
+            required_threshold: 0.75,
+            cache_key_sha256: &cache_key,
+            cache_path: None,
+            per_file_cache_path: None,
+        };
+        let noop_query = |_: &Path, _: &str| -> Result<String> { Ok("[]".to_string()) };
+        let noop_dl = |_: &Path, _: u64, _: &str, _: &Path| -> Result<()> { Ok(()) };
+
+        // 1. REQ-WT78B-07: Unset env with workflow present fails closed (prevents accidental 65m local run)
+        let mut findings = Vec::new();
+        assert!(try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            None,
+            &noop_query,
+            &noop_dl,
+            &mut findings,
+        )?);
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].rule_id, "MUTATION_OFFLOAD_MODE_UNSET");
+
+        // Explicit `local` still opts in cleanly
+        findings.clear();
+        assert!(!try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            Some("local"),
+            &noop_query,
+            &noop_dl,
+            &mut findings,
+        )?);
+        assert!(findings.is_empty());
+
+        // 2. REQ-WT78B-07: parse_matching_gh_run prefers completed/success over newer cancelled duplicate
+        let target_sha = "b".repeat(40);
+        let runs_json = format!(
+            r#"[
+                {{"databaseId": 999, "status": "completed", "conclusion": "cancelled", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/999"}},
+                {{"databaseId": 777, "status": "completed", "conclusion": "success", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/777"}}
+            ]"#
+        );
+        let chosen = parse_matching_gh_run(&runs_json, &target_sha)?
+            .context("expected matching success run")?;
+        assert_eq!(chosen.database_id, 777);
+
+        // When only a cancelled run exists, it is still returned (no silent None)
+        let only_cancelled = format!(
+            r#"[{{"databaseId": 888, "status": "completed", "conclusion": "cancelled", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/888"}}]"#
+        );
+        let fallback = parse_matching_gh_run(&only_cancelled, &target_sha)?
+            .context("expected cancelled run fallback")?;
+        assert_eq!(fallback.database_id, 888);
+
+        if let Err(err) = fs::remove_dir_all(&dir) {
+            eprintln!("cleanup warn: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt78b_mutation_offload_branch_kills() -> Result<()> {
+        let target_sha = "c".repeat(40);
+        let runs_conclusion_cancelled = format!(
+            r#"[
+                {{"databaseId": 101, "status": "completed", "conclusion": "cancelled", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/101"}},
+                {{"databaseId": 102, "status": "in_progress", "conclusion": "", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/102"}}
+            ]"#
+        );
+        assert_eq!(
+            parse_matching_gh_run(&runs_conclusion_cancelled, &target_sha)?
+                .context("expected in_progress")?
+                .database_id,
+            102
+        );
+        let runs_status_cancelled = format!(
+            r#"[
+                {{"databaseId": 201, "status": "cancelled", "conclusion": "", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/201"}},
+                {{"databaseId": 202, "status": "completed", "conclusion": "failure", "workflowName": "x", "headSha": "{target_sha}", "url": "https://example/202"}}
+            ]"#
+        );
+        assert_eq!(
+            parse_matching_gh_run(&runs_status_cancelled, &target_sha)?
+                .context("expected failure")?
+                .database_id,
+            202
+        );
+
+        let dir =
+            std::env::temp_dir().join(format!("nrh_wt78b_offload_dir_{}", std::process::id()));
+        let _cleanup = fs::remove_dir_all(&dir);
+        fs::create_dir_all(
+            dir.join(".github")
+                .join("workflows")
+                .join(MUTATION_OFFLOAD_WORKFLOW_FILE),
+        )?;
+        let policy = MutationPolicySsot::default();
+        let touched = vec!["crates/a/src/lib.rs".to_string()];
+        let cache_key = "a".repeat(64);
+        let ctx = MutationOffloadCheckContext {
+            repo_root: &dir,
+            wt_id: "WT-78B",
+            touched_rs: &touched,
+            diff_patch: "",
+            policy: &policy,
+            required_threshold: 0.75,
+            cache_key_sha256: &cache_key,
+            cache_path: None,
+            per_file_cache_path: None,
+        };
+        let noop_q = |_: &Path, _: &str| -> Result<String> { Ok("[]".to_string()) };
+        let noop_d = |_: &Path, _: u64, _: &str, _: &Path| -> Result<()> { Ok(()) };
+        let mut findings = Vec::new();
+        assert!(!try_run_github_actions_mutation_offload_with_runner(
+            &ctx,
+            None,
+            &noop_q,
+            &noop_d,
+            &mut findings,
+        )?);
+        assert!(findings.is_empty());
+        #[cfg(unix)]
+        {
+            let bd = std::env::temp_dir().join(format!("nrh_wt78b_os_{}", std::process::id()));
+            let _rm1 = fs::remove_dir_all(&bd);
+            fs::create_dir_all(bd.join(".github"))?;
+            fs::write(bd.join(".github/workflows"), b"f")?;
+            let bc = MutationOffloadCheckContext {
+                repo_root: &bd,
+                ..ctx
+            };
+            let mut bf = Vec::new();
+            assert!(try_run_github_actions_mutation_offload_with_runner(
+                &bc, None, &noop_q, &noop_d, &mut bf
+            )?);
+            assert!(bf.iter().any(|f| f.rule_id == "MUTATION_OFFLOAD_MODE_UNSET"
+                && f.message.contains("Failed inspecting")));
+            let _rm2 = fs::remove_dir_all(&bd);
+        }
+        let _cleanup = fs::remove_dir_all(&dir);
         Ok(())
     }
 }

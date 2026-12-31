@@ -255,7 +255,7 @@ pub fn audit_silent_error_and_unbounded_queries(crates_dir: &Path) -> (Vec<Strin
 
     for entry in rs_files {
         let path_str = entry.to_string_lossy().replace('\\', "/");
-        if path_str.contains("/tests/") || path_str.contains("mock") {
+        if path_str.contains("/tests/") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&entry) else {
@@ -332,7 +332,7 @@ pub fn audit_fail_open_unwrap_or(repo_root: &Path, findings: &mut Vec<AuditFindi
             .unwrap_or(&entry)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("/tests/") || rel.contains("mock") {
+        if rel.contains("/tests/") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&entry) else {
@@ -957,7 +957,7 @@ pub fn audit_no_parallel_wrapper_overload(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("/tests/") || rel.contains("mock") {
+        if rel.contains("/tests/") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&path) else {
@@ -1138,7 +1138,7 @@ pub fn audit_scattered_literal_call_sites(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("/tests/") || rel.contains("mock") {
+        if rel.contains("/tests/") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&path) else {
@@ -1189,6 +1189,58 @@ pub fn audit_scattered_literal_call_sites(
     }
 }
 
+fn build_compact_prod_buffer(content: &str) -> (String, Vec<usize>) {
+    let mut compact = String::new();
+    let mut line_of_byte: Vec<usize> = Vec::new();
+    let mut in_block = false;
+    for (line_no, _, code_only) in extract_production_code_lines(content) {
+        let mut iter = code_only.bytes().peekable();
+        while let Some(b) = iter.next() {
+            if in_block {
+                if b == b'*' && iter.peek() == Some(&b'/') {
+                    in_block = false;
+                    iter.next();
+                }
+            } else if b == b'/' && iter.peek() == Some(&b'/') {
+                break;
+            } else if b == b'/' && iter.peek() == Some(&b'*') {
+                in_block = true;
+                iter.next();
+            } else if b.is_ascii_graphic() {
+                compact.push(char::from(b));
+                line_of_byte.push(line_no);
+            }
+        }
+    }
+    (compact, line_of_byte)
+}
+
+fn find_compact_needles_in_order(
+    compact: &str,
+    line_of_byte: &[usize],
+    needles: &[&str],
+) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut skip_until = 0usize;
+    for i in 0..compact.len() {
+        if i < skip_until {
+            continue;
+        }
+        if let Some(rest) = compact.get(i..) {
+            if let Some(matched) = needles.iter().find(|n| rest.starts_with(*n)) {
+                let end = i.saturating_add(matched.len()).saturating_sub(1);
+                if let (Some(&start_ln), Some(&end_ln)) =
+                    (line_of_byte.get(i), line_of_byte.get(end))
+                {
+                    spans.push((start_ln, end_ln));
+                }
+                skip_until = i.saturating_add(matched.len());
+            }
+        }
+    }
+    spans
+}
+
 /// AST Scanner #3: Uses `syn::visit` outside `#[cfg(test)]` to catch fail-open `.unwrap_or(...)` / `.unwrap_or_default()` on safety domains.
 pub fn audit_ast_fail_open_on_safety_domain(
     repo_root: &Path,
@@ -1205,7 +1257,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
     rs_files.sort();
     let touched_rs = collect_diff_touched_rs(added_lines, untracked_rs);
 
-    const SAFETY_KEYWORDS: [&str; 17] = [
+    const SAFETY_KEYWORDS: [&str; 26] = [
         "kill_switch",
         "recon",
         "auth",
@@ -1223,6 +1275,15 @@ pub fn audit_ast_fail_open_on_safety_domain(
         "contract",
         "transcript",
         "pin",
+        "run_git",
+        "git_diff",
+        "git_status",
+        "attestation",
+        "precheck",
+        "worktree",
+        "diff_chunk",
+        "porcelain",
+        "staged",
     ];
     const SAFETY_ARTIFACT_PATH_KEYWORDS: [&str; 10] = [
         "tombstone",
@@ -1244,52 +1305,40 @@ pub fn audit_ast_fail_open_on_safety_domain(
         untracked_rs: &'a BTreeSet<String>,
         silent_ok_spans: Vec<(usize, usize)>,
         seen_silent_ok_lines: BTreeSet<usize>,
+        subprocess_ok_spans: Vec<(usize, usize)>,
+        subprocess_ok_cursor: usize,
         findings: &'a mut Vec<AuditFinding>,
     }
 
-    fn find_silent_ok_unwrap_chain_spans(content: &str) -> Vec<(usize, usize)> {
-        let mut compact = String::new();
-        let mut line_of_byte: Vec<usize> = Vec::new();
-        let mut in_block = false;
-        for (line_no, _, code_only) in extract_production_code_lines(content) {
-            let bytes = code_only.as_bytes();
-            let mut i = 0usize;
-            while i < bytes.len() {
-                if in_block {
-                    if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                        in_block = false;
-                        i += 2;
-                    } else {
-                        i += 1;
+    fn expr_contains_command_new(expr: &Expr) -> bool {
+        struct CommandNewFinder(bool);
+        impl<'ast> Visit<'ast> for CommandNewFinder {
+            fn visit_expr_call(&mut self, i: &'ast ExprCall) {
+                if !self.0
+                    && let Expr::Path(ep) = &*i.func
+                {
+                    let segs: Vec<String> = ep
+                        .path
+                        .segments
+                        .iter()
+                        .map(|s| s.ident.to_string())
+                        .collect();
+                    if segs.len() >= 2
+                        && segs[segs.len() - 2] == "Command"
+                        && segs[segs.len() - 1] == "new"
+                    {
+                        self.0 = true;
+                        return;
                     }
-                } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-                    break;
-                } else if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    in_block = true;
-                    i += 2;
-                } else {
-                    if bytes[i].is_ascii_graphic() {
-                        compact.push(char::from(bytes[i]));
-                        line_of_byte.push(line_no);
-                    }
-                    i += 1;
+                }
+                if !self.0 {
+                    visit::visit_expr_call(self, i);
                 }
             }
         }
-        const NEEDLE: &str = ".ok().unwrap_or_default(";
-        let mut spans = Vec::new();
-        let mut offset = 0usize;
-        while let Some(pos) = compact[offset..].find(NEEDLE) {
-            let start = offset + pos;
-            let end = start + NEEDLE.len() - 1;
-            if let (Some(&ok_ln), Some(&unwrap_ln)) =
-                (line_of_byte.get(start), line_of_byte.get(end))
-            {
-                spans.push((ok_ln, unwrap_ln));
-            }
-            offset = start + NEEDLE.len();
-        }
-        spans
+        let mut finder = CommandNewFinder(false);
+        finder.visit_expr(expr);
+        finder.0
     }
 
     impl<'ast> Visit<'ast> for SafetyUnwrapVisitor<'_> {
@@ -1308,11 +1357,33 @@ pub fn audit_ast_fail_open_on_safety_domain(
                 visit::visit_item_fn(self, i);
             }
         }
+        fn visit_item_macro(&mut self, i: &'ast syn::ItemMacro) {
+            if !has_cfg_test_attr(&i.attrs) {
+                visit::visit_item_macro(self, i);
+            }
+        }
+        fn visit_macro(&mut self, m: &'ast syn::Macro) {
+            let (compact_tok, line_tok) = build_compact_prod_buffer(&m.tokens.to_string());
+            self.subprocess_ok_cursor += find_compact_needles_in_order(
+                &compact_tok,
+                &line_tok,
+                &[".output().ok(", ".status().ok("],
+            )
+            .len();
+            visit::visit_macro(self, m);
+        }
         #[allow(clippy::wildcard_enum_match_arm)]
         fn visit_expr_method_call(&mut self, i: &'ast ExprMethodCall) {
+            for attr in &i.attrs {
+                visit::visit_attribute(self, attr);
+            }
+            visit::visit_expr(self, &i.receiver);
+
             let method = i.method.to_string();
-            if method == "unwrap_or_default"
-                && let Expr::MethodCall(inner) = &*i.receiver
+            if matches!(
+                method.as_str(),
+                "unwrap_or_default" | "unwrap_or" | "unwrap_or_else"
+            ) && let Expr::MethodCall(inner) = &*i.receiver
                 && inner.method == "ok"
                 && inner.args.is_empty()
                 && let Some(&(ok_ln, unwrap_ln)) = self.silent_ok_spans.iter().find(|&&(s, e)| {
@@ -1333,28 +1404,66 @@ pub fn audit_ast_fail_open_on_safety_domain(
                     severity: FindingSeverity::Blocked,
                     rule_id: "AST_SILENT_OK_UNWRAP_OR_DEFAULT".to_string(),
                     location: format!("{}:{report_ln}", self.rel),
-                    message: "[AST_SILENT_OK_UNWRAP_OR_DEFAULT] Production expression chains `.ok()` into `.unwrap_or_default()` outside `#[cfg(test)]`, silently swallowing Result::Err. Propagate errors explicitly (`L5_FAIL_CLOSED`).".to_string(),
+                    message: format!(
+                        "[AST_SILENT_OK_UNWRAP_OR_DEFAULT] Production expression chains `.ok()` into `.{method}(...)` outside `#[cfg(test)]`, silently swallowing Result::Err. Propagate errors explicitly (`L5_FAIL_CLOSED`)."
+                    ),
                     waiver_ticket: None,
                 });
             }
-            let is_fail_open_method = if method == "unwrap_or_default" {
-                true
-            } else if method == "unwrap_or" {
-                i.args.first().is_some_and(|arg| match arg {
-                    Expr::Lit(ExprLit {
-                        lit: Lit::Bool(_), ..
-                    }) => true,
-                    Expr::Lit(ExprLit {
-                        lit: Lit::Float(f), ..
-                    }) => f.base10_parse::<f64>().is_ok_and(|v| v.abs() < 1e-12),
-                    Expr::Lit(ExprLit {
-                        lit: Lit::Int(n), ..
-                    }) => n.base10_parse::<i64>().is_ok_and(|v| v == 0),
-                    _ => false,
-                })
-            } else {
-                false
-            };
+            if method == "ok"
+                && i.args.is_empty()
+                && let Expr::MethodCall(inner) = &*i.receiver
+                && matches!(inner.method.to_string().as_str(), "output" | "status")
+                && inner.args.is_empty()
+            {
+                let span = self
+                    .subprocess_ok_spans
+                    .get(self.subprocess_ok_cursor)
+                    .copied();
+                self.subprocess_ok_cursor += 1;
+                if expr_contains_command_new(&inner.receiver)
+                    && let Some((call_ln, ok_ln)) = span
+                    && (call_ln..=ok_ln).any(|ln| {
+                        is_line_touched(self.rel, ln, self.added_lines, self.untracked_rs)
+                    })
+                {
+                    let report_ln =
+                        if is_line_touched(self.rel, ok_ln, self.added_lines, self.untracked_rs) {
+                            ok_ln
+                        } else {
+                            call_ln
+                        };
+                    self.findings.push(AuditFinding {
+                        severity: FindingSeverity::Blocked,
+                        rule_id: "AST_FAIL_OPEN_SUBPROCESS".to_string(),
+                        location: format!("{}:{report_ln}", self.rel),
+                        message: format!(
+                            "[AST_FAIL_OPEN_SUBPROCESS] Production `Command::new(...)` chains `.{}().ok()` outside `#[cfg(test)]`, silently discarding subprocess/git spawn failure. Propagate `Result::Err` explicitly (`L5_FAIL_CLOSED`).",
+                            inner.method
+                        ),
+                        waiver_ticket: None,
+                    });
+                }
+            }
+            let is_fail_open_method =
+                if matches!(method.as_str(), "unwrap_or_default" | "unwrap_or_else") {
+                    true
+                } else if method == "unwrap_or" {
+                    i.args.first().is_some_and(|arg| match arg {
+                        Expr::Lit(ExprLit {
+                            lit: Lit::Bool(_), ..
+                        }) => true,
+                        Expr::Lit(ExprLit {
+                            lit: Lit::Float(f), ..
+                        }) => f.base10_parse::<f64>().is_ok_and(|v| v.abs() < 1e-12),
+                        Expr::Lit(ExprLit {
+                            lit: Lit::Int(n), ..
+                        }) => n.base10_parse::<i64>().is_ok_and(|v| v == 0),
+                        _ => false,
+                    })
+                } else {
+                    false
+                };
 
             if is_fail_open_method {
                 let mut idents = Vec::new();
@@ -1429,7 +1538,12 @@ pub fn audit_ast_fail_open_on_safety_domain(
                     }
                 }
             }
-            visit::visit_expr_method_call(self, i);
+            if let Some(turbofish) = &i.turbofish {
+                visit::visit_angle_bracketed_generic_arguments(self, turbofish);
+            }
+            for arg in &i.args {
+                visit::visit_expr(self, arg);
+            }
         }
     }
 
@@ -1439,7 +1553,7 @@ pub fn audit_ast_fail_open_on_safety_domain(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("/tests/") || rel.contains("mock") {
+        if rel.contains("/tests/") {
             continue;
         }
         if !touched_rs.is_empty() && !touched_rs.contains(&rel) {
@@ -1451,13 +1565,28 @@ pub fn audit_ast_fail_open_on_safety_domain(
         let Ok(ast) = syn::parse_file(&content) else {
             continue;
         };
+        let (compact_prod, line_of_byte) = build_compact_prod_buffer(&content);
         let mut visitor = SafetyUnwrapVisitor {
             rel: &rel,
             content: &content,
             added_lines,
             untracked_rs,
-            silent_ok_spans: find_silent_ok_unwrap_chain_spans(&content),
+            silent_ok_spans: find_compact_needles_in_order(
+                &compact_prod,
+                &line_of_byte,
+                &[
+                    ".ok().unwrap_or_default(",
+                    ".ok().unwrap_or(",
+                    ".ok().unwrap_or_else(",
+                ],
+            ),
             seen_silent_ok_lines: BTreeSet::new(),
+            subprocess_ok_spans: find_compact_needles_in_order(
+                &compact_prod,
+                &line_of_byte,
+                &[".output().ok(", ".status().ok("],
+            ),
+            subprocess_ok_cursor: 0,
             findings,
         };
         visitor.visit_file(&ast);
@@ -1537,7 +1666,7 @@ pub fn audit_config_structs_deny_unknown_fields(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("/tests/") || rel.contains("mock") {
+        if rel.contains("/tests/") {
             continue;
         }
         if !touched_rs.is_empty() && !touched_rs.contains(&rel) {
@@ -1841,7 +1970,7 @@ pub fn audit_unwired_enum_and_pub_crate_symbols(
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.contains("/tests/") || rel.contains("mock") {
+        if rel.contains("/tests/") {
             continue;
         }
         let Ok(content) = fs::read_to_string(&path) else {
@@ -2738,5 +2867,238 @@ mod tests {
         );
 
         let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt78b_no_mock_bypass_and_widened_fail_open_subprocess_scanner() {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt78b_sem_gates_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _pre = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+
+        // File intentionally contains `mock` in its name to verify REQ-WT78B-04 removes mock prod bypass
+        let src = r#"use std::process::Command;
+
+fn run_git_diff_chunk(x: Result<String, ()>, y: Result<i32, ()>) -> String {
+    let _a = x.ok().unwrap_or("fallback".to_string());
+    let _b = y.ok().unwrap_or_else(|| 0);
+    let _c = run_git_status().unwrap_or_else(|_| String::new());
+    let _d = Command::new("git").arg("status").output().ok();
+    let _e = std::process::Command::new("git").arg("diff").status().ok();
+    let _f = Command::new("git").arg("rev-parse").output();
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+    #[test]
+    fn ok_in_test() {
+        let _ = Command::new("git").arg("status").output().ok();
+        let _ = Ok::<i32, ()>(1).ok().unwrap_or(0);
+    }
+}
+"#;
+        let rel = "crates/demo/src/mock_git_helper.rs";
+        fs::write(root.join(rel), src).expect("write");
+
+        let mut added = BTreeMap::new();
+        added.insert(
+            rel.to_string(),
+            BTreeSet::from([4usize, 5, 6, 7, 8, 9, 18, 19]),
+        );
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+
+        let silent_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_SILENT_OK_UNWRAP_OR_DEFAULT")
+            .collect();
+        assert!(
+            silent_hits.iter().any(|f| f.location.ends_with(":4"))
+                && silent_hits.iter().any(|f| f.location.ends_with(":5")),
+            "Expected .ok().unwrap_or(...) (L4) and .ok().unwrap_or_else(...) (L5), got {silent_hits:?}"
+        );
+        assert!(
+            !silent_hits.iter().any(|f| f.location.ends_with(":19")),
+            "#[cfg(test)] must remain excluded: {silent_hits:?}"
+        );
+
+        let safety_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SAFETY")
+            .collect();
+        assert!(
+            safety_hits.iter().any(|f| f.location.ends_with(":6")),
+            "Expected widened SAFETY_KEYWORDS + unwrap_or_else hit on L6, got {safety_hits:?}"
+        );
+
+        let sub_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SUBPROCESS")
+            .collect();
+        assert_eq!(
+            sub_hits.len(),
+            2,
+            "Expected 2 AST_FAIL_OPEN_SUBPROCESS hits (L7 output().ok(), L8 status().ok()), got {sub_hits:?}"
+        );
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":7")));
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":8")));
+        assert!(
+            !sub_hits
+                .iter()
+                .any(|f| f.location.ends_with(":9") || f.location.ends_with(":18")),
+            "Proper Result propagation (L9) and #[cfg(test)] (L18) must not trigger"
+        );
+
+        let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt78b_subprocess_fail_open_multiline_whitespace_and_long_chain_variants() {
+        let root = std::env::temp_dir().join(format!(
+            "harness_wt78b_sem_multiline_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _pre = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+
+        let src = r#"use std::process::Command;
+
+struct Dummy;
+impl Dummy {
+    fn output(&self) -> Result<(), ()> { Ok(()) }
+}
+
+fn run_multiline_and_long_chains() {
+    let _safe_non_cmd = Dummy.output().ok();
+    let _multiline_output = Command::new("git")
+        .arg("status")
+        .output()
+        // inline comment between .output() and .ok()
+        .ok();
+    let _spaced_status = Command :: new ("git")
+        .args(["diff", "--stat"]) /* block comment */
+        .status ( ) /* between status and ok */
+        .ok ( );
+    let _long_chain = Command::new("git")
+        .env("A_LONG_ENV_KEY_01", "val1")
+        .env("A_LONG_ENV_KEY_02", "val2")
+        .env("A_LONG_ENV_KEY_03", "val3")
+        .env("A_LONG_ENV_KEY_04", "val4")
+        .env("A_LONG_ENV_KEY_05", "val5")
+        .env("A_LONG_ENV_KEY_06", "val6")
+        .env("A_LONG_ENV_KEY_07", "val7")
+        .env("A_LONG_ENV_KEY_08", "val8")
+        .env("A_LONG_ENV_KEY_09", "val9")
+        .env("A_LONG_ENV_KEY_10", "val10")
+        .env("A_LONG_ENV_KEY_11", "val11")
+        .env("A_LONG_ENV_KEY_12", "val12")
+        .output()
+        .ok();
+}
+"#;
+        let rel = "crates/demo/src/multiline_cmd.rs";
+        fs::write(root.join(rel), src).expect("write");
+
+        let mut added = BTreeMap::new();
+        added.insert(rel.to_string(), BTreeSet::from([9usize, 14, 18, 33]));
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+
+        let sub_hits: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SUBPROCESS")
+            .collect();
+        assert_eq!(
+            sub_hits.len(),
+            3,
+            "Expected 3 multiline/whitespace/long-chain AST_FAIL_OPEN_SUBPROCESS hits (L14, L18, L33), got {sub_hits:?}"
+        );
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":14")));
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":18")));
+        assert!(sub_hits.iter().any(|f| f.location.ends_with(":33")));
+        assert!(
+            !sub_hits.iter().any(|f| f.location.ends_with(":9")),
+            "Non-Command Dummy.output().ok() (L9) must not trigger AST_FAIL_OPEN_SUBPROCESS: {sub_hits:?}"
+        );
+
+        let _removed = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_wt78b_fail_open_statement_prefix_and_ast_branch_kills() {
+        let (c_empty, l_empty) = build_compact_prod_buffer("");
+        assert!(find_compact_needles_in_order(&c_empty, &l_empty, &[".output().ok("]).is_empty());
+        let (c_ord, l_ord) = build_compact_prod_buffer("a.status().ok();\nb.output().ok();\n");
+        assert_eq!(
+            find_compact_needles_in_order(&c_ord, &l_ord, &[".output().ok(", ".status().ok("]),
+            vec![(1, 1), (2, 2)]
+        );
+
+        let root = std::env::temp_dir().join(format!("nrh_wt78b_sem_kills_{}", std::process::id()));
+        let _cleanup = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("crates/demo/src")).expect("mkdir");
+        let src = r#"fn f(risk_gate: Option<f64>) {
+    let _ = other.output().ok();
+    let _ = Other::new("git").output().ok();
+    let _ = Command::other("git").output().ok();
+    let _ = wrapper(Command::new("git")).output().ok();
+    let _ = Command::new("git")
+        .output()
+        .ok();
+    let untouched_after = 1;
+    let _ = risk_gate.unwrap_or(0.0);
+    let _ = risk_gate.unwrap_or(1e-12);
+    let _ = risk_gate.unwrap_or(-1.0);
+    let _ = vec![other.output().ok()];
+    let _ = Command::new("git").env("A", { let v = "val"; v }).arg("{").output().ok();
+    let _ = Command::new("git").env("B", { let _ = Command::new("sub").status().ok(); "v" }).output().ok();
+}
+"#;
+        let rel = "crates/demo/src/branch_kills.rs";
+        fs::write(root.join(rel), src).expect("write");
+        let mut added = BTreeMap::new();
+        added.insert(
+            rel.to_string(),
+            BTreeSet::from([2usize, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15]),
+        );
+        let mut findings = Vec::new();
+        audit_ast_fail_open_on_safety_domain(&root, &added, &BTreeSet::new(), &mut findings);
+        let sub: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SUBPROCESS")
+            .collect();
+        assert_eq!(
+            sub.len(),
+            4,
+            "expected L5, L14 block-chain, and L15 inner+outer: {sub:?}"
+        );
+        assert!(sub.iter().any(|f| f.location.ends_with(":5")));
+        assert!(sub.iter().any(|f| f.location.ends_with(":14")));
+        assert_eq!(
+            sub.iter().filter(|f| f.location.ends_with(":15")).count(),
+            2
+        );
+        assert!(!sub.iter().any(|f| f.location.ends_with(":2")));
+        assert!(!sub.iter().any(|f| f.location.ends_with(":3")));
+        assert!(!sub.iter().any(|f| f.location.ends_with(":4")));
+        assert!(!sub.iter().any(|f| f.location.ends_with(":9")));
+        assert!(!sub.iter().any(|f| f.location.ends_with(":13")));
+        let fo: Vec<&AuditFinding> = findings
+            .iter()
+            .filter(|f| f.rule_id == "AST_FAIL_OPEN_SAFETY")
+            .collect();
+        assert_eq!(fo.len(), 1, "only 0.0 at L10 (not 1e-12 or -1.0): {fo:?}");
+        assert!(fo[0].location.ends_with(":10"));
+        let _cleanup = fs::remove_dir_all(&root);
     }
 }

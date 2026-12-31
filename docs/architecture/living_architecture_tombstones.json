@@ -1,8 +1,8 @@
 {
   "schema_version": "living-ssot-v1",
   "project_id": "harness-flow",
-  "commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
-  "snapshot_hash": "67667885d02eb0ea",
+  "commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
+  "snapshot_hash": "d1abc57dd32f0841",
   "nodes": [
     {
       "project_id": "harness-flow",
@@ -17,7 +17,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "8015eb53d93d60d3",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -33,7 +33,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "8f75aa2c0c2fc37f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -49,7 +49,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -65,7 +65,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "1d87e9f9cac31742",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -81,7 +81,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "1d87e9f9cac31742",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -97,7 +97,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -113,7 +113,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "969cbe267c18d806",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -129,7 +129,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -145,7 +145,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -161,7 +161,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -177,7 +177,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -193,7 +193,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -209,7 +209,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6ca02df7240c232f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -225,7 +225,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "8f75aa2c0c2fc37f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -241,7 +241,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -257,7 +257,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -273,7 +273,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -289,7 +289,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "5ee8ccc535e9f058",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -305,7 +305,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -321,7 +321,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -337,7 +337,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -353,7 +353,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -369,7 +369,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -385,7 +385,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -401,7 +401,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6ca02df7240c232f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -417,7 +417,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6ca02df7240c232f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -433,7 +433,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -449,7 +449,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -465,7 +465,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "1d87e9f9cac31742",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -481,7 +481,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -497,7 +497,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -513,7 +513,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -529,7 +529,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -545,7 +545,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -561,7 +561,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "969cbe267c18d806",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -577,7 +577,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6ca02df7240c232f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -593,7 +593,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -609,7 +609,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -625,7 +625,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -641,7 +641,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -657,7 +657,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -673,7 +673,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -689,7 +689,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -705,7 +705,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -721,7 +721,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -737,7 +737,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -753,7 +753,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d4d1c9ae741fe68f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -769,7 +769,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -785,7 +785,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "1d87e9f9cac31742",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -801,7 +801,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "5ee8ccc535e9f058",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -817,7 +817,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "1d87e9f9cac31742",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -833,7 +833,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -849,7 +849,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -865,7 +865,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -881,7 +881,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -897,7 +897,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -913,7 +913,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -929,7 +929,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -945,7 +945,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "8f75aa2c0c2fc37f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -961,7 +961,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -977,7 +977,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -993,7 +993,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1009,7 +1009,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6ca02df7240c232f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1025,7 +1025,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1041,7 +1041,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1057,7 +1057,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1073,7 +1073,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1089,7 +1089,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1105,7 +1105,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1121,7 +1121,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1137,7 +1137,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1153,7 +1153,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1169,7 +1169,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1185,7 +1185,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1201,7 +1201,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1217,7 +1217,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1233,7 +1233,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "90d75452e2aadf00",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1249,7 +1249,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1265,7 +1265,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "d72abbd045a4cd92",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {}
     },
     {
@@ -1281,7 +1281,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6d35d871f5d1de3f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "60"
@@ -1300,7 +1300,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "00125d4ada0c2cc4",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "67"
@@ -1319,7 +1319,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "fd8e470311d20a1f",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "28"
@@ -1338,7 +1338,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "e4eaf0ac06eaa46e",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "33"
@@ -1357,7 +1357,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "490d0b8f6e20e469",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "15"
@@ -1376,7 +1376,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "51e6c2421cfe1ba1",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "11"
@@ -1395,7 +1395,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "2affbc54e6aff720",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "22"
@@ -1413,11 +1413,11 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "4cee33ac4af88c8b",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "e6bb9c7024b3cef7",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
-        "symbols_count": "30"
+        "symbols_count": "45"
       }
     },
     {
@@ -1432,8 +1432,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "914fbf205526df17",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "77b26c6fd14b509d",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "46"
@@ -1452,7 +1452,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "eb9f6d38318d1e55",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "26"
@@ -1471,7 +1471,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "370b869469804f19",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "14"
@@ -1490,7 +1490,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "f4f4f069e7a7c1e1",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "0"
@@ -1509,7 +1509,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "b19a0b03cff669b3",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "0"
@@ -1527,8 +1527,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "682791e02d4aa607",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "8dc00169129d720a",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "23"
@@ -1547,7 +1547,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "35addbcfd4f74287",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "42"
@@ -1566,7 +1566,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "53d7278208c2de53",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "27"
@@ -1585,7 +1585,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "2b8e1e06b84d6ed6",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_1_SKELETON_BASELINE",
         "symbols_count": "0"
@@ -1603,8 +1603,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "3f473dcf6a4170d0",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "d70945d8491c5031",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "13"
@@ -1623,7 +1623,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "2c6972b434acdb58",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "2"
@@ -1642,7 +1642,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "9c424a313680b566",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "36"
@@ -1660,8 +1660,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "1055d3d48143b69d",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "b35b9364cdd47d7e",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "4"
@@ -1679,8 +1679,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "abf23d198a8952c2",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "eef83bd0cead0c03",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "51"
@@ -1699,7 +1699,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "8c081eea2e177e04",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "8"
@@ -1717,8 +1717,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "19b21493beb9cdce",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "6a4ed58daac8993a",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "31"
@@ -1736,8 +1736,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "979e86e12249070e",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "c3bd48760344d6d2",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "17"
@@ -1756,7 +1756,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "bb422e33ade0c011",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "27"
@@ -1774,8 +1774,8 @@
       "retired_wt": null,
       "superseded_by_key": null,
       "archive_reason": null,
-      "source_hash": "15422b3a7cd63184",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "source_hash": "e3b52f496bcd1109",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "17"
@@ -1794,7 +1794,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6bc03cac30eead21",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "16"
@@ -1813,7 +1813,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "8a3df650392591bc",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "42"
@@ -1832,7 +1832,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "6c6188aa6bb19e94",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "34"
@@ -1851,7 +1851,7 @@
       "superseded_by_key": null,
       "archive_reason": null,
       "source_hash": "e30bf7abe6502b22",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "metadata": {
         "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
         "symbols_count": "40"
@@ -1865,7 +1865,7 @@
       "to_node_key": "pg5442:harness.execution_contracts",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/05_execution_contract_and_evidence_ledger.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1874,7 +1874,7 @@
       "to_node_key": "pg5442:harness.architecture_nodes",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/08_unified_living_architecture_ssot.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1883,7 +1883,7 @@
       "to_node_key": "pg5442:harness.project_registry",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/08_unified_living_architecture_ssot.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1892,7 +1892,7 @@
       "to_node_key": "pg5442:harness.project_registry",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/08_unified_living_architecture_ssot.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1901,7 +1901,7 @@
       "to_node_key": "pg5442:harness.worktree_cards",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/02_harness_master_schema.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1910,7 +1910,7 @@
       "to_node_key": "pg5442:harness.vector_documents",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/04_enterprise_platform_rag_and_mcp.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1919,7 +1919,7 @@
       "to_node_key": "pg5442:harness.lessons_learned",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/02_harness_master_schema.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1928,7 +1928,7 @@
       "to_node_key": "pg5442:harness.lessons_learned",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/02_harness_master_schema.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1937,7 +1937,7 @@
       "to_node_key": "pg5442:harness.worktree_cards",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/04_enterprise_platform_rag_and_mcp.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     },
     {
@@ -1946,7 +1946,7 @@
       "to_node_key": "pg5442:harness.worktree_cards",
       "edge_kind": "FOREIGN_KEY",
       "evidence_path": "sql/04_enterprise_platform_rag_and_mcp.sql",
-      "last_commit_sha": "df2cae09a782d3d6ec8c5eee026adca759ee36de",
+      "last_commit_sha": "af4fa0514a6ac84471eb73c4893fc603b8667eac",
       "is_active": true
     }
   ],
