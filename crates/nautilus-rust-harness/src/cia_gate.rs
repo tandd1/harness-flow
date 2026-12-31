@@ -2,9 +2,9 @@
 //! @pillar: P1_GOVERNANCE_AND_ARCHITECTURE_SSOT
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
-//! @q1_owner: Universal Aerospace CIA Gate adapter combining `sqlparser` PostgreSQL DDL/view extraction, `syn` Rust ICD/SQL reference extraction, live `pg_depend` queries, `--impact-check` CLI, and fail-closed Gates A & B
-//! @q2_coupling: Upstream(lifecycle.rs, git_worktree.rs, architecture_db_sync.rs) -> Downstream(harness_core_pure::cia_engine, sqlparser, syn, pg_store::PgExecutor)
-//! @q3_bounds: Fail-closed on invalid SQL DDL, corrupt Graphify JSON, invalid report hashes, out-of-scope BREAKING targets (Gate A), and unresolved OPEN BREAKING checklist items (Gate B); bounded iterators only
+//! @q1_owner: Universal Aerospace CIA Gate: sqlparser DDL, syn Rust AST, pg_depend, --impact-check, Gates A & B
+//! @q2_coupling: Upstream(lifecycle.rs, git_worktree.rs, architecture_db_sync.rs) -> Downstream(cia_engine, sqlparser, syn, pg_store)
+//! @q3_bounds: Fail-closed on invalid DDL/Graphify/hashes, out-of-scope BREAKING (Gate A), and unverified BREAKING (Gate B)
 //! @q4_test: crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml
 
 use crate::architecture_db_sync::{PathProbeKind, probe_path_kind, read_head_commit_info};
@@ -940,13 +940,15 @@ pub fn run_cia_impact_check(
     Ok(report)
 }
 
-/// Trusted machine verification evidence evaluated at Gate B time (`REQ-WT79A-04`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// Trusted machine verification evidence for Gate B (`REQ-WT79A-04`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CiaGateMachineEvidence {
-    /// True iff workspace compilation + tests passed for the current tree.
+    /// Workspace tests passed for current tree.
     pub workspace_tests_passed: bool,
-    /// True iff `--dbtest-verify` proof matches the current `HEAD^{tree}`.
+    /// `--dbtest-verify` matches current tree.
     pub dbtest_passed: bool,
+    /// Explicitly verified targets bound in HMAC proof.
+    pub verified_targets: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -955,6 +957,8 @@ struct CiaMachineProofReceipt {
     live_diff_sha256: String,
     workspace_tests_passed: bool,
     dbtest_passed: bool,
+    #[serde(default)]
+    verified_targets: Vec<String>,
     harness_hmac_sha256: String,
 }
 
@@ -1002,13 +1006,14 @@ pub fn compute_live_cia_diff_fingerprint(repo_root: &Path) -> Result<String> {
     Ok(compute_sha256_hex(&buf))
 }
 
-fn cia_proof_bytes(wt_id: &str, fp: &str, ev: CiaGateMachineEvidence) -> Result<Vec<u8>> {
+fn cia_proof_bytes(wt_id: &str, fp: &str, ev: &CiaGateMachineEvidence) -> Result<Vec<u8>> {
     serde_json::to_vec(&(
         "CIA_MACHINE_PROOF_V1",
         wt_id,
         fp,
         ev.workspace_tests_passed,
         ev.dbtest_passed,
+        &ev.verified_targets,
     ))
     .context("[CIA_PROOF_SERIALIZE_FAILED]")
 }
@@ -1017,7 +1022,7 @@ fn cia_proof_bytes(wt_id: &str, fp: &str, ev: CiaGateMachineEvidence) -> Result<
 pub fn write_signed_cia_machine_proof(
     repo_root: &Path,
     wt_id: &str,
-    evidence: CiaGateMachineEvidence,
+    evidence: &CiaGateMachineEvidence,
     vault_root: &Path,
 ) -> Result<PathBuf> {
     let (slug, fp) = (
@@ -1031,6 +1036,7 @@ pub fn write_signed_cia_machine_proof(
         live_diff_sha256: fp,
         workspace_tests_passed: evidence.workspace_tests_passed,
         dbtest_passed: evidence.dbtest_passed,
+        verified_targets: evidence.verified_targets.iter().cloned().collect(),
         harness_hmac_sha256: sig,
     };
     let dir = repo_root.join(".harness");
@@ -1061,8 +1067,9 @@ pub fn load_verified_cia_machine_evidence(
     let ev = CiaGateMachineEvidence {
         workspace_tests_passed: rec.workspace_tests_passed,
         dbtest_passed: rec.dbtest_passed,
+        verified_targets: rec.verified_targets.into_iter().collect(),
     };
-    let raw = cia_proof_bytes(&rec.wt_id, &rec.live_diff_sha256, ev)?;
+    let raw = cia_proof_bytes(&rec.wt_id, &rec.live_diff_sha256, &ev)?;
     if !verify_c3_attestation_payload(&raw, &rec.harness_hmac_sha256, vault_root)
         .context("[CIA_PROOF_HMAC_VERIFY_FAILED]")?
     {
@@ -1108,7 +1115,7 @@ pub fn evaluate_preflight_cia_gate_a(
 pub fn evaluate_stage1_cia_gate_b(
     repo_root: &Path,
     wt_id: &str,
-    evidence: CiaGateMachineEvidence,
+    evidence: &CiaGateMachineEvidence,
 ) -> Result<Option<String>> {
     let p = report_json_path(repo_root, wt_id)?;
     if !probe_opt_file(&p, "CIA_CHECKLIST_STAT_FAILED", "CIA_CHECKLIST_NON_FILE")? {
@@ -1170,7 +1177,10 @@ pub fn evaluate_stage1_cia_gate_b(
             CiaBoundary::DbColumn | CiaBoundary::DbView | CiaBoundary::DbQuery
         );
         let ev_ok = evidence.workspace_tests_passed && (!is_db || evidence.dbtest_passed);
-        if !(live_changed.contains(&item.target_path) || ev_ok) {
+        let item_verified = evidence.verified_targets.contains(&item.impacted_target)
+            || evidence.verified_targets.contains(&item.target_path);
+        let co_modified = live_changed.contains(&item.target_path);
+        if !(ev_ok && (co_modified || item_verified)) {
             let tag = if claimed.contains(item.impacted_target.as_str()) {
                 "(UNVERIFIED_CLAIM)"
             } else {
@@ -1188,7 +1198,7 @@ pub fn evaluate_stage1_cia_gate_b(
     }))
 }
 
-/// Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify] [--json]`.
+/// Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.
 pub fn try_handle_cia_cli(config: &HarnessRuntimeConfig, args: &[String]) -> Result<bool> {
     if !args.iter().any(|a| a == "--impact-check") {
         return Ok(false);
@@ -1215,6 +1225,15 @@ pub fn try_handle_cia_cli(config: &HarnessRuntimeConfig, args: &[String]) -> Res
         let wt = wt_id
             .as_deref()
             .ok_or_else(|| anyhow!("[CIA_VERIFY_MISSING_WT_ID] `--verify` requires `--wt-id`."))?;
+        let vt: BTreeSet<String> = get_arg_value(args, "--verify-targets")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if vt.is_empty() {
+            bail!("[CIA_VERIFY_MISSING_TARGETS] `--verify` requires `--verify-targets <t1,t2>`.");
+        }
         let st = Command::new("cargo")
             .current_dir(&config.repo.repo_root)
             .args(["check", "--workspace", "--all-targets"])
@@ -1223,13 +1242,15 @@ pub fn try_handle_cia_cli(config: &HarnessRuntimeConfig, args: &[String]) -> Res
         if !st.success() {
             bail!("[CIA_VERIFY_CHECK_FAILED] `cargo check --workspace --all-targets` failed.");
         }
+        let ev = CiaGateMachineEvidence {
+            workspace_tests_passed: true,
+            dbtest_passed: false,
+            verified_targets: vt,
+        };
         let proof_path = write_signed_cia_machine_proof(
             &config.repo.repo_root,
             wt,
-            CiaGateMachineEvidence {
-                workspace_tests_passed: true,
-                dbtest_passed: false,
-            },
+            &ev,
             &resolve_vault_root_dir(),
         )?;
         eprintln!("🔐 [CIA_MACHINE_PROOF] {}", proof_path.display());
@@ -1543,7 +1564,7 @@ mod tests {
         }
 
         assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev0)?
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
                 .as_deref()
                 .is_some_and(|m| m.contains("[CIA_CHECKLIST_MISSING]"))
         );
@@ -1570,7 +1591,7 @@ mod tests {
             .is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]"))
         );
         assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev0)?
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
                 .as_deref()
                 .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
         );
@@ -1580,7 +1601,7 @@ mod tests {
         rep.report_hash = "deadbeef".into();
         fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
         assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev0)?
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
                 .as_deref()
                 .is_some_and(|m| m.contains("[CIA_CHECKLIST_TAMPERED]"))
         );
@@ -1599,42 +1620,81 @@ mod tests {
         .map_err(|e| anyhow!("{e}"))?;
         fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
         assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev0)?
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
                 .as_deref()
                 .is_some_and(
                     |m| m.contains("[CIA_CHECKLIST_UNRESOLVED]") && m.contains("UNVERIFIED_CLAIM")
                 )
         );
 
-        // DB boundary requires BOTH workspace_tests_passed AND dbtest_passed
+        // Adversarial C3 check: generic workspace+DB pass WITHOUT item-specific verified_targets MUST BLOCK
+        let ev_blanket = CiaGateMachineEvidence {
+            workspace_tests_passed: true,
+            dbtest_passed: true,
+            verified_targets: BTreeSet::new(),
+        };
+        assert!(
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_blanket)?
+                .as_deref()
+                .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
+        );
+
+        // DB boundary requires BOTH workspace_tests_passed + dbtest_passed + item-specific target
+        let mut vt_set = BTreeSet::new();
+        vt_set.insert("rust:crates/demo/src/reader.rs".to_string());
         let ev_partial = CiaGateMachineEvidence {
             workspace_tests_passed: true,
             dbtest_passed: false,
+            verified_targets: vt_set.clone(),
         };
         let ev_full = CiaGateMachineEvidence {
             workspace_tests_passed: true,
             dbtest_passed: true,
+            verified_targets: vt_set,
         };
         assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev_partial)?
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_partial)?
                 .as_deref()
                 .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
         );
-        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev_full)?.is_none());
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_full)?.is_none());
 
-        // Vault-HMAC machine proof: valid on matching diff, invalidated on edit, rejected on tamper
+        // Vault-HMAC machine proof: valid on matching diff, preserves verified_targets, invalidated on edit, rejected on tamper
         let vt = tmp.join(".test_vault");
         fs::create_dir_all(&vt)?;
         fs::write(vt.join(".vault.key"), "0123456789abcdef0123456789abcdef")?;
-        let pf = write_signed_cia_machine_proof(&tmp, "WT-79A", ev_full, &vt)?;
+        let pf = write_signed_cia_machine_proof(&tmp, "WT-79A", &ev_full, &vt)?;
         let loaded = load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)?;
-        assert!(loaded.workspace_tests_passed && loaded.dbtest_passed);
+        assert!(
+            loaded.workspace_tests_passed
+                && loaded.dbtest_passed
+                && loaded
+                    .verified_targets
+                    .contains("rust:crates/demo/src/reader.rs")
+        );
+        // Tampering verified_targets in receipt MUST fail HMAC verification
+        let tampered_targets = fs::read_to_string(&pf)?.replace(
+            "rust:crates/demo/src/reader.rs",
+            "rust:crates/demo/src/other.rs",
+        );
+        fs::write(&pf, tampered_targets)?;
+        assert!(
+            load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)
+                .unwrap_err()
+                .to_string()
+                .contains("[CIA_PROOF_HMAC_INVALID]")
+        );
+        let pf = write_signed_cia_machine_proof(&tmp, "WT-79A", &ev_full, &vt)?;
         fs::write(
             tmp.join("crates/demo/src/reader.rs"),
             format!("{rust_src}\n// co-mod\n"),
         )?;
         let stale = load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt)?;
-        assert!(!stale.workspace_tests_passed && !stale.dbtest_passed);
+        assert!(
+            !stale.workspace_tests_passed
+                && !stale.dbtest_passed
+                && stale.verified_targets.is_empty()
+        );
         let orig_sig = serde_json::from_str::<CiaMachineProofReceipt>(&fs::read_to_string(&pf)?)?
             .harness_hmac_sha256;
         fs::write(
@@ -1647,13 +1707,19 @@ mod tests {
                 .to_string()
                 .contains("[CIA_PROOF_HMAC_INVALID]")
         );
-        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", ev0)?.is_none());
+        // Co-modified target STILL requires passing machine evidence (ev0 blocks; ev_blanket passes)
+        assert!(
+            evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev0)?
+                .as_deref()
+                .is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]"))
+        );
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-79A", &ev_blanket)?.is_none());
 
-        assert!(evaluate_stage1_cia_gate_b(&tmp, "../evil", ev0).is_err());
-        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-", ev0).is_err());
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "../evil", &ev0).is_err());
+        assert!(evaluate_stage1_cia_gate_b(&tmp, "WT-", &ev0).is_err());
         fs::create_dir_all(tmp.join("docs/reports/cia_checklist_wt99.json"))?;
         assert!(
-            evaluate_stage1_cia_gate_b(&tmp, "WT-99", ev0)
+            evaluate_stage1_cia_gate_b(&tmp, "WT-99", &ev0)
                 .unwrap_err()
                 .to_string()
                 .contains("[CIA_CHECKLIST_NON_FILE]")

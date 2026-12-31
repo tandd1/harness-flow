@@ -1461,7 +1461,7 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
             wt_id,
             &crate::config::resolve_vault_root_dir(),
         )?;
-        if let Some(cia_err) = crate::cia_gate::evaluate_stage1_cia_gate_b(repo_root, wt_id, ev)? {
+        if let Some(cia_err) = crate::cia_gate::evaluate_stage1_cia_gate_b(repo_root, wt_id, &ev)? {
             return Ok(Some((
                 "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED",
                 vec![cia_err],

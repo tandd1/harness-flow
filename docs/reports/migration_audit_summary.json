@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 32,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "911afd3895e7a5211bab31783225ceb32fbf68ae",
+  "atlas_commit_sha": "bc35eb404dce3697269ddf851615e35e70004c88",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "911afd38",
+  "graphify_commit_sha": "bc35eb40",
   "active_db_objects_count": 79,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -2801,12 +2801,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1687,
-      "executable_code_lines": 1580,
+      "total_lines": 1753,
+      "executable_code_lines": 1641,
       "safety_guard_count": 31,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
-      "test_assertion_count": 50,
+      "test_assertion_count": 53,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2814,9 +2814,9 @@
         "@module": "NAUTILUS_RUST_NODE",
         "@pillar": "P1_GOVERNANCE_AND_ARCHITECTURE_SSOT",
         "@python_origin": "(Pure-Rust)",
-        "@q1_owner": "Universal Aerospace CIA Gate adapter combining `sqlparser` PostgreSQL DDL/view extraction, `syn` Rust ICD/SQL reference extraction, live `pg_depend` queries, `--impact-check` CLI, and fail-closed Gates A & B",
-        "@q2_coupling": "Upstream(lifecycle.rs, git_worktree.rs, architecture_db_sync.rs) -> Downstream(harness_core_pure::cia_engine, sqlparser, syn, pg_store::PgExecutor)",
-        "@q3_bounds": "Fail-closed on invalid SQL DDL, corrupt Graphify JSON, invalid report hashes, out-of-scope BREAKING targets (Gate A), and unresolved OPEN BREAKING checklist items (Gate B); bounded iterators only",
+        "@q1_owner": "Universal Aerospace CIA Gate: sqlparser DDL, syn Rust AST, pg_depend, --impact-check, Gates A & B",
+        "@q2_coupling": "Upstream(lifecycle.rs, git_worktree.rs, architecture_db_sync.rs) -> Downstream(cia_engine, sqlparser, syn, pg_store)",
+        "@q3_bounds": "Fail-closed on invalid DDL/Graphify/hashes, out-of-scope BREAKING (Gate A), and unverified BREAKING (Gate B)",
         "@q4_test": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml"
       },
       "symbols": [
@@ -2887,49 +2887,49 @@
           "kind": "struct",
           "name": "CiaGateMachineEvidence",
           "line": 945,
-          "doc_summary": "Trusted machine verification evidence evaluated at Gate B time (`REQ-WT79A-04`).",
+          "doc_summary": "Trusted machine verification evidence for Gate B (`REQ-WT79A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_live_cia_diff_fingerprint",
-          "line": 991,
+          "line": 995,
           "doc_summary": "Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_signed_cia_machine_proof",
-          "line": 1017,
+          "line": 1022,
           "doc_summary": "Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_verified_cia_machine_evidence",
-          "line": 1044,
+          "line": 1050,
           "doc_summary": "Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_preflight_cia_gate_a",
-          "line": 1078,
+          "line": 1085,
           "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stage1_cia_gate_b",
-          "line": 1108,
+          "line": 1115,
           "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_cia_cli",
-          "line": 1192,
-          "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify] [--json]`.",
+          "line": 1202,
+          "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.",
           "is_associated_item": false
         }
       ],
@@ -4138,8 +4138,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 3942,
-      "executable_code_lines": 3639,
+      "total_lines": 3945,
+      "executable_code_lines": 3642,
       "safety_guard_count": 64,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -4209,42 +4209,42 @@
         {
           "kind": "fn",
           "name": "run_owner_sign",
-          "line": 1014,
+          "line": 1017,
           "doc_summary": "Stage 3: Owner Ed25519 cryptographic approval bound to the exact live `HEAD^{tree}` digest.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_post_sign_ci",
-          "line": 1074,
+          "line": 1077,
           "doc_summary": "Stage 4 (Canonical Post-Sign CI): Single CI/CD verification path shared by `--cicd-verify`, `--complete-seal`, and `--pipeline` Pass 2.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_complete_seal",
-          "line": 1121,
+          "line": 1124,
           "doc_summary": "Stage 5 (Canonical Seal): Re-verifies Ed25519 over `HEAD^{tree}`, enforces CI/DBTest tree proofs, computes real metrics, and seals `CLOSED_WITH_EVIDENCE`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_pipeline",
-          "line": 1328,
+          "line": 1331,
           "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "reconcile_merged_cards_on_main",
-          "line": 1374,
+          "line": 1377,
           "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_fast_cli_command",
-          "line": 1413,
+          "line": 1416,
           "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
           "is_associated_item": false
         }

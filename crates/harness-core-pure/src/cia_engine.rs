@@ -325,10 +325,10 @@ pub fn compute_cia_report(
         }
         let nd = d.saturating_add(1);
         for &(dep, ek) in rev.get(cur).into_iter().flatten() {
-            if seeds.contains(dep) {
+            let Some(dn) = by_key.get(dep) else { continue };
+            if dep == cur || dn.source_path == orig {
                 continue;
             }
-            let Some(dn) = by_key.get(dep) else { continue };
             let (b, sev, act) = classify_edge(ek, dn.node_kind, nd);
             if best.get(dep).is_none_or(|p| (sev, nd) < (p.1, p.0)) {
                 best.insert(dep, (nd, sev, b, orig, act));
