@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 32,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "bb199984eaf3cc940443e5256bb662b81fce7409",
+  "atlas_commit_sha": "d5430c10c57cbbbe10fea8b21e8a8febea70e1c2",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "bb199984",
+  "graphify_commit_sha": "d5430c10",
   "active_db_objects_count": 79,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -2810,12 +2810,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1573,
-      "executable_code_lines": 1462,
-      "safety_guard_count": 38,
+      "total_lines": 1626,
+      "executable_code_lines": 1514,
+      "safety_guard_count": 40,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
-      "test_assertion_count": 99,
+      "test_assertion_count": 110,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -2839,105 +2839,105 @@
         {
           "kind": "fn",
           "name": "parse_sql_schema_with_sqlparser",
-          "line": 437,
+          "line": 477,
           "doc_summary": "Parses and reconciles ordered PostgreSQL DDL files via `sqlparser` against optional baseline SSOT columns (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_rust_sql_and_icd_edges",
-          "line": 584,
+          "line": 624,
           "doc_summary": "Parses Rust AST with `syn` to extract `Calls` and `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_pg_depend_rows",
-          "line": 635,
+          "line": 675,
           "doc_summary": "Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges (fail-closed).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_existing_architecture_columns_from_pg",
-          "line": 659,
+          "line": 699,
           "doc_summary": "Loads existing active `harness.architecture_columns` from PG for cross-migration ALTER reconciliation.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "query_live_pg_depend_edges",
-          "line": 691,
+          "line": 731,
           "doc_summary": "Queries PG `pg_depend` for `DependsOnView` edges (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_architecture_columns_upsert_statements",
-          "line": 772,
+          "line": 812,
           "doc_summary": "Builds inner SQL statements for `harness.architecture_columns` sync (`REQ-WT79A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enrich_architecture_graph_with_cia_edges",
-          "line": 808,
+          "line": 848,
           "doc_summary": "Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`) edges.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_cia_impact_check",
-          "line": 970,
+          "line": 1010,
           "doc_summary": "Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "CiaGateMachineEvidence",
-          "line": 993,
+          "line": 1033,
           "doc_summary": "Trusted machine verification evidence for Gate B (`REQ-WT79A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "compute_live_cia_diff_fingerprint",
-          "line": 1041,
+          "line": 1081,
           "doc_summary": "Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "write_signed_cia_machine_proof",
-          "line": 1067,
+          "line": 1107,
           "doc_summary": "Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_verified_cia_machine_evidence",
-          "line": 1092,
+          "line": 1132,
           "doc_summary": "Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_preflight_cia_gate_a",
-          "line": 1127,
+          "line": 1167,
           "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "evaluate_stage1_cia_gate_b",
-          "line": 1150,
+          "line": 1190,
           "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_cia_cli",
-          "line": 1269,
+          "line": 1309,
           "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.",
           "is_associated_item": false
         }

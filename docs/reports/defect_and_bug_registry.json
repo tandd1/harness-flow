@@ -2947,5 +2947,38 @@
     "lesson_candidate": "Resolve `PREFLIGHT_SPEC_HASH_DRIFT` (`close-prepare`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_SEAL",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "676d8a798f18d41d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] Table-level PRIMARY KEY constraints do not update the extracted columns' nullability. Column nullability is derived only from column options, while table constraints are inspected only for foreign keys. A primary-key column declared without inline NOT NULL is therefore persisted as nullable in architecture_columns. (crates/nautilus-rust-harness/src/cia_gate.rs:205)",
+    "root_cause": "C3 Round #10 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:205`: Table-level PRIMARY KEY constraints do not update the extracted columns' nullability. Column nullability is derived only from column options, while table constraints are inspected only for foreign keys. A primary-key column declared without inline NOT NULL is therefore persisted as nullable in architecture_columns.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When processing table-level primary-key constraints, mark each referenced column non-nullable before emitting the column snapshot; add a test for a table-level primary key.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "97ffbc24d30b31b5",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] ALTER TABLE operations not matched by the handled AddColumn, DropColumn, AlterColumn, and AddConstraint branches silently return success. Unsupported or unmodeled schema changes can therefore be omitted from the architecture SSOT despite the requirement to parse ALTER TABLE DDL. (crates/nautilus-rust-harness/src/cia_gate.rs:244)",
+    "root_cause": "C3 Round #10 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:244`: ALTER TABLE operations not matched by the handled AddColumn, DropColumn, AlterColumn, and AddConstraint branches silently return success. Unsupported or unmodeled schema changes can therefore be omitted from the architecture SSOT despite the requirement to parse ALTER TABLE DDL.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return an explicit error for every unhandled ALTER TABLE operation, and add coverage proving unsupported operations fail closed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "983c54077ddcbb87",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] CREATE TABLE constraints other than foreign keys are silently ignored, including table-level primary keys and unique constraints. This drops schema information and contributes to incorrect column nullability and incomplete architecture metadata. (crates/nautilus-rust-harness/src/cia_gate.rs:312)",
+    "root_cause": "C3 Round #10 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:312`: CREATE TABLE constraints other than foreign keys are silently ignored, including table-level primary keys and unique constraints. This drops schema information and contributes to incorrect column nullability and incomplete architecture metadata.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Explicitly model supported table constraints and reject unsupported constraints rather than silently skipping them.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

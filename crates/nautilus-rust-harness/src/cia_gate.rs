@@ -304,6 +304,31 @@ impl SqlAcc {
         o
     }
 
+    fn col_opts(
+        &mut self,
+        ctx: &NodeCtx<'_>,
+        k: &str,
+        opts: &[sqlparser::ast::ColumnOptionDef],
+    ) -> bool {
+        let mut null = true;
+        for o in opts {
+            if matches!(
+                o.option,
+                CO::NotNull
+                    | CO::Unique {
+                        is_primary: true,
+                        ..
+                    }
+            ) {
+                null = false;
+            } else if let CO::ForeignKey { foreign_table, .. } = &o.option {
+                self.edges
+                    .insert(ctx.edge(k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
+            }
+        }
+        null
+    }
+
     fn create_tbl(&mut self, ctx: &NodeCtx<'_>, ct: sqlparser::ast::CreateTable) -> Result<()> {
         let k = ctx.key(&ct.name);
         let ex = ct.if_not_exists && self.cols.iter().any(|((t, _), c)| t == &k && c.is_active);
@@ -317,22 +342,7 @@ impl SqlAcc {
             self.ords.insert(k.clone(), 0);
         }
         for c in &ct.columns {
-            let (cn, mut null) = (lo(&c.name.value), true);
-            for o in &c.options {
-                if matches!(
-                    o.option,
-                    CO::NotNull
-                        | CO::Unique {
-                            is_primary: true,
-                            ..
-                        }
-                ) {
-                    null = false;
-                } else if let CO::ForeignKey { foreign_table, .. } = &o.option {
-                    self.edges
-                        .insert(ctx.edge(&k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
-                }
-            }
+            let (cn, null) = (lo(&c.name.value), self.col_opts(ctx, &k, &c.options));
             if !(ex && self.cols.contains_key(&(k.clone(), cn.clone()))) {
                 let o = self.ord(&k);
                 let col = ctx.col(&k, &cn, c.data_type.to_string(), null, o)?;
@@ -340,10 +350,32 @@ impl SqlAcc {
             }
         }
         for c in &ct.constraints {
-            if let TC::ForeignKey { foreign_table, .. } = c {
-                self.edges
-                    .insert(ctx.edge(&k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
+            self.apply_constraint(ctx, &k, c)?;
+        }
+        Ok(())
+    }
+
+    fn apply_constraint(&mut self, ctx: &NodeCtx<'_>, k: &str, c: &TC) -> Result<()> {
+        if let TC::ForeignKey { foreign_table, .. } = c {
+            self.edges
+                .insert(ctx.edge(k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
+        } else if let TC::PrimaryKey { columns, .. } = c {
+            for ident in columns {
+                let cn = lo(&ident.value);
+                let Some(col) = self.cols.get_mut(&(k.into(), cn.clone())) else {
+                    bail!("[CIA_SQL_UNKNOWN_PK_COLUMN] `{}`:`{k}.{cn}`", ctx.rel);
+                };
+                col.is_nullable = false;
             }
+        } else if let TC::Unique { columns, .. } = c {
+            for ident in columns {
+                let cn = lo(&ident.value);
+                if !self.cols.contains_key(&(k.into(), cn.clone())) {
+                    bail!("[CIA_SQL_UNKNOWN_UNIQUE_COLUMN] `{}`:`{k}.{cn}`", ctx.rel);
+                }
+            }
+        } else if !matches!(c, TC::Check { .. }) {
+            bail!("[CIA_SQL_UNSUPPORTED_CONSTRAINT] `{}`:`{k}` {c}", ctx.rel);
         }
         Ok(())
     }
@@ -358,8 +390,7 @@ impl SqlAcc {
             if !known {
                 bail!("[CIA_SQL_ALTER_UNKNOWN_TABLE] `{}`:`{k}`", ctx.rel);
             }
-            let cn = lo(&d.name.value);
-            let null = !d.options.iter().any(|o| matches!(o.option, CO::NotNull));
+            let (cn, null) = (lo(&d.name.value), self.col_opts(ctx, k, &d.options));
             if let Some(c) = self.cols.get_mut(&(k.into(), cn.clone())) {
                 if !if_not_exists {
                     (c.data_type, c.is_nullable) = (d.data_type.to_string(), null);
@@ -398,11 +429,20 @@ impl SqlAcc {
                 c.is_nullable = true;
             } else if let ACO::SetDataType { data_type, .. } = op {
                 c.data_type = data_type.to_string();
+            } else if !matches!(op, ACO::SetDefault { .. } | ACO::DropDefault) {
+                bail!(
+                    "[CIA_SQL_UNSUPPORTED_ALTER_COLUMN] `{}`:`{k}.{cn}` {op}",
+                    ctx.rel
+                );
             }
             (c.source_path, c.last_commit_sha) = (ctx.rel.into(), ctx.sha.into());
-        } else if let ATO::AddConstraint(TC::ForeignKey { foreign_table, .. }) = op {
-            self.edges
-                .insert(ctx.edge(k, &ctx.key(&foreign_table), EdgeKind::ForeignKey));
+        } else if let ATO::AddConstraint(tc) = op {
+            if !known {
+                bail!("[CIA_SQL_ALTER_UNKNOWN_TABLE] `{}`:`{k}`", ctx.rel);
+            }
+            self.apply_constraint(ctx, k, &tc)?;
+        } else {
+            bail!("[CIA_SQL_UNSUPPORTED_ALTER_OP] `{}`:`{k}` {op}", ctx.rel);
         }
         Ok(())
     }
@@ -1327,247 +1367,260 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
 }
 
 #[cfg(test)]
+#[rustfmt::skip]
 mod tests {
-    use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
+use super::*;
+use std::time::{SystemTime, UNIX_EPOCH};
+fn eh<T: std::fmt::Debug>(r: Result<T>, k: &str) -> bool { r.unwrap_err().to_string().contains(k) }
+fn oh(r: Result<Option<String>>, k: &str) -> bool { r.ok().flatten().is_some_and(|m| m.contains(k)) }
+fn mke(w: bool, d: bool, v: BTreeSet<String>) -> CiaGateMachineEvidence { CiaGateMachineEvidence { workspace_tests_passed: w, dbtest_passed: d, verified_targets: v } }
+fn p0(pid: &str, p: &str, s: &str) -> Result<SqlAstSchemaExtract> { parse_sql_schema_with_sqlparser(pid, &[(p.into(), s.into())], "a", &[]) }
+fn he(xs: &[ArchitectureEdge], k: EdgeKind, to: &str) -> bool { xs.iter().any(|e| e.edge_kind == k && e.to_node_key == to) }
+fn hn(xs: &[ArchitectureNode], k: &str, kd: NodeKind) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd) }
+fn hc(xs: &[ArchitectureColumn], n: &str, nu: bool) -> bool { xs.iter().any(|c| c.column_name == n && c.is_nullable == nu) }
+fn rm(p: &Path) { if let Err(e) = fs::remove_dir_all(p) { eprintln!("{e}"); } }
 
-    #[test]
-    #[rustfmt::skip]
-    fn test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml() -> Result<()> {
-        let (hf, sh, ev0) = ("harness-flow", "8432517", CiaGateMachineEvidence::default());
-        let ps = |s: &[(&str, &str)], b: &[ArchitectureColumn]| {
-            let v: Vec<_> = s.iter().map(|(a, b)| ((*a).to_string(), (*b).to_string())).collect();
-            parse_sql_schema_with_sqlparser(hf, &v, sh, b)
-        };
-        let ddl = "CREATE TABLE harness.alpha (id BIGINT PRIMARY KEY, name VARCHAR(64) NOT NULL);\n\
-            CREATE TABLE harness.beta (id BIGINT PRIMARY KEY, alpha_id BIGINT REFERENCES harness.alpha(id));\n\
-            ALTER TABLE harness.beta ADD COLUMN note TEXT;\n\
-            ALTER TABLE harness.beta ALTER COLUMN note SET NOT NULL;\n\
-            ALTER TABLE harness.beta DROP COLUMN note;\n\
-            ALTER TABLE harness.beta SET (autovacuum_vacuum_scale_factor = 0.02);\n\
-            CREATE MATERIALIZED VIEW harness.mv_beta AS SELECT id FROM harness.beta\nWITH NO DATA;\n\
-            CREATE VIEW harness.v_beta AS SELECT b.id, a.name FROM harness.beta b JOIN harness.alpha a ON a.id = b.alpha_id;";
-        let ts_ddl = "CREATE TABLE public.bars_1m (symbol TEXT NOT NULL);\nCREATE MATERIALIZED VIEW IF NOT EXISTS public.cagg_15m\nWITH (timescaledb.continuous) AS\nSELECT symbol FROM public.bars_1m;";
-        let ts = parse_sql_schema_with_sqlparser("nautilus-rust-v2", &[("sql/timescale_ticks/t.sql".into(), ts_ddl.into())], sh, &[])?;
-        assert!(ts.nodes.iter().any(|n| n.node_key == "ts5443:public.cagg_15m" && n.node_kind == NodeKind::DbMatview));
-        assert!(ts.edges.iter().any(|e| e.edge_kind == EdgeKind::DependsOnView && e.to_node_key == "ts5443:public.bars_1m"));
+#[test]
+fn test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml() -> Result<()> {
+let (hf, sh, w, ev0) = ("harness-flow", "8432517", "WT-79A", CiaGateMachineEvidence::default());
+let ps = |s: &[(&str, &str)], b: &[ArchitectureColumn]| { let v: Vec<_> = s.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect(); parse_sql_schema_with_sqlparser(hf, &v, sh, b) };
+let ddl = "CREATE TABLE harness.alpha (id BIGINT PRIMARY KEY, name VARCHAR(64) NOT NULL);\n\
+CREATE TABLE harness.beta (id BIGINT PRIMARY KEY, alpha_id BIGINT REFERENCES harness.alpha(id));\n\
+ALTER TABLE harness.beta ADD COLUMN note TEXT;\n\
+ALTER TABLE harness.beta ALTER COLUMN note SET NOT NULL;\n\
+ALTER TABLE harness.beta DROP COLUMN note;\n\
+ALTER TABLE harness.beta SET (autovacuum_vacuum_scale_factor = 0.02);\n\
+CREATE MATERIALIZED VIEW harness.mv_beta AS SELECT id FROM harness.beta\nWITH NO DATA;\n\
+CREATE VIEW harness.v_beta AS SELECT b.id, a.name FROM harness.beta b JOIN harness.alpha a ON a.id = b.alpha_id;";
+let ts = p0("nautilus-rust-v2", "sql/timescale_ticks/t.sql", "CREATE TABLE public.bars_1m (symbol TEXT NOT NULL);\nCREATE MATERIALIZED VIEW IF NOT EXISTS public.cagg_15m\nWITH (timescaledb.continuous) AS\nSELECT symbol FROM public.bars_1m;")?;
+assert!(hn(&ts.nodes, "ts5443:public.cagg_15m", NodeKind::DbMatview));
+assert!(he(&ts.edges, EdgeKind::DependsOnView, "ts5443:public.bars_1m"));
 
-        let ext = ps(&[("sql/t.sql", ddl)], &[])?;
-        assert!(ext.nodes.iter().any(|n| n.node_key == "pg5442:harness.alpha" && n.node_kind == NodeKind::DbTable));
-        assert!(ext.nodes.iter().any(|n| n.node_key == "pg5442:harness.v_beta" && n.node_kind == NodeKind::DbView));
-        assert!(ext.columns.iter().any(|c| c.column_name == "name" && !c.is_nullable));
-        assert!(ext.columns.iter().any(|c| c.column_name == "note" && !c.is_active));
-        let (pa, pb, pg_k, pd, pv) = ("pg5442:harness.alpha", "pg5442:harness.beta", "pg5442:harness.gamma", "pg5442:harness.delta", "pg5442:harness.v_beta");
-        assert!(ext.edges.iter().any(|e| e.edge_kind == EdgeKind::ForeignKey && e.to_node_key == pa));
-        assert!(ext.edges.iter().any(|e| e.edge_kind == EdgeKind::DependsOnView && e.from_node_key == pv));
-        assert!(ps(&[("sql/bad.sql", "CREATE TABL ???;")], &[]).is_err());
-        assert!(parse_sql_schema_with_sqlparser(hf, &[("sql/a.sql".into(), ddl.into())], "  ", &[]).is_err());
+let ext = ps(&[("sql/t.sql", ddl)], &[])?;
+let (pa, pb, pg_k, pd, pv) = ("pg5442:harness.alpha", "pg5442:harness.beta", "pg5442:harness.gamma", "pg5442:harness.delta", "pg5442:harness.v_beta");
+assert!(hn(&ext.nodes, pa, NodeKind::DbTable));
+assert!(hn(&ext.nodes, pv, NodeKind::DbView));
+assert!(hc(&ext.columns, "name", false));
+assert!(ext.columns.iter().any(|c| c.column_name == "note" && !c.is_active));
+assert!(he(&ext.edges, EdgeKind::ForeignKey, pa));
+assert!(ext.edges.iter().any(|e| e.edge_kind == EdgeKind::DependsOnView && e.from_node_key == pv));
+assert!(ps(&[("sql/bad.sql", "CREATE TABL ???;")], &[]).is_err());
+assert!(parse_sql_schema_with_sqlparser(hf, &[("sql/a.sql".into(), ddl.into())], "  ", &[]).is_err());
 
-        let mut real_sql = Vec::new();
-        for e in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sql"))? {
-            let p = e?.path();
-            if p.extension().and_then(|s| s.to_str()) == Some("sql") {
-                real_sql.push((format!("sql/{}", p.file_name().and_then(|s| s.to_str()).unwrap_or("x.sql")), fs::read_to_string(&p)?));
-            }
-        }
-        assert!(real_sql.len() >= 8);
-        let full = parse_sql_schema_with_sqlparser(hf, &real_sql, sh, &[])?;
-        assert!(full.nodes.iter().any(|n| n.node_key == "pg5442:harness.architecture_columns"));
-        assert!(full.columns.iter().any(|c| c.table_node_key == "pg5442:harness.lessons_learned" && c.column_name == "lesson_id" && c.data_type.to_ascii_uppercase().contains("64")));
-        assert!(full.columns.iter().any(|c| c.table_node_key == "pg5442:harness.architecture_columns" && c.column_name == "ordinal_position"));
+let mut real_sql = Vec::new();
+for e in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sql"))? {
+let p = e?.path();
+if p.extension().and_then(|s| s.to_str()) == Some("sql") { real_sql.push((format!("sql/{}", p.file_name().and_then(|s| s.to_str()).unwrap_or("x.sql")), fs::read_to_string(&p)?)); }
+}
+assert!(real_sql.len() >= 8);
+let full = parse_sql_schema_with_sqlparser(hf, &real_sql, sh, &[])?;
+assert!(full.nodes.iter().any(|n| n.node_key == "pg5442:harness.architecture_columns"));
+assert!(full.columns.iter().any(|c| c.table_node_key == "pg5442:harness.lessons_learned" && c.column_name == "lesson_id" && c.data_type.to_ascii_uppercase().contains("64")));
+assert!(full.columns.iter().any(|c| c.table_node_key == "pg5442:harness.architecture_columns" && c.column_name == "ordinal_position"));
 
-        let base = ps(&[("sql/01_b.sql", "CREATE TABLE harness.t_rec (id BIGINT PRIMARY KEY, tag VARCHAR(16));")], &[])?;
-        let alt = ps(&[("sql/02_a.sql", "ALTER TABLE harness.t_rec ALTER COLUMN tag TYPE VARCHAR(64), ADD COLUMN extra TEXT NOT NULL;")], &base.columns)?;
-        assert_eq!(alt.columns.len(), 3);
-        assert!(alt.columns.iter().any(|c| c.column_name == "id" && c.ordinal_position == 1));
-        assert!(alt.columns.iter().any(|c| c.column_name == "tag" && c.data_type.to_ascii_uppercase().contains("64")));
-        assert!(alt.columns.iter().any(|c| c.column_name == "extra" && !c.is_nullable && c.ordinal_position == 3));
-        assert!(ps(&[("sql/b.sql", "ALTER TABLE harness.nope ADD COLUMN x INT;")], &[]).unwrap_err().to_string().contains("[CIA_SQL_ALTER_UNKNOWN_TABLE]"));
-        assert!(ps(&[("sql/c.sql", "ALTER TABLE harness.t_rec ALTER COLUMN ghost SET NOT NULL;")], &base.columns).unwrap_err().to_string().contains("[CIA_SQL_ALTER_UNKNOWN_COLUMN]"));
+let base = ps(&[("sql/01_b.sql", "CREATE TABLE harness.t_rec (id BIGINT PRIMARY KEY, tag VARCHAR(16));")], &[])?;
+let alt = ps(&[("sql/02_a.sql", "ALTER TABLE harness.t_rec ALTER COLUMN tag TYPE VARCHAR(64), ADD COLUMN extra TEXT NOT NULL;")], &base.columns)?;
+assert_eq!(alt.columns.len(), 3);
+assert!(alt.columns.iter().any(|c| c.column_name == "id" && c.ordinal_position == 1));
+assert!(alt.columns.iter().any(|c| c.column_name == "tag" && c.data_type.to_ascii_uppercase().contains("64")));
+assert!(alt.columns.iter().any(|c| c.column_name == "extra" && !c.is_nullable && c.ordinal_position == 3));
+assert!(eh(ps(&[("sql/b.sql", "ALTER TABLE harness.nope ADD COLUMN x INT;")], &[]), "[CIA_SQL_ALTER_UNKNOWN_TABLE]"));
+assert!(eh(ps(&[("sql/c.sql", "ALTER TABLE harness.t_rec ALTER COLUMN ghost SET NOT NULL;")], &base.columns), "[CIA_SQL_ALTER_UNKNOWN_COLUMN]"));
 
-        let dep = parse_pg_depend_rows(hf, sh, "harness.v_a|harness.tbl_a\nharness.s|harness.s\n")?;
-        assert_eq!(dep.len(), 1);
-        assert_eq!(dep[0].edge_kind, EdgeKind::DependsOnView);
-        assert!(parse_pg_depend_rows(hf, sh, "bad_line\n").unwrap_err().to_string().contains("[CIA_PG_DEPEND_MALFORMED_ROW]"));
+let dep = parse_pg_depend_rows(hf, sh, "harness.v_a|harness.tbl_a\nharness.s|harness.s\n")?;
+assert_eq!(dep.len(), 1);
+assert_eq!(dep[0].edge_kind, EdgeKind::DependsOnView);
+assert!(eh(parse_pg_depend_rows(hf, sh, "bad_line\n"), "[CIA_PG_DEPEND_MALFORMED_ROW]"));
 
-        let bc = |c: &[ArchitectureColumn]| build_architecture_columns_upsert_statements(hf, c);
-        assert!(bc(&full.columns)?.contains("INSERT INTO harness.architecture_columns"));
-        assert!(bc(&[]).unwrap_err().to_string().contains("[CIA_COL_SQL_EMPTY_SNAPSHOT]"));
-        assert!(bc(&[base.columns[0].clone(), base.columns[0].clone()]).unwrap_err().to_string().contains("[CIA_COL_SQL_DUPLICATE]"));
-        let mut bad_c = base.columns[0].clone(); bad_c.project_id = "other-proj".into();
-        assert!(bc(&[bad_c]).is_err());
+let bc = |c: &[ArchitectureColumn]| build_architecture_columns_upsert_statements(hf, c);
+assert!(bc(&full.columns)?.contains("INSERT INTO harness.architecture_columns"));
+assert!(eh(bc(&[]), "[CIA_COL_SQL_EMPTY_SNAPSHOT]"));
+assert!(eh(bc(&[base.columns[0].clone(), base.columns[0].clone()]), "[CIA_COL_SQL_DUPLICATE]"));
+let mut bad_c = base.columns[0].clone(); bad_c.project_id = "other-proj".into();
+assert!(bc(&[bad_c]).is_err());
 
-        let rust_src = "use crate::pg_store::StateStore;\nfn run() { let _q0 = \"FROM harness.alpha\"; let _q1 = format!(\"SELECT id FROM harness.alpha WHERE id = {}\", 1); let _q2 = \"INSERT INTO harness.beta VALUES (1, 2)\"; let _q3 = \"DELETE FROM harness.gamma WHERE id = 1\"; let _q4 = \"DELETE FROM ONLY harness.delta\"; }";
-        let kr = BTreeMap::from([("pg_store".into(), "rust:crates/nautilus-rust-harness/src/pg_store.rs".into())]);
-        let kt = BTreeMap::from([("harness.alpha".into(), pa.into()), ("harness.beta".into(), pb.into()), ("harness.gamma".into(), pg_k.into()), ("harness.delta".into(), pd.into())]);
-        let se = extract_rust_sql_and_icd_edges(hf, "crates/nautilus-rust-harness/src/demo.rs", rust_src, sh, &kr, &kt)?;
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::Calls));
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb && e.to_node_key == pa));
-        assert!(!se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == pa));
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == pb));
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == pg_k) && !se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb && e.to_node_key == pg_k));
-        assert!(se.iter().any(|e| e.edge_kind == EdgeKind::WritesDb && e.to_node_key == pd) && !se.iter().any(|e| e.edge_kind == EdgeKind::ReadsDb && e.to_node_key == pd));
+let rust_src = "use crate::pg_store::StateStore;\nfn run() { let _q0 = \"FROM harness.alpha\"; let _q1 = format!(\"SELECT id FROM harness.alpha WHERE id = {}\", 1); let _q2 = \"INSERT INTO harness.beta VALUES (1, 2)\"; let _q3 = \"DELETE FROM harness.gamma WHERE id = 1\"; let _q4 = \"DELETE FROM ONLY harness.delta\"; }";
+let kr = BTreeMap::from([("pg_store".into(), "rust:crates/nautilus-rust-harness/src/pg_store.rs".into())]);
+let kt = BTreeMap::from([("harness.alpha".into(), pa.into()), ("harness.beta".into(), pb.into()), ("harness.gamma".into(), pg_k.into()), ("harness.delta".into(), pd.into())]);
+let se = extract_rust_sql_and_icd_edges(hf, "crates/nautilus-rust-harness/src/demo.rs", rust_src, sh, &kr, &kt)?;
+let (ekr, ekw) = (EdgeKind::ReadsDb, EdgeKind::WritesDb);
+assert!(se.iter().any(|e| e.edge_kind == EdgeKind::Calls));
+assert!(he(&se, ekr, pa));
+assert!(!he(&se, ekw, pa));
+assert!(he(&se, ekw, pb));
+assert!(he(&se, ekw, pg_k) && !he(&se, ekr, pg_k));
+assert!(he(&se, ekw, pd) && !he(&se, ekr, pd));
 
-        let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-        let tmp = std::env::temp_dir().join(format!("wt79a_cia_gate_{}_{ns}", std::process::id()));
-        let r_p = tmp.join("crates/demo/src/reader.rs");
-        fs::create_dir_all(tmp.join("sql"))?; fs::create_dir_all(tmp.join("crates/demo/src"))?;
-        fs::write(tmp.join("sql/schema.sql"), ddl)?; fs::write(&r_p, rust_src)?;
-        assert!(run_cia_impact_check(&tmp, hf, Some("WT-79A"), &["sql/schema.sql".into()], &["sql/**".into()], &BTreeSet::new()).unwrap_err().to_string().contains("[CIA_GIT_METADATA_MISSING]"));
-        for a in [&["init", "-b", "main"][..], &["config", "user.email", "t@e.com"], &["config", "user.name", "T"], &["add", "."], &["commit", "-m", "init"], &["checkout", "-b", "feat/wt79a-test"]] { assert!(Command::new("git").current_dir(&tmp).args(a).status()?.success()); }
-        let bad_r = std::env::temp_dir().join(format!("wt79a_br_{}_{ns}", std::process::id()));
-        fs::create_dir_all(&bad_r)?;
-        assert!(collect_ext(&bad_r, "crates", "rs").unwrap_err().to_string().contains("[CIA_SCAN_ROOT_MISSING]"));
-        fs::write(bad_r.join("sql"), "x")?;
-        assert!(collect_ext(&bad_r, "sql", "sql").unwrap_err().to_string().contains("[CIA_SCAN_ROOT_NOT_DIR]"));
-        if let Err(e) = fs::remove_dir_all(&bad_r) { eprintln!("{e}"); }
+let ns = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+let tmp = std::env::temp_dir().join(format!("wt79a_c_{}_{ns}", std::process::id()));
+let r_p = tmp.join("crates/demo/src/reader.rs");
+fs::create_dir_all(tmp.join("sql"))?; fs::create_dir_all(tmp.join("crates/demo/src"))?;
+fs::write(tmp.join("sql/schema.sql"), ddl)?; fs::write(&r_p, rust_src)?;
+let (rdr, vrdr, sch, unres) = ("rust:crates/demo/src/reader.rs", "rust:crates/demo/src/view_reader.rs", "sql/schema.sql", "[CIA_CHECKLIST_UNRESOLVED]");
+assert!(eh(run_cia_impact_check(&tmp, hf, Some(w), &[sch.into()], &["sql/**".into()], &BTreeSet::new()), "[CIA_GIT_METADATA_MISSING]"));
+for a in [&["init", "-b", "main"][..], &["config", "user.email", "t@e"], &["config", "user.name", "T"], &["add", "."], &["commit", "-m", "i"], &["checkout", "-b", "feat/wt79a-t"]] { assert!(Command::new("git").current_dir(&tmp).args(a).status()?.success()); }
+let bad_r = std::env::temp_dir().join(format!("wt79a_b_{}_{ns}", std::process::id()));
+fs::create_dir_all(&bad_r)?;
+assert!(eh(collect_ext(&bad_r, "crates", "rs"), "[CIA_SCAN_ROOT_MISSING]"));
+fs::write(bad_r.join("sql"), "x")?;
+assert!(eh(collect_ext(&bad_r, "sql", "sql"), "[CIA_SCAN_ROOT_NOT_DIR]"));
+rm(&bad_r);
 
-        let gb = |w: &str, e: &CiaGateMachineEvidence| evaluate_stage1_cia_gate_b(&tmp, w, e);
-        let ga = |w: &str, t: &[String], a: &[String]| evaluate_preflight_cia_gate_a(&tmp, hf, w, t, a);
-        let (rdr, vrdr) = ("rust:crates/demo/src/reader.rs", "rust:crates/demo/src/view_reader.rs");
-        assert!(gb("WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_MISSING]")));
-        assert!(ga("WT-79A", &["sql/schema.sql".into()], &[])?.as_deref().is_some_and(|m| m.contains("[CIA_ALLOWED_PATHS_EMPTY]")));
-        assert!(ga("WT-79A", &["sql/schema.sql".into()], &["sql/**".into()])?.as_deref().is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]")));
-        assert!(gb("WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
+let gb = |wt: &str, e: &CiaGateMachineEvidence| evaluate_stage1_cia_gate_b(&tmp, wt, e);
+let ga = |wt: &str, t: &[String], a: &[String]| evaluate_preflight_cia_gate_a(&tmp, hf, wt, t, a);
+assert!(oh(gb(w, &ev0), "[CIA_CHECKLIST_MISSING]"));
+assert!(oh(ga(w, &[sch.into()], &[]), "[CIA_ALLOWED_PATHS_EMPTY]"));
+assert!(oh(ga(w, &[sch.into()], &["sql/**".into()]), "[CIA_SCOPE_INCOMPLETE]"));
+assert!(oh(gb(w, &ev0), unres));
 
-        let chk = tmp.join("docs/reports/cia_checklist_wt79a.json");
-        let mut rep: CiaReport = serde_json::from_str(&fs::read_to_string(&chk)?)?;
-        rep.report_hash = "deadbeef".into();
-        fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
-        assert!(gb("WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_TAMPERED]")));
+let chk = tmp.join("docs/reports/cia_checklist_wt79a.json");
+let mut rep: CiaReport = serde_json::from_str(&fs::read_to_string(&chk)?)?;
+rep.report_hash = "deadbeef".into();
+fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
+assert!(oh(gb(w, &ev0), "[CIA_CHECKLIST_TAMPERED]"));
 
-        for i in &mut rep.items { i.status = CiaStatus::Verified; }
-        rep.unresolved_blocking.clear();
-        rep.report_hash = compute_cia_report_hash(&rep.project_id, rep.wt_id.as_deref(), &rep.touched_paths, &rep.items).map_err(|e| anyhow!("{e}"))?;
-        fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
-        assert!(gb("WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]") && m.contains("UNVERIFIED_CLAIM")));
+for i in &mut rep.items { i.status = CiaStatus::Verified; }
+rep.unresolved_blocking.clear();
+rep.report_hash = compute_cia_report_hash(&rep.project_id, rep.wt_id.as_deref(), &rep.touched_paths, &rep.items).map_err(|e| anyhow!("{e}"))?;
+fs::write(&chk, serde_json::to_string_pretty(&rep)?)?;
+assert!(gb(w, &ev0)?.as_deref().is_some_and(|m| m.contains(unres) && m.contains("UNVERIFIED_CLAIM")));
 
-        let ev_blanket = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: true, verified_targets: BTreeSet::new() };
-        assert!(gb("WT-79A", &ev_blanket)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
+let ev_b = mke(true, true, BTreeSet::new());
+assert!(oh(gb(w, &ev_b), unres));
+let vt_s = BTreeSet::from([rdr.to_string()]);
+let (ev_p, ev_f) = (mke(true, false, vt_s.clone()), mke(true, true, vt_s));
+assert!(oh(gb(w, &ev_p), unres));
+assert!(gb(w, &ev_f)?.is_none());
 
-        let vt_set = BTreeSet::from([rdr.to_string()]);
-        let ev_partial = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: false, verified_targets: vt_set.clone() };
-        let ev_full = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: true, verified_targets: vt_set };
-        assert!(gb("WT-79A", &ev_partial)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
-        assert!(gb("WT-79A", &ev_full)?.is_none());
+let vt = tmp.join(".test_vault"); fs::create_dir_all(&vt)?; fs::write(vt.join(".vault.key"), "0123456789abcdef0123456789abcdef")?;
+let wp = || write_signed_cia_machine_proof(&tmp, w, &ev_f, &vt);
+let lm = || load_verified_cia_machine_evidence(&tmp, w, &vt);
+let pf = wp()?;
+let ld = lm()?;
+assert!(ld.workspace_tests_passed && ld.dbtest_passed && ld.verified_targets.contains(rdr));
+fs::write(&pf, fs::read_to_string(&pf)?.replace(rdr, "rust:crates/demo/src/other.rs"))?;
+assert!(eh(lm(), "[CIA_PROOF_HMAC_INVALID]"));
+let pf = wp()?;
+fs::write(&r_p, format!("{rust_src}\n// m\n"))?;
+let st = lm()?;
+assert!(!st.workspace_tests_passed && !st.dbtest_passed && st.verified_targets.is_empty());
+let sig = serde_json::from_str::<CiaMachineProofReceipt>(&fs::read_to_string(&pf)?)?.harness_hmac_sha256;
+fs::write(&pf, fs::read_to_string(&pf)?.replace(&sig, &"0".repeat(64)))?;
+assert!(eh(lm(), "[CIA_PROOF_HMAC_INVALID]"));
+assert!(oh(gb(w, &ev0), unres));
+assert!(gb(w, &ev_b)?.is_none());
 
-        let vt = tmp.join(".test_vault"); fs::create_dir_all(&vt)?; fs::write(vt.join(".vault.key"), "0123456789abcdef0123456789abcdef")?;
-        let wp = || write_signed_cia_machine_proof(&tmp, "WT-79A", &ev_full, &vt);
-        let lm = || load_verified_cia_machine_evidence(&tmp, "WT-79A", &vt);
-        let pf = wp()?;
-        let loaded = lm()?;
-        assert!(loaded.workspace_tests_passed && loaded.dbtest_passed && loaded.verified_targets.contains(rdr));
-        fs::write(&pf, fs::read_to_string(&pf)?.replace(rdr, "rust:crates/demo/src/other.rs"))?;
-        assert!(lm().unwrap_err().to_string().contains("[CIA_PROOF_HMAC_INVALID]"));
-        let pf = wp()?;
-        fs::write(&r_p, format!("{rust_src}\n// co-mod\n"))?;
-        let stale = lm()?;
-        assert!(!stale.workspace_tests_passed && !stale.dbtest_passed && stale.verified_targets.is_empty());
-        let orig_sig = serde_json::from_str::<CiaMachineProofReceipt>(&fs::read_to_string(&pf)?)?.harness_hmac_sha256;
-        fs::write(&pf, fs::read_to_string(&pf)?.replace(&orig_sig, &"0".repeat(64)))?;
-        assert!(lm().unwrap_err().to_string().contains("[CIA_PROOF_HMAC_INVALID]"));
-        assert!(gb("WT-79A", &ev0)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
-        assert!(gb("WT-79A", &ev_blanket)?.is_none());
+fs::write(&r_p, rust_src)?;
+fs::write(tmp.join("crates/demo/src/view_reader.rs"), "fn v() { let _q = \"SELECT id FROM harness.v_beta\"; }\n")?;
+run_git(&tmp, &["add", "crates/demo/src/reader.rs", "crates/demo/src/view_reader.rs"])?;
+run_git(&tmp, &["commit", "-m", "vr"])?;
+let drop_ddl = format!("{0} VIEW harness.v_beta;\n{0} TABLE harness.alpha;\n", "DROP");
+fs::write(tmp.join("sql/z_drop.sql"), &drop_ddl)?;
+let de = ps(&[(sch, ddl), ("sql/z_drop.sql", &drop_ddl)], &[])?;
+assert!(de.nodes.iter().any(|n| n.node_key == pa && n.node_kind == NodeKind::DbTable && n.status == NodeStatus::Dropped && n.retired_wt.as_deref() == Some("DDL_DROP") && n.validate().is_ok() && n.source_path == "sql/z_drop.sql"));
+assert!(de.nodes.iter().any(|n| n.node_key == pv && n.node_kind == NodeKind::DbView && n.status == NodeStatus::Dropped && n.validate().is_ok() && n.source_path == "sql/z_drop.sql"));
+assert!(de.nodes.iter().any(|n| n.node_key == pb && n.status == NodeStatus::Active));
+assert!(de.columns.iter().filter(|c| c.table_node_key == pa).all(|c| !c.is_active));
+assert!(de.columns.iter().any(|c| c.table_node_key == pb && c.is_active));
+assert!(ga("WT-79D", &["sql/z_drop.sql".into()], &["sql/**".into()])?.as_deref().is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]") && m.contains("reader.rs") && m.contains("view_reader.rs")));
+assert!(oh(gb("WT-79D", &ev_b), unres));
+assert!(gb("WT-79D", &mke(true, true, BTreeSet::from([rdr.into(), vrdr.into(), pb.into()])))?.is_none());
 
-        fs::write(&r_p, rust_src)?;
-        fs::write(tmp.join("crates/demo/src/view_reader.rs"), "fn v() { let _q = \"SELECT id FROM harness.v_beta\"; }\n")?;
-        run_git(&tmp, &["add", "crates/demo/src/reader.rs", "crates/demo/src/view_reader.rs"])?;
-        run_git(&tmp, &["commit", "-m", "add view reader"])?;
-        let drop_ddl = format!("{0} VIEW harness.v_beta;\n{0} TABLE harness.alpha;\n", "DROP");
-        fs::write(tmp.join("sql/z_drop.sql"), &drop_ddl)?;
-        let de = ps(&[("sql/schema.sql", ddl), ("sql/z_drop.sql", &drop_ddl)], &[])?;
-        assert!(de.nodes.iter().any(|n| n.node_key == pa && n.node_kind == NodeKind::DbTable && n.status == NodeStatus::Dropped && n.retired_wt.as_deref() == Some("DDL_DROP") && n.validate().is_ok() && n.source_path == "sql/z_drop.sql"));
-        assert!(de.nodes.iter().any(|n| n.node_key == pv && n.node_kind == NodeKind::DbView && n.status == NodeStatus::Dropped && n.validate().is_ok() && n.source_path == "sql/z_drop.sql"));
-        assert!(de.nodes.iter().any(|n| n.node_key == pb && n.status == NodeStatus::Active));
-        assert!(de.columns.iter().filter(|c| c.table_node_key == pa).all(|c| !c.is_active));
-        assert!(de.columns.iter().any(|c| c.table_node_key == pb && c.is_active));
-        assert!(ga("WT-79D", &["sql/z_drop.sql".into()], &["sql/**".into()])?.as_deref().is_some_and(|m| m.contains("[CIA_SCOPE_INCOMPLETE]") && m.contains("crates/demo/src/reader.rs") && m.contains("crates/demo/src/view_reader.rs")));
-        assert!(gb("WT-79D", &ev_blanket)?.as_deref().is_some_and(|m| m.contains("[CIA_CHECKLIST_UNRESOLVED]")));
-        let ev_drop = CiaGateMachineEvidence { workspace_tests_passed: true, dbtest_passed: true, verified_targets: BTreeSet::from([rdr.into(), vrdr.into(), pb.into()]) };
-        assert!(gb("WT-79D", &ev_drop)?.is_none());
+let mut ccfg = HarnessRuntimeConfig::for_repo_root(tmp.clone()); ccfg.repo.project_id = hf.into();
+let ca = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+let vd = || verify_fresh_dbtest_canary_receipt(&tmp, w);
+assert!(!vd()?);
+assert!(eh(try_handle_cia_cli(&ccfg, &ca(&["--impact-check", "--wt-id", w, "--paths", sch, "--verify", "--verify-targets", rdr])), "[CIA_VERIFY_DBTEST_REQUIRED]"));
+run_git(&tmp, &["add", "sql/z_drop.sql"])?; run_git(&tmp, &["commit", "-m", "drop"])?;
+let (hd, tr) = (git_trim(&tmp, &["rev-parse", "HEAD"])?, git_trim(&tmp, &["rev-parse", "HEAD^{tree}"])?);
+let dbp = tmp.join("docs/reports/dbtest_canary_receipt_wt79a.json");
+let mk_db = |v: &str, l: bool, z: bool, t: &str| serde_json::json!({"receipt_type":"DBTEST_CANARY_RECEIPT","wt_id":w,"verdict":v,"canary_leaked":l,"zero_live_db_mutation":z,"head_sha":hd,"tree_digest":t,"proof":{"tree_digest":t}}).to_string();
+let ok_vd = "PASS_LIVE_POSTGRES_SCHEMA_ONLY_CHECK";
+fs::write(&dbp, mk_db(ok_vd, false, true, &tr))?; assert!(vd()?);
+fs::write(&dbp, mk_db("SCHEMA_ONLY_CHECK", false, true, &tr))?; assert!(eh(vd(), "[CIA_VERIFY_DBTEST_INVALID]"));
+fs::write(&dbp, mk_db(ok_vd, true, true, &tr))?; assert!(vd().is_err());
+fs::write(&dbp, mk_db(ok_vd, false, true, "deadbeef"))?; assert!(vd().is_err());
+fs::write(&dbp, mk_db(ok_vd, false, true, &tr))?; fs::write(tmp.join("sql/z_drop.sql"), "\n")?;
+assert!(eh(vd(), "[CIA_VERIFY_DBTEST_INVALID]"));
 
-        let mut ccfg = HarnessRuntimeConfig::for_repo_root(tmp.clone()); ccfg.repo.project_id = hf.into();
-        let ca = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
-        let vd = || verify_fresh_dbtest_canary_receipt(&tmp, "WT-79A");
-        assert!(!vd()?);
-        assert!(try_handle_cia_cli(&ccfg, &ca(&["--impact-check", "--wt-id", "WT-79A", "--paths", "sql/schema.sql", "--verify", "--verify-targets", rdr])).unwrap_err().to_string().contains("[CIA_VERIFY_DBTEST_REQUIRED]"));
-        run_git(&tmp, &["add", "sql/z_drop.sql"])?; run_git(&tmp, &["commit", "-m", "drop"])?;
-        let (hd, tr) = (git_trim(&tmp, &["rev-parse", "HEAD"])?, git_trim(&tmp, &["rev-parse", "HEAD^{tree}"])?);
-        let dbp = tmp.join("docs/reports/dbtest_canary_receipt_wt79a.json");
-        let mk_db = |v: &str, l: bool, z: bool, t: &str| serde_json::json!({"receipt_type":"DBTEST_CANARY_RECEIPT","wt_id":"WT-79A","verdict":v,"canary_leaked":l,"zero_live_db_mutation":z,"head_sha":hd,"tree_digest":t,"proof":{"tree_digest":t}}).to_string();
-        let ok_vd = "PASS_LIVE_POSTGRES_SCHEMA_ONLY_CHECK";
-        fs::write(&dbp, mk_db(ok_vd, false, true, &tr))?; assert!(vd()?);
-        fs::write(&dbp, mk_db("SCHEMA_ONLY_CHECK", false, true, &tr))?; assert!(vd().unwrap_err().to_string().contains("[CIA_VERIFY_DBTEST_INVALID]"));
-        fs::write(&dbp, mk_db(ok_vd, true, true, &tr))?; assert!(vd().is_err());
-        fs::write(&dbp, mk_db(ok_vd, false, true, "deadbeef"))?; assert!(vd().is_err());
-        fs::write(&dbp, mk_db(ok_vd, false, true, &tr))?; fs::write(tmp.join("sql/z_drop.sql"), "\n")?;
-        assert!(vd().unwrap_err().to_string().contains("[CIA_VERIFY_DBTEST_INVALID]"));
+assert!(gb("../evil", &ev0).is_err());
+assert!(gb("WT-", &ev0).is_err());
+fs::create_dir_all(tmp.join("docs/reports/cia_checklist_wt99.json"))?;
+assert!(eh(gb("WT-99", &ev0), "[CIA_CHECKLIST_NON_FILE]"));
 
-        assert!(gb("../evil", &ev0).is_err());
-        assert!(gb("WT-", &ev0).is_err());
-        fs::create_dir_all(tmp.join("docs/reports/cia_checklist_wt99.json"))?;
-        assert!(gb("WT-99", &ev0).unwrap_err().to_string().contains("[CIA_CHECKLIST_NON_FILE]"));
+let wf = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/harness_flow_mutation_offload.yml"))?;
+let (mut m, mut tm) = (false, None::<u32>);
+for l in wf.lines() {
+if l.starts_with("  mutate-shard:") { m = true; continue; }
+if m && l.starts_with("  ") && !l.starts_with("    ") { break; }
+if m && let Some(v) = l.trim().strip_prefix("timeout-minutes:") { tm = v.trim().parse().ok(); break; }
+}
+assert!(tm.is_some_and(|t| t > 0 && t <= 20));
+rm(&tmp);
+Ok(())
+}
 
-        let wf = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/harness_flow_mutation_offload.yml"))?;
-        let (mut m, mut tm) = (false, None::<u32>);
-        for l in wf.lines() {
-            if l.starts_with("  mutate-shard:") { m = true; continue; }
-            if m && l.starts_with("  ") && !l.starts_with("    ") { break; }
-            if m && let Some(v) = l.trim().strip_prefix("timeout-minutes:") { tm = v.trim().parse().ok(); break; }
-        }
-        assert!(tm.is_some_and(|t| t > 0 && t <= 20));
-        if let Err(e) = fs::remove_dir_all(&tmp) { eprintln!("{e}"); }
-        Ok(())
-    }
-
-    #[test]
-    #[rustfmt::skip]
-    fn test_wt79a_cia_gate_private_helpers_boundaries() -> Result<()> {
-        let (hf, ts, pg_e) = ("harness-flow", StorageEngine::Timescale5443, StorageEngine::Postgres5442);
-        assert_eq!(detect_eng("sql/timescale_ticks/a.sql", "CREATE TABLE t (id INT);"), ts);
-        assert_eq!(detect_eng("sql/p.sql", "SELECT create_hypertable('t','ts');"), ts);
-        assert_eq!(detect_eng("sql/p.sql", "-- timescaledb"), ts);
-        assert_eq!(detect_eng("sql/p.sql", "CREATE TABLE t (id INT);"), pg_e);
-        assert_eq!(dollar_tag("DO $$ BEGIN"), Some(("$$".into(), true)));
-        assert_eq!(dollar_tag("DO $tag$ x $tag$;"), Some(("$tag$".into(), false)));
-        assert_eq!(dollar_tag("DO $tag$ BEGIN"), Some(("$tag$".into(), true)));
-        assert_eq!(sq("a'b"), "'a''b'");
-        assert!(ensure_file(Path::new("nonexistent_wt79a.sql"), "T1", "T2").is_err());
-        assert!(wt_slug("WT-").is_err());
-        assert_eq!(wt_slug(&format!("WT-{}", "A".repeat(24)))?, format!("wt{}", "a".repeat(24)));
-        assert!(wt_slug(&format!("WT-{}", "A".repeat(25))).is_err());
-        assert!(wt_slug("WT-79_A").is_err());
-        let tmp = std::env::temp_dir().join(format!("wt79a_p_{}_{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
-        fs::create_dir_all(tmp.join("crates/d/src"))?; fs::create_dir_all(tmp.join("crates/d/tests"))?; fs::create_dir_all(tmp.join("sql"))?;
-        fs::write(tmp.join("crates/d/src/a.rs"), "pub fn a() {}\n")?; fs::write(tmp.join("crates/d/src/n.txt"), "x\n")?; fs::write(tmp.join("crates/d/tests/t.rs"), "fn t() {}\n")?;
-        assert!(ensure_file(&tmp.join("crates/d/src"), "T1", "T2").is_err());
-        let rs = collect_ext(&tmp, "crates", "rs")?;
-        assert_eq!(rs.len(), 1);
-        assert!(rs[0].to_string_lossy().ends_with("a.rs"));
-        assert!(parse_pg_depend_rows(hf, "a", "|p.t").is_err() && parse_pg_depend_rows(hf, "a", "p.v|").is_err() && parse_pg_depend_rows(hf, "a", "p.v|a|b").is_err());
-        assert_eq!(parse_pg_depend_rows(hf, "a", "p.v|p.v\np.v|p.t")?.len(), 1);
-        let pg = PgConnectionConfig::from_env();
-        assert!(load_existing_architecture_columns_from_pg(&pg, "BAD/ID").is_err() && query_live_pg_depend_edges(&pg, "BAD/ID", "a").is_err());
-        let col = |n: &str, t: &str, nu: bool, o: u32| ArchitectureColumn { project_id: hf.into(), table_node_key: "pg5442:h.t".into(), column_name: n.into(), data_type: t.into(), is_nullable: nu, ordinal_position: o, source_path: "sql/0.sql".into(), last_commit_sha: "a".into(), is_active: true };
-        let bc = vec![col("id", "INT", false, 1), col("k", "TEXT", true, 2)];
-        let ps = |p: &str, s: &str| parse_sql_schema_with_sqlparser(hf, &[(p.into(), s.into())], "a", &bc);
-        let kr = ps("sql/1.sql", "CREATE TABLE IF NOT EXISTS h.t (id TEXT, x BIGINT); ALTER TABLE h.t ADD COLUMN IF NOT EXISTS id TEXT NOT NULL; ALTER TABLE h.t DROP COLUMN IF EXISTS z;")?;
-        assert!(kr.columns.iter().any(|c| c.column_name == "k") && kr.columns.iter().any(|c| c.column_name == "id" && c.data_type == "INT"));
-        let ov = ps("sql/1.sql", "CREATE TABLE h.t (id BIGINT); ALTER TABLE h.t ADD COLUMN id TEXT NOT NULL;")?;
-        assert!(!ov.columns.iter().any(|c| c.column_name == "k") && ov.columns.iter().any(|c| c.column_name == "id" && c.data_type == "TEXT" && !c.is_nullable));
-        assert!(ps("sql/2.sql", "ALTER TABLE h.t DROP COLUMN z;").is_err());
-        fs::write(tmp.join("crates/d/src/b.rs"), "use crate::a;\npub fn b() {}\n")?;
-        for g in [&["init"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"], &["add", "."], &["commit", "-m", "i"]] { assert!(Command::new("git").current_dir(&tmp).args(g).status()?.success()); }
-        let mut cfg = HarnessRuntimeConfig::for_repo_root(tmp.clone()); cfg.repo.project_id = hf.into();
-        let cli = |v: &[&str]| try_handle_cia_cli(&cfg, &v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
-        let (ic, ap) = ("--impact-check", "crates/d/src/a.rs");
-        assert!(!cli(&["--x"])?);
-        assert!(cli(&[ic, "--paths", ap])?);
-        assert!(cli(&[ic, "--paths", " , "]).is_err());
-        assert!(cli(&[ic, "--wt-id", "WT-79A", "--paths", ap, "--verify", "--verify-targets", " , "]).is_err());
-        fs::write(tmp.join("Cargo.toml"), "[bad\n")?;
-        assert!(cli(&[ic, "--wt-id", "WT-79A", "--paths", ap, "--verify", "--verify-targets", "rust:crates/d/src/b.rs"]).unwrap_err().to_string().contains("[CIA_VERIFY_TEST_FAILED]"));
-        if let Err(e) = fs::remove_dir_all(&tmp) { eprintln!("{e}"); }
-        Ok(())
-    }
+#[test]
+fn test_wt79a_cia_gate_private_helpers_boundaries() -> Result<()> {
+let (hf, ts, pg_e) = ("harness-flow", StorageEngine::Timescale5443, StorageEngine::Postgres5442);
+assert_eq!(detect_eng("sql/timescale_ticks/a.sql", "CREATE TABLE t (id INT);"), ts);
+assert_eq!(detect_eng("sql/p.sql", "SELECT create_hypertable('t','ts');"), ts);
+assert_eq!(detect_eng("sql/p.sql", "-- timescaledb"), ts);
+assert_eq!(detect_eng("sql/p.sql", "CREATE TABLE t (id INT);"), pg_e);
+assert_eq!(dollar_tag("DO $$ BEGIN"), Some(("$$".into(), true)));
+assert_eq!(dollar_tag("DO $tag$ x $tag$;"), Some(("$tag$".into(), false)));
+assert_eq!(dollar_tag("DO $tag$ BEGIN"), Some(("$tag$".into(), true)));
+assert_eq!(sq("a'b"), "'a''b'");
+assert!(ensure_file(Path::new("nonexistent_wt79a.sql"), "T1", "T2").is_err());
+assert!(wt_slug("WT-").is_err());
+assert_eq!(wt_slug(&format!("WT-{}", "A".repeat(24)))?, format!("wt{}", "a".repeat(24)));
+assert!(wt_slug(&format!("WT-{}", "A".repeat(25))).is_err());
+assert!(wt_slug("WT-79_A").is_err());
+let tmp = std::env::temp_dir().join(format!("wt79a_p_{}_{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()));
+fs::create_dir_all(tmp.join("crates/d/src"))?; fs::create_dir_all(tmp.join("crates/d/tests"))?; fs::create_dir_all(tmp.join("sql"))?;
+fs::write(tmp.join("crates/d/src/a.rs"), "pub fn a() {}\n")?; fs::write(tmp.join("crates/d/src/n.txt"), "x\n")?; fs::write(tmp.join("crates/d/tests/t.rs"), "fn t() {}\n")?;
+assert!(ensure_file(&tmp.join("crates/d/src"), "T1", "T2").is_err());
+let rs = collect_ext(&tmp, "crates", "rs")?;
+assert_eq!(rs.len(), 1);
+assert!(rs[0].to_string_lossy().ends_with("a.rs"));
+assert!(parse_pg_depend_rows(hf, "a", "|p.t").is_err() && parse_pg_depend_rows(hf, "a", "p.v|").is_err() && parse_pg_depend_rows(hf, "a", "p.v|a|b").is_err());
+assert_eq!(parse_pg_depend_rows(hf, "a", "p.v|p.v\np.v|p.t")?.len(), 1);
+let pg = PgConnectionConfig::from_env();
+assert!(load_existing_architecture_columns_from_pg(&pg, "BAD/ID").is_err() && query_live_pg_depend_edges(&pg, "BAD/ID", "a").is_err());
+let col = |n: &str, t: &str, nu: bool, o: u32| ArchitectureColumn { project_id: hf.into(), table_node_key: "pg5442:h.t".into(), column_name: n.into(), data_type: t.into(), is_nullable: nu, ordinal_position: o, source_path: "sql/0.sql".into(), last_commit_sha: "a".into(), is_active: true };
+let bc = vec![col("id", "INT", false, 1), col("k", "TEXT", true, 2)];
+let ps = |p: &str, s: &str| parse_sql_schema_with_sqlparser(hf, &[(p.into(), s.into())], "a", &bc);
+let kr = ps("sql/1.sql", "CREATE TABLE IF NOT EXISTS h.t (id TEXT, x BIGINT); ALTER TABLE h.t ADD COLUMN IF NOT EXISTS id TEXT NOT NULL; ALTER TABLE h.t DROP COLUMN IF EXISTS z;")?;
+assert!(kr.columns.iter().any(|c| c.column_name == "k") && kr.columns.iter().any(|c| c.column_name == "id" && c.data_type == "INT"));
+let ov = ps("sql/1.sql", "CREATE TABLE h.t (id BIGINT); ALTER TABLE h.t ADD COLUMN id TEXT NOT NULL;")?;
+assert!(!ov.columns.iter().any(|c| c.column_name == "k") && ov.columns.iter().any(|c| c.column_name == "id" && c.data_type == "TEXT" && !c.is_nullable));
+assert!(ps("sql/2.sql", "ALTER TABLE h.t DROP COLUMN z;").is_err());
+let pk = p0(hf, "sql/pk.sql", "CREATE TABLE h.pk_tbl (id INT, tenant TEXT, note TEXT, PRIMARY KEY (id, tenant), UNIQUE (note), CONSTRAINT chk_id CHECK (id > 0)); ALTER TABLE h.pk_tbl ADD COLUMN ext_id INT PRIMARY KEY; ALTER TABLE h.pk_tbl ALTER COLUMN note SET DEFAULT 'x';")?;
+assert!(hc(&pk.columns, "id", false));
+assert!(hc(&pk.columns, "tenant", false));
+assert!(hc(&pk.columns, "note", true));
+assert!(hc(&pk.columns, "ext_id", false));
+let apk = p0(hf, "sql/apk.sql", "CREATE TABLE h.a_tbl (id INT, code TEXT); ALTER TABLE h.a_tbl ADD CONSTRAINT a_pkey PRIMARY KEY (id);")?;
+assert!(hc(&apk.columns, "id", false));
+assert!(eh(p0(hf, "sql/e1.sql", "CREATE TABLE h.e1 (id INT, PRIMARY KEY (ghost));"), "[CIA_SQL_UNKNOWN_PK_COLUMN]"));
+assert!(eh(p0(hf, "sql/e2.sql", "CREATE TABLE h.e2 (id INT, UNIQUE (ghost));"), "[CIA_SQL_UNKNOWN_UNIQUE_COLUMN]"));
+let e3 = NodeCtx { proj: hf, rel: "sql/e3.sql", hash: "0", sha: "a", eng: pg_e, pfx: "pg5442" };
+assert!(eh(SqlAcc::default().apply_constraint(&e3, "pg5442:h.e3", &TC::Index { display_as_key: false, name: None, index_type: None, columns: vec![] }), "[CIA_SQL_UNSUPPORTED_CONSTRAINT]"));
+assert!(eh(p0(hf, "sql/e4.sql", "CREATE TABLE h.e4 (id INT); ALTER TABLE h.e4 RENAME COLUMN id TO id2;"), "[CIA_SQL_UNSUPPORTED_ALTER_OP]"));
+assert!(eh(p0(hf, "sql/e5.sql", "ALTER TABLE h.ghost ADD CONSTRAINT g_pk PRIMARY KEY (id);"), "[CIA_SQL_ALTER_UNKNOWN_TABLE]"));
+assert!(eh(p0(hf, "sql/e6.sql", "CREATE TABLE h.e6 (id INT);\nALTER TABLE h.e6\nALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY;"), "[CIA_SQL_UNSUPPORTED_ALTER_COLUMN]"));
+fs::write(tmp.join("crates/d/src/b.rs"), "use crate::a;\npub fn b() {}\n")?;
+for g in [&["init"][..], &["config", "user.email", "t@t"], &["config", "user.name", "t"], &["add", "."], &["commit", "-m", "i"]] { assert!(Command::new("git").current_dir(&tmp).args(g).status()?.success()); }
+let mut cfg = HarnessRuntimeConfig::for_repo_root(tmp.clone()); cfg.repo.project_id = hf.into();
+let cli = |v: &[&str]| try_handle_cia_cli(&cfg, &v.iter().map(|s| (*s).into()).collect::<Vec<_>>());
+let (ic, ap) = ("--impact-check", "crates/d/src/a.rs");
+assert!(!cli(&["--x"])?);
+assert!(cli(&[ic, "--paths", ap])?);
+assert!(cli(&[ic, "--paths", " , "]).is_err());
+assert!(cli(&[ic, "--wt-id", "WT-79A", "--paths", ap, "--verify", "--verify-targets", " , "]).is_err());
+fs::write(tmp.join("Cargo.toml"), "[bad\n")?;
+assert!(eh(cli(&[ic, "--wt-id", "WT-79A", "--paths", ap, "--verify", "--verify-targets", "rust:crates/d/src/b.rs"]), "[CIA_VERIFY_TEST_FAILED]"));
+rm(&tmp);
+Ok(())
+}
 }
