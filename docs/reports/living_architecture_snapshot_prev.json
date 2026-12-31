@@ -15,9 +15,9 @@
       "file": "crates/harness-core-pure/src/cia_engine.rs",
       "pillar": "P2_DOMAIN_MODELS_AND_STATE_MACHINES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 535,
+      "executable_code_lines": 544,
       "safety_guard_count": 10,
-      "test_assertion_count": 41
+      "test_assertion_count": 47
     },
     "crates/harness-core-pure/src/lib.rs": {
       "file": "crates/harness-core-pure/src/lib.rs",
@@ -87,9 +87,9 @@
       "file": "crates/nautilus-rust-harness/src/cia_gate.rs",
       "pillar": "P1_GOVERNANCE_AND_ARCHITECTURE_SSOT",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1561,
+      "executable_code_lines": 1568,
       "safety_guard_count": 48,
-      "test_assertion_count": 83
+      "test_assertion_count": 88
     },
     "crates/nautilus-rust-harness/src/config.rs": {
       "file": "crates/nautilus-rust-harness/src/config.rs",

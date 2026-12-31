@@ -453,12 +453,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/cia_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 633,
-    "executable_code_lines": 535,
+    "total_lines": 642,
+    "executable_code_lines": 544,
     "safety_guard_count": 10,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants",
-    "test_assertion_count": 41,
+    "test_assertion_count": 47,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2791,12 +2791,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1635,
-    "executable_code_lines": 1561,
+    "total_lines": 1642,
+    "executable_code_lines": 1568,
     "safety_guard_count": 48,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
-    "test_assertion_count": 83,
+    "test_assertion_count": 88,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2918,7 +2918,7 @@
       {
         "kind": "fn",
         "name": "try_handle_cia_cli",
-        "line": 1384,
+        "line": 1381,
         "doc_summary": "CLI handler for `--impact-check`.",
         "is_associated_item": false
       }

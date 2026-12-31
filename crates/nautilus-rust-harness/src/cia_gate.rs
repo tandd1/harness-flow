@@ -1369,9 +1369,6 @@ fn verify_cia_targets_machine(
         }
         let tp = &it.target_path;
         if !tp.starts_with("sql/") {
-            if !(tp.starts_with("crates/") && tp.ends_with(".rs")) {
-                bail!("[CIA_VERIFY_UNSUPPORTED_TARGET]");
-            }
             let (a, pfx) = rust_target_test_args(r, tp)?;
             run_cargo_test_checked(r, &a, &pfx, "CIA_VERIFY_TARGET_UNVERIFIED")?;
         }
@@ -1537,6 +1534,7 @@ let sig=serde_json::from_str::<CiaMachineProofReceipt>(&rd(&pf)?)?.harness_hmac_
 wr(&pf,&rd(&pf)?.replace(&sig,&"0".repeat(64)))?;
 assert!(eh(lm(),hm));assert!(oh(gb(w,&ev0),ur));assert!(oh(gb(w,&evb),ur));assert!(gb(w,&evf)?.is_none());
 wr(&rp,rsrc)?;wr(&cd.join("v.rs"),"fn v(){let _=\"SELECT id FROM h.vb\";}\n")?;
+wr(&cd.join("c.rs"),"use crate::r;\nfn c(){}\n")?;
 run_git(&tmp,&["add",dm])?;run_git(&tmp,&["commit","-m","vr"])?;
 let(zd,dddl)=("sql/z.sql",format!("{0} VIEW h.vb;{0} TABLE h.a;","DROP"));
 wr(&tmp.join(zd),&dddl)?;let de=ps(&[(sch,&ddl),(zd,&dddl)],&[])?;
@@ -1546,13 +1544,15 @@ assert!(ga("WT-79D",&[zd.into()],&["sql/**".into()])?.as_deref().is_some_and(|m|
 assert!(oh(gb("WT-79D",&evb),ur));assert!(gb("WT-79D",&mke(true,true,bs(&[rdr,vrdr,pb])))?.is_none());
 let(ccfg,vd)=(cfg_of(&tmp),||verify_fresh_dbtest_canary_receipt(&tmp,w));
 assert!(!vd()?);
-assert!(eh(try_handle_cia_cli(&ccfg,&vs(&["--impact-check","--wt-id",w,"--paths",sch,"--verify","--verify-targets",rdr])),"DBTEST_REQUIRED]"));
+assert!(eh(try_handle_cia_cli(&ccfg,&vs(&["--impact-check","--wt-id",w,"--paths",sch,"--verify","--verify-targets","rust:crates/d/src/c.rs"])),"DBTEST_REQUIRED]"));
 run_git(&tmp,&["add",zd])?;run_git(&tmp,&["commit","-m","d"])?;
 let(hd,tr)=(git_trim(&tmp,&["rev-parse","HEAD"])?,git_trim(&tmp,&["rev-parse","HEAD^{tree}"])?);
 let dbp=tmp.join("docs/reports/dbtest_canary_receipt_wt79a.json");
 let mkdb=|v:&str,l:bool,z:bool,t:&str|serde_json::json!({"receipt_type":"DBTEST_CANARY_RECEIPT","wt_id":w,"verdict":v,"canary_leaked":l,"zero_live_db_mutation":z,"head_sha":hd,"tree_digest":t,"proof":{"tree_digest":t}}).to_string();
 let(okv,di)=("PASS_LIVE_POSTGRES_SCHEMA_ONLY_CHECK","DBTEST_INVALID]");
-wr(&dbp,&mkdb(okv,false,true,&tr))?;assert!(vd()?);wr(&dbp,&mkdb("SCHEMA_ONLY_CHECK",false,true,&tr))?;assert!(eh(vd(),di));
+wr(&dbp,&mkdb(okv,false,true,&tr))?;assert!(vd()?);
+assert!(eh(try_handle_cia_cli(&ccfg,&vs(&["--impact-check","--wt-id",w,"--paths",sch,"--verify","--verify-targets",rdr])),"TEST_FAILED]"));
+wr(&dbp,&mkdb("SCHEMA_ONLY_CHECK",false,true,&tr))?;assert!(eh(vd(),di));
 wr(&dbp,&mkdb(okv,true,true,&tr))?;assert!(vd().is_err());wr(&dbp,&mkdb(okv,false,true,"deadbeef"))?;assert!(vd().is_err());
 wr(&dbp,&mkdb(okv,false,true,&tr))?;wr(&tmp.join(zd),"\n")?;assert!(eh(vd(),di));
 assert!(gb("../evil",&ev0).is_err());assert!(gb("WT-",&ev0).is_err());
@@ -1623,13 +1623,20 @@ wr(&tmp.join("Cargo.toml"),"[bad\n")?;assert!(eh(cv(bt),"TEST_FAILED]"));
 wr(&tmp.join("Cargo.toml"),"[workspace]\nmembers=[\"crates/d\"]\nresolver=\"2\"\n")?;
 wr(&tmp.join("crates/d/Cargo.toml"),"[package]\nname=\"w79a_m\"\nversion=\"0.1.0\"\nedition=\"2021\"\n")?;
 wr(&ds.join("lib.rs"),"pub mod a;pub mod b;\n#[test] fn l(){}\n")?;
-assert_eq!(rust_target_test_args(&tmp,"crates/d/src/b.rs")?,(vs(&["test","-p","w79a_m","--lib","b::"]),"test b::".into()));
-assert_eq!(rust_target_test_args(&tmp,"crates/d/src/lib.rs")?,(vs(&["test","-p","w79a_m","--lib"]),"test ".into()));
-assert_eq!(rust_target_test_args(&tmp,"crates/d/src/main.rs")?,(vs(&["test","-p","w79a_m","--bin","w79a_m"]),"test ".into()));
-assert!(rust_target_test_args(&tmp,"sql/s.sql").is_err());assert!(eh(cv(bt),"TARGET_UNVERIFIED]"));
+let rt=|s:&str|rust_target_test_args(&tmp,s);
+assert_eq!(rt("crates/d/src/b.rs")?,(vs(&["test","-p","w79a_m","--lib","b::"]),"test b::".into()));
+assert_eq!(rt("crates/d/src/lib.rs")?,(vs(&["test","-p","w79a_m","--lib"]),"test ".into()));
+assert_eq!(rt("crates/d/src/main.rs")?,(vs(&["test","-p","w79a_m","--bin","w79a_m"]),"test ".into()));
+assert!(rt("sql/s.sql").is_err());assert!(rt("crates/d/src/x.txt").is_err());assert!(rt("crates/d/src/tests/t.rs").is_err());
+assert!(eh(cv(bt),"TARGET_UNVERIFIED]"));
 wr(&ds.join("b.rs"),"use crate::a;\npub fn b(){a::a();}\n#[test] fn tb(){b();}\n")?;
 let rv=run_cia_impact_check(&tmp,hf,Some("WT-79A"),&[ap.into()],&[],&BTreeSet::new())?;
-assert_eq!(verify_cia_targets_machine(&tmp,&rv,&bs(&[bt]),false)?,bs(&[bt]));
+let vm=|r:&CiaReport,d:bool|verify_cia_targets_machine(&tmp,r,&bs(&[bt]),d);
+assert_eq!(vm(&rv,false)?,bs(&[bt]));
+let mut rd=rv.clone();rd.items[0].boundary=CB::DbQuery;
+assert!(eh(vm(&rd,false),"DBTEST_REQUIRED]"));assert_eq!(vm(&rd,true)?,bs(&[bt]));
+let mut rsq=rv;rsq.items[0].target_path="sql/s.sql".into();
+assert!(eh(vm(&rsq,false),"DBTEST_REQUIRED]"));assert_eq!(vm(&rsq,true)?,bs(&[bt]));
 rm(&tmp);Ok(())
 }
 }

@@ -555,9 +555,18 @@ mod tests {
         let mut b = vc.clone(); b.column_name = "1column".into(); assert!(b.validate().is_err());
         let mut b = vc.clone(); b.column_name = " col".into(); assert!(b.validate().is_err());
         let mut b = vc.clone(); b.column_name = "_ok_1".into(); assert!(b.validate().is_ok());
-        let mut b = vc.clone(); b.table_node_key = "   ".into(); assert!(b.validate().is_err());
-        let mut b = vc.clone(); b.data_type = String::new(); assert!(b.validate().is_err());
-        let mut b = vc; b.last_commit_sha = String::new(); assert!(b.validate().is_err());
+        let mut b = vc.clone();
+        b.table_node_key = "   ".into(); assert!(b.validate().is_err());
+        b.table_node_key = "a".repeat(255); assert!(b.validate().is_ok());
+        b.table_node_key = "a".repeat(256); assert!(b.validate().is_err());
+        b.table_node_key = vc.table_node_key.clone();
+        b.data_type = "".into(); assert!(b.validate().is_err());
+        b.data_type = "T".repeat(128); assert!(b.validate().is_ok());
+        b.data_type = "T".repeat(129); assert!(b.validate().is_err());
+        b.data_type = vc.data_type;
+        b.last_commit_sha = "".into(); assert!(b.validate().is_err());
+        b.last_commit_sha = "a".repeat(64); assert!(b.validate().is_ok());
+        b.last_commit_sha = "a".repeat(65); assert!(b.validate().is_err());
 
         let (lc, pg) = ("crates/nautilus-rust-harness/src/lifecycle.rs", "crates/nautilus-rust-harness/src/pg_store.rs");
         let (klc, kpg, kw, kv) = (format!("rust:{lc}"), format!("rust:{pg}"), "pg5442:harness.worktree_cards", "pg5442:harness.v_active_cards");
