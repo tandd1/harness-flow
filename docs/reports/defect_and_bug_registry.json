@@ -2833,7 +2833,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The classifier rejects ERROR and error: markers only when they begin a trimmed line. A stderr line with a prefix such as a timestamp or logger name can contain the required error marker but pass classification alongside the zero-mutant marker, contrary to REQ-WT80-01. (crates/harness-core-pure/src/mutation_policy.rs:1162)",
     "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/mutation_policy.rs:1162`: The classifier rejects ERROR and error: markers only when they begin a trimmed line. A stderr line with a prefix such as a timestamp or logger name can contain the required error marker but pass classification alongside the zero-mutant marker, contrary to REQ-WT80-01.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #3 APPROVED for `WT-80`)",
     "lesson_candidate": "Check each stderr line for the specified error markers with contains (including \"ERROR \" and \"error:\") and add tests for prefixed error-marker lines.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -2844,7 +2844,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The negative tests cover error markers only at the beginning of a line, leaving the classifier's prefixed-error fail-open case untested. (crates/harness-core-pure/src/mutation_policy.rs:1970)",
     "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/mutation_policy.rs:1970`: The negative tests cover error markers only at the beginning of a line, leaving the classifier's prefixed-error fail-open case untested.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #3 APPROVED for `WT-80`)",
     "lesson_candidate": "Add negative cases where a timestamp or logger prefix precedes \"ERROR \" and \"error:\" on the same stderr line.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "FAIL_OPEN"
