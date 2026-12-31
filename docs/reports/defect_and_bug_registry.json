@@ -2789,7 +2789,7 @@
     "attempt_count": 1,
     "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT79A` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-79A/execution_contract.json`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-79A/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2820,9 +2820,9 @@
     "wt_id": "WT-79A",
     "failure_signature_hash": "b64386ef7626f1d2",
     "attempt_count": 1,
-    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`eaa4dc21` vs HEAD `84961fe` / base `8432517`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt79A-universal-aerospace-cia-engine-and-rc1-rc3` and `codegraph sync .`.",
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `911afd38`, HEAD is `bc35eb4`; run `graphify update .` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2844,9 +2844,64 @@
     "attempt_count": 1,
     "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-79A` exceeds C3 120KB Clean Context Bundle cap (truncated: crates/nautilus-rust-harness/src/cia_gate.rs (26657/36286B)). Compact diff or split WT before invoking `--run-c3-review`.",
     "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `crates/nautilus-rust-harness/src/cia_gate.rs (26657/36286B)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`crates/nautilus-rust-harness/src/cia_gate.rs (26657/36286B)`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "23d9d62ec308e4da",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Gate B treats generic workspace test and DB test evidence as resolution for every live BREAKING impact, even when the impacted target was not changed or specifically verified. A passing test receipt therefore suppresses unresolved checklist items without proving their required action was completed. (crates/nautilus-rust-harness/src/cia_gate.rs:1077)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1077`: Gate B treats generic workspace test and DB test evidence as resolution for every live BREAKING impact, even when the impacted target was not changed or specifically verified. A passing test receipt therefore suppresses unresolved checklist items without proving their required action was completed.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-79A`)",
+    "lesson_candidate": "Require each BREAKING item to be explicitly verified by evidence bound to that item and current tree, or require the impacted target to be co-updated and independently verified. Do not use workspace-wide booleans as blanket resolution.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "69545d5c00cd21e8",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The described Gate B behavior allows broad machine evidence to mark unrelated BREAKING impacts resolved; the supplied test summary does not establish a negative case where passing workspace tests leave an untouched, unverified impact blocked. (crates/nautilus-rust-harness/src/cia_gate.rs:1077)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1077`: The described Gate B behavior allows broad machine evidence to mark unrelated BREAKING impacts resolved; the supplied test summary does not establish a negative case where passing workspace tests leave an untouched, unverified impact blocked.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-79A`)",
+    "lesson_candidate": "Add an adversarial Gate B test with an untouched BREAKING target and passing workspace evidence, and assert that the gate returns CIA_CHECKLIST_UNRESOLVED until that item has item-specific verification.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "3da96f5dab69630f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The SPEC requires sqlparser only in nautilus-rust-harness, while the diff declares it as a workspace dependency in the root manifest and enables it through the crate manifest. This makes the dependency available at workspace scope contrary to the stated dependency boundary. (Cargo.toml:23)",
+    "root_cause": "C3 Round #3 P1 on `Cargo.toml:23`: The SPEC requires sqlparser only in nautilus-rust-harness, while the diff declares it as a workspace dependency in the root manifest and enables it through the crate manifest. This makes the dependency available at workspace scope contrary to the stated dependency boundary.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-79A`)",
+    "lesson_candidate": "Move the sqlparser version, features, and default-features declaration into crates/nautilus-rust-harness/Cargo.toml and remove the root workspace declaration, unless the SPEC is explicitly amended.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "f67ceeccc545139f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The --verify path sets workspace_tests_passed=true after running only cargo check --workspace --all-targets. Stage 1 consumes this proof as workspace-test evidence, so a compile-only check can satisfy a test gate. (crates/nautilus-rust-harness/src/cia_gate.rs:1159)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1159`: The --verify path sets workspace_tests_passed=true after running only cargo check --workspace --all-targets. Stage 1 consumes this proof as workspace-test evidence, so a compile-only check can satisfy a test gate.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-79A`)",
+    "lesson_candidate": "Do not set workspace_tests_passed from cargo check. Run and verify the required workspace test command before recording that field, or use a distinct compile-check evidence field that cannot satisfy the test gate.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "6d00b75ab688a8ed",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The Graphify node model has no active-state field, and the parser selects code nodes without checking whether they are active. This does not meet the SPEC requirement to extract edges between active Rust code nodes. (crates/harness-core-pure/src/cia_engine.rs:512)",
+    "root_cause": "C3 Round #4 P1 on `crates/harness-core-pure/src/cia_engine.rs:512`: The Graphify node model has no active-state field, and the parser selects code nodes without checking whether they are active. This does not meet the SPEC requirement to extract edges between active Rust code nodes.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-79A`)",
+    "lesson_candidate": "Parse and validate Graphify node activity state, then exclude inactive nodes before constructing call edges; add active and inactive node cases to the parser tests.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
