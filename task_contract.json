@@ -33,6 +33,7 @@
     "crates/nautilus-rust-harness/**",
     "sql/**",
     ".github/workflows/harness_flow_mutation_offload.yml",
+    ".github/workflows/harness_flow_ci.yml",
     "docs/**"
   ],
   "allowed_source_files": [

@@ -2921,9 +2921,31 @@
     "attempt_count": 1,
     "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-79A` exceeds C3 120KB Clean Context Bundle cap (truncated: Cargo.lock (749/974B)). Compact diff or split WT before invoking `--run-c3-review`.",
     "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `Cargo.lock (749/974B)`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
     "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`Cargo.lock (749/974B)`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "f3f0a0db8b22d560",
+    "attempt_count": 1,
+    "symptom": "[C3_BUNDLE_PROD_TRUNCATED] 🛑 [C3_BUNDLE_PROD_TRUNCATED] Production diff for `WT-79A` exceeds C3 120KB Clean Context Bundle cap (truncated: Cargo.lock (604/974B)). Compact diff or split WT before invoking `--run-c3-review`.",
+    "root_cause": "Quality gate `C3_BUNDLE_PROD_TRUNCATED` failed at `Cargo.lock (604/974B)`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
+    "lesson_candidate": "Resolve `C3_BUNDLE_PROD_TRUNCATED` (`Cargo.lock (604/974B)`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "3090d5ef04dc0dd7",
+    "attempt_count": 1,
+    "symptom": "[PREFLIGHT_SPEC_HASH_DRIFT] SPEC/PLAN/contract modified after Pre-Flight (receipt=756a817d263a28b3, current=ea140b3e544cd99f); re-run `--preflight-wt WT-79A`.",
+    "root_cause": "Lifecycle gate `PREFLIGHT_SPEC_HASH_DRIFT` failed at `close-prepare`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
+    "lesson_candidate": "Resolve `PREFLIGHT_SPEC_HASH_DRIFT` (`close-prepare`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_SEAL",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

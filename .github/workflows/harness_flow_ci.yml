@@ -89,7 +89,7 @@ jobs:
         run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify
 
       - name: Verify Pure-Rust Supply-Chain Cooldown & GHA 40-Hex SHA Pinning
-        run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify-supply-chain --offline
+        run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify-supply-chain
 
       - name: Verify Cross-Repo Rust Lint & Toolchain SSOT Baseline
         run: cargo run --bin nautilus-rust-harness -- --repo-root "${{ github.workspace }}" --verify-lint-ssot
