@@ -619,7 +619,11 @@ pub fn sync_architecture_ssot_snapshot(
         let sql_rels: BTreeSet<String> = snap
             .nodes
             .iter()
-            .filter(|n| n.status == NodeStatus::Active && n.source_path.ends_with(".sql"))
+            .filter(|n| {
+                n.source_path.ends_with(".sql")
+                    && (n.status == NodeStatus::Active
+                        || n.retired_wt.as_deref() == Some("DDL_DROP"))
+            })
             .map(|n| n.source_path.clone())
             .collect();
         let mut loaded = Vec::with_capacity(sql_rels.len());
@@ -641,20 +645,32 @@ pub fn sync_architecture_ssot_snapshot(
             &snap.commit_sha,
             &base_cols,
         )?;
-        let base_sql = build_architecture_ssot_upsert_sql(&snap)?;
-        let col_sql = crate::cia_gate::build_architecture_columns_upsert_statements(
-            &snap.project_id,
-            &rec.columns,
-        )?;
-        let Some(pfx) = base_sql.strip_suffix("COMMIT;\n") else {
-            anyhow::bail!("[ARCH_SQL_TX_MALFORMED] missing COMMIT terminator.");
-        };
+        let batch_sql = build_architecture_ssot_with_columns_upsert_sql(&snap, &rec.columns)?;
         PgExecutor::new(pg_cfg.clone())
-            .exec_sql_batch(&format!("{pfx}{col_sql}COMMIT;\n"))
+            .exec_sql_batch(&batch_sql)
             .context("Failed atomically syncing Unified Living Architecture SSOT + columns to PostgreSQL :5442")?;
     }
 
     Ok(out_path)
+}
+
+fn build_architecture_ssot_with_columns_upsert_sql(
+    snap: &ArchitectureSnapshot,
+    cols: &[harness_core_pure::cia_engine::ArchitectureColumn],
+) -> Result<String> {
+    let base = build_architecture_ssot_upsert_sql(snap)?;
+    let Some(pfx) = base.strip_suffix("COMMIT;\n") else {
+        anyhow::bail!("[ARCH_SQL_TX_MALFORMED] missing COMMIT terminator.");
+    };
+    let col_sql = if cols.is_empty() {
+        format!(
+            "UPDATE harness.architecture_columns SET is_active=FALSE WHERE project_id='{}';\n",
+            snap.project_id.replace('\'', "''")
+        )
+    } else {
+        crate::cia_gate::build_architecture_columns_upsert_statements(&snap.project_id, cols)?
+    };
+    Ok(format!("{pfx}{col_sql}COMMIT;\n"))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1445,6 +1461,26 @@ mod tests {
         assert!(sql_batch.contains("INSERT INTO harness.architecture_nodes"));
         assert!(sql_batch.contains("INSERT INTO harness.architecture_edges"));
         assert!(sql_batch.contains("Retired ''legacy'' view"));
+
+        let empty_tx = build_architecture_ssot_with_columns_upsert_sql(&snap, &[])?;
+        assert!(empty_tx.starts_with("BEGIN;\n") && empty_tx.ends_with("COMMIT;\n"));
+        assert!(empty_tx.contains("UPDATE harness.architecture_columns SET is_active=FALSE WHERE project_id='harness-flow';"));
+        assert!(!empty_tx.contains("INSERT INTO harness.architecture_columns"));
+        let c1 = crate::cia_gate::parse_sql_schema_with_sqlparser(
+            "harness-flow",
+            &[(
+                "sql/08_ssot.sql".into(),
+                "CREATE TABLE harness.project_registry (project_id VARCHAR(32) PRIMARY KEY);"
+                    .into(),
+            )],
+            "ade09ca",
+            &[],
+        )?
+        .columns;
+        assert!(
+            build_architecture_ssot_with_columns_upsert_sql(&snap, &c1)?
+                .contains("INSERT INTO harness.architecture_columns")
+        );
 
         // Verify second snapshot without lib.rs detects DROPPED tombstone
         let snap2 = build_live_architecture_snapshot(

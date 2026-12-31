@@ -602,22 +602,23 @@ mod tests {
     #[test]
     #[rustfmt::skip]
     fn test_wt79a_cia_engine_mut_boundaries() {
+        let (p, h, rm, cl) = ("harness-flow", "8432517", NodeKind::RustModule, EdgeKind::Calls);
         assert_eq!((CiaStatus::Open.label(), CiaStatus::Verified.label(), CiaStatus::Waived.label()), ("OPEN", "VERIFIED", "WAIVED"));
         assert!(cia_path_matches_allowed("crates/a.rs", &["crates/".into()]) && !cia_path_matches_allowed("docs/a.md", &["crates/".into()]));
         let (c, r, o, z) = ("crates/a/src/c.rs", "crates/a/src/r.rs", "crates/a/src/o.rs", "crates/a/src/z.rs");
         let (kc, kr, ko, kz, kg) = ("rust:crates/a/src/c.rs", "rust:crates/a/src/r.rs", "rust:crates/a/src/o.rs", "rust:crates/a/src/z.rs", "cfg:configs/x.toml");
-        let mut arch = mk_node(kz, NodeKind::RustModule, z); arch.status = NodeStatus::Archived;
-        let mut ret_tbl = mk_node("pg5442:h.dropped", NodeKind::DbTable, "sql/drop.sql"); ret_tbl.status = NodeStatus::Dropped; ret_tbl.retired_wt = Some("DDL_DROP".into());
-        let ns = vec![mk_node(kc, NodeKind::RustModule, c), mk_node(kr, NodeKind::RustModule, r), mk_node(kg, NodeKind::ConfigFile, "configs/x.toml"), mk_node("rust:crates/a/src/c2.rs", NodeKind::RustModule, c), mk_node(ko, NodeKind::RustModule, o), arch, ret_tbl];
-        let mut off_e = mk_edge(ko, kc, EdgeKind::Calls, o); off_e.is_active = false;
-        let es = vec![mk_edge(kr, kc, EdgeKind::Calls, r), mk_edge(kg, kc, EdgeKind::Calls, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, EdgeKind::Calls, c), mk_edge(kc, kc, EdgeKind::Calls, c), off_e, mk_edge(kz, kc, EdgeKind::Calls, z), mk_edge(kr, "rust:crates/a/src/g.rs", EdgeKind::Calls, r), mk_edge(kr, "pg5442:h.dropped", EdgeKind::ReadsDb, r)];
-        let rep = compute_cia_report("harness-flow", Some("WT-79A"), &[c.into()], &[], &ns, &es, &BTreeSet::new()).expect("r");
+        let mut arch = mk_node(kz, rm, z); arch.status = NodeStatus::Archived;
+        let mut rt = mk_node("pg5442:h.dropped", NodeKind::DbTable, "sql/drop.sql"); rt.status = NodeStatus::Dropped; rt.retired_wt = Some("DDL_DROP".into());
+        let ns = vec![mk_node(kc, rm, c), mk_node(kr, rm, r), mk_node(kg, NodeKind::ConfigFile, "configs/x.toml"), mk_node("rust:crates/a/src/c2.rs", rm, c), mk_node(ko, rm, o), arch, rt];
+        let mut off_e = mk_edge(ko, kc, cl, o); off_e.is_active = false;
+        let es = vec![mk_edge(kr, kc, cl, r), mk_edge(kg, kc, cl, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, cl, c), mk_edge(kc, kc, cl, c), off_e, mk_edge(kz, kc, cl, z), mk_edge(kr, "rust:crates/a/src/g.rs", cl, r), mk_edge(kr, "pg5442:h.dropped", EdgeKind::ReadsDb, r)];
+        let rep = compute_cia_report(p, Some("WT-79A"), &[c.into()], &[], &ns, &es, &BTreeSet::new()).expect("r");
         assert_eq!(rep.items.len(), 2);
         assert!(rep.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
         assert!(rep.items.iter().any(|i| i.impacted_target == kg && i.severity == CiaSeverity::VerifyOnly));
-        let rep_drop = compute_cia_report("harness-flow", Some("WT-79A"), &["sql/drop.sql".into()], &[], &ns, &es, &BTreeSet::new()).expect("rd");
-        assert!(rep_drop.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
-        let h2 = compute_cia_report_hash("harness-flow", Some("WT-79A"), &rep.touched_paths, &[]).expect("h2");
+        let rd = compute_cia_report(p, Some("WT-79A"), &["sql/drop.sql".into()], &[], &ns, &es, &BTreeSet::new()).expect("rd");
+        assert!(rd.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
+        let h2 = compute_cia_report_hash(p, Some("WT-79A"), &rep.touched_paths, &[]).expect("h2");
         assert!(!rep.report_hash.is_empty() && rep.report_hash != "xyzzy" && rep.report_hash != h2);
         let mut r15 = rep.clone(); r15.items = (0..MAX_VCRM_TABLE_ROWS).map(|_| rep.items[0].clone()).collect();
         assert!(!render_vcrm_table(&rep).contains("... (+") && !render_vcrm_table(&r15).contains("... (+"));
@@ -625,6 +626,6 @@ mod tests {
         assert!(render_vcrm_table(&r15).contains("... (+1 more; see JSON)"));
         let g = r#"{"nodes":[{"id":"a","file_type":"code","source_file":"crates/x/src/a.rs"},{"id":"b","file_type":"code","source_file":"scripts/b.rs"},{"id":"c","file_type":"code","source_file":"crates/x/Cargo.toml"}],"links":[{"source":"a","target":"b","relation":"calls"},{"source":"a","target":"c","relation":"calls"}]}"#;
         let ga = BTreeSet::from(["rust:crates/x/src/a.rs".into(), "rust:scripts/b.rs".into(), "rust:crates/x/Cargo.toml".into()]);
-        assert!(parse_graphify_rust_call_edges("harness-flow", g, "8432517", &ga).expect("g").is_empty());
+        assert!(parse_graphify_rust_call_edges(p, g, h, &ga).expect("g").is_empty());
     }
 }
