@@ -2,12 +2,12 @@
 //! @pillar: P1_GOVERNANCE_AND_ARCHITECTURE_SSOT
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
-//! @q1_owner: Universal Aerospace CIA Gate: sqlparser DDL, syn Rust AST, pg_depend, --impact-check, Gates A & B
-//! @q2_coupling: Upstream(lifecycle.rs, git_worktree.rs, architecture_db_sync.rs) -> Downstream(cia_engine, sqlparser, syn, pg_store)
-//! @q3_bounds: Fail-closed on invalid DDL/Graphify/hashes, out-of-scope BREAKING (Gate A), and unverified BREAKING (Gate B)
+//! @q1_owner: CIA Gate: sqlparser DDL, syn Rust AST, pg_depend, --impact-check, Gates A & B
+//! @q2_coupling: Upstream(lifecycle, git_worktree, architecture_db_sync) -> Downstream(cia_engine, sqlparser, syn, pg_store)
+//! @q3_bounds: Fail-closed on invalid DDL/Graphify/hashes, out-of-scope BREAKING (Gate A), unverified BREAKING (Gate B)
 //! @q4_test: crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml
 
-use crate::architecture_db_sync::{PathProbeKind, probe_path_kind, read_head_commit_info};
+use crate::architecture_db_sync::{PathProbeKind as PK, probe_path_kind, read_head_commit_info};
 use crate::config::{
     HarnessRuntimeConfig, PgConnectionConfig, get_arg_value, resolve_vault_root_dir,
 };
@@ -17,18 +17,18 @@ use crate::vault_crypto::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use harness_core_pure::architecture_ssot::{
-    ArchitectureEdge, ArchitectureNode, EdgeKind, NodeKind, NodeStatus, StorageEngine,
-    compute_ssot_fnv1a64_hex, validate_project_id, validate_safe_rel_path,
+    ArchitectureEdge, ArchitectureNode, EdgeKind as EK, NodeKind as NK, NodeStatus as NS,
+    StorageEngine as SE, compute_ssot_fnv1a64_hex, validate_project_id, validate_safe_rel_path,
 };
 use harness_core_pure::cia_engine::{
-    ArchitectureColumn, CiaBoundary, CiaReport, CiaSeverity, CiaStatus, compute_cia_report,
-    compute_cia_report_hash, parse_graphify_rust_call_edges, render_vcrm_table,
+    ArchitectureColumn, CiaBoundary as CB, CiaReport, CiaSeverity as CSv, CiaStatus as CSt,
+    compute_cia_report, compute_cia_report_hash, parse_graphify_rust_call_edges, render_vcrm_table,
 };
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::{
-    AlterColumnOperation as ACO, AlterTableOperation as ATO, ColumnOption as CO, ObjectName,
-    ObjectType, Query, SetExpr, Statement as Stmt, TableConstraint as TC, TableFactor,
-    TableWithJoins,
+    AlterColumnOperation as ACO, AlterTableOperation as ATO, ColumnOption as CO, ObjectName as ON,
+    ObjectType as OT, Query, SetExpr, Statement as S, TableConstraint as TC, TableFactor as TF,
+    TableWithJoins as TWJ,
 };
 use sqlparser::dialect::PostgreSqlDialect;
 use sqlparser::parser::Parser;
@@ -54,15 +54,15 @@ struct NodeCtx<'a> {
     rel: &'a str,
     hash: &'a str,
     sha: &'a str,
-    eng: StorageEngine,
+    eng: SE,
     pfx: &'static str,
 }
 
 impl<'a> NodeCtx<'a> {
-    fn key(&self, n: &ObjectName) -> String {
+    fn key(&self, n: &ON) -> String {
         format!("{}:{}", self.pfx, norm_name(n))
     }
-    fn node(&self, key: &str, kind: NodeKind, pillar: Option<&str>) -> ArchitectureNode {
+    fn node(&self, key: &str, kind: NK, pillar: Option<&str>) -> ArchitectureNode {
         ArchitectureNode {
             project_id: self.proj.into(),
             node_key: key.into(),
@@ -70,7 +70,7 @@ impl<'a> NodeCtx<'a> {
             storage_engine: self.eng,
             pillar: pillar.map(str::to_string),
             source_path: self.rel.into(),
-            status: NodeStatus::Active,
+            status: NS::Active,
             introduced_wt: None,
             retired_wt: None,
             superseded_by_key: None,
@@ -80,7 +80,7 @@ impl<'a> NodeCtx<'a> {
             metadata: BTreeMap::new(),
         }
     }
-    fn edge(&self, from: &str, to: &str, kind: EdgeKind) -> ArchitectureEdge {
+    fn edge(&self, from: &str, to: &str, kind: EK) -> ArchitectureEdge {
         mk_edge(self.proj, from, to, kind, self.rel, self.sha)
     }
     fn col(
@@ -107,7 +107,7 @@ impl<'a> NodeCtx<'a> {
     }
 }
 
-fn mk_edge(p: &str, f: &str, t: &str, k: EdgeKind, ev: &str, sha: &str) -> ArchitectureEdge {
+fn mk_edge(p: &str, f: &str, t: &str, k: EK, ev: &str, sha: &str) -> ArchitectureEdge {
     ArchitectureEdge {
         project_id: p.into(),
         from_node_key: f.into(),
@@ -140,9 +140,9 @@ fn rel_of(r: &Path, p: &Path, tag: &str) -> Result<String> {
 
 fn opt_file(p: &Path, st: &str, nf: &str) -> Result<bool> {
     match probe_path_kind(p, st)? {
-        PathProbeKind::File => Ok(true),
-        PathProbeKind::Missing => Ok(false),
-        PathProbeKind::Dir | PathProbeKind::Other => bail!("[{nf}] `{}`", p.display()),
+        PK::File => Ok(true),
+        PK::Missing => Ok(false),
+        PK::Dir | PK::Other => bail!("[{nf}] `{}`", p.display()),
     }
 }
 
@@ -150,16 +150,16 @@ fn rep_path(r: &Path, wt: &str) -> Result<PathBuf> {
     Ok(r.join(format!("docs/reports/cia_checklist_{}.json", wt_slug(wt)?)))
 }
 
-fn detect_eng(rel: &str, sql: &str) -> StorageEngine {
+fn detect_eng(rel: &str, sql: &str) -> SE {
     let (p, s) = (rel.to_ascii_lowercase(), sql.to_ascii_lowercase());
     if p.contains("timescale") || s.contains("create_hypertable") || s.contains("timescaledb") {
-        StorageEngine::Timescale5443
+        SE::Timescale5443
     } else {
-        StorageEngine::Postgres5442
+        SE::Postgres5442
     }
 }
 
-fn norm_name(name: &ObjectName) -> String {
+fn norm_name(name: &ON) -> String {
     let ps: Vec<String> = name
         .0
         .iter()
@@ -274,12 +274,12 @@ fn strip_do(sql_raw: &str) -> Vec<(bool, String)> {
     chunks
 }
 
-fn tf(f: &TableFactor, out: &mut BTreeSet<String>) {
-    if let TableFactor::Table { name, .. } = f {
+fn tf(f: &TF, out: &mut BTreeSet<String>) {
+    if let TF::Table { name, .. } = f {
         out.insert(norm_name(name));
-    } else if let TableFactor::Derived { subquery, .. } = f {
+    } else if let TF::Derived { subquery, .. } = f {
         tq(subquery, out);
-    } else if let TableFactor::NestedJoin {
+    } else if let TF::NestedJoin {
         table_with_joins, ..
     } = f
     {
@@ -287,7 +287,7 @@ fn tf(f: &TableFactor, out: &mut BTreeSet<String>) {
     }
 }
 
-fn twj(j: &TableWithJoins, out: &mut BTreeSet<String>) {
+fn twj(j: &TWJ, out: &mut BTreeSet<String>) {
     tf(&j.relation, out);
     j.joins.iter().for_each(|x| tf(&x.relation, out));
 }
@@ -346,7 +346,7 @@ impl SqlAcc {
                 null = false;
             } else if let CO::ForeignKey { foreign_table, .. } = &o.option {
                 self.edges
-                    .insert(ctx.edge(k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
+                    .insert(ctx.edge(k, &ctx.key(foreign_table), EK::ForeignKey));
             }
         }
         null
@@ -358,8 +358,8 @@ impl SqlAcc {
         let n = self
             .nodes
             .entry(k.clone())
-            .or_insert_with(|| ctx.node(&k, NodeKind::DbTable, P3));
-        (n.status, n.retired_wt, n.archive_reason) = (NodeStatus::Active, None, None);
+            .or_insert_with(|| ctx.node(&k, NK::DbTable, P3));
+        (n.status, n.retired_wt, n.archive_reason) = (NS::Active, None, None);
         if !ex {
             self.cols.retain(|(t, _), _| t != &k);
             self.ords.insert(k.clone(), 0);
@@ -381,7 +381,7 @@ impl SqlAcc {
     fn apply_constraint(&mut self, ctx: &NodeCtx<'_>, k: &str, c: &TC) -> Result<()> {
         if let TC::ForeignKey { foreign_table, .. } = c {
             self.edges
-                .insert(ctx.edge(k, &ctx.key(foreign_table), EdgeKind::ForeignKey));
+                .insert(ctx.edge(k, &ctx.key(foreign_table), EK::ForeignKey));
         } else if let TC::PrimaryKey { columns, .. } = c {
             for ident in columns {
                 let cn = lo(&ident.value);
@@ -470,15 +470,17 @@ impl SqlAcc {
         Ok(())
     }
 
-    fn drop_objs(&mut self, ctx: &NodeCtx<'_>, dk: NodeKind, names: &[ObjectName]) {
+    fn drop_objs(&mut self, ctx: &NodeCtx<'_>, dk: NK, names: &[ON]) {
         for k in names.iter().map(|n| ctx.key(n)) {
             let n = self
                 .nodes
                 .entry(k.clone())
                 .or_insert_with(|| ctx.node(&k, dk, P3));
-            n.status = NodeStatus::Dropped;
-            n.retired_wt = Some("DDL_DROP".into());
-            n.archive_reason = Some(format!("Drop {}", ctx.rel));
+            (n.status, n.retired_wt, n.archive_reason) = (
+                NS::Dropped,
+                Some("DDL_DROP".into()),
+                Some(format!("Drop {}", ctx.rel)),
+            );
             (n.source_path, n.source_hash, n.last_commit_sha) =
                 (ctx.rel.into(), ctx.hash.into(), ctx.sha.into());
             for ((t, _), c) in self.cols.iter_mut() {
@@ -489,22 +491,22 @@ impl SqlAcc {
             }
         }
     }
-    fn apply_stmt(&mut self, ctx: &NodeCtx<'_>, is_mv: bool, stmt: Stmt) -> Result<()> {
+    fn apply_stmt(&mut self, ctx: &NodeCtx<'_>, is_mv: bool, stmt: S) -> Result<()> {
         if is_mv {
-            if let Stmt::Drop {
-                object_type: ObjectType::View,
+            if let S::Drop {
+                object_type: OT::View,
                 names,
                 ..
             } = stmt
             {
-                self.drop_objs(ctx, NodeKind::DbMatview, &names);
+                self.drop_objs(ctx, NK::DbMatview, &names);
                 return Ok(());
             }
             bail!("[CIA_SQL_UNSUPPORTED_DROP] `{}` {stmt}", ctx.rel);
         }
-        if let Stmt::CreateTable(ct) = stmt {
+        if let S::CreateTable(ct) = stmt {
             self.create_tbl(ctx, ct)?;
-        } else if let Stmt::AlterTable {
+        } else if let S::AlterTable {
             name, operations, ..
         } = stmt
         {
@@ -513,56 +515,77 @@ impl SqlAcc {
             for op in operations {
                 self.alter_op(ctx, &k, known, op)?;
             }
-        } else if let Stmt::CreateView {
+        } else if let S::CreateView {
             name,
             materialized,
             query,
             ..
         } = stmt
         {
-            let kind = if materialized {
-                NodeKind::DbMatview
+            let (vk, mut refs) = (ctx.key(&name), BTreeSet::new());
+            let kd = if materialized {
+                NK::DbMatview
             } else {
-                NodeKind::DbView
+                NK::DbView
             };
-            let vk = ctx.key(&name);
-            self.nodes.insert(vk.clone(), ctx.node(&vk, kind, P3));
-            let mut refs = BTreeSet::new();
+            self.nodes.insert(vk.clone(), ctx.node(&vk, kd, P3));
             tq(&query, &mut refs);
             for to in refs
                 .into_iter()
                 .map(|r| format!("{}:{r}", ctx.pfx))
                 .filter(|t| t != &vk)
             {
-                self.edges
-                    .insert(ctx.edge(&vk, &to, EdgeKind::DependsOnView));
+                self.edges.insert(ctx.edge(&vk, &to, EK::DependsOnView));
             }
-        } else if let Stmt::AlterView { name, .. } = stmt {
+        } else if let S::AlterView { name, .. } = stmt {
             bail!(
                 "[CIA_SQL_UNSUPPORTED_ALTER_VIEW] `{}`:`{}`",
                 ctx.rel,
                 ctx.key(&name)
             );
-        } else if let Stmt::Drop {
+        } else if let S::Drop {
             object_type, names, ..
         } = stmt
         {
-            if matches!(object_type, ObjectType::Table) {
-                self.drop_objs(ctx, NodeKind::DbTable, &names);
-            } else if matches!(object_type, ObjectType::View) {
-                self.drop_objs(ctx, NodeKind::DbView, &names);
-            } else if !matches!(
-                object_type,
-                ObjectType::Index | ObjectType::Sequence | ObjectType::Type | ObjectType::Role
-            ) {
-                bail!("[CIA_SQL_UNSUPPORTED_DROP] `{}` {object_type}", ctx.rel);
+            match object_type {
+                OT::Table => self.drop_objs(ctx, NK::DbTable, &names),
+                OT::View => self.drop_objs(ctx, NK::DbView, &names),
+                OT::Index | OT::Sequence | OT::Type | OT::Role => {}
+                OT::Schema | OT::Database | OT::Stage => {
+                    bail!("[CIA_SQL_UNSUPPORTED_DROP] `{}` {object_type}", ctx.rel)
+                }
             }
+        } else if !matches!(
+            stmt,
+            S::SetVariable { .. }
+                | S::Query(_)
+                | S::Insert(_)
+                | S::Update { .. }
+                | S::Delete(_)
+                | S::Call(_)
+                | S::StartTransaction { .. }
+                | S::Commit { .. }
+                | S::Rollback { .. }
+                | S::CreateSchema { .. }
+                | S::CreateExtension { .. }
+                | S::CreateType { .. }
+                | S::CreateIndex(_)
+                | S::CreateSequence { .. }
+                | S::CreateFunction(_)
+                | S::CreateTrigger { .. }
+                | S::DropTrigger { .. }
+                | S::DropFunction { .. }
+                | S::Comment { .. }
+                | S::Grant { .. }
+                | S::Revoke { .. }
+        ) {
+            bail!("[CIA_SQL_UNSUPPORTED_STATEMENT] `{}` {stmt}", ctx.rel);
         }
         Ok(())
     }
 }
 
-/// Parses and reconciles ordered PostgreSQL DDL files via `sqlparser` against optional baseline SSOT columns (`REQ-WT79A-03`).
+/// Parses ordered PG DDL files via `sqlparser` against baseline SSOT columns (`REQ-WT79A-03`).
 pub fn parse_sql_schema_with_sqlparser(
     pid: &str,
     sqls: &[(String, String)],
@@ -669,7 +692,7 @@ impl<'ast> Visit<'ast> for RustIcdSqlVisitor {
     }
 }
 
-/// Parses Rust AST with `syn` to extract `Calls` and `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).
+/// Parses Rust AST via `syn` for `Calls` & `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).
 pub fn extract_rust_sql_and_icd_edges(
     pid: &str,
     rel_path: &str,
@@ -688,7 +711,7 @@ pub fn extract_rust_sql_and_icd_edges(
         if let Some(to) = mods.get(&m)
             && to != &from
         {
-            out.insert(mk_edge(&proj, &from, to, EdgeKind::Calls, &rel, sha));
+            out.insert(mk_edge(&proj, &from, to, EK::Calls, &rel, sha));
         }
     }
     for lit in &v.sqls {
@@ -699,9 +722,9 @@ pub fn extract_rust_sql_and_icd_edges(
         for (i, w) in tks.windows(2).enumerate() {
             let del = i > 0 && tks[i - 1].eq_ignore_ascii_case("DELETE");
             let k = match w[0].to_ascii_uppercase().as_str() {
-                "FROM" if del => EdgeKind::WritesDb,
-                "FROM" | "JOIN" => EdgeKind::ReadsDb,
-                "INTO" | "UPDATE" => EdgeKind::WritesDb,
+                "FROM" if del => EK::WritesDb,
+                "FROM" | "JOIN" => EK::ReadsDb,
+                "INTO" | "UPDATE" => EK::WritesDb,
                 _ => continue,
             };
             let tgt = if w[1].eq_ignore_ascii_case("ONLY") {
@@ -732,7 +755,7 @@ pub fn parse_pg_depend_rows(pid: &str, sha: &str, raw: &str) -> Result<Vec<Archi
                 &proj,
                 &format!("pg5442:{}", lo(v)),
                 &format!("pg5442:{}", lo(d)),
-                EdgeKind::DependsOnView,
+                EK::DependsOnView,
                 "pg5442:pg_depend",
                 sha,
             ));
@@ -789,7 +812,7 @@ fn sq(raw: &str) -> String {
 }
 
 fn ensure_file(p: &Path, st: &str, bad: &str) -> Result<()> {
-    if probe_path_kind(p, st)? != PathProbeKind::File {
+    if probe_path_kind(p, st)? != PK::File {
         bail!("[{bad}] `{}`", p.display());
     }
     Ok(())
@@ -798,7 +821,7 @@ fn ensure_file(p: &Path, st: &str, bad: &str) -> Result<()> {
 fn ensure_git_repo(root: &Path) -> Result<()> {
     if !matches!(
         probe_path_kind(&root.join(".git"), "CIA_GIT_STAT_FAILED")?,
-        PathProbeKind::Dir | PathProbeKind::File
+        PK::Dir | PK::File
     ) {
         bail!("[CIA_GIT_METADATA_MISSING] `{}`", root.display());
     }
@@ -824,11 +847,8 @@ fn git_trim(root: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&run_git(root, args)?).trim().into())
 }
 
-fn is_db_b(b: CiaBoundary) -> bool {
-    matches!(
-        b,
-        CiaBoundary::DbColumn | CiaBoundary::DbView | CiaBoundary::DbQuery
-    )
+fn is_db_b(b: CB) -> bool {
+    matches!(b, CB::DbColumn | CB::DbView | CB::DbQuery)
 }
 
 fn split_csv(args: &[String], flag: &str) -> Vec<String> {
@@ -840,7 +860,7 @@ fn split_csv(args: &[String], flag: &str) -> Vec<String> {
         .collect()
 }
 
-/// Builds inner SQL statements for `harness.architecture_columns` sync (`REQ-WT79A-03`).
+/// Builds `harness.architecture_columns` upsert SQL (`REQ-WT79A-03`).
 pub fn build_architecture_columns_upsert_statements(
     pid: &str,
     cols: &[ArchitectureColumn],
@@ -876,7 +896,7 @@ pub fn build_architecture_columns_upsert_statements(
     Ok(out)
 }
 
-/// Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`) edges.
+/// Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`).
 pub fn enrich_architecture_graph_with_cia_edges(
     root: &Path,
     pid: &str,
@@ -895,10 +915,8 @@ pub fn enrich_architecture_graph_with_cia_edges(
     }
     let ext = parse_sql_schema_with_sqlparser(pid, &loaded, sha, &[])?;
     for n in ext.nodes {
-        let drop_over = n.status == NodeStatus::Dropped
-            && nmap
-                .get(&n.node_key)
-                .is_none_or(|e| e.status == NodeStatus::Active);
+        let drop_over =
+            n.status == NS::Dropped && nmap.get(&n.node_key).is_none_or(|e| e.status == NS::Active);
         if drop_over {
             nmap.insert(n.node_key.clone(), n);
         } else {
@@ -908,11 +926,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
     eset.extend(ext.edges);
     let (mut tbls, mut mods, mut act_r) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
     for n in nmap.values() {
-        let is_db = matches!(
-            n.node_kind,
-            NodeKind::DbTable | NodeKind::DbView | NodeKind::DbMatview
-        );
-        if is_db {
+        if matches!(n.node_kind, NK::DbTable | NK::DbView | NK::DbMatview) {
             if let Some((_, fqn)) = n.node_key.split_once(':') {
                 tbls.insert(fqn.to_ascii_lowercase(), n.node_key.clone());
                 if let Some((_, s)) = fqn.split_once('.') {
@@ -920,7 +934,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
                         .or_insert_with(|| n.node_key.clone());
                 }
             }
-        } else if n.status == NodeStatus::Active && n.node_kind == NodeKind::RustModule {
+        } else if n.status == NS::Active && n.node_kind == NK::RustModule {
             act_r.insert(n.node_key.clone());
             if let Some(s) = Path::new(&n.source_path)
                 .file_stem()
@@ -940,7 +954,7 @@ pub fn enrich_architecture_graph_with_cia_edges(
     }
     let rpaths: Vec<_> = nmap
         .values()
-        .filter(|n| n.node_kind == NodeKind::RustModule && n.status == NodeStatus::Active)
+        .filter(|n| n.node_kind == NK::RustModule && n.status == NS::Active)
         .map(|n| n.source_path.clone())
         .collect();
     for rel in rpaths {
@@ -957,11 +971,9 @@ pub fn enrich_architecture_graph_with_cia_edges(
 fn collect_ext(root: &Path, sub: &str, ext: &str) -> Result<Vec<PathBuf>> {
     let base = root.join(sub);
     match probe_path_kind(&base, "CIA_SCAN_DIR_STAT_FAILED")? {
-        PathProbeKind::Dir => {}
-        PathProbeKind::Missing => bail!("[CIA_SCAN_ROOT_MISSING] `{}`", base.display()),
-        PathProbeKind::File | PathProbeKind::Other => {
-            bail!("[CIA_SCAN_ROOT_NOT_DIR] `{}`", base.display())
-        }
+        PK::Dir => {}
+        PK::Missing => bail!("[CIA_SCAN_ROOT_MISSING] `{}`", base.display()),
+        PK::File | PK::Other => bail!("[CIA_SCAN_ROOT_NOT_DIR] `{}`", base.display()),
     }
     let (mut stk, mut out) = (vec![base], Vec::new());
     while let Some(dir) = stk.pop() {
@@ -1023,10 +1035,10 @@ fn live_rep(
             rel: &rel,
             hash: &h,
             sha: &sha,
-            eng: StorageEngine::None,
+            eng: SE::None,
             pfx: "rust",
         };
-        nmap.insert(k.clone(), c.node(&k, NodeKind::RustModule, None));
+        nmap.insert(k.clone(), c.node(&k, NK::RustModule, None));
     }
     let sqls = collect_ext(root, "sql", "sql")?;
     let _ = enrich_architecture_graph_with_cia_edges(root, pid, &sha, &mut nmap, &mut eset, &sqls)?;
@@ -1034,7 +1046,7 @@ fn live_rep(
     compute_cia_report(pid, wt, touched, allow, &ns, &es, vt).map_err(|e| anyhow!("{e}"))
 }
 
-/// Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.
+/// Runs CIA Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.
 pub fn run_cia_impact_check(
     root: &Path,
     pid: &str,
@@ -1103,7 +1115,7 @@ fn git_changed(root: &Path) -> Result<BTreeSet<String>> {
         .collect())
 }
 
-/// Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.
+/// SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.
 pub fn compute_live_cia_diff_fingerprint(root: &Path) -> Result<String> {
     let (base, mut buf) = (git_base(root)?, Vec::new());
     for args in [
@@ -1129,7 +1141,7 @@ fn proof_bytes(wt: &str, fp: &str, ev: &CiaGateMachineEvidence) -> Result<Vec<u8
     .context("[CIA_PROOF_SERIALIZE_FAILED]")
 }
 
-/// Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.
+/// Writes Vault-HMAC proof bound to current `crates/`+`sql/` diff.
 pub fn write_signed_cia_machine_proof(
     root: &Path,
     wt: &str,
@@ -1154,7 +1166,7 @@ pub fn write_signed_cia_machine_proof(
     Ok(p)
 }
 
-/// Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.
+/// Loads and verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.
 pub fn load_verified_cia_machine_evidence(
     root: &Path,
     wt: &str,
@@ -1189,7 +1201,7 @@ pub fn load_verified_cia_machine_evidence(
     Ok(ev)
 }
 
-/// Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.
+/// Gate A (`--preflight-wt`): halts on out-of-scope `BREAKING` targets.
 pub fn evaluate_preflight_cia_gate_a(
     root: &Path,
     pid: &str,
@@ -1205,7 +1217,7 @@ pub fn evaluate_preflight_cia_gate_a(
     Ok((!o.is_empty()).then(|| format!("[CIA_SCOPE_INCOMPLETE] {}: {}", o.len(), o.join(", "))))
 }
 
-/// Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.
+/// Gate B (`Stage 1` & `--close-prepare`): blocks missing/tampered/unverified `BREAKING` checklists.
 pub fn evaluate_stage1_cia_gate_b(
     root: &Path,
     wt: &str,
@@ -1247,19 +1259,15 @@ pub fn evaluate_stage1_cia_gate_b(
     let cl: BTreeSet<_> = rep
         .items
         .iter()
-        .filter(|i| matches!(i.status, CiaStatus::Verified | CiaStatus::Waived))
+        .filter(|i| matches!(i.status, CSt::Verified | CSt::Waived))
         .map(|i| i.impacted_target.as_str())
         .collect();
     let mut un = Vec::new();
-    for it in live
-        .items
-        .iter()
-        .filter(|i| i.severity == CiaSeverity::Breaking)
-    {
+    for it in live.items.iter().filter(|i| i.severity == CSv::Breaking) {
         let ok = ev.workspace_tests_passed && (!is_db_b(it.boundary) || ev.dbtest_passed);
         let iv = ev.verified_targets.contains(&it.impacted_target)
             || ev.verified_targets.contains(&it.target_path);
-        if !(ok && (chg.contains(&it.target_path) || iv)) {
+        if !(ok && iv) {
             let tg = if cl.contains(it.impacted_target.as_str()) {
                 "(UNVERIFIED_CLAIM)"
             } else {
@@ -1309,7 +1317,7 @@ fn verify_fresh_dbtest_canary_receipt(root: &Path, wt: &str) -> Result<bool> {
     Ok(true)
 }
 
-/// Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.
+/// CLI handler for `--impact-check`.
 pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result<bool> {
     if !args.iter().any(|a| a == "--impact-check") {
         return Ok(false);
@@ -1341,7 +1349,7 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
         let needs_db = rep
             .items
             .iter()
-            .any(|i| i.severity == CiaSeverity::Breaking && is_db_b(i.boundary));
+            .any(|i| i.severity == CSv::Breaking && is_db_b(i.boundary));
         let dbtest_passed = verify_fresh_dbtest_canary_receipt(root, wt)?;
         if needs_db && !dbtest_passed {
             bail!("[CIA_VERIFY_DBTEST_REQUIRED] Run `--dbtest-verify {wt}`.");
@@ -1377,19 +1385,19 @@ use super::*;
 use std::time::{SystemTime, UNIX_EPOCH};
 use ArchitectureColumn as Col;
 use CiaGateMachineEvidence as Ev;
-use EdgeKind::{Calls as Cls, DependsOnView as DOV, ForeignKey as FK, ReadsDb as RDb, WritesDb as WDb};
-use NodeKind::{DbMatview as DM, DbTable as DT, DbView as DV};
-use NodeStatus::{Active as Act, Dropped as Drp};
-use StorageEngine::{Postgres5442 as PgE, Timescale5443 as TsE};
+use EK::{Calls as Cls, DependsOnView as DOV, ForeignKey as FK, ReadsDb as RDb, WritesDb as WDb};
+use NK::{DbMatview as DM, DbTable as DT, DbView as DV};
+use NS::{Active as Act, Dropped as Drp};
+use SE::{Postgres5442 as PgE, Timescale5443 as TsE};
 fn eh<T: std::fmt::Debug>(r: Result<T>, k: &str) -> bool { r.unwrap_err().to_string().contains(k) }
 fn oh(r: Result<Option<String>>, k: &str) -> bool { r.ok().flatten().is_some_and(|m| m.contains(k)) }
 fn mke(w: bool, d: bool, v: BTreeSet<String>) -> Ev { Ev { workspace_tests_passed: w, dbtest_passed: d, verified_targets: v } }
 fn psc(p: &str, s: &[(&str, &str)], sh: &str, b: &[Col]) -> Result<SqlAstSchemaExtract> { parse_sql_schema_with_sqlparser(p, &s.iter().map(|(x, y)| ((*x).into(), (*y).into())).collect::<Vec<_>>(), sh, b) }
 fn p0(pid: &str, p: &str, s: &str) -> Result<SqlAstSchemaExtract> { psc(pid, &[(p, s)], "a", &[]) }
-fn he(xs: &[ArchitectureEdge], k: EdgeKind, to: &str) -> bool { xs.iter().any(|e| e.edge_kind == k && e.to_node_key == to) }
-fn hn(xs: &[ArchitectureNode], k: &str, kd: NodeKind) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd) }
-fn nst(xs: &[ArchitectureNode], k: &str, kd: NodeKind, s: NodeStatus) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd && n.status == s) }
-fn ndrp(xs: &[ArchitectureNode], k: &str, kd: NodeKind, p: &str) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd && n.status == Drp && n.retired_wt.as_deref() == Some("DDL_DROP") && n.validate().is_ok() && n.source_path == p) }
+fn he(xs: &[ArchitectureEdge], k: EK, to: &str) -> bool { xs.iter().any(|e| e.edge_kind == k && e.to_node_key == to) }
+fn hn(xs: &[ArchitectureNode], k: &str, kd: NK) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd) }
+fn nst(xs: &[ArchitectureNode], k: &str, kd: NK, s: NS) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd && n.status == s) }
+fn ndrp(xs: &[ArchitectureNode], k: &str, kd: NK, p: &str) -> bool { xs.iter().any(|n| n.node_key == k && n.node_kind == kd && n.status == Drp && n.retired_wt.as_deref() == Some("DDL_DROP") && n.validate().is_ok() && n.source_path == p) }
 fn hc(xs: &[Col], n: &str, nu: bool) -> bool { xs.iter().any(|c| c.column_name == n && c.is_nullable == nu) }
 fn hasc(xs: &[Col], f: impl Fn(&Col) -> bool) -> bool { xs.iter().any(f) }
 fn bs(xs: &[&str]) -> BTreeSet<String> { xs.iter().map(|s| (*s).into()).collect() }
@@ -1466,7 +1474,7 @@ let chk = tmp.join("docs/reports/cia_checklist_wt79a.json");
 let mut rep: CiaReport = serde_json::from_str(&rd(&chk)?)?;
 rep.report_hash = "deadbeef".into(); wr(&chk, &serde_json::to_string(&rep)?)?;
 assert!(oh(gb(wt_a, &ev0), "[CIA_CHECKLIST_TAMPERED]"));
-for i in &mut rep.items { i.status = CiaStatus::Verified; }
+for i in &mut rep.items { i.status = CSt::Verified; }
 rep.unresolved_blocking.clear();
 rep.report_hash = compute_cia_report_hash(&rep.project_id, rep.wt_id.as_deref(), &rep.touched_paths, &rep.items).map_err(|e| anyhow!("{e}"))?;
 wr(&chk, &serde_json::to_string(&rep)?)?;
@@ -1484,7 +1492,7 @@ let pf = wp()?; wr(&r_p, &format!("{rsrc}\n//m\n"))?; let st = lm()?;
 assert!(!st.workspace_tests_passed && !st.dbtest_passed && st.verified_targets.is_empty());
 let sig = serde_json::from_str::<CiaMachineProofReceipt>(&rd(&pf)?)?.harness_hmac_sha256;
 wr(&pf, &rd(&pf)?.replace(&sig, &"0".repeat(64)))?;
-assert!(eh(lm(), hm)); assert!(oh(gb(wt_a, &ev0), unres)); assert!(gb(wt_a, &ev_b)?.is_none());
+assert!(eh(lm(), hm)); assert!(oh(gb(wt_a, &ev0), unres)); assert!(oh(gb(wt_a, &ev_b), unres)); assert!(gb(wt_a, &ev_f)?.is_none());
 wr(&r_p, rsrc)?; wr(&cd.join("v.rs"), "fn v(){let _=\"SELECT id FROM h.vb\";}\n")?;
 run_git(&tmp, &["add", dm])?; run_git(&tmp, &["commit", "-m", "vr"])?;
 let (zd, dddl) = ("sql/z.sql", format!("{0} VIEW h.vb;{0} TABLE h.a;", "DROP"));
@@ -1567,7 +1575,7 @@ let (m1, m2) = ("pg5442:h.mv1", "pg5442:h.mv2");
 let mvd = psc(hf, &[("sql/mv.sql", "DROP MATERIALIZED VIEW IF EXISTS h.mv1 CASCADE;\nDROP MATERIALIZED VIEW IF EXISTS h.mv2;\nCREATE MATERIALIZED VIEW h.mv2 AS SELECT 1;")], "a", &[col(m1, "id", "INT", false, 1)])?;
 assert!(nst(&mvd.nodes, m1, DM, Drp)); assert!(hasc(&mvd.columns, |c| c.table_node_key == m1 && !c.is_active)); assert!(nst(&mvd.nodes, m2, DM, Act));
 assert!(e1("ALTER MATERIALIZED VIEW h.mv1 SET (fillfactor=80);", "[CIA_SQLPARSER_INVALID_DDL]"));
-assert!(e1("DROP SCHEMA h CASCADE;", "[CIA_SQL_UNSUPPORTED_DROP]")); assert!(p1("sql/e9.sql", "ALTER VIEW h.v1 AS SELECT 1;").is_err());
+assert!(e1("DROP SCHEMA h CASCADE;", "[CIA_SQL_UNSUPPORTED_DROP]")); assert!(e1("ANALYZE h.a;", "[CIA_SQL_UNSUPPORTED_STATEMENT]")); assert!(p1("sql/e9.sql", "ALTER VIEW h.v1 AS SELECT 1;").is_err());
 wr(&tmp.join("crates/d/src/b.rs"), "use crate::a;\npub fn b(){}\n")?; assert!(gi(&tmp, None)?);
 let (cfg, ic, ap, wi, vr, vt_f) = (cfg_of(&tmp), "--impact-check", "crates/d/src/a.rs", "--wt-id", "--verify", "--verify-targets");
 let cli = |v: &[&str]| try_handle_cia_cli(&cfg, &v.iter().map(|s| (*s).into()).collect::<Vec<_>>());

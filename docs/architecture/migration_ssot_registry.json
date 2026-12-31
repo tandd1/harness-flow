@@ -2791,8 +2791,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1580,
-    "executable_code_lines": 1483,
+    "total_lines": 1588,
+    "executable_code_lines": 1491,
     "safety_guard_count": 46,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
@@ -2804,9 +2804,9 @@
       "@module": "NAUTILUS_RUST_NODE",
       "@pillar": "P1_GOVERNANCE_AND_ARCHITECTURE_SSOT",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Universal Aerospace CIA Gate: sqlparser DDL, syn Rust AST, pg_depend, --impact-check, Gates A & B",
-      "@q2_coupling": "Upstream(lifecycle.rs, git_worktree.rs, architecture_db_sync.rs) -> Downstream(cia_engine, sqlparser, syn, pg_store)",
-      "@q3_bounds": "Fail-closed on invalid DDL/Graphify/hashes, out-of-scope BREAKING (Gate A), and unverified BREAKING (Gate B)",
+      "@q1_owner": "CIA Gate: sqlparser DDL, syn Rust AST, pg_depend, --impact-check, Gates A & B",
+      "@q2_coupling": "Upstream(lifecycle, git_worktree, architecture_db_sync) -> Downstream(cia_engine, sqlparser, syn, pg_store)",
+      "@q3_bounds": "Fail-closed on invalid DDL/Graphify/hashes, out-of-scope BREAKING (Gate A), unverified BREAKING (Gate B)",
       "@q4_test": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml"
     },
     "symbols": [
@@ -2820,106 +2820,106 @@
       {
         "kind": "fn",
         "name": "parse_sql_schema_with_sqlparser",
-        "line": 566,
-        "doc_summary": "Parses and reconciles ordered PostgreSQL DDL files via `sqlparser` against optional baseline SSOT columns (`REQ-WT79A-03`).",
+        "line": 589,
+        "doc_summary": "Parses ordered PG DDL files via `sqlparser` against baseline SSOT columns (`REQ-WT79A-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_rust_sql_and_icd_edges",
-        "line": 673,
-        "doc_summary": "Parses Rust AST with `syn` to extract `Calls` and `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).",
+        "line": 696,
+        "doc_summary": "Parses Rust AST via `syn` for `Calls` & `ReadsDb`/`WritesDb` edges (`REQ-WT79A-02`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_pg_depend_rows",
-        "line": 721,
+        "line": 744,
         "doc_summary": "Parses `view_fqn|dep_fqn` lines from `pg_depend` into `DependsOnView` edges.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_existing_architecture_columns_from_pg",
-        "line": 745,
+        "line": 768,
         "doc_summary": "Loads active `harness.architecture_columns` from PG.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "query_live_pg_depend_edges",
-        "line": 771,
+        "line": 794,
         "doc_summary": "Queries PG `pg_depend` for `DependsOnView` edges (`REQ-WT79A-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_architecture_columns_upsert_statements",
-        "line": 844,
-        "doc_summary": "Builds inner SQL statements for `harness.architecture_columns` sync (`REQ-WT79A-03`).",
+        "line": 864,
+        "doc_summary": "Builds `harness.architecture_columns` upsert SQL (`REQ-WT79A-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enrich_architecture_graph_with_cia_edges",
-        "line": 880,
-        "doc_summary": "Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`) edges.",
+        "line": 900,
+        "doc_summary": "Enriches architecture graph with Boundary 1 (`graphify`+`syn`) & Boundary 2 (`sqlparser`+`syn`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_cia_impact_check",
-        "line": 1038,
-        "doc_summary": "Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
+        "line": 1050,
+        "doc_summary": "Runs CIA Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "CiaGateMachineEvidence",
-        "line": 1059,
+        "line": 1071,
         "doc_summary": "Trusted machine verification evidence for Gate B (`REQ-WT79A-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_live_cia_diff_fingerprint",
-        "line": 1107,
-        "doc_summary": "Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
+        "line": 1119,
+        "doc_summary": "SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "write_signed_cia_machine_proof",
-        "line": 1133,
-        "doc_summary": "Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.",
+        "line": 1145,
+        "doc_summary": "Writes Vault-HMAC proof bound to current `crates/`+`sql/` diff.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_verified_cia_machine_evidence",
-        "line": 1158,
-        "doc_summary": "Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
+        "line": 1170,
+        "doc_summary": "Loads and verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_preflight_cia_gate_a",
-        "line": 1193,
-        "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
+        "line": 1205,
+        "doc_summary": "Gate A (`--preflight-wt`): halts on out-of-scope `BREAKING` targets.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_stage1_cia_gate_b",
-        "line": 1209,
-        "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.",
+        "line": 1221,
+        "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing/tampered/unverified `BREAKING` checklists.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_cia_cli",
-        "line": 1313,
-        "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.",
+        "line": 1321,
+        "doc_summary": "CLI handler for `--impact-check`.",
         "is_associated_item": false
       }
     ],
