@@ -1371,7 +1371,13 @@ pub fn handle_promote_policy_cli(
             &report.rule_id,
             pg_ids,
             || evict_promoted_linked_lessons(repo_root, &report.rule_id, pg_ids),
-            |rid, lids| check_promoted_lessons_graduated_in_pg(repo_root, rid, lids),
+            |rid, lids| {
+                check_promoted_lessons_graduated_in_pg(
+                    repo_root_from_ast_rule_path(&dest)?,
+                    rid,
+                    lids,
+                )
+            },
         )?
     } else {
         0
