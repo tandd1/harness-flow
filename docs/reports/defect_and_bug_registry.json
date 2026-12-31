@@ -2786,7 +2786,7 @@
   {
     "wt_id": "WT-79A",
     "failure_signature_hash": "f6406e05334ad52a",
-    "attempt_count": 2,
+    "attempt_count": 3,
     "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT79A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-79A/execution_contract.json`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
@@ -2980,5 +2980,27 @@
     "lesson_candidate": "Explicitly model supported table constraints and reject unsupported constraints rather than silently skipping them.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "9f745367db26ce69",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The DDL preprocessor silently skips ALTER MATERIALIZED VIEW statements, so changes to materialized view definitions or properties never reach the SQL AST reconciliation. This violates REQ-WT79A-03's stated ALTER support and can leave architecture SSOT stale without an error. (crates/nautilus-rust-harness/src/cia_gate.rs:90)",
+    "root_cause": "C3 Round #11 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:90`: The DDL preprocessor silently skips ALTER MATERIALIZED VIEW statements, so changes to materialized view definitions or properties never reach the SQL AST reconciliation. This violates REQ-WT79A-03's stated ALTER support and can leave architecture SSOT stale without an error.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Remove ALTER MATERIALIZED VIEW from SKIP_DDL and parse supported operations; return an error for unsupported operations.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "8f122224cde93191",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] DROP handling accepts only ObjectType::Table and ObjectType::View. DROP MATERIALIZED VIEW is therefore ignored, leaving its architecture node and related column state active despite REQ-WT79A-03 requiring DROP MATVIEW parsing. (crates/nautilus-rust-harness/src/cia_gate.rs:385)",
+    "root_cause": "C3 Round #11 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:385`: DROP handling accepts only ObjectType::Table and ObjectType::View. DROP MATERIALIZED VIEW is therefore ignored, leaving its architecture node and related column state active despite REQ-WT79A-03 requiring DROP MATVIEW parsing.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Handle ObjectType::MaterializedView as a dropped DbMatview and deactivate its associated columns; fail closed for unsupported DROP object types relevant to the architecture graph.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
