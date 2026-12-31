@@ -453,12 +453,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/cia_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 631,
-    "executable_code_lines": 533,
+    "total_lines": 633,
+    "executable_code_lines": 535,
     "safety_guard_count": 10,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants",
-    "test_assertion_count": 38,
+    "test_assertion_count": 41,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -466,9 +466,9 @@
       "@module": "HARNESS_CORE_PURE",
       "@pillar": "P2_DOMAIN_MODELS_AND_STATE_MACHINES",
       "@python_origin": "(Pure-Rust)",
-      "@q1_owner": "Pure zero-I/O Universal Aerospace CIA Engine, column SSOT model, reverse-BFS impact analyzer, compact VCRM checklist renderer, and Graphify Rust call-edge parser",
-      "@q2_coupling": "Upstream(nautilus-rust-harness: cia_gate.rs, architecture_db_sync.rs) -> Downstream(harness_core_pure::architecture_ssot, std, serde, serde_json; zero I/O)",
-      "@q3_bounds": "Zero I/O; zero extra deps; reverse BFS bounded strictly to depth <= 2; VCRM table <= 15 rows; fail-closed on empty keys, path traversal, invalid identifiers, or malformed Graphify JSON",
+      "@q1_owner": "Pure zero-I/O Aerospace CIA Engine, column SSOT, reverse-BFS (d<=2), VCRM, and Graphify parser",
+      "@q2_coupling": "Upstream(nautilus-rust-harness: cia_gate.rs, architecture_db_sync.rs) -> Downstream(architecture_ssot, std, serde)",
+      "@q3_bounds": "Zero I/O; zero extra deps; BFS d<=2; VCRM <=15 rows; fail-closed on invalid keys/idents/paths/JSON",
       "@q4_test": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants"
     },
     "symbols": [
@@ -559,35 +559,35 @@
       {
         "kind": "fn",
         "name": "cia_path_matches_allowed",
-        "line": 206,
+        "line": 211,
         "doc_summary": "Matches a relative path against contract globs (`dir/**`, `dir/*`, or exact).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_cia_report_hash",
-        "line": 261,
+        "line": 266,
         "doc_summary": "Computes tamper-evident hash binding `(project_id, wt_id, touched_paths, items)`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_cia_report",
-        "line": 271,
+        "line": 276,
         "doc_summary": "Computes bounded reverse-BFS (`d=1`, `d=2`) Aerospace CIA report from architecture nodes & edges.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "render_vcrm_table",
-        "line": 417,
+        "line": 416,
         "doc_summary": "Renders a compact `<= 15`-row Aerospace VCRM table.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_graphify_rust_call_edges",
-        "line": 478,
+        "line": 477,
         "doc_summary": "Parses `graphify-out/graph.json` into Rust `EdgeKind::Calls` edges, requiring explicit membership in `active_rust_nodes`.",
         "is_associated_item": false
       }

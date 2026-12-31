@@ -2,9 +2,9 @@
 //! @pillar: P2_DOMAIN_MODELS_AND_STATE_MACHINES
 //! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
 //! @python_origin: (Pure-Rust)
-//! @q1_owner: Pure zero-I/O Universal Aerospace CIA Engine, column SSOT model, reverse-BFS impact analyzer, compact VCRM checklist renderer, and Graphify Rust call-edge parser
-//! @q2_coupling: Upstream(nautilus-rust-harness: cia_gate.rs, architecture_db_sync.rs) -> Downstream(harness_core_pure::architecture_ssot, std, serde, serde_json; zero I/O)
-//! @q3_bounds: Zero I/O; zero extra deps; reverse BFS bounded strictly to depth <= 2; VCRM table <= 15 rows; fail-closed on empty keys, path traversal, invalid identifiers, or malformed Graphify JSON
+//! @q1_owner: Pure zero-I/O Aerospace CIA Engine, column SSOT, reverse-BFS (d<=2), VCRM, and Graphify parser
+//! @q2_coupling: Upstream(nautilus-rust-harness: cia_gate.rs, architecture_db_sync.rs) -> Downstream(architecture_ssot, std, serde)
+//! @q3_bounds: Zero I/O; zero extra deps; BFS d<=2; VCRM <=15 rows; fail-closed on invalid keys/idents/paths/JSON
 //! @q4_test: crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants
 
 use crate::architecture_ssot::{
@@ -46,13 +46,13 @@ impl ArchitectureColumn {
     /// Validates `L5_FAIL_CLOSED` column invariants.
     pub fn validate(&self) -> Result<(), String> {
         validate_project_id(&self.project_id)?;
-        if self.table_node_key.trim().is_empty() {
-            return Err("[CIA_EMPTY_TABLE_KEY] empty.".into());
+        if self.table_node_key.trim().is_empty() || self.table_node_key.len() > 255 {
+            return Err("[CIA_EMPTY_TABLE_KEY] empty or >255.".into());
         }
         if !is_valid_sql_ident(&self.column_name) {
             return Err(format!("[CIA_INVALID_COLUMN_NAME] `{}`.", self.column_name));
         }
-        if self.data_type.trim().is_empty() {
+        if self.data_type.trim().is_empty() || self.data_type.len() > 128 {
             return Err(format!("[CIA_EMPTY_DATA_TYPE] `{}`.", self.column_name));
         }
         if self.ordinal_position == 0 {
@@ -62,8 +62,8 @@ impl ArchitectureColumn {
             ));
         }
         validate_safe_rel_path(&self.source_path)?;
-        if self.last_commit_sha.trim().is_empty() {
-            return Err("[CIA_EMPTY_COMMIT_SHA] empty.".into());
+        if self.last_commit_sha.trim().is_empty() || self.last_commit_sha.len() > 64 {
+            return Err("[CIA_EMPTY_COMMIT_SHA] empty or >64.".into());
         }
         Ok(())
     }
@@ -198,8 +198,13 @@ pub struct CiaReport {
 }
 
 fn is_valid_sql_ident(raw: &str) -> bool {
-    let t = raw.trim();
-    !t.is_empty() && t.len() <= 128 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    let b = raw.as_bytes();
+    !b.is_empty()
+        && b.len() <= 128
+        && (b[0].is_ascii_alphabetic() || b[0] == b'_')
+        && b[1..]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }
 
 /// Matches a relative path against contract globs (`dir/**`, `dir/*`, or exact).
@@ -368,17 +373,11 @@ pub fn compute_cia_report(
     for (i, (sev, depth, dep, boundary, orig, act, tp)) in rows.into_iter().enumerate() {
         let cid = format!("CIA-{:02}", i + 1);
         let (status, ev) = if touched_set.contains(tp) {
-            (CiaStatus::Verified, "Co-modified in worktree diff")
+            (CiaStatus::Verified, "Co-modified")
         } else if verified_target_paths.contains(tp) || verified_target_paths.contains(dep) {
-            (
-                CiaStatus::Verified,
-                "Verified by compile/test/dbtest evidence",
-            )
+            (CiaStatus::Verified, "Machine-verified")
         } else {
-            (
-                CiaStatus::Open,
-                "Awaiting co-update or machine verification",
-            )
+            (CiaStatus::Open, "Pending")
         };
         if sev == CiaSeverity::Breaking {
             if !allowed_paths.is_empty() && !cia_path_matches_allowed(tp, allowed_paths) {
@@ -553,6 +552,9 @@ mod tests {
         assert!(vc.validate().is_ok());
         let mut b = vc.clone(); b.ordinal_position = 0; assert!(b.validate().is_err());
         let mut b = vc.clone(); b.column_name = "bad;DROP".into(); assert!(b.validate().is_err());
+        let mut b = vc.clone(); b.column_name = "1column".into(); assert!(b.validate().is_err());
+        let mut b = vc.clone(); b.column_name = " col".into(); assert!(b.validate().is_err());
+        let mut b = vc.clone(); b.column_name = "_ok_1".into(); assert!(b.validate().is_ok());
         let mut b = vc.clone(); b.table_node_key = "   ".into(); assert!(b.validate().is_err());
         let mut b = vc.clone(); b.data_type = String::new(); assert!(b.validate().is_err());
         let mut b = vc; b.last_commit_sha = String::new(); assert!(b.validate().is_err());

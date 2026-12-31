@@ -3002,5 +3002,16 @@
     "lesson_candidate": "Handle ObjectType::MaterializedView as a dropped DbMatview and deactivate its associated columns; fail closed for unsupported DROP object types relevant to the architecture graph.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "a65bd34398a904a0",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] SQL identifier validation accepts names beginning with a digit, such as `1column`. These are not valid unquoted PostgreSQL identifiers, so invalid column names can pass the model’s fail-closed validation and reach architecture_columns persistence. (crates/harness-core-pure/src/cia_engine.rs:51)",
+    "root_cause": "C3 Round #12 P1 on `crates/harness-core-pure/src/cia_engine.rs:51`: SQL identifier validation accepts names beginning with a digit, such as `1column`. These are not valid unquoted PostgreSQL identifiers, so invalid column names can pass the model’s fail-closed validation and reach architecture_columns persistence.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Require the first byte to be an ASCII letter or underscore, then allow only ASCII letters, digits, and underscores in the remaining bytes; add negative tests for digit-leading names.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
