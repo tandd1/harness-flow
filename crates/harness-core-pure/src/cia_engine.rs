@@ -19,26 +19,26 @@ pub const MAX_VCRM_TABLE_ROWS: usize = 15;
 /// Maximum reverse-BFS traversal depth (`d=1`, `d=2`).
 pub const MAX_CIA_TRAVERSAL_DEPTH: u8 = 2;
 
-/// Column metadata matching `harness.architecture_columns` (`REQ-WT79A-01`).
+/// Column metadata for `harness.architecture_columns` (`REQ-WT79A-01`).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ArchitectureColumn {
-    /// Governing project ID.
+    /// Project ID.
     pub project_id: String,
-    /// Parent table node key.
+    /// Table node key.
     pub table_node_key: String,
-    /// Lowercase column name.
+    /// Column name.
     pub column_name: String,
-    /// Canonical SQL type string.
+    /// SQL data type.
     pub data_type: String,
-    /// Nullability flag.
+    /// Nullability.
     pub is_nullable: bool,
-    /// 1-indexed ordinal position (`>= 1`).
+    /// 1-based ordinal.
     pub ordinal_position: u32,
-    /// Relative DDL source path.
+    /// DDL path.
     pub source_path: String,
-    /// Git commit SHA.
+    /// Commit SHA.
     pub last_commit_sha: String,
-    /// Active schema flag.
+    /// Active flag.
     pub is_active: bool,
 }
 
@@ -284,20 +284,33 @@ pub fn compute_cia_report(
     }
     let norm_touched: Vec<String> = touched_set.iter().cloned().collect();
 
-    let (mut by_key, mut by_path) = (BTreeMap::new(), BTreeMap::<&str, Vec<&str>>::new());
-    for n in nodes.iter().filter(|n| n.status == NodeStatus::Active) {
-        by_key.insert(n.node_key.as_str(), n);
-        by_path
-            .entry(n.source_path.as_str())
-            .or_default()
-            .push(n.node_key.as_str());
+    let (mut by_key, mut touched_retired, mut by_path) = (
+        BTreeMap::new(),
+        BTreeMap::new(),
+        BTreeMap::<&str, Vec<&str>>::new(),
+    );
+    for n in nodes {
+        if n.status == NodeStatus::Active {
+            by_key.insert(n.node_key.as_str(), n);
+            by_path
+                .entry(n.source_path.as_str())
+                .or_default()
+                .push(n.node_key.as_str());
+        } else if n.status == NodeStatus::Dropped && touched_set.contains(n.source_path.as_str()) {
+            touched_retired.insert(n.node_key.as_str(), n);
+            by_path
+                .entry(n.source_path.as_str())
+                .or_default()
+                .push(n.node_key.as_str());
+        }
     }
     let mut rev: BTreeMap<&str, Vec<(&str, EdgeKind)>> = BTreeMap::new();
     for e in edges.iter().filter(|e| {
         e.is_active
             && e.from_node_key != e.to_node_key
             && by_key.contains_key(e.from_node_key.as_str())
-            && by_key.contains_key(e.to_node_key.as_str())
+            && (by_key.contains_key(e.to_node_key.as_str())
+                || touched_retired.contains_key(e.to_node_key.as_str()))
     }) {
         rev.entry(&e.to_node_key)
             .or_default()
@@ -401,22 +414,22 @@ pub fn compute_cia_report(
 }
 
 /// Renders a compact `<= 15`-row Aerospace VCRM table.
-pub fn render_vcrm_table(report: &CiaReport) -> String {
+pub fn render_vcrm_table(r: &CiaReport) -> String {
     let mut out = format!(
         "[AEROSPACE_CIA_REPORT] project={} wt={} touched={} impacted={} out_of_scope={} unresolved_blocking={}\n",
-        report.project_id,
-        report.wt_id.as_deref().unwrap_or("AD_HOC"),
-        report.touched_paths.len(),
-        report.items.len(),
-        report.out_of_scope_breaking.len(),
-        report.unresolved_blocking.len(),
+        r.project_id,
+        r.wt_id.as_deref().unwrap_or("AD_HOC"),
+        r.touched_paths.len(),
+        r.items.len(),
+        r.out_of_scope_breaking.len(),
+        r.unresolved_blocking.len(),
     );
-    if report.items.is_empty() {
+    if r.items.is_empty() {
         out.push_str("  (no impacted targets)\n");
         return out;
     }
     out.push_str("| CID | Boundary | Depth | Severity | Status | Impacted Target |\n| :--- | :--- | :---: | :---: | :---: | :--- |\n");
-    for i in report.items.iter().take(MAX_VCRM_TABLE_ROWS) {
+    for i in r.items.iter().take(MAX_VCRM_TABLE_ROWS) {
         out.push_str(&format!(
             "| {} | {} | d={} | {} | {} | `{}` |\n",
             i.cid,
@@ -427,10 +440,10 @@ pub fn render_vcrm_table(report: &CiaReport) -> String {
             i.impacted_target
         ));
     }
-    if report.items.len() > MAX_VCRM_TABLE_ROWS {
+    if r.items.len() > MAX_VCRM_TABLE_ROWS {
         out.push_str(&format!(
             "... (+{} more; see JSON)\n",
-            report.items.len().saturating_sub(MAX_VCRM_TABLE_ROWS)
+            r.items.len().saturating_sub(MAX_VCRM_TABLE_ROWS)
         ));
     }
     out
@@ -461,11 +474,12 @@ struct GLink {
     relation: Option<String>,
 }
 
-/// Parses `graphify-out/graph.json` (pure Rust, zero C deps) into Rust `EdgeKind::Calls` edges.
+/// Parses `graphify-out/graph.json` into Rust `EdgeKind::Calls` edges, requiring explicit membership in `active_rust_nodes`.
 pub fn parse_graphify_rust_call_edges(
     project_id: &str,
     graph_json_raw: &str,
     commit_sha: &str,
+    active_rust_nodes: &BTreeSet<String>,
 ) -> Result<Vec<ArchitectureEdge>, String> {
     let proj = validate_project_id(project_id)?;
     let sha = commit_sha.trim();
@@ -476,17 +490,20 @@ pub fn parse_graphify_rust_call_edges(
         .map_err(|e| format!("[CIA_GRAPHIFY_JSON_INVALID] {e}"))?;
     let mut files = BTreeMap::new();
     for n in &doc.nodes {
-        let active = n.is_active.unwrap_or(true)
+        let not_inactive = n.is_active != Some(false)
             && n.status
                 .as_deref()
                 .is_none_or(|s| s.eq_ignore_ascii_case("active"));
-        if active
+        if not_inactive
             && n.file_type.as_deref() == Some("code")
             && let Some(raw) = n.source_file.as_deref()
         {
             let norm = raw.trim().replace('\\', "/");
             if norm.ends_with(".rs") && norm.starts_with("crates/") {
-                files.insert(n.id.as_str(), validate_safe_rel_path(&norm)?);
+                let safe = validate_safe_rel_path(&norm)?;
+                if active_rust_nodes.contains(&format!("rust:{safe}")) {
+                    files.insert(n.id.as_str(), safe);
+                }
             }
         }
     }
@@ -531,35 +548,25 @@ mod tests {
     #[test]
     #[rustfmt::skip]
     fn test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants() {
-        // 1. ArchitectureColumn validation (positive + negative guards)
-        let valid_col = ArchitectureColumn { project_id: "harness-flow".into(), table_node_key: "pg5442:harness.architecture_nodes".into(), column_name: "node_key".into(), data_type: "VARCHAR(255)".into(), is_nullable: false, ordinal_position: 1, source_path: "sql/08_unified_living_architecture_ssot.sql".into(), last_commit_sha: "8432517".into(), is_active: true };
-        assert!(valid_col.validate().is_ok());
-        let mut bad_col = valid_col.clone(); bad_col.ordinal_position = 0; assert!(bad_col.validate().is_err());
-        let mut bad_ident = valid_col.clone(); bad_ident.column_name = "bad;DROP".into(); assert!(bad_ident.validate().is_err());
-        let mut empty_tbl = valid_col.clone(); empty_tbl.table_node_key = "   ".into(); assert!(empty_tbl.validate().is_err());
-        let mut empty_dt = valid_col.clone(); empty_dt.data_type = String::new(); assert!(empty_dt.validate().is_err());
-        let mut empty_sha = valid_col; empty_sha.last_commit_sha = String::new(); assert!(empty_sha.validate().is_err());
+        let (p, h) = ("harness-flow", "8432517");
+        let vc = ArchitectureColumn { project_id: p.into(), table_node_key: "pg5442:harness.architecture_nodes".into(), column_name: "node_key".into(), data_type: "VARCHAR(255)".into(), is_nullable: false, ordinal_position: 1, source_path: "sql/08_unified_living_architecture_ssot.sql".into(), last_commit_sha: h.into(), is_active: true };
+        assert!(vc.validate().is_ok());
+        let mut b = vc.clone(); b.ordinal_position = 0; assert!(b.validate().is_err());
+        let mut b = vc.clone(); b.column_name = "bad;DROP".into(); assert!(b.validate().is_err());
+        let mut b = vc.clone(); b.table_node_key = "   ".into(); assert!(b.validate().is_err());
+        let mut b = vc.clone(); b.data_type = String::new(); assert!(b.validate().is_err());
+        let mut b = vc; b.last_commit_sha = String::new(); assert!(b.validate().is_err());
 
-        // 2. Reverse BFS d=1 (BREAKING) + d=2 (CONTRACT_SYNC/VERIFY_ONLY) + Gate A & Gate B
-        let nodes = vec![
-            mk_node("pg5442:harness.worktree_cards", NodeKind::DbTable, "sql/01_harness.sql"),
-            mk_node("pg5442:harness.v_active_cards", NodeKind::DbView, "sql/02_views.sql"),
-            mk_node("rust:crates/nautilus-rust-harness/src/pg_store.rs", NodeKind::RustModule, "crates/nautilus-rust-harness/src/pg_store.rs"),
-            mk_node("rust:crates/nautilus-rust-harness/src/lifecycle.rs", NodeKind::RustModule, "crates/nautilus-rust-harness/src/lifecycle.rs"),
-        ];
-        let edges = vec![
-            mk_edge("pg5442:harness.v_active_cards", "pg5442:harness.worktree_cards", EdgeKind::DependsOnView, "sql/02_views.sql"),
-            mk_edge("rust:crates/nautilus-rust-harness/src/pg_store.rs", "pg5442:harness.worktree_cards", EdgeKind::ReadsDb, "crates/nautilus-rust-harness/src/pg_store.rs"),
-            mk_edge("rust:crates/nautilus-rust-harness/src/lifecycle.rs", "rust:crates/nautilus-rust-harness/src/pg_store.rs", EdgeKind::Calls, "crates/nautilus-rust-harness/src/lifecycle.rs"),
-        ];
-
-        let touched = vec!["sql/01_harness.sql".to_string()];
-        let narrow_allowed = vec!["sql/**".to_string()];
-        let rep_res = compute_cia_report("harness-flow", Some("WT-79A"), &touched, &narrow_allowed, &nodes, &edges, &BTreeSet::new());
-        assert!(rep_res.is_ok());
-        let Ok(rep) = rep_res else { return; };
+        let (lc, pg) = ("crates/nautilus-rust-harness/src/lifecycle.rs", "crates/nautilus-rust-harness/src/pg_store.rs");
+        let (klc, kpg, kw, kv) = (format!("rust:{lc}"), format!("rust:{pg}"), "pg5442:harness.worktree_cards", "pg5442:harness.v_active_cards");
+        let ns = vec![mk_node(kw, NodeKind::DbTable, "sql/01_harness.sql"), mk_node(kv, NodeKind::DbView, "sql/02_views.sql"), mk_node(&kpg, NodeKind::RustModule, pg), mk_node(&klc, NodeKind::RustModule, lc)];
+        let es = vec![mk_edge(kv, kw, EdgeKind::DependsOnView, "sql/02_views.sql"), mk_edge(&kpg, kw, EdgeKind::ReadsDb, pg), mk_edge(&klc, &kpg, EdgeKind::Calls, lc)];
+        let touched = vec!["sql/01_harness.sql".into()];
+        let rr = compute_cia_report(p, Some("WT-79A"), &touched, &["sql/**".into()], &ns, &es, &BTreeSet::new());
+        assert!(rr.is_ok());
+        let Ok(rep) = rr else { return; };
         assert_eq!(rep.items.len(), 3);
-        assert_eq!(rep.out_of_scope_breaking, vec!["crates/nautilus-rust-harness/src/pg_store.rs".to_string()]);
+        assert_eq!(rep.out_of_scope_breaking, vec![pg.to_string()]);
         assert_eq!(rep.unresolved_blocking.len(), 2);
         let tbl = render_vcrm_table(&rep);
         assert!(tbl.contains("AEROSPACE_CIA_REPORT"));
@@ -567,33 +574,29 @@ mod tests {
         assert!(tbl.contains("DB_VIEW"));
         assert!(tbl.contains("DB_QUERY"));
 
-        // Marking direct dependents verified clears Gate B blockers
-        let mut verified = BTreeSet::new();
-        verified.insert("sql/02_views.sql".to_string());
-        verified.insert("crates/nautilus-rust-harness/src/pg_store.rs".to_string());
-        let wide_allowed = vec!["sql/**".to_string(), "crates/**".to_string()];
-        let rep_ok_res = compute_cia_report("harness-flow", Some("WT-79A"), &touched, &wide_allowed, &nodes, &edges, &verified);
-        assert!(rep_ok_res.is_ok());
-        let Ok(rep_ok) = rep_ok_res else { return; };
+        let vt = BTreeSet::from(["sql/02_views.sql".into(), pg.into()]);
+        let ro = compute_cia_report(p, Some("WT-79A"), &touched, &["sql/**".into(), "crates/**".into()], &ns, &es, &vt);
+        assert!(ro.is_ok());
+        let Ok(rep_ok) = ro else { return; };
         assert!(rep_ok.out_of_scope_breaking.is_empty());
         assert!(rep_ok.unresolved_blocking.is_empty());
 
-        // Path glob helper checks
         assert!(cia_path_matches_allowed("sql/01.sql", &["sql/*".into()]));
         assert!(!cia_path_matches_allowed("sql/sub/01.sql", &["sql/*".into()]));
         assert!(cia_path_matches_allowed("sql/sub/01.sql", &["sql/**".into()]));
 
-        // 3. Graphify JSON pure parser (active vs inactive/archived + fail-closed invalid)
-        let graph_json = r#"{"nodes":[{"id":"n1","file_type":"code","source_file":"crates/nautilus-rust-harness/src/lifecycle.rs","is_active":true,"status":"ACTIVE"},{"id":"n2","file_type":"code","source_file":"crates/nautilus-rust-harness/src/pg_store.rs"},{"id":"n3","file_type":"document","source_file":"docs/README.md"},{"id":"n4","file_type":"code","source_file":"crates/nautilus-rust-harness/src/retired.rs","is_active":false},{"id":"n5","file_type":"code","source_file":"crates/nautilus-rust-harness/src/archived.rs","status":"ARCHIVED"}],"links":[{"source":"n1","target":"n2","relation":"calls"},{"source":"n1","target":"n1","relation":"calls"},{"source":"n1","target":"n3","relation":"references"},{"source":"n1","target":"n4","relation":"calls"},{"source":"n1","target":"n5","relation":"calls"},{"source":"n2","target":"n1","relation":"contains"}]}"#;
-        let call_res = parse_graphify_rust_call_edges("harness-flow", graph_json, "8432517");
-        assert!(call_res.is_ok());
-        let Ok(call_edges) = call_res else { return; };
-        assert_eq!(call_edges.len(), 1);
-        assert_eq!(call_edges[0].edge_kind, EdgeKind::Calls);
-        assert_eq!(call_edges[0].from_node_key, "rust:crates/nautilus-rust-harness/src/lifecycle.rs");
-        assert_eq!(call_edges[0].to_node_key, "rust:crates/nautilus-rust-harness/src/pg_store.rs");
-        assert!(parse_graphify_rust_call_edges("harness-flow", "{bad json", "8432517").is_err());
-        assert!(parse_graphify_rust_call_edges("harness-flow", graph_json, "   ").is_err());
+        let gj = r#"{"nodes":[{"id":"n1","file_type":"code","source_file":"crates/nautilus-rust-harness/src/lifecycle.rs","is_active":true,"status":"ACTIVE"},{"id":"n2","file_type":"code","source_file":"crates/nautilus-rust-harness/src/pg_store.rs"},{"id":"n3","file_type":"document","source_file":"docs/README.md"},{"id":"n4","file_type":"code","source_file":"crates/nautilus-rust-harness/src/retired.rs","is_active":false},{"id":"n5","file_type":"code","source_file":"crates/nautilus-rust-harness/src/archived.rs","status":"ARCHIVED"},{"id":"n6","file_type":"code","source_file":"crates/nautilus-rust-harness/src/unlisted.rs"}],"links":[{"source":"n1","target":"n2","relation":"calls"},{"source":"n1","target":"n1","relation":"calls"},{"source":"n1","target":"n3","relation":"references"},{"source":"n1","target":"n4","relation":"calls"},{"source":"n1","target":"n5","relation":"calls"},{"source":"n1","target":"n6","relation":"calls"},{"source":"n2","target":"n1","relation":"contains"}]}"#;
+        let act = BTreeSet::from([klc.clone(), kpg.clone(), "rust:crates/nautilus-rust-harness/src/retired.rs".into(), "rust:crates/nautilus-rust-harness/src/archived.rs".into()]);
+        let cr = parse_graphify_rust_call_edges(p, gj, h, &act);
+        assert!(cr.is_ok());
+        let Ok(ce) = cr else { return; };
+        assert_eq!(ce.len(), 1);
+        assert_eq!(ce[0].edge_kind, EdgeKind::Calls);
+        assert_eq!(ce[0].from_node_key, klc);
+        assert_eq!(ce[0].to_node_key, kpg);
+        assert!(parse_graphify_rust_call_edges(p, gj, h, &BTreeSet::new()).expect("e").is_empty());
+        assert!(parse_graphify_rust_call_edges(p, "{bad json", h, &act).is_err());
+        assert!(parse_graphify_rust_call_edges(p, gj, "   ", &act).is_err());
     }
 
     #[test]
@@ -604,13 +607,16 @@ mod tests {
         let (c, r, o, z) = ("crates/a/src/c.rs", "crates/a/src/r.rs", "crates/a/src/o.rs", "crates/a/src/z.rs");
         let (kc, kr, ko, kz, kg) = ("rust:crates/a/src/c.rs", "rust:crates/a/src/r.rs", "rust:crates/a/src/o.rs", "rust:crates/a/src/z.rs", "cfg:configs/x.toml");
         let mut arch = mk_node(kz, NodeKind::RustModule, z); arch.status = NodeStatus::Archived;
-        let ns = vec![mk_node(kc, NodeKind::RustModule, c), mk_node(kr, NodeKind::RustModule, r), mk_node(kg, NodeKind::ConfigFile, "configs/x.toml"), mk_node("rust:crates/a/src/c2.rs", NodeKind::RustModule, c), mk_node(ko, NodeKind::RustModule, o), arch];
+        let mut ret_tbl = mk_node("pg5442:h.dropped", NodeKind::DbTable, "sql/drop.sql"); ret_tbl.status = NodeStatus::Dropped; ret_tbl.retired_wt = Some("DDL_DROP".into());
+        let ns = vec![mk_node(kc, NodeKind::RustModule, c), mk_node(kr, NodeKind::RustModule, r), mk_node(kg, NodeKind::ConfigFile, "configs/x.toml"), mk_node("rust:crates/a/src/c2.rs", NodeKind::RustModule, c), mk_node(ko, NodeKind::RustModule, o), arch, ret_tbl];
         let mut off_e = mk_edge(ko, kc, EdgeKind::Calls, o); off_e.is_active = false;
-        let es = vec![mk_edge(kr, kc, EdgeKind::Calls, r), mk_edge(kg, kc, EdgeKind::Calls, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, EdgeKind::Calls, c), mk_edge(kc, kc, EdgeKind::Calls, c), off_e, mk_edge(kz, kc, EdgeKind::Calls, z), mk_edge(kr, "rust:crates/a/src/g.rs", EdgeKind::Calls, r)];
+        let es = vec![mk_edge(kr, kc, EdgeKind::Calls, r), mk_edge(kg, kc, EdgeKind::Calls, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, EdgeKind::Calls, c), mk_edge(kc, kc, EdgeKind::Calls, c), off_e, mk_edge(kz, kc, EdgeKind::Calls, z), mk_edge(kr, "rust:crates/a/src/g.rs", EdgeKind::Calls, r), mk_edge(kr, "pg5442:h.dropped", EdgeKind::ReadsDb, r)];
         let rep = compute_cia_report("harness-flow", Some("WT-79A"), &[c.into()], &[], &ns, &es, &BTreeSet::new()).expect("r");
         assert_eq!(rep.items.len(), 2);
         assert!(rep.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
         assert!(rep.items.iter().any(|i| i.impacted_target == kg && i.severity == CiaSeverity::VerifyOnly));
+        let rep_drop = compute_cia_report("harness-flow", Some("WT-79A"), &["sql/drop.sql".into()], &[], &ns, &es, &BTreeSet::new()).expect("rd");
+        assert!(rep_drop.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
         let h2 = compute_cia_report_hash("harness-flow", Some("WT-79A"), &rep.touched_paths, &[]).expect("h2");
         assert!(!rep.report_hash.is_empty() && rep.report_hash != "xyzzy" && rep.report_hash != h2);
         let mut r15 = rep.clone(); r15.items = (0..MAX_VCRM_TABLE_ROWS).map(|_| rep.items[0].clone()).collect();
@@ -618,6 +624,7 @@ mod tests {
         r15.items.push(rep.items[0].clone());
         assert!(render_vcrm_table(&r15).contains("... (+1 more; see JSON)"));
         let g = r#"{"nodes":[{"id":"a","file_type":"code","source_file":"crates/x/src/a.rs"},{"id":"b","file_type":"code","source_file":"scripts/b.rs"},{"id":"c","file_type":"code","source_file":"crates/x/Cargo.toml"}],"links":[{"source":"a","target":"b","relation":"calls"},{"source":"a","target":"c","relation":"calls"}]}"#;
-        assert!(parse_graphify_rust_call_edges("harness-flow", g, "8432517").expect("g").is_empty());
+        let ga = BTreeSet::from(["rust:crates/x/src/a.rs".into(), "rust:scripts/b.rs".into(), "rust:crates/x/Cargo.toml".into()]);
+        assert!(parse_graphify_rust_call_edges("harness-flow", g, "8432517", &ga).expect("g").is_empty());
     }
 }
