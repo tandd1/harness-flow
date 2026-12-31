@@ -3053,7 +3053,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:ssot_cross_layer_parity] Column-level SQL constraints are silently ignored by col_opts. It only handles NOT NULL, primary-key uniqueness, and foreign keys; for example, a column-level UNIQUE or CHECK option falls through without being represented or rejected. This contradicts the SQL parser requirement to account for supported constraints and fail closed on unsupported constraints. (crates/nautilus-rust-harness/src/cia_gate.rs:227)",
     "root_cause": "C3 Round #16 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:227`: Column-level SQL constraints are silently ignored by col_opts. It only handles NOT NULL, primary-key uniqueness, and foreign keys; for example, a column-level UNIQUE or CHECK option falls through without being represented or rejected. This contradicts the SQL parser requirement to account for supported constraints and fail closed on unsupported constraints.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #19 APPROVED for `WT-79A`)",
     "lesson_candidate": "Handle every supported ColumnOption explicitly, preserving UNIQUE and CHECK semantics in the architecture model, and return an error for every unsupported option.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -3064,7 +3064,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The SQL preprocessing step silently skips ALTER TABLE statements containing ADD GENERATED or SET (. The SPEC requires unsupported ALTER operations to return an error, so these DDL changes can be omitted from the extracted architecture and column SSOT without failing closed. (crates/nautilus-rust-harness/src/cia_gate.rs:164)",
     "root_cause": "C3 Round #17 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:164`: The SQL preprocessing step silently skips ALTER TABLE statements containing ADD GENERATED or SET (. The SPEC requires unsupported ALTER operations to return an error, so these DDL changes can be omitted from the extracted architecture and column SSOT without failing closed.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #19 APPROVED for `WT-79A`)",
     "lesson_candidate": "Remove these ALTER TABLE skip conditions and pass the statements to sqlparser and the supported-operation validator, which should reject unsupported operations with an error.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -3075,7 +3075,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Graphify links with a missing relation field are silently discarded: the parser substitutes an empty string and then filters the link out. A structurally incomplete graph can therefore produce a successful but incomplete call-edge result. (crates/harness-core-pure/src/cia_engine.rs:537)",
     "root_cause": "C3 Round #18 P1 on `crates/harness-core-pure/src/cia_engine.rs:537`: Graphify links with a missing relation field are silently discarded: the parser substitutes an empty string and then filters the link out. A structurally incomplete graph can therefore produce a successful but incomplete call-edge result.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #19 APPROVED for `WT-79A`)",
     "lesson_candidate": "Validate that every link has a supported relation and return an error for missing or malformed relation fields before extracting edges.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
