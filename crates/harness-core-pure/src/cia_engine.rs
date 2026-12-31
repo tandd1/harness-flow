@@ -296,7 +296,7 @@ pub fn compute_cia_report(
                 .entry(n.source_path.as_str())
                 .or_default()
                 .push(n.node_key.as_str());
-        } else if n.status == NodeStatus::Dropped && touched_set.contains(n.source_path.as_str()) {
+        } else if n.status != NodeStatus::Active && touched_set.contains(n.source_path.as_str()) {
             touched_retired.insert(n.node_key.as_str(), n);
             by_path
                 .entry(n.source_path.as_str())

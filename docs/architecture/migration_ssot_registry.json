@@ -2791,8 +2791,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1558,
-    "executable_code_lines": 1447,
+    "total_lines": 1560,
+    "executable_code_lines": 1449,
     "safety_guard_count": 38,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
@@ -2869,56 +2869,56 @@
       {
         "kind": "fn",
         "name": "run_cia_impact_check",
-        "line": 964,
+        "line": 966,
         "doc_summary": "Runs Aerospace CIA across Boundaries 1–2 and optionally writes `docs/reports/cia_checklist_<wt>.json`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "CiaGateMachineEvidence",
-        "line": 987,
+        "line": 989,
         "doc_summary": "Trusted machine verification evidence for Gate B (`REQ-WT79A-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_live_cia_diff_fingerprint",
-        "line": 1035,
+        "line": 1037,
         "doc_summary": "Computes a deterministic SHA-256 fingerprint of live `crates/` & `sql/` diffs for HMAC proof binding.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "write_signed_cia_machine_proof",
-        "line": 1061,
+        "line": 1063,
         "doc_summary": "Writes a Vault-HMAC-SHA256-authenticated machine proof bound to the current `crates/`+`sql/` diff.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_verified_cia_machine_evidence",
-        "line": 1086,
+        "line": 1088,
         "doc_summary": "Loads and cryptographically verifies `.harness/cia_machine_proof_<wt>.json` against live diff + Vault HMAC.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_preflight_cia_gate_a",
-        "line": 1121,
+        "line": 1123,
         "doc_summary": "Gate A (`--preflight-wt`): halts if any `BREAKING` downstream target falls outside `allowed_paths`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_stage1_cia_gate_b",
-        "line": 1144,
+        "line": 1146,
         "doc_summary": "Gate B (`Stage 1` & `--close-prepare`): blocks missing, tampered, or unverified `BREAKING` CIA checklists.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_cia_cli",
-        "line": 1263,
+        "line": 1265,
         "doc_summary": "Fast-CLI handler for `--impact-check [--wt-id <WT>] [--paths a,b] [--verify --verify-targets t1,t2] [--json]`.",
         "is_associated_item": false
       }

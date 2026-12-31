@@ -819,7 +819,11 @@ pub fn enrich_architecture_graph_with_cia_edges(
     }
     let ext = parse_sql_schema_with_sqlparser(pid, &loaded, sha, &[])?;
     for n in ext.nodes {
-        if n.status == NodeStatus::Dropped {
+        if n.status == NodeStatus::Dropped
+            && nmap
+                .get(&n.node_key)
+                .is_none_or(|e| e.status == NodeStatus::Active)
+        {
             nmap.insert(n.node_key.clone(), n);
         } else {
             nmap.entry(n.node_key.clone()).or_insert(n);
@@ -828,12 +832,10 @@ pub fn enrich_architecture_graph_with_cia_edges(
     eset.extend(ext.edges);
     let (mut tbls, mut mods, mut act_rust) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
     for n in nmap.values() {
-        if matches!(n.status, NodeStatus::Active | NodeStatus::Dropped)
-            && matches!(
-                n.node_kind,
-                NodeKind::DbTable | NodeKind::DbView | NodeKind::DbMatview
-            )
-        {
+        if matches!(
+            n.node_kind,
+            NodeKind::DbTable | NodeKind::DbView | NodeKind::DbMatview
+        ) {
             if let Some((_, fqn)) = n.node_key.split_once(':') {
                 tbls.insert(fqn.to_ascii_lowercase(), n.node_key.clone());
                 if let Some((_, s)) = fqn.split_once('.') {
@@ -1270,7 +1272,7 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
         split_csv(args, "--paths"),
     );
     if touched.is_empty() {
-        bail!("[CIA_IMPACT_EMPTY_PATHS] Supply `--paths <rel1,rel2>`.");
+        bail!("[CIA_IMPACT_EMPTY_PATHS] Supply `--paths`.");
     }
     let rep = run_cia_impact_check(
         root,
@@ -1283,10 +1285,10 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
     if args.iter().any(|a| a == "--verify") {
         let wt = wt_id
             .as_deref()
-            .ok_or_else(|| anyhow!("[CIA_VERIFY_MISSING_WT_ID] `--verify` requires `--wt-id`."))?;
+            .ok_or_else(|| anyhow!("[CIA_VERIFY_MISSING_WT_ID]"))?;
         let vt: BTreeSet<String> = split_csv(args, "--verify-targets").into_iter().collect();
         if vt.is_empty() {
-            bail!("[CIA_VERIFY_MISSING_TARGETS] `--verify` requires `--verify-targets <t1,t2>`.");
+            bail!("[CIA_VERIFY_MISSING_TARGETS]");
         }
         let needs_db = rep
             .items
@@ -1294,7 +1296,7 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
             .any(|i| i.severity == CiaSeverity::Breaking && is_db_b(i.boundary));
         let dbtest_passed = verify_fresh_dbtest_canary_receipt(root, wt)?;
         if needs_db && !dbtest_passed {
-            bail!("[CIA_VERIFY_DBTEST_REQUIRED] Run `--dbtest-verify {wt}` before `--verify`.");
+            bail!("[CIA_VERIFY_DBTEST_REQUIRED] Run `--dbtest-verify {wt}`.");
         }
         let st = Command::new("cargo")
             .current_dir(root)
@@ -1302,7 +1304,7 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
             .status()
             .context("[CIA_VERIFY_CARGO_FAILED]")?;
         if !st.success() {
-            bail!("[CIA_VERIFY_TEST_FAILED] `cargo test --workspace` failed.");
+            bail!("[CIA_VERIFY_TEST_FAILED]");
         }
         let ev = CiaGateMachineEvidence {
             workspace_tests_passed: true,

@@ -2786,10 +2786,10 @@
   {
     "wt_id": "WT-79A",
     "failure_signature_hash": "f6406e05334ad52a",
-    "attempt_count": 1,
-    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT79A` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
+    "attempt_count": 2,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT79A` command `cargo test --workspace` exited with 101 (expected 0, timed_out=false).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-79A/execution_contract.json`.",
-    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79A`)",
+    "fix_applied": "PENDING_FIX",
     "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-79A/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -2902,6 +2902,17 @@
     "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-79A`)",
     "lesson_candidate": "Parse and validate Graphify node activity state, then exclude inactive nodes before constructing call edges; add active and inactive node cases to the parser tests.",
     "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "5f95b0eae0612bc4",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test architecture_db_sync::tests::test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness ... FAILED | thread 'architecture_db_sync::tests::test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness' panicked at crates\\nautilus-rust-harness\\src\\architecture_db_sync.rs:1447:9: | assertion failed: sql_batch.contains(\"Retired ''legacy'' view\") | test result: FAILED. 244 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 57.89s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
