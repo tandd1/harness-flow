@@ -3046,5 +3046,16 @@
     "lesson_candidate": "Derive verified targets from machine-produced verification receipts bound to the current diff and target paths. Reject caller-supplied targets that lack matching evidence, and have Gate B validate each target against that evidence.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79A",
+    "failure_signature_hash": "676678798f1296d9",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] Column-level SQL constraints are silently ignored by col_opts. It only handles NOT NULL, primary-key uniqueness, and foreign keys; for example, a column-level UNIQUE or CHECK option falls through without being represented or rejected. This contradicts the SQL parser requirement to account for supported constraints and fail closed on unsupported constraints. (crates/nautilus-rust-harness/src/cia_gate.rs:227)",
+    "root_cause": "C3 Round #16 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:227`: Column-level SQL constraints are silently ignored by col_opts. It only handles NOT NULL, primary-key uniqueness, and foreign keys; for example, a column-level UNIQUE or CHECK option falls through without being represented or rejected. This contradicts the SQL parser requirement to account for supported constraints and fail closed on unsupported constraints.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Handle every supported ColumnOption explicitly, preserving UNIQUE and CHECK semantics in the architecture model, and return an error for every unsupported option.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

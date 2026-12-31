@@ -2,62 +2,57 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-79A",
-  "reviewed_head_sha": "673734c795f1a2f5b0df81ff2fea90c7dc1cf4a5",
-  "reviewed_tree_sha": "45448c25b896edce34aab565c87aea1ad84171d3",
+  "reviewed_head_sha": "64bea3ffcf19d5a9c83f8663e896f8165949477f",
+  "reviewed_tree_sha": "eab4001e2943f10796c90ebf974ed4623a85ba6b",
   "maker_model": "gemini",
   "maker_conversation_id": "5f5a7b77-aec7-4923-ae38-496b1674160b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2cce7-3088-72a3-a12f-4367059a7c9f",
-  "reviewer_transcript_sha256": "62ea75bc334f03285e2eeadf105e6c686db8b0eb93ed762d37d8cad5c2fa169a",
+  "reviewer_session_id": "01a2cd01-9f38-7fd0-8833-8aa5c7cee25c",
+  "reviewer_transcript_sha256": "67439e9875db7429ccaa87db82d1b4985025c1d88eca54d4551aea4c9d02e9fb",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "crates/harness-core-pure/src/cia_engine.rs:20",
-        "crates/nautilus-rust-harness/src/cia_gate.rs:383",
+        "crates/nautilus-rust-harness/src/cia_gate.rs:227",
         "sql/08_unified_living_architecture_ssot.sql:139"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:699",
-        "crates/nautilus-rust-harness/src/cia_gate.rs:1042"
+        "crates/nautilus-rust-harness/src/cia_gate.rs:227",
+        "crates/nautilus-rust-harness/src/cia_gate.rs:473"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:861",
-        "crates/nautilus-rust-harness/src/cia_gate.rs:950",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:578"
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1042",
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1191"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/lifecycle.rs:1449",
-        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:427",
-        "crates/nautilus-rust-harness/src/lib.rs:27"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:578",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1452"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:699",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:1470",
-        "crates/nautilus-rust-harness/src/cia_gate.rs:173"
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1600",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:1473"
       ]
     },
     "spec_and_scope_fidelity": {
-      "status": "PASS",
+      "status": "FAIL",
       "citations": [
-        "crates/nautilus-rust-harness/src/cia_gate.rs:173",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:1463",
-        "task_contract.json:1"
+        "crates/nautilus-rust-harness/src/cia_gate.rs:227",
+        "task_contract.json:37"
       ]
     }
   },
@@ -75,10 +70,18 @@
     "sql/08_unified_living_architecture_ssot.sql",
     "task_contract.json"
   ],
-  "p0_p1_findings": [],
+  "p0_p1_findings": [
+    {
+      "severity": "P1",
+      "file_line": "crates/nautilus-rust-harness/src/cia_gate.rs:227",
+      "axis": "ssot_cross_layer_parity",
+      "summary": "Column-level SQL constraints are silently ignored by col_opts. It only handles NOT NULL, primary-key uniqueness, and foreign keys; for example, a column-level UNIQUE or CHECK option falls through without being represented or rejected. This contradicts the SQL parser requirement to account for supported constraints and fail closed on unsupported constraints.",
+      "remediation": "Handle every supported ColumnOption explicitly, preserving UNIQUE and CHECK semantics in the architecture model, and return an error for every unsupported option."
+    }
+  ],
   "p2_deferred_backlog": [],
   "known_debt_candidates": [],
-  "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1798734077",
-  "harness_hmac_sha256": "de5dd83ea1e075ffbc7c10708b82dd33061ebd23b126463bf0504cba83e924cc"
+  "verdict": "REJECTED_P0_P1",
+  "issued_at_utc": "epoch:1798735806",
+  "harness_hmac_sha256": "ef7d5a1875f43de35285cb8b161105dd9f9247d6a685515d69a19788e7177d91"
 }

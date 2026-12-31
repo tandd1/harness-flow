@@ -530,113 +530,95 @@ pub fn parse_graphify_rust_call_edges(
 }
 
 #[cfg(test)]
+#[rustfmt::skip]
 mod tests {
-    use super::*;
-    use crate::architecture_ssot::StorageEngine;
-
-    #[rustfmt::skip]
-    fn mk_node(key: &str, kind: NodeKind, path: &str) -> ArchitectureNode {
-        ArchitectureNode { project_id: "harness-flow".into(), node_key: key.into(), node_kind: kind, storage_engine: if kind == NodeKind::RustModule { StorageEngine::None } else { StorageEngine::Postgres5442 }, pillar: None, source_path: path.into(), status: NodeStatus::Active, introduced_wt: None, retired_wt: None, superseded_by_key: None, archive_reason: None, source_hash: "abcd1234".into(), last_commit_sha: "8432517".into(), metadata: BTreeMap::new() }
-    }
-
-    #[rustfmt::skip]
-    fn mk_edge(from: &str, to: &str, kind: EdgeKind, ev: &str) -> ArchitectureEdge {
-        ArchitectureEdge { project_id: "harness-flow".into(), from_node_key: from.into(), to_node_key: to.into(), edge_kind: kind, evidence_path: ev.into(), last_commit_sha: "8432517".into(), is_active: true }
-    }
-
-    #[test]
-    #[rustfmt::skip]
-    fn test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants() {
-        let (p, h) = ("harness-flow", "8432517");
-        let vc = ArchitectureColumn { project_id: p.into(), table_node_key: "pg5442:harness.architecture_nodes".into(), column_name: "node_key".into(), data_type: "VARCHAR(255)".into(), is_nullable: false, ordinal_position: 1, source_path: "sql/08_unified_living_architecture_ssot.sql".into(), last_commit_sha: h.into(), is_active: true };
-        assert!(vc.validate().is_ok());
-        let mut b = vc.clone(); b.ordinal_position = 0; assert!(b.validate().is_err());
-        let mut b = vc.clone(); b.column_name = "bad;DROP".into(); assert!(b.validate().is_err());
-        let mut b = vc.clone(); b.column_name = "1column".into(); assert!(b.validate().is_err());
-        let mut b = vc.clone(); b.column_name = " col".into(); assert!(b.validate().is_err());
-        let mut b = vc.clone(); b.column_name = "_ok_1".into(); assert!(b.validate().is_ok());
-        let mut b = vc.clone();
-        b.table_node_key = "   ".into(); assert!(b.validate().is_err());
-        b.table_node_key = "a".repeat(255); assert!(b.validate().is_ok());
-        b.table_node_key = "a".repeat(256); assert!(b.validate().is_err());
-        b.table_node_key = vc.table_node_key.clone();
-        b.data_type = "".into(); assert!(b.validate().is_err());
-        b.data_type = "T".repeat(128); assert!(b.validate().is_ok());
-        b.data_type = "T".repeat(129); assert!(b.validate().is_err());
-        b.data_type = vc.data_type;
-        b.last_commit_sha = "".into(); assert!(b.validate().is_err());
-        b.last_commit_sha = "a".repeat(64); assert!(b.validate().is_ok());
-        b.last_commit_sha = "a".repeat(65); assert!(b.validate().is_err());
-
-        let (lc, pg) = ("crates/nautilus-rust-harness/src/lifecycle.rs", "crates/nautilus-rust-harness/src/pg_store.rs");
-        let (klc, kpg, kw, kv) = (format!("rust:{lc}"), format!("rust:{pg}"), "pg5442:harness.worktree_cards", "pg5442:harness.v_active_cards");
-        let ns = vec![mk_node(kw, NodeKind::DbTable, "sql/01_harness.sql"), mk_node(kv, NodeKind::DbView, "sql/02_views.sql"), mk_node(&kpg, NodeKind::RustModule, pg), mk_node(&klc, NodeKind::RustModule, lc)];
-        let es = vec![mk_edge(kv, kw, EdgeKind::DependsOnView, "sql/02_views.sql"), mk_edge(&kpg, kw, EdgeKind::ReadsDb, pg), mk_edge(&klc, &kpg, EdgeKind::Calls, lc)];
-        let touched = vec!["sql/01_harness.sql".into()];
-        let rr = compute_cia_report(p, Some("WT-79A"), &touched, &["sql/**".into()], &ns, &es, &BTreeSet::new());
-        assert!(rr.is_ok());
-        let Ok(rep) = rr else { return; };
-        assert_eq!(rep.items.len(), 3);
-        assert_eq!(rep.out_of_scope_breaking, vec![pg.to_string()]);
-        assert_eq!(rep.unresolved_blocking.len(), 2);
-        let tbl = render_vcrm_table(&rep);
-        assert!(tbl.contains("AEROSPACE_CIA_REPORT"));
-        assert!(tbl.contains("BREAKING"));
-        assert!(tbl.contains("DB_VIEW"));
-        assert!(tbl.contains("DB_QUERY"));
-
-        let vt = BTreeSet::from(["sql/02_views.sql".into(), pg.into()]);
-        let ro = compute_cia_report(p, Some("WT-79A"), &touched, &["sql/**".into(), "crates/**".into()], &ns, &es, &vt);
-        assert!(ro.is_ok());
-        let Ok(rep_ok) = ro else { return; };
-        assert!(rep_ok.out_of_scope_breaking.is_empty());
-        assert!(rep_ok.unresolved_blocking.is_empty());
-
-        assert!(cia_path_matches_allowed("sql/01.sql", &["sql/*".into()]));
-        assert!(!cia_path_matches_allowed("sql/sub/01.sql", &["sql/*".into()]));
-        assert!(cia_path_matches_allowed("sql/sub/01.sql", &["sql/**".into()]));
-
-        let gj = r#"{"nodes":[{"id":"n1","file_type":"code","source_file":"crates/nautilus-rust-harness/src/lifecycle.rs","is_active":true,"status":"ACTIVE"},{"id":"n2","file_type":"code","source_file":"crates/nautilus-rust-harness/src/pg_store.rs"},{"id":"n3","file_type":"document","source_file":"docs/README.md"},{"id":"n4","file_type":"code","source_file":"crates/nautilus-rust-harness/src/retired.rs","is_active":false},{"id":"n5","file_type":"code","source_file":"crates/nautilus-rust-harness/src/archived.rs","status":"ARCHIVED"},{"id":"n6","file_type":"code","source_file":"crates/nautilus-rust-harness/src/unlisted.rs"}],"links":[{"source":"n1","target":"n2","relation":"calls"},{"source":"n1","target":"n1","relation":"calls"},{"source":"n1","target":"n3","relation":"references"},{"source":"n1","target":"n4","relation":"calls"},{"source":"n1","target":"n5","relation":"calls"},{"source":"n1","target":"n6","relation":"calls"},{"source":"n2","target":"n1","relation":"contains"}]}"#;
-        let act = BTreeSet::from([klc.clone(), kpg.clone(), "rust:crates/nautilus-rust-harness/src/retired.rs".into(), "rust:crates/nautilus-rust-harness/src/archived.rs".into()]);
-        let cr = parse_graphify_rust_call_edges(p, gj, h, &act);
-        assert!(cr.is_ok());
-        let Ok(ce) = cr else { return; };
-        assert_eq!(ce.len(), 1);
-        assert_eq!(ce[0].edge_kind, EdgeKind::Calls);
-        assert_eq!(ce[0].from_node_key, klc);
-        assert_eq!(ce[0].to_node_key, kpg);
-        assert!(parse_graphify_rust_call_edges(p, gj, h, &BTreeSet::new()).expect("e").is_empty());
-        assert!(parse_graphify_rust_call_edges(p, "{bad json", h, &act).is_err());
-        assert!(parse_graphify_rust_call_edges(p, gj, "   ", &act).is_err());
-    }
-
-    #[test]
-    #[rustfmt::skip]
-    fn test_wt79a_cia_engine_mut_boundaries() {
-        let (p, h, rm, cl) = ("harness-flow", "8432517", NodeKind::RustModule, EdgeKind::Calls);
-        assert_eq!((CiaStatus::Open.label(), CiaStatus::Verified.label(), CiaStatus::Waived.label()), ("OPEN", "VERIFIED", "WAIVED"));
-        assert!(cia_path_matches_allowed("crates/a.rs", &["crates/".into()]) && !cia_path_matches_allowed("docs/a.md", &["crates/".into()]));
-        let (c, r, o, z) = ("crates/a/src/c.rs", "crates/a/src/r.rs", "crates/a/src/o.rs", "crates/a/src/z.rs");
-        let (kc, kr, ko, kz, kg) = ("rust:crates/a/src/c.rs", "rust:crates/a/src/r.rs", "rust:crates/a/src/o.rs", "rust:crates/a/src/z.rs", "cfg:configs/x.toml");
-        let mut arch = mk_node(kz, rm, z); arch.status = NodeStatus::Archived;
-        let mut rt = mk_node("pg5442:h.dropped", NodeKind::DbTable, "sql/drop.sql"); rt.status = NodeStatus::Dropped; rt.retired_wt = Some("DDL_DROP".into());
-        let ns = vec![mk_node(kc, rm, c), mk_node(kr, rm, r), mk_node(kg, NodeKind::ConfigFile, "configs/x.toml"), mk_node("rust:crates/a/src/c2.rs", rm, c), mk_node(ko, rm, o), arch, rt];
-        let mut off_e = mk_edge(ko, kc, cl, o); off_e.is_active = false;
-        let es = vec![mk_edge(kr, kc, cl, r), mk_edge(kg, kc, cl, "configs/x.toml"), mk_edge("rust:crates/a/src/c2.rs", kc, cl, c), mk_edge(kc, kc, cl, c), off_e, mk_edge(kz, kc, cl, z), mk_edge(kr, "rust:crates/a/src/g.rs", cl, r), mk_edge(kr, "pg5442:h.dropped", EdgeKind::ReadsDb, r)];
-        let rep = compute_cia_report(p, Some("WT-79A"), &[c.into()], &[], &ns, &es, &BTreeSet::new()).expect("r");
-        assert_eq!(rep.items.len(), 2);
-        assert!(rep.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
-        assert!(rep.items.iter().any(|i| i.impacted_target == kg && i.severity == CiaSeverity::VerifyOnly));
-        let rd = compute_cia_report(p, Some("WT-79A"), &["sql/drop.sql".into()], &[], &ns, &es, &BTreeSet::new()).expect("rd");
-        assert!(rd.items.iter().any(|i| i.impacted_target == kr && i.severity == CiaSeverity::Breaking));
-        let h2 = compute_cia_report_hash(p, Some("WT-79A"), &rep.touched_paths, &[]).expect("h2");
-        assert!(!rep.report_hash.is_empty() && rep.report_hash != "xyzzy" && rep.report_hash != h2);
-        let mut r15 = rep.clone(); r15.items = (0..MAX_VCRM_TABLE_ROWS).map(|_| rep.items[0].clone()).collect();
-        assert!(!render_vcrm_table(&rep).contains("... (+") && !render_vcrm_table(&r15).contains("... (+"));
-        r15.items.push(rep.items[0].clone());
-        assert!(render_vcrm_table(&r15).contains("... (+1 more; see JSON)"));
-        let g = r#"{"nodes":[{"id":"a","file_type":"code","source_file":"crates/x/src/a.rs"},{"id":"b","file_type":"code","source_file":"scripts/b.rs"},{"id":"c","file_type":"code","source_file":"crates/x/Cargo.toml"}],"links":[{"source":"a","target":"b","relation":"calls"},{"source":"a","target":"c","relation":"calls"}]}"#;
-        let ga = BTreeSet::from(["rust:crates/x/src/a.rs".into(), "rust:scripts/b.rs".into(), "rust:crates/x/Cargo.toml".into()]);
-        assert!(parse_graphify_rust_call_edges(p, g, h, &ga).expect("g").is_empty());
-    }
+use super::*;
+use crate::architecture_ssot::StorageEngine;
+fn mk_node(key:&str,kind:NodeKind,path:&str)->ArchitectureNode{
+ArchitectureNode{project_id:"harness-flow".into(),node_key:key.into(),node_kind:kind,storage_engine:if kind==NodeKind::RustModule{StorageEngine::None}else{StorageEngine::Postgres5442},pillar:None,source_path:path.into(),status:NodeStatus::Active,introduced_wt:None,retired_wt:None,superseded_by_key:None,archive_reason:None,source_hash:"abcd1234".into(),last_commit_sha:"8432517".into(),metadata:BTreeMap::new()}
+}
+fn mk_edge(from:&str,to:&str,kind:EdgeKind,ev:&str)->ArchitectureEdge{
+ArchitectureEdge{project_id:"harness-flow".into(),from_node_key:from.into(),to_node_key:to.into(),edge_kind:kind,evidence_path:ev.into(),last_commit_sha:"8432517".into(),is_active:true}
+}
+#[test]
+fn test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants(){
+let(p,h)=("harness-flow","8432517");
+let vc=ArchitectureColumn{project_id:p.into(),table_node_key:"pg5442:harness.architecture_nodes".into(),column_name:"node_key".into(),data_type:"VARCHAR(255)".into(),is_nullable:false,ordinal_position:1,source_path:"sql/08_unified_living_architecture_ssot.sql".into(),last_commit_sha:h.into(),is_active:true};
+assert!(vc.validate().is_ok());
+let mut b=vc.clone();b.ordinal_position=0;assert!(b.validate().is_err());
+let mut b=vc.clone();b.column_name="bad;DROP".into();assert!(b.validate().is_err());
+let mut b=vc.clone();b.column_name="1column".into();assert!(b.validate().is_err());
+let mut b=vc.clone();b.column_name=" col".into();assert!(b.validate().is_err());
+let mut b=vc.clone();b.column_name="_ok_1".into();assert!(b.validate().is_ok());
+let mut b=vc.clone();
+b.table_node_key="   ".into();assert!(b.validate().is_err());
+b.table_node_key="a".repeat(255);assert!(b.validate().is_ok());
+b.table_node_key="a".repeat(256);assert!(b.validate().is_err());
+b.table_node_key=vc.table_node_key.clone();
+b.data_type="".into();assert!(b.validate().is_err());
+b.data_type="T".repeat(128);assert!(b.validate().is_ok());
+b.data_type="T".repeat(129);assert!(b.validate().is_err());
+b.data_type=vc.data_type;
+b.last_commit_sha="".into();assert!(b.validate().is_err());
+b.last_commit_sha="a".repeat(64);assert!(b.validate().is_ok());
+b.last_commit_sha="a".repeat(65);assert!(b.validate().is_err());
+let(lc,pg)=("crates/nautilus-rust-harness/src/lifecycle.rs","crates/nautilus-rust-harness/src/pg_store.rs");
+let(klc,kpg,kw,kv)=(format!("rust:{lc}"),format!("rust:{pg}"),"pg5442:harness.worktree_cards","pg5442:harness.v_active_cards");
+let ns=vec![mk_node(kw,NodeKind::DbTable,"sql/01_harness.sql"),mk_node(kv,NodeKind::DbView,"sql/02_views.sql"),mk_node(&kpg,NodeKind::RustModule,pg),mk_node(&klc,NodeKind::RustModule,lc)];
+let es=vec![mk_edge(kv,kw,EdgeKind::DependsOnView,"sql/02_views.sql"),mk_edge(&kpg,kw,EdgeKind::ReadsDb,pg),mk_edge(&klc,&kpg,EdgeKind::Calls,lc)];
+let touched=vec!["sql/01_harness.sql".into()];
+let rr=compute_cia_report(p,Some("WT-79A"),&touched,&["sql/**".into()],&ns,&es,&BTreeSet::new());
+assert!(rr.is_ok());
+let Ok(rep)=rr else{return;};
+assert_eq!(rep.items.len(),3);
+assert_eq!(rep.out_of_scope_breaking,vec![pg.to_string()]);
+assert_eq!(rep.unresolved_blocking.len(),2);
+let tbl=render_vcrm_table(&rep);
+assert!(tbl.contains("AEROSPACE_CIA_REPORT"));assert!(tbl.contains("BREAKING"));assert!(tbl.contains("DB_VIEW"));assert!(tbl.contains("DB_QUERY"));
+let vt=BTreeSet::from(["sql/02_views.sql".into(),pg.into()]);
+let ro=compute_cia_report(p,Some("WT-79A"),&touched,&["sql/**".into(),"crates/**".into()],&ns,&es,&vt);
+assert!(ro.is_ok());
+let Ok(rep_ok)=ro else{return;};
+assert!(rep_ok.out_of_scope_breaking.is_empty());assert!(rep_ok.unresolved_blocking.is_empty());
+assert!(cia_path_matches_allowed("sql/01.sql",&["sql/*".into()]));
+assert!(!cia_path_matches_allowed("sql/sub/01.sql",&["sql/*".into()]));
+assert!(cia_path_matches_allowed("sql/sub/01.sql",&["sql/**".into()]));
+let gj=r#"{"nodes":[{"id":"n1","file_type":"code","source_file":"crates/nautilus-rust-harness/src/lifecycle.rs","is_active":true,"status":"ACTIVE"},{"id":"n2","file_type":"code","source_file":"crates/nautilus-rust-harness/src/pg_store.rs"},{"id":"n3","file_type":"document","source_file":"docs/README.md"},{"id":"n4","file_type":"code","source_file":"crates/nautilus-rust-harness/src/retired.rs","is_active":false},{"id":"n5","file_type":"code","source_file":"crates/nautilus-rust-harness/src/archived.rs","status":"ARCHIVED"},{"id":"n6","file_type":"code","source_file":"crates/nautilus-rust-harness/src/unlisted.rs"}],"links":[{"source":"n1","target":"n2","relation":"calls"},{"source":"n1","target":"n1","relation":"calls"},{"source":"n1","target":"n3","relation":"references"},{"source":"n1","target":"n4","relation":"calls"},{"source":"n1","target":"n5","relation":"calls"},{"source":"n1","target":"n6","relation":"calls"},{"source":"n2","target":"n1","relation":"contains"}]}"#;
+let act=BTreeSet::from([klc.clone(),kpg.clone(),"rust:crates/nautilus-rust-harness/src/retired.rs".into(),"rust:crates/nautilus-rust-harness/src/archived.rs".into()]);
+let cr=parse_graphify_rust_call_edges(p,gj,h,&act);
+assert!(cr.is_ok());
+let Ok(ce)=cr else{return;};
+assert_eq!(ce.len(),1);assert_eq!(ce[0].edge_kind,EdgeKind::Calls);assert_eq!(ce[0].from_node_key,klc);assert_eq!(ce[0].to_node_key,kpg);
+assert!(parse_graphify_rust_call_edges(p,gj,h,&BTreeSet::new()).expect("e").is_empty());
+assert!(parse_graphify_rust_call_edges(p,"{bad json",h,&act).is_err());
+assert!(parse_graphify_rust_call_edges(p,gj,"   ",&act).is_err());
+}
+#[test]
+fn test_wt79a_cia_engine_mut_boundaries(){
+let(p,h,rm,cl)=("harness-flow","8432517",NodeKind::RustModule,EdgeKind::Calls);
+assert_eq!((CiaStatus::Open.label(),CiaStatus::Verified.label(),CiaStatus::Waived.label()),("OPEN","VERIFIED","WAIVED"));
+assert!(cia_path_matches_allowed("crates/a.rs",&["crates/".into()])&&!cia_path_matches_allowed("docs/a.md",&["crates/".into()]));
+let(c,r,o,z)=("crates/a/src/c.rs","crates/a/src/r.rs","crates/a/src/o.rs","crates/a/src/z.rs");
+let(kc,kr,ko,kz,kg)=("rust:crates/a/src/c.rs","rust:crates/a/src/r.rs","rust:crates/a/src/o.rs","rust:crates/a/src/z.rs","cfg:configs/x.toml");
+let mut arch=mk_node(kz,rm,z);arch.status=NodeStatus::Archived;
+let mut rt=mk_node("pg5442:h.dropped",NodeKind::DbTable,"sql/drop.sql");rt.status=NodeStatus::Dropped;rt.retired_wt=Some("DDL_DROP".into());
+let ns=vec![mk_node(kc,rm,c),mk_node(kr,rm,r),mk_node(kg,NodeKind::ConfigFile,"configs/x.toml"),mk_node("rust:crates/a/src/c2.rs",rm,c),mk_node(ko,rm,o),arch,rt];
+let mut off_e=mk_edge(ko,kc,cl,o);off_e.is_active=false;
+let es=vec![mk_edge(kr,kc,cl,r),mk_edge(kg,kc,cl,"configs/x.toml"),mk_edge("rust:crates/a/src/c2.rs",kc,cl,c),mk_edge(kc,kc,cl,c),off_e,mk_edge(kz,kc,cl,z),mk_edge(kr,"rust:crates/a/src/g.rs",cl,r),mk_edge(kr,"pg5442:h.dropped",EdgeKind::ReadsDb,r)];
+let rep=compute_cia_report(p,Some("WT-79A"),&[c.into()],&[],&ns,&es,&BTreeSet::new()).expect("r");
+assert_eq!(rep.items.len(),2);
+assert!(rep.items.iter().any(|i|i.impacted_target==kr&&i.severity==CiaSeverity::Breaking));
+assert!(rep.items.iter().any(|i|i.impacted_target==kg&&i.severity==CiaSeverity::VerifyOnly));
+let rd=compute_cia_report(p,Some("WT-79A"),&["sql/drop.sql".into()],&[],&ns,&es,&BTreeSet::new()).expect("rd");
+assert!(rd.items.iter().any(|i|i.impacted_target==kr&&i.severity==CiaSeverity::Breaking));
+let h2=compute_cia_report_hash(p,Some("WT-79A"),&rep.touched_paths,&[]).expect("h2");
+assert!(!rep.report_hash.is_empty()&&rep.report_hash!="xyzzy"&&rep.report_hash!=h2);
+let mut r15=rep.clone();r15.items=(0..MAX_VCRM_TABLE_ROWS).map(|_|rep.items[0].clone()).collect();
+assert!(!render_vcrm_table(&rep).contains("... (+")&&!render_vcrm_table(&r15).contains("... (+"));
+r15.items.push(rep.items[0].clone());
+assert!(render_vcrm_table(&r15).contains("... (+1 more; see JSON)"));
+let g=r#"{"nodes":[{"id":"a","file_type":"code","source_file":"crates/x/src/a.rs"},{"id":"b","file_type":"code","source_file":"scripts/b.rs"},{"id":"c","file_type":"code","source_file":"crates/x/Cargo.toml"}],"links":[{"source":"a","target":"b","relation":"calls"},{"source":"a","target":"c","relation":"calls"}]}"#;
+let ga=BTreeSet::from(["rust:crates/x/src/a.rs".into(),"rust:scripts/b.rs".into(),"rust:crates/x/Cargo.toml".into()]);
+assert!(parse_graphify_rust_call_edges(p,g,h,&ga).expect("g").is_empty());
+}
 }

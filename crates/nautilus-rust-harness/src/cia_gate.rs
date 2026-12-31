@@ -32,8 +32,8 @@ use serde::{Deserialize, Serialize};
 use sqlparser::{
     ast::{
         AlterColumnOperation as ACO, AlterTableOperation as ATO, ColumnOption as CO,
-        ObjectName as ON, ObjectType as OT, Query, SetExpr, Statement as S, TableConstraint as TC,
-        TableFactor as TF,
+        ColumnOptionDef as COD, CreateTable as CT, ObjectName as ON, ObjectType as OT, Query,
+        SetExpr, Statement as S, TableConstraint as TC, TableFactor as TF,
     },
     dialect::PostgreSqlDialect,
     parser::Parser,
@@ -333,14 +333,14 @@ impl SqlAcc {
         *o = o.saturating_add(1);
         *o
     }
-    fn col_opts(
-        &mut self,
-        c: &NodeCtx<'_>,
-        k: &str,
-        opts: &[sqlparser::ast::ColumnOptionDef],
-    ) -> bool {
+    fn put_meta(&mut self, k: &str, m: String) {
+        if let Some(n) = self.nodes.get_mut(k) {
+            n.metadata.insert(m, "1".into());
+        }
+    }
+    fn col_opts(&mut self, c: &NodeCtx<'_>, k: &str, cn: &str, os: &[COD]) -> Result<bool> {
         let mut nu = true;
-        for o in opts {
+        for o in os {
             if matches!(
                 o.option,
                 CO::NotNull
@@ -350,14 +350,20 @@ impl SqlAcc {
                     }
             ) {
                 nu = false;
+            } else if matches!(o.option, CO::Unique { .. }) {
+                self.put_meta(k, format!("unique:{cn}"));
+            } else if matches!(o.option, CO::Check(_)) {
+                self.put_meta(k, format!("check:{cn}"));
             } else if let CO::ForeignKey { foreign_table, .. } = &o.option {
                 self.edges
                     .insert(c.edge(k, &c.key(foreign_table), EK::ForeignKey));
+            } else if !matches!(o.option, CO::Null | CO::Default(_) | CO::Generated { .. }) {
+                bail!("[CIA_SQL_UNSUPPORTED_COLUMN_OPTION]");
             }
         }
-        nu
+        Ok(nu)
     }
-    fn create_tbl(&mut self, ctx: &NodeCtx<'_>, ct: sqlparser::ast::CreateTable) -> Result<()> {
+    fn create_tbl(&mut self, ctx: &NodeCtx<'_>, ct: CT) -> Result<()> {
         let k = ctx.key(&ct.name);
         let ex = ct.if_not_exists && self.cols.iter().any(|((t, _), c)| t == &k && c.is_active);
         let n = self
@@ -370,7 +376,8 @@ impl SqlAcc {
             self.ords.insert(k.clone(), 0);
         }
         for c in &ct.columns {
-            let (cn, nu) = (lo(&c.name.value), self.col_opts(ctx, &k, &c.options));
+            let cn = lo(&c.name.value);
+            let nu = self.col_opts(ctx, &k, &cn, &c.options)?;
             let key = (k.clone(), cn.clone());
             if !(ex && self.cols.contains_key(&key)) {
                 let o = self.ord(&k);
@@ -389,19 +396,22 @@ impl SqlAcc {
                 .insert(ctx.edge(k, &ctx.key(foreign_table), EK::ForeignKey));
         } else if let TC::PrimaryKey { columns, .. } = c {
             for id in columns {
-                let cn = lo(&id.value);
-                let Some(col) = self.cols.get_mut(&(k.into(), cn)) else {
+                let Some(col) = self.cols.get_mut(&(k.into(), lo(&id.value))) else {
                     bail!("[CIA_SQL_UNKNOWN_PK_COLUMN]");
                 };
                 col.is_nullable = false;
             }
         } else if let TC::Unique { columns, .. } = c {
             for id in columns {
-                if !self.cols.contains_key(&(k.into(), lo(&id.value))) {
+                let cn = lo(&id.value);
+                if !self.cols.contains_key(&(k.into(), cn.clone())) {
                     bail!("[CIA_SQL_UNKNOWN_UNIQUE_COLUMN]");
                 }
+                self.put_meta(k, format!("unique:{cn}"));
             }
-        } else if !matches!(c, TC::Check { .. }) {
+        } else if matches!(c, TC::Check { .. }) {
+            self.put_meta(k, "check:table".into());
+        } else {
             bail!("[CIA_SQL_UNSUPPORTED_CONSTRAINT]");
         }
         Ok(())
@@ -416,7 +426,8 @@ impl SqlAcc {
             if !kn {
                 bail!("[CIA_SQL_ALTER_UNKNOWN_TABLE]");
             }
-            let (cn, nu) = (lo(&d.name.value), self.col_opts(ctx, k, &d.options));
+            let cn = lo(&d.name.value);
+            let nu = self.col_opts(ctx, k, &cn, &d.options)?;
             let key = (k.into(), cn.clone());
             if let Some(c) = self.cols.get_mut(&key) {
                 if !ine {
@@ -1596,14 +1607,19 @@ assert!(hasc(&kr.columns,|c|c.column_name=="k")&&hasc(&kr.columns,|c|c.column_na
 let ov=ps("sql/1.sql",&format!("{ct}h.t(id BIGINT);{at}h.t ADD COLUMN id TEXT NOT NULL;"))?;
 assert!(!hasc(&ov.columns,|c|c.column_name=="k")&&hasc(&ov.columns,|c|c.column_name=="id"&&c.data_type=="TEXT"&&!c.is_nullable));
 assert!(ps("sql/2.sql",&format!("{at}h.t DROP COLUMN z;")).is_err());
-let pk=p1("sql/pk.sql",&format!("{ct}h.p(id INT,tn TEXT,nt TEXT,PRIMARY KEY(id,tn),UNIQUE(nt),CONSTRAINT ck CHECK(id>0));{at}h.p ADD COLUMN eid INT PRIMARY KEY;{at}h.p ALTER COLUMN nt SET DEFAULT 'x';"))?;
-assert!(hc(&pk.columns,"id",false));assert!(hc(&pk.columns,"tn",false));assert!(hc(&pk.columns,"nt",true));assert!(hc(&pk.columns,"eid",false));
+let pk=p1("sql/pk.sql",&format!("{ct}h.p(id INT,tn TEXT,nt TEXT,cu TEXT UNIQUE,cc INT CHECK(cc>0),PRIMARY KEY(id,tn),UNIQUE(nt),CONSTRAINT ck CHECK(id>0));{at}h.p ADD COLUMN eid INT PRIMARY KEY;{at}h.p ALTER COLUMN nt SET DEFAULT 'x';"))?;
+assert!(hc(&pk.columns,"id",false));assert!(hc(&pk.columns,"tn",false));assert!(hc(&pk.columns,"nt",true));assert!(hc(&pk.columns,"eid",false));assert!(hc(&pk.columns,"cu",true));
+let pm=&pk.nodes[0].metadata;
+assert_eq!(pm.get("unique:cu").map(String::as_str),Some("1"));assert_eq!(pm.get("check:cc").map(String::as_str),Some("1"));
+assert_eq!(pm.get("unique:nt").map(String::as_str),Some("1"));assert_eq!(pm.get("check:table").map(String::as_str),Some("1"));
+assert!(!pm.contains_key("unique:eid"));
 let apk=p1("sql/apk.sql",&format!("{ct}h.q(id INT,code TEXT);{at}h.q ADD CONSTRAINT qp PRIMARY KEY(id);"))?;
 assert!(hc(&apk.columns,"id",false));
 assert!(e1(&format!("{ct}h.e1(id INT,PRIMARY KEY(g));"),"UNKNOWN_PK_COLUMN]"));
 assert!(e1(&format!("{ct}h.e2(id INT,UNIQUE(g));"),"UNKNOWN_UNIQUE_COLUMN]"));
 let e3=NodeCtx{p:hf,r:"sql/e3.sql",h:"0",s:"a",e:PgE,x:"pg5442"};
 assert!(eh(SqlAcc::default().apply_constraint(&e3,"pg5442:h.e3",&TC::Index{display_as_key:false,name:None,index_type:None,columns:vec![]}),"UNSUPPORTED_CONSTRAINT]"));
+assert!(eh(SqlAcc::default().col_opts(&e3,"pg5442:h.e3","x",&[COD{name:None,option:CO::Comment("c".into())}]),"UNSUPPORTED_COLUMN_OPTION]"));
 assert!(e1(&format!("{ct}h.e4(id INT);{at}h.e4 RENAME COLUMN id TO i2;"),"UNSUPPORTED_ALTER_OP]"));
 assert!(e1(&format!("{at}h.g ADD CONSTRAINT gp PRIMARY KEY(id);"),"UNKNOWN_TABLE]"));
 assert!(e1(&format!("{ct}h.e6(id INT);{at}h.e6 ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY;"),"UNSUPPORTED_ALTER_COLUMN]"));
