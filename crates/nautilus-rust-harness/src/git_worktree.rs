@@ -1452,7 +1452,23 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
         Err(e) => return Err(e).context("[CONTRACT_READ_ERROR] task_contract.json"),
     };
-    evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())
+    if let Some(halt) = evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())? {
+        return Ok(Some(halt));
+    }
+    if let Some(wt_id) = wt.as_deref() {
+        let ev = crate::cia_gate::load_verified_cia_machine_evidence(
+            repo_root,
+            wt_id,
+            &crate::config::resolve_vault_root_dir(),
+        )?;
+        if let Some(cia_err) = crate::cia_gate::evaluate_stage1_cia_gate_b(repo_root, wt_id, ev)? {
+            return Ok(Some((
+                "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED",
+                vec![cia_err],
+            )));
+        }
+    }
+    Ok(None)
 }
 
 fn parse_diff_git_b_path(header_line: &str) -> Option<String> {
@@ -1645,12 +1661,6 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                     vec![format!("[C3_BUNDLE_PRECHECK_FAILED] `{wt_id}`: {err}")],
                 )));
             }
-        }
-        if let Some(cia_err) = crate::cia_gate::evaluate_stage1_cia_gate_b(repo_root, wt_id)? {
-            return Ok(Some((
-                "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED",
-                vec![cia_err],
-            )));
         }
     }
     Ok(None)
@@ -3680,6 +3690,16 @@ mod tests {
                 .is_none(),
             "RC-1: +55KB inline #[cfg(test)] must NOT halt Stage 1"
         );
+        // Gate B via evaluate_stage1_shift_left_from_repo MUST fail closed on missing checklist
+        fs::write(
+            linked_wt.join("task_contract.json"),
+            r#"{"task_id":"WT-79A","allowed_paths":["crates/**"]}"#,
+        )?;
+        let (cia_t, cia_m) = evaluate_stage1_shift_left_from_repo(&linked_wt)?
+            .expect("active worktree without CIA checklist must halt Stage 1");
+        assert_eq!(cia_t, "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED");
+        assert!(cia_m[0].contains("[CIA_CHECKLIST_MISSING]"), "{cia_m:?}");
+        fs::remove_file(linked_wt.join("task_contract.json"))?;
 
         for p in [&orphan_repo, &linked_wt, &tmp] {
             if let Err(e) = fs::remove_dir_all(p) {

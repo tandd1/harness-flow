@@ -576,9 +576,10 @@ pub fn run_preflight_wt(
     }
 
     // (5c) Aerospace CIA Gate A: fail-closed if BREAKING downstream targets fall outside allowed_paths (`REQ-WT79A-04`)
-    if !spec_targets.is_empty() && tc_path.is_file() {
-        let raw_tc = fs::read_to_string(&tc_path)?;
-        let tc_val: serde_json::Value = serde_json::from_str(&raw_tc)?;
+    if tc_path.is_file()
+        && let Ok(raw_tc) = fs::read_to_string(&tc_path)
+        && let Ok(tc_val) = serde_json::from_str::<serde_json::Value>(&raw_tc)
+    {
         if let Some(arr) = tc_val.get("allowed_paths").and_then(|v| v.as_array()) {
             let allowed_list: Vec<String> = arr
                 .iter()
@@ -865,8 +866,15 @@ pub fn run_pre_sign_audit(
         ));
     }
     enforce_soak_gate_for_audit(config, &target_git_dir, wt_id, &mut audit_errors)?;
+    let cia_evidence = crate::cia_gate::CiaGateMachineEvidence {
+        workspace_tests_passed: quality_pass,
+        dbtest_passed: cards[card_idx]
+            .dbtest_proof
+            .as_ref()
+            .is_some_and(|p| p.tree_digest == tree_digest),
+    };
     if let Some(cia_gate_b_err) =
-        crate::cia_gate::evaluate_stage1_cia_gate_b(&target_git_dir, wt_id)?
+        crate::cia_gate::evaluate_stage1_cia_gate_b(&target_git_dir, wt_id, cia_evidence)?
     {
         audit_errors.push(format!("[AUDIT_FAIL: CIA_CHECKLIST] {cia_gate_b_err}"));
     }

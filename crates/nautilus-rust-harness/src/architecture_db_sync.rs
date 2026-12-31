@@ -631,21 +631,19 @@ pub fn sync_architecture_ssot_snapshot(
                 active_sql_rels.insert(node.source_path.clone());
             }
         }
-        let mut extracted_cols = Vec::new();
+        let mut loaded_sql_files: Vec<(String, String)> = Vec::with_capacity(active_sql_rels.len());
         for rel in active_sql_rels {
             let sp = repo_ctx.repo_root.join(&rel);
             match probe_path_kind(&sp, "ARCH_SQL_STAT_FAILED")? {
                 PathProbeKind::File => {
-                    let raw = fs::read_to_string(&sp)?;
-                    let parsed = crate::cia_gate::parse_sql_schema_with_sqlparser(
-                        &enriched_snapshot.project_id,
-                        &rel,
-                        &raw,
-                        &enriched_snapshot.commit_sha,
-                    )?;
-                    extracted_cols.extend(parsed.columns);
+                    loaded_sql_files.push((rel, fs::read_to_string(&sp)?));
                 }
-                PathProbeKind::Missing => {}
+                PathProbeKind::Missing => {
+                    anyhow::bail!(
+                        "[ARCH_SQL_MISSING] Active SQL source `{}` is missing on disk.",
+                        sp.display()
+                    );
+                }
                 PathProbeKind::Dir | PathProbeKind::Other => {
                     anyhow::bail!(
                         "[ARCH_SQL_NON_FILE] SQL source `{}` is not a regular file.",
@@ -654,10 +652,20 @@ pub fn sync_architecture_ssot_snapshot(
                 }
             }
         }
+        let baseline_cols = crate::cia_gate::load_existing_architecture_columns_from_pg(
+            pg_cfg,
+            &enriched_snapshot.project_id,
+        )?;
+        let reconciled = crate::cia_gate::reconcile_sql_schema_files_with_sqlparser(
+            &enriched_snapshot.project_id,
+            &loaded_sql_files,
+            &enriched_snapshot.commit_sha,
+            &baseline_cols,
+        )?;
         let base_sql = build_architecture_ssot_upsert_sql(&enriched_snapshot)?;
         let col_stmts = crate::cia_gate::build_architecture_columns_upsert_statements(
             &enriched_snapshot.project_id,
-            &extracted_cols,
+            &reconciled.columns,
         )?;
         let atomic_sql = match base_sql.strip_suffix("COMMIT;\n") {
             Some(prefix) => format!("{prefix}{col_stmts}COMMIT;\n"),
