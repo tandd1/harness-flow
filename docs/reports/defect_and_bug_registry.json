@@ -3409,5 +3409,16 @@
     "lesson_candidate": "Derive clippy_strict_passed from verified strict-clippy evidence and workspace_test_passed from verified test evidence independently; refuse receipt creation when either required evidence is missing.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "6c886297b61fa365",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `build_cargo_test_no_run_command` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/escalation_gate.rs:623`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/escalation_gate.rs:623`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
   }
 ]

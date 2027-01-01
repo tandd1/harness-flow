@@ -619,11 +619,6 @@ pub struct SplitAcCommandResult {
     pub split_applied: bool,
 }
 
-/// Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.
-pub fn build_cargo_test_no_run_command(tokens: &[String]) -> Option<Vec<String>> {
-    build_cargo_test_split_plan(tokens).map(|(b, _)| b)
-}
-
 fn join_streams(mut a: String, b: &str) -> String {
     if !a.is_empty() && !a.ends_with('\n') && !b.is_empty() {
         a.push('\n');
@@ -1008,15 +1003,16 @@ mod tests {
             ]
         );
         assert_eq!(bin_args, vec!["test_case_a", "--nocapture"]);
+        let (build_only, bin_only) = build_cargo_test_split_plan(&[
+            "cargo".into(),
+            "test".into(),
+            "--workspace".into(),
+            "--".into(),
+            "--nocapture".into(),
+        ])
+        .expect("split plan");
         assert_eq!(
-            build_cargo_test_no_run_command(&[
-                "cargo".into(),
-                "test".into(),
-                "--workspace".into(),
-                "--".into(),
-                "--nocapture".into(),
-            ])
-            .expect("no-run"),
+            build_only,
             vec![
                 "cargo",
                 "test",
@@ -1025,17 +1021,14 @@ mod tests {
                 "--message-format=json-render-diagnostics"
             ]
         );
+        assert_eq!(bin_only, vec!["--nocapture"]);
         assert!(
-            build_cargo_test_no_run_command(&["cargo".into(), "test".into(), "--no-run".into()])
+            build_cargo_test_split_plan(&["cargo".into(), "test".into(), "--no-run".into()])
                 .is_none()
         );
         assert!(
-            build_cargo_test_no_run_command(&[
-                "cargo".into(),
-                "clippy".into(),
-                "--workspace".into()
-            ])
-            .is_none()
+            build_cargo_test_split_plan(&["cargo".into(), "clippy".into(), "--workspace".into()])
+                .is_none()
         );
         let sample_json = concat!(
             "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":false},\"executable\":\"/tmp/bin\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",

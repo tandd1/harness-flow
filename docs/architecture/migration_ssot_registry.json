@@ -3380,12 +3380,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1479,
-    "executable_code_lines": 1350,
+    "total_lines": 1472,
+    "executable_code_lines": 1345,
     "safety_guard_count": 30,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-    "test_assertion_count": 96,
+    "test_assertion_count": 97,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3590,15 +3590,8 @@
       },
       {
         "kind": "fn",
-        "name": "build_cargo_test_no_run_command",
-        "line": 623,
-        "doc_summary": "Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.",
-        "is_associated_item": false
-      },
-      {
-        "kind": "fn",
         "name": "run_cargo_test_split_build_and_exec",
-        "line": 636,
+        "line": 631,
         "doc_summary": "Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).",
         "is_associated_item": false
       }

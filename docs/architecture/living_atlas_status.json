@@ -2,7 +2,7 @@
   "repository_root": "D:/harness-flow",
   "elapsed_ms": 0,
   "rust_files_scanned": 35,
-  "public_symbols_indexed": 875,
+  "public_symbols_indexed": 874,
   "config_files_count": 1,
   "sql_files_count": 9,
   "markdown_links_verified": 257,
@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 34,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "b1a2812821508b92813adc4862c852e0bfb7d6f2",
+  "atlas_commit_sha": "84c695c12f39a49f7db11ad7e4a80c2486432a63",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "b1a28128",
+  "graphify_commit_sha": "84c695c1",
   "active_db_objects_count": 81,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -3399,12 +3399,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1479,
-      "executable_code_lines": 1350,
+      "total_lines": 1472,
+      "executable_code_lines": 1345,
       "safety_guard_count": 30,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-      "test_assertion_count": 96,
+      "test_assertion_count": 97,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3609,15 +3609,8 @@
         },
         {
           "kind": "fn",
-          "name": "build_cargo_test_no_run_command",
-          "line": 623,
-          "doc_summary": "Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.",
-          "is_associated_item": false
-        },
-        {
-          "kind": "fn",
           "name": "run_cargo_test_split_build_and_exec",
-          "line": 636,
+          "line": 631,
           "doc_summary": "Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).",
           "is_associated_item": false
         }
