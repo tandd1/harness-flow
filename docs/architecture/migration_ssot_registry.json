@@ -2791,12 +2791,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1327,
-    "executable_code_lines": 1239,
-    "safety_guard_count": 11,
+    "total_lines": 1418,
+    "executable_code_lines": 1321,
+    "safety_guard_count": 13,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs::test_wt79b_boundaries_3_to_6_invariants",
-    "test_assertion_count": 66,
+    "test_assertion_count": 75,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -2813,21 +2813,22 @@
       {
         "kind": "fn",
         "name": "validate_doct_coupling_metadata",
-        "line": 89,
+        "line": 103,
         "doc_summary": "Validates `@pillar`, `@icd_layers`, and concrete `@q2_coupling` paths fail-closed (`REQ-WT79B-05`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enrich_architecture_graph_with_boundaries_3_to_6",
-        "line": 472,
+        "line": 486,
         "doc_summary": "Enriches architecture graph with Universal CIA Boundaries 3–6 (`REQ-WT79B-02..06`).",
         "is_associated_item": false
       }
     ],
     "unit_tests": [
       "test_wt79b_boundaries_3_to_6_invariants",
-      "test_wt79b_helper_mutation_boundaries"
+      "test_wt79b_helper_mutation_boundaries",
+      "test_wt80d_q2_coupling_allows_range_notation_and_blocks_path_traversal"
     ]
   },
   {

@@ -63,6 +63,20 @@ fn is_safe_token(raw: &str, extra: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || extra.contains(&b))
 }
 
+fn has_forbidden_q2_traversal_or_backslash(raw: &str) -> bool {
+    if raw.contains('\\') {
+        return true;
+    }
+    raw.split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                ',' | ';' | ':' | '=' | '<' | '>' | '|' | '(' | ')' | '[' | ']' | '`' | '"' | '\''
+            )
+    })
+    .any(|tok| tok.split('/').any(|seg| seg == ".."))
+}
+
 fn extract_concrete_governed_paths(raw: &str) -> Vec<String> {
     let mut out = BTreeSet::new();
     for tok in raw.split(|c: char| {
@@ -126,7 +140,7 @@ pub fn validate_doct_coupling_metadata(
             ));
             return;
         }
-        if q2_raw.contains("..") || q2_raw.contains('\\') {
+        if has_forbidden_q2_traversal_or_backslash(q2_raw) {
             directives.push(format!(
                 "[INVALID_DOCT_Q2_COUPLING] File `{rel_path}`: `@q2_coupling` contains forbidden path traversal or backslash."
             ));
@@ -1323,5 +1337,82 @@ mod tests {
             ),
             vec!["crates/a/src/b.rs".to_string(), "sql/08.sql".to_string()]
         );
+    }
+
+    #[test]
+    fn test_wt80d_q2_coupling_allows_range_notation_and_blocks_path_traversal() -> Result<()> {
+        let tmp = tmpd("wt80d_q2")?;
+        let governed_file = "crates/a/src/b.rs";
+        wr(&tmp.join(governed_file), "pub fn ok() {}\n")?;
+
+        // Direct helper boundary assertions (kills boolean/branch mutants on every operator)
+        assert!(!has_forbidden_q2_traversal_or_backslash(
+            "Upstream(module-a..module-e, P1..P6) -> Downstream(shared_step00..shared_step06, D:/harness-flow/harness-rust.cmd)"
+        ));
+        assert!(has_forbidden_q2_traversal_or_backslash(
+            r"Downstream(D:\harness-flow\harness-rust.cmd)"
+        ));
+        assert!(has_forbidden_q2_traversal_or_backslash(
+            "Upstream .. Downstream"
+        ));
+        assert!(has_forbidden_q2_traversal_or_backslash(
+            "Downstream(../secret.rs)"
+        ));
+        assert!(has_forbidden_q2_traversal_or_backslash(
+            "Downstream(crates/../secret.rs)"
+        ));
+        assert!(has_forbidden_q2_traversal_or_backslash(
+            "Downstream(configs/..)"
+        ));
+        assert!(has_forbidden_q2_traversal_or_backslash(
+            "Upstream:../secret.rs"
+        ));
+
+        // End-to-end validate_doct_coupling_metadata: range notation + existing governed path -> 0 directives
+        let mut ok_dirs = Vec::new();
+        validate_doct_coupling_metadata(
+            &tmp,
+            governed_file,
+            &BTreeMap::from([(
+                "@q2_coupling".into(),
+                format!(
+                    "Upstream(module-a..module-e, nautilus-rust-node) -> Downstream(shared_step00..shared_step06, {governed_file}, D:/harness-flow/harness-rust.cmd)"
+                ),
+            )]),
+            &mut ok_dirs,
+        );
+        assert!(
+            ok_dirs.is_empty(),
+            "range notation and valid POSIX paths must pass, got: {ok_dirs:?}"
+        );
+
+        // End-to-end validate_doct_coupling_metadata: every traversal & backslash shape -> [INVALID_DOCT_Q2_COUPLING]
+        for bad_q2 in [
+            "Downstream(crates/../secret.rs)",
+            "Downstream(../secret.rs)",
+            "Downstream(configs/..)",
+            "Upstream .. Downstream",
+            "Upstream:../secret.rs",
+            r"Downstream(D:\harness-flow\harness-rust.cmd)",
+        ] {
+            let mut bad_dirs = Vec::new();
+            validate_doct_coupling_metadata(
+                &tmp,
+                governed_file,
+                &BTreeMap::from([("@q2_coupling".into(), bad_q2.into())]),
+                &mut bad_dirs,
+            );
+            assert!(
+                bad_dirs
+                    .iter()
+                    .any(|d| d.contains("[INVALID_DOCT_Q2_COUPLING]")),
+                "expected [INVALID_DOCT_Q2_COUPLING] for `{bad_q2}`, got: {bad_dirs:?}"
+            );
+        }
+
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("tmp cleanup ignored: {e}");
+        }
+        Ok(())
     }
 }

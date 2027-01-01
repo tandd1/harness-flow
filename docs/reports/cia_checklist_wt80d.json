@@ -1,0 +1,87 @@
+{
+  "wt_id": "WT-80D",
+  "project_id": "harness-flow",
+  "touched_paths": [
+    "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs"
+  ],
+  "items": [
+    {
+      "cid": "CIA-01",
+      "boundary": "API_UI8089",
+      "source_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/doct_scanner.rs",
+      "target_path": "crates/nautilus-rust-harness/src/doct_scanner.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify :8089 route / Telegram DTO parity",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-02",
+      "boundary": "API_UI8089",
+      "source_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/quality_audit.rs",
+      "target_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify :8089 route / Telegram DTO parity",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-03",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/architecture_db_sync.rs",
+      "target_path": "crates/nautilus-rust-harness/src/architecture_db_sync.rs",
+      "depth": 2,
+      "severity": "VERIFY_ONLY",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-04",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/lib.rs",
+      "target_path": "crates/nautilus-rust-harness/src/lib.rs",
+      "depth": 2,
+      "severity": "VERIFY_ONLY",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-05",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/lifecycle.rs",
+      "target_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
+      "depth": 2,
+      "severity": "VERIFY_ONLY",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-06",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/semantic_gates.rs",
+      "target_path": "crates/nautilus-rust-harness/src/semantic_gates.rs",
+      "depth": 2,
+      "severity": "VERIFY_ONLY",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    }
+  ],
+  "out_of_scope_breaking": [],
+  "unresolved_blocking": [
+    "CIA-01",
+    "CIA-02"
+  ],
+  "report_hash": "ec44dbfb6d5fbd8b"
+}
