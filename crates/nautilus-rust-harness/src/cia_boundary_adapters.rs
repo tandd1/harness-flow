@@ -638,6 +638,7 @@ pub fn enrich_architecture_graph_with_boundaries_3_to_6(
                 sha,
             )?;
             nm.entry(ak.clone()).or_insert(node);
+            es.insert(mk_edge(&proj, decl_k, &ak, EdgeKind::Calls, decl_rel, sha));
             es.insert(mk_edge(
                 &proj,
                 &cons_k,
@@ -889,6 +890,11 @@ mod tests {
             i.target_path == m_ui
                 && i.boundary == CiaBoundary::ApiUi8089
                 && i.severity == CiaSeverity::Breaking
+        }));
+        assert!(es.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_http}")
+                && e.to_node_key == "api8089:/api/digest"
+                && e.edge_kind == EdgeKind::Calls
         }));
 
         // Boundary 4b: editing telegram_routing.json impacts tg_send.rs as ApiUi8089 (Breaking)

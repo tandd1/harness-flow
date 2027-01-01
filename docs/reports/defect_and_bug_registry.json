@@ -3222,5 +3222,16 @@
     "lesson_candidate": "Classify EdgeKind::Supersedes as DocSsot at depth 1 and VerifyOnly at depth 2, with the specified DocSsot action.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "742d4a3a717cb141",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:wiring_and_reachability] The API route node is created with the handler's source path, but the only emitted edge connects the fetch consumer to that node. No edge connects the handler module to the route node, so a handler edit cannot traverse the graph to reach UI consumers as REQ-WT79B-03 requires. (crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:765)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:765`: The API route node is created with the handler's source path, but the only emitted edge connects the fetch consumer to that node. No edge connects the handler module to the route node, so a handler edit cannot traverse the graph to reach UI consumers as REQ-WT79B-03 requires.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When materializing each api8089 route, add an EdgeKind::Calls edge from the declaration module node (decl_k) to the route node, then retain the consumer-to-route edge.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
