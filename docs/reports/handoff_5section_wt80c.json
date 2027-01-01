@@ -1,0 +1,21 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-80C",
+  "config_pin_hash": "3404ab6c6b1d58db",
+  "verified_outcomes": [
+    "tier3_verified_files=32",
+    "defects_logged=2",
+    "c_h_score=0.1200"
+  ],
+  "failed_approaches": [
+    "`NRH_2_0_14_LINT2_TEST_FIXTURE_FALSE_POSITIVE`: `audit_code_hygiene_and_safety_boundaries` previously scanned inline `#[cfg(test)]` modules and `/tests/` integration files for dest",
+    "`FRICTION-WT80C-01`: Under `NRH-2.0.14` (pre-`LINT-2`), inline `#[cfg(test)]` destructive-command fixtures triggered `DESTRUCTIVE_COMMAND_VIOLATION` during bootstrap of `WT-80B`; r"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}
