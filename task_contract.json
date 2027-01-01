@@ -1,24 +1,34 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT80C",
-      "description": "Maintain DO-178C 6-section execution trace for WT-80C",
-      "evidence_path": "docs/traces/TRACE_WT80C.md",
+      "ac_id": "AC-TRACE-WT80B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-80B",
+      "evidence_path": "docs/traces/TRACE_WT80B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT80C.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-80C"
+      "target_file": "docs/traces/TRACE_WT80B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-80B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT80C",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-80C",
+      "ac_id": "AC-DOCT-SSOT-WT80B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-80B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT80B",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-80B",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt80b.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-80B"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
+    "configs/**",
+    "sql/**",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
@@ -28,22 +38,22 @@
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT80C",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-80C",
-      "evidence_path": "docs/reports/ac_behavior_wt80c.log",
+      "ac_id": "AC-BEHAVIOR-WT80B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-80B",
+      "evidence_path": "docs/reports/ac_behavior_wt80b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
       "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt80C-task",
-  "created_epoch_secs": 1798811520,
+  "branch_name": "feat/wt80B-shift-left-lint-escalations-and-release-provenance",
+  "created_epoch_secs": 1798782567,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-80C SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-80B SPEC"
   },
   "jit_lessons": [
     {
@@ -74,28 +84,37 @@
       "title": "Isolate Intra-Project State Sync Across Worktrees"
     }
   ],
-  "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt80C-task/docs/plans/PLAN_WT80C_LINT2_DESTRUCTIVE_COMMAND_PROD_ONLY_SCOPE.md",
+  "permitted_dependencies": [
+    "WT-79B"
+  ],
+  "plan_path": ".worktrees/wt80B-shift-left-lint-escalations-and-release-provenance/docs/plans/PLAN_WT80B_SHIFT_LEFT_LINT_ESCALATIONS_AND_RELEASE_PROVENANCE.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798811520,
+    "epoch_secs": 1798782567,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt80C-task/docs/specs/SPEC_WT80C_LINT2_DESTRUCTIVE_COMMAND_PROD_ONLY_SCOPE.md",
+  "spec_path": ".worktrees/wt80B-shift-left-lint-escalations-and-release-provenance/docs/specs/SPEC_WT80B_SHIFT_LEFT_LINT_ESCALATIONS_AND_RELEASE_PROVENANCE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-80C",
-  "work_package_id": "WT-80C",
-  "worktree": "wt80C-task",
+  "task_id": "WT-80B",
+  "work_package_id": "WT-80B",
+  "worktree": "wt80B-shift-left-lint-escalations-and-release-provenance",
   "worktree_binding": {
     "base_commit_sha": "cfa324a0646bacb1559ee9b9719789d1350c9a60",
-    "branch_name": "feat/wt80C-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt80C-task"
+    "branch_name": "feat/wt80B-shift-left-lint-escalations-and-release-provenance",
+    "worktree_root": "D:/harness-flow/.worktrees/wt80B-shift-left-lint-escalations-and-release-provenance"
   },
   "wt_kind": "feature"
 }

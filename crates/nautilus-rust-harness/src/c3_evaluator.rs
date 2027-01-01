@@ -1554,6 +1554,20 @@ fn build_clean_c3_context_bundle_inner(
             "TASK_CONTRACT (task_contract.json)".to_string(),
             slice.to_string(),
         ));
+        let esc_ctx =
+            crate::escalation_gate::load_bound_escalations_c3_context(wt_dir, &contract_text)?;
+        if !esc_ctx.trim().is_empty() {
+            if esc_ctx.len() > 6 * 1024 {
+                anyhow::bail!(
+                    "[C3_ESCALATIONS_CONTEXT_OVERFLOW] {} bytes > 6144 byte budget",
+                    esc_ctx.len()
+                );
+            }
+            fixed_sections.push((
+                "ACTIVE_PG_ESCALATIONS (harness.escalations)".to_string(),
+                esc_ctx,
+            ));
+        }
     }
 
     // 3. Directly relevant SSOT files present in repo (never touches any transcript.jsonl!)
@@ -1655,14 +1669,21 @@ fn build_clean_c3_context_bundle_inner(
     let mut truncated_prod_files = Vec::new();
 
     for (title, body) in fixed_sections {
+        let is_pg_esc = title.starts_with("ACTIVE_PG_ESCALATIONS");
         let header = format!("\n\n=== {title} ===\n");
         if payload.len().saturating_add(header.len()) >= hard_cap {
+            if is_pg_esc {
+                anyhow::bail!("[C3_ESCALATIONS_CONTEXT_TRUNCATED] budget exhausted");
+            }
             truncated = true;
             break;
         }
         payload.push_str(&header);
         let remaining = hard_cap.saturating_sub(payload.len());
         let (slice, was_cut) = truncate_utf8_to_bytes(&body, remaining);
+        if was_cut && is_pg_esc {
+            anyhow::bail!("[C3_ESCALATIONS_CONTEXT_TRUNCATED] cut at {remaining}B");
+        }
         payload.push_str(slice);
         if was_cut {
             truncated = true;
@@ -1735,16 +1756,17 @@ fn build_clean_c3_context_bundle_inner(
             .collect();
         let allocs = allocate_priority_tiered_diff_budgets(&tier_needs, avail_for_code);
 
-        for ((rel, chunk, _tier, is_inline_test), cap) in
+        for ((rel, chunk, tier, is_inline_test), cap) in
             fetched_chunks.into_iter().zip(allocs.into_iter())
         {
+            let is_summarizable_test = is_inline_test || tier == 1;
             let remaining_budget = hard_cap.saturating_sub(payload.len());
             if remaining_budget < 256 || cap < 128 {
-                if is_inline_test && remaining_budget >= 160 {
+                if is_summarizable_test && remaining_budget >= 160 {
                     let note = summarize_inline_test_diff(&rel, &chunk);
                     let (slice, _) = truncate_utf8_to_bytes(&note, remaining_budget);
                     payload.push_str(slice);
-                } else if !is_inline_test {
+                } else if !is_summarizable_test {
                     truncated_prod_files.push(format!("{rel} (0/{}B)", chunk.len()));
                 }
                 truncated = true;
@@ -1754,7 +1776,7 @@ fn build_clean_c3_context_bundle_inner(
             if chunk.len() < max_for_file {
                 payload.push_str(&chunk);
                 payload.push('\n');
-            } else if is_inline_test {
+            } else if is_summarizable_test {
                 let note = summarize_inline_test_diff(&rel, &chunk);
                 let (slice, _) = truncate_utf8_to_bytes(&note, max_for_file);
                 payload.push_str(slice);

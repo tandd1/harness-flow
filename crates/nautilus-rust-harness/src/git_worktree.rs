@@ -530,7 +530,7 @@ fn is_valid_wt_slug(slug: &str) -> bool {
         && slug.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-fn load_active_wt_slug(repo_root: &Path) -> Option<String> {
+pub(crate) fn load_active_wt_slug(repo_root: &Path) -> Option<String> {
     let val: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(repo_root.join("task_contract.json")).ok()?)
             .ok()?;
@@ -905,15 +905,17 @@ pub(crate) fn should_persist_audit_reuse_receipt(
 }
 
 /// Persists a cryptographic audit reuse receipt under `<git-dir>/harness_state/` (`SPEC_WT77A` R4).
+/// Requires BOTH independent strict-clippy verification (`clippy_strict_verified`) AND verified workspace test evidence.
 pub(crate) fn save_verified_audit_reuse(
     repo_root: &Path,
     wt_id: &str,
     required_test_names: &[String],
     verified_test_stdout: &str,
+    clippy_strict_verified: bool,
 ) -> Result<()> {
-    if !verified_test_stdout.contains("test result: ok.")
-        || verified_test_stdout.contains("test result: FAILED")
-    {
+    let stdout_verified = verified_test_stdout.contains("test result: ok.")
+        && !verified_test_stdout.contains("test result: FAILED");
+    if !clippy_strict_verified || !stdout_verified {
         return Ok(());
     }
     let slug = wt_slug(wt_id);
@@ -924,7 +926,10 @@ pub(crate) fn save_verified_audit_reuse(
     let Ok(ac_txt) = String::from_utf8(ac_bytes.clone()) else {
         return Ok(());
     };
-    if !ac_txt.contains("test result: ok.") || ac_txt.contains("test result: FAILED") {
+    let workspace_test_verified = stdout_verified
+        && ac_txt.contains("test result: ok.")
+        && !ac_txt.contains("test result: FAILED");
+    if !workspace_test_verified {
         return Ok(());
     }
     let ac_sha = Some(sha256_hex(&ac_bytes));
@@ -950,8 +955,8 @@ pub(crate) fn save_verified_audit_reuse(
         required_test_names: sorted_req,
         test_stdout_sha256: sha256_hex(verified_test_stdout.as_bytes()),
         ac_behavior_log_sha256: ac_sha,
-        clippy_strict_passed: true,
-        workspace_test_passed: true,
+        clippy_strict_passed: clippy_strict_verified,
+        workspace_test_passed: workspace_test_verified,
     };
     fs::write(&receipt_path, serde_json::to_string_pretty(&receipt)?)?;
     Ok(())
@@ -962,10 +967,9 @@ const DISALLOWED_SCOPED_TEST_FLAGS: &[&str] =
 
 fn is_layer3_clippy_slice_clean(slice: &[crate::universal_gates::AuditFinding]) -> bool {
     use crate::universal_gates::FindingSeverity;
-    slice
-        .iter()
-        .any(|f| f.rule_id == "CLIPPY_JSON_AST_DEAD_CODE_CLEAN")
-        && !slice.iter().any(|f| f.severity == FindingSeverity::Blocked)
+    slice.iter().any(|f| {
+        f.rule_id == "CLIPPY_JSON_AST_DEAD_CODE_CLEAN" && f.severity == FindingSeverity::Verified
+    }) && !slice.iter().any(|f| f.severity == FindingSeverity::Blocked)
 }
 
 /// Returns verified Layer-2 `cargo test --workspace` Behavioral AC stdout for Layer-3 dedup (`SPEC_WT77A` R2).
@@ -1619,6 +1623,9 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                 )],
             )));
         }
+        if is_staged_commit_metadata_or_attestation_only(repo_root, wt_id)? {
+            return Ok(None);
+        }
         match crate::c3_evaluator::build_stage1_live_c3_context_bundle(repo_root, wt_id, None) {
             Ok(b) => {
                 if let Err(err) =
@@ -1657,6 +1664,24 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
         }
     }
     Ok(None)
+}
+
+/// Returns `true` when the staged diff vs `HEAD` is non-empty and strictly metadata/attestation-only for `wt_id` (`REQ-WT80B-04`).
+pub fn is_staged_commit_metadata_or_attestation_only(
+    repo_root: &Path,
+    wt_id: &str,
+) -> Result<bool> {
+    let staged = collect_staged_paths_vs_head(repo_root)?;
+    if staged.is_empty() {
+        return Ok(false);
+    }
+    let slug = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let expected_att = format!("docs/reports/reviewer_attestation_{slug}.json");
+    Ok(staged.iter().all(|rel| {
+        is_permitted_attestation_commit_file(rel, &expected_att)
+            || crate::learning_release::is_release_metadata_only_path(rel)
+            || is_ephemeral_harness_receipt_path(rel)
+    }))
 }
 
 fn is_valid_stage1_wt_id(raw: &str) -> bool {
@@ -1734,7 +1759,9 @@ pub(crate) fn finalize_quality_audit_and_reuse(
     for l in format_non_verified_finding_lines(&report.findings) {
         println!("{l}");
     }
+    let clippy_strict_verified = is_layer3_clippy_slice_clean(&report.findings);
     if !pre_c3_fast
+        && clippy_strict_verified
         && should_persist_audit_reuse_receipt(
             is_git_workspace,
             &report.terminal_verdict,
@@ -1742,7 +1769,13 @@ pub(crate) fn finalize_quality_audit_and_reuse(
             report.unverified_count,
         )
         && let Some(out) = verified_test_stdout_opt
-        && let Err(e) = save_verified_audit_reuse(repo_root, wt_id, required_test_names, out)
+        && let Err(e) = save_verified_audit_reuse(
+            repo_root,
+            wt_id,
+            required_test_names,
+            out,
+            clippy_strict_verified,
+        )
     {
         eprintln!("  ⚠️ [AUDIT_REUSE_SAVE_WARN] {e}");
     }
@@ -2172,6 +2205,255 @@ pub(crate) fn resolve_effective_pre_c3_fast(repo_root: &Path, requested_pre_c3_f
         evaluate_repo_zero_prod_diff(repo_root),
         Ok(ref z) if z.is_zero_prod_diff
     )
+}
+
+pub(crate) fn git_stdout_checked(repo_root: &Path, args: &[&str], tag: &str) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(args)
+        .output()
+        .with_context(|| format!("[{tag}] git {args:?}"))?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "[{tag}] git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    String::from_utf8(out.stdout).with_context(|| format!("[{tag}] Non-UTF-8"))
+}
+
+/// Strict git merge-base ancestry probe returning `Err` on git invocation or repository failure (`L5_FAIL_CLOSED`).
+pub fn is_rev_ancestor_strict(repo_root: &Path, ancestor: &str, descendant: &str) -> Result<bool> {
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["merge-base", "--is-ancestor", ancestor, descendant])
+        .output()
+        .with_context(|| format!("[GIT_ANCESTOR_SPAWN_FAILED] `{ancestor}`..`{descendant}`"))?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        code => anyhow::bail!(
+            "[GIT_ANCESTOR_CHECK_FAILED] exit={code:?} {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    }
+}
+
+/// Lists any non-metadata files modified directly inside a merge commit relative to ALL parents (`git diff-tree --cc`).
+pub fn list_evil_merge_non_metadata_files(
+    repo_root: &Path,
+    merge_sha: &str,
+) -> Result<Vec<String>> {
+    let args = [
+        "diff-tree",
+        "--cc",
+        "--name-only",
+        "--no-commit-id",
+        "-r",
+        merge_sha,
+    ];
+    let raw = git_stdout_checked(repo_root, &args, "PRE_RELEASE_GATE_3_MERGE_DIFF_ERROR")?;
+    let mut out = Vec::new();
+    for l in raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !crate::learning_release::is_release_metadata_only_path(l))
+    {
+        if !out.iter().any(|x| x == l) {
+            out.push(l.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn verify_diamond_merge_provenance_at(
+    root: &Path,
+    rev: &str,
+    cards: &[crate::domain::WorktreeHarnessCardState],
+    vk: &ed25519_dalek::VerifyingKey,
+    depth: usize,
+) -> Result<Option<crate::learning_release::ReleaseProvenanceVerdict>> {
+    if depth > crate::escalation_gate::MAX_DIAMOND_RECURSION_DEPTH {
+        return Ok(None);
+    }
+    let (mut cur, mut found) = (rev.to_string(), None);
+    for _ in 0..crate::escalation_gate::MAX_DIAMOND_METADATA_WALK {
+        let raw = git_stdout_checked(
+            root,
+            &["rev-list", "--parents", "-n", "1", &cur],
+            "PRE_RELEASE_GATE_3_PARENTS_ERROR",
+        )?;
+        let mut it = raw.split_whitespace();
+        let Some(sha) = it.next().map(str::to_string) else {
+            anyhow::bail!("[PRE_RELEASE_GATE_3_PARENTS_ERROR]");
+        };
+        let parents: Vec<String> = it.map(str::to_string).collect();
+        if parents.len() >= 2 {
+            found = Some((sha, parents));
+            break;
+        }
+        let Some(p) = parents.first() else {
+            break;
+        };
+        if changed_files_between(root, p, &sha)?
+            .iter()
+            .any(|f| !crate::learning_release::is_release_metadata_only_path(f))
+        {
+            return Ok(None);
+        }
+        cur = p.clone();
+    }
+    let Some((merge_sha, parents)) = found else {
+        return Ok(None);
+    };
+    let head_diff = changed_files_between(root, &merge_sha, rev)?;
+    if head_diff
+        .iter()
+        .any(|f| !crate::learning_release::is_release_metadata_only_path(f))
+    {
+        return Ok(None);
+    }
+    let evil = list_evil_merge_non_metadata_files(root, &merge_sha)?;
+    if !evil.is_empty() {
+        anyhow::bail!(
+            "🛑 [PRE_RELEASE_GATE_3_FAILED: EVIL_MERGE_NON_METADATA_EDIT] `{merge_sha}`: `{}`",
+            evil.join(", ")
+        );
+    }
+    let mut wts = Vec::new();
+    for p in &parents {
+        let lbl = if let Some(c) =
+            crate::learning_release::find_covering_verified_card_for_rev(root, p, cards, vk)?
+        {
+            c.wt_id.clone()
+        } else if let Some(n) = verify_diamond_merge_provenance_at(root, p, cards, vk, depth + 1)? {
+            n.sealed_wt_id
+        } else {
+            anyhow::bail!(
+                "🛑 [PRE_RELEASE_GATE_3_FAILED: DIAMOND_MERGE_UNSIGNED_PARENT] `{merge_sha}` parent `{p}` unsigned."
+            );
+        };
+        for w in lbl.split('+').filter(|w| !w.is_empty()) {
+            if !wts.iter().any(|x| x == w) {
+                wts.push(w.to_string());
+            }
+        }
+    }
+    Ok(Some(crate::learning_release::ReleaseProvenanceVerdict {
+        sealed_wt_id: wts.join("+"),
+        sealed_head_sha: merge_sha.clone(),
+        signed_tree_digest: commit_tree_digest(root, &merge_sha)?.as_str().to_string(),
+        metadata_only_diff_files: head_diff,
+    }))
+}
+
+/// Verifies diamond-merge multi-parent Ed25519 provenance (`RC-6`): accepts ONLY when every parent is covered by a verified sealed card and the merge introduces zero non-metadata edits.
+pub fn verify_diamond_merge_provenance(
+    harness_root: &Path,
+    cards: &[crate::domain::WorktreeHarnessCardState],
+    vk: &ed25519_dalek::VerifyingKey,
+) -> Result<Option<crate::learning_release::ReleaseProvenanceVerdict>> {
+    verify_diamond_merge_provenance_at(harness_root, "HEAD", cards, vk, 0)
+}
+
+/// Splits a `cargo test` token list into `(build_tokens_with_no_run_json, direct_test_binary_args)` (`RC-4`).
+pub fn build_cargo_test_split_plan(tokens: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    if !crate::pg_store::should_apply_workspace_test_threads(tokens) {
+        return None;
+    }
+    let dd = tokens
+        .iter()
+        .position(|t| t == "--")
+        .unwrap_or(tokens.len());
+    let before = &tokens[..dd];
+    let after = if dd < tokens.len() {
+        &tokens[dd + 1..]
+    } else {
+        &[]
+    };
+    if before.iter().any(|t| {
+        matches!(t.as_str(), "--no-run" | "--doc" | "--list")
+            || t == "--message-format"
+            || t.starts_with("--message-format=")
+    }) {
+        return None;
+    }
+    let mut build = vec![before[0].clone(), before[1].clone()];
+    let mut bin_args = Vec::new();
+    let mut iter = before[2..].iter();
+    while let Some(tok) = iter.next() {
+        let takes_val = matches!(
+            tok.as_str(),
+            "-p" | "--package"
+                | "--manifest-path"
+                | "--bin"
+                | "--test"
+                | "--bench"
+                | "--example"
+                | "--features"
+                | "--target"
+                | "--target-dir"
+                | "-j"
+                | "--jobs"
+                | "--profile"
+                | "--color"
+        );
+        if takes_val {
+            build.push(tok.clone());
+            if let Some(val) = iter.next() {
+                build.push(val.clone());
+            }
+        } else if tok.starts_with('-') {
+            build.push(tok.clone());
+        } else {
+            bin_args.push(tok.clone());
+        }
+    }
+    build.push("--no-run".into());
+    build.push("--message-format=json-render-diagnostics".into());
+    bin_args.extend(after.iter().cloned());
+    Some((build, bin_args))
+}
+
+/// Extracts compiled `(test_executable, manifest_dir)` pairs from `cargo test --no-run --message-format=json-render-diagnostics` stdout.
+pub fn parse_cargo_test_executables_from_json(
+    stdout: &str,
+    fallback_dir: &Path,
+) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for line in stdout.lines().map(str::trim).filter(|l| l.starts_with('{')) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        if v.get("reason").and_then(|x| x.as_str()) != Some("compiler-artifact") {
+            continue;
+        }
+        if v.pointer("/profile/test").and_then(|x| x.as_bool()) != Some(true) {
+            continue;
+        }
+        let Some(exe) = v
+            .get("executable")
+            .and_then(|x| x.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if out.iter().any(|(e, _)| e == exe) {
+            continue;
+        }
+        let work_dir = match v
+            .get("manifest_path")
+            .and_then(|x| x.as_str())
+            .and_then(|p| Path::new(p).parent())
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            Some(p) => p.to_path_buf(),
+            None => fallback_dir.to_path_buf(),
+        };
+        out.push((exe.to_string(), work_dir));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2728,7 +3010,7 @@ mod tests {
         let ac_rel = "docs/reports/ac_behavior_wt77a.log";
         let att_rel = "docs/reports/reviewer_attestation_wt77a.json";
         wr(ac_rel, fake_stdout)?;
-        save_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()], fake_stdout)?;
+        save_verified_audit_reuse(&root, "WT-77A", &["t_add".to_string()], fake_stdout, true)?;
         wr(att_rel, "{\"verdict\":\"APPROVED\"}\n")?;
         git(&root, &["add", att_rel])?;
         git(&root, &["commit", "-m", "chore: att"])?;
@@ -2805,7 +3087,7 @@ mod tests {
         wr(".cargo/config.toml", "[build]\njobs = 1\n")?;
         git(&root, &["add", ".gitignore"])?;
         git(&root, &["commit", "-m", "ignore .cargo"])?;
-        save_verified_audit_reuse(&root, "WT-77A", &["t_add".into()], fake_stdout)?;
+        save_verified_audit_reuse(&root, "WT-77A", &["t_add".into()], fake_stdout, true)?;
         assert!(try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".into()]).is_some());
         wr(".cargo/config.toml", "[build]\njobs = 2\n")?;
         assert!(try_load_verified_audit_reuse(&root, "WT-77A", &["t_add".into()]).is_none());
@@ -3026,21 +3308,28 @@ mod tests {
             "WT-77A",
             &[],
             "test result: ok.\ntest result: FAILED.\n",
+            true,
         )?;
         assert!(!rcpt_path.exists());
-        save_verified_audit_reuse(&root, "WT-77A", &[], "no ok\n")?;
+        save_verified_audit_reuse(&root, "WT-77A", &[], "no ok\n", true)?;
         assert!(!rcpt_path.exists());
         let good_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
-        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log)?;
+        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log, true)?;
         assert!(!rcpt_path.exists());
         wr(
             "docs/reports/ac_behavior_wt77a.log",
             "test result: ok.\ntest result: FAILED.\n",
         )?;
-        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log)?;
+        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into()], good_log, true)?;
         assert!(!rcpt_path.exists());
         wr("docs/reports/ac_behavior_wt77a.log", good_log)?;
-        save_verified_audit_reuse(&root, "WT-77A", &["t_ok".into(), "  ".into()], good_log)?;
+        save_verified_audit_reuse(
+            &root,
+            "WT-77A",
+            &["t_ok".into(), "  ".into()],
+            good_log,
+            true,
+        )?;
         let saved: VerifiedAuditReuseReceipt =
             serde_json::from_str(&fs::read_to_string(&rcpt_path)?)?;
         assert!(saved.ac_behavior_log_sha256.is_some());
@@ -3562,10 +3851,29 @@ mod tests {
             &mut reuse_rep_fast,
         )?);
         assert!(!reuse_path.exists());
-        let mut reuse_rep_full = mk_rep(
+        let mut reuse_rep_no_clippy = mk_rep(
             &tmp,
             "WT-77B",
             vec![fnd(Sev::Verified, "OK_CHECK", "WT:WT-77B")],
+        )?;
+        assert!(finalize_quality_audit_and_reuse(
+            &tmp,
+            "WT-77B",
+            false,
+            true,
+            &[],
+            Some(good_log),
+            &mut reuse_rep_no_clippy,
+        )?);
+        assert!(!reuse_path.exists());
+        let mut reuse_rep_full = mk_rep(
+            &tmp,
+            "WT-77B",
+            vec![fnd(
+                Sev::Verified,
+                "CLIPPY_JSON_AST_DEAD_CODE_CLEAN",
+                "WT:WT-77B",
+            )],
         )?;
         assert!(finalize_quality_audit_and_reuse(
             &tmp,

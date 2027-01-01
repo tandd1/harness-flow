@@ -1467,10 +1467,12 @@ pub fn try_handle_cia_cli(cfg: &HarnessRuntimeConfig, args: &[String]) -> Result
         {
             bail!("[CIA_VERIFY_DBTEST_REQUIRED]");
         }
+        let verified_targets = vt(r, &rep, &req, db)?;
+        let workspace_tests_ok = !verified_targets.is_empty();
         let ev = Ev {
-            workspace_tests_passed: true,
+            workspace_tests_passed: workspace_tests_ok,
             dbtest_passed: db,
-            verified_targets: vt(r, &rep, &req, db)?,
+            verified_targets,
         };
         let pf = write_signed_cia_machine_proof(r, wt, &ev, &resolve_vault_root_dir())?;
         eprintln!("🔐 [CIA_MACHINE_PROOF] {}", pf.display());
