@@ -3244,5 +3244,49 @@
     "lesson_candidate": "Discover and parse the relevant JavaScript files under the repository, extract the specified fetch forms, and add route consumer edges for those files. Add a test with a standalone JavaScript consumer and verify the handler edit reaches it.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "HARDCODED_CONST"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "a2930c72fda9b561",
+    "attempt_count": 1,
+    "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT80B.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
+    "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT80B.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT80B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "7f2c83a2b45b93a0",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT80B.md` documents 8 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT80B.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT80B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "7d2fc4b27701a55b",
+    "attempt_count": 1,
+    "symptom": "New LINT-1 invariant caught hardcoded workspace_tests_passed: true at cia_gate.rs:1471 during --verify-halt-gates",
+    "root_cause": "try_handle_cia_cli assigned literal true after vt() succeeded instead of deriving boolean from verified_targets",
+    "fix_applied": "Expanded WT-80B allowed_paths with Owner approval and derived workspace_tests_ok = verified_targets.is_empty() with zero waivers",
+    "lesson_candidate": "Smoke-test new harness_invariants.json rules across the full repo with --verify-halt-gates before committing",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "HARDCODED_CONST"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "9644a266485e29dd",
+    "attempt_count": 1,
+    "symptom": "find_covering_verified_card_for_rev called is_rev_ancestor_strict across historical worktree_cards",
+    "root_cause": "Missing or pruned historical card SHAs exit 128 on git merge-base --is-ancestor and would abort diamond-merge scanning",
+    "fix_applied": "Switched card discovery loop to is_rev_ancestor_of matching linear provenance while keeping is_rev_ancestor_strict on VERIFIED_IN_SEAL escalations",
+    "lesson_candidate": "Use non-fatal ancestry probes when scanning historical worktree_cards and fail-closed strict probes on active sealed escalation SHAs",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
