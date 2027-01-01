@@ -3244,5 +3244,27 @@
     "lesson_candidate": "Discover and parse the relevant JavaScript files under the repository, extract the specified fetch forms, and add route consumer edges for those files. Add a test with a standalone JavaScript consumer and verify the handler edit reaches it.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "HARDCODED_CONST"
+  },
+  {
+    "wt_id": "WT-80C",
+    "failure_signature_hash": "e7232ed44c15961c",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT80C.md` documents 1 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT80C.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT80C.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80C",
+    "failure_signature_hash": "5700c4433162fe4a",
+    "attempt_count": 1,
+    "symptom": "DESTRUCTIVE_COMMAND_VIOLATION false-positive on inline #[cfg(test)] and /tests/ fixtures",
+    "root_cause": "audit_code_hygiene_and_safety_boundaries scanned all lines without gating on is_test_file && prod_line_map.contains_key(&line_no) in quality_audit.rs and added unit tests covering all 5 tokens",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Ship production-only lint boundary fixes as standalone NRH release slices before downstream WTs rely on literal negative test fixtures",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
