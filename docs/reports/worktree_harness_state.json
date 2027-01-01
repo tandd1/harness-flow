@@ -2385,12 +2385,12 @@
     "branch_name": "feat/wt79A-universal-aerospace-cia-engine-and-rc1-rc3",
     "allowed_crate_prefix": "task_contract.json,Cargo.toml,Cargo.lock,crates/harness-core-pure/**,crates/nautilus-rust-harness/**,sql/**,.github/workflows/harness_flow_mutation_offload.yml,docs/**",
     "requires_db_test": true,
-    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
     "dbtest_verified": true,
-    "cicd_verified": false,
-    "defects_logged": 6,
-    "owner_signature_hash": "",
-    "merged_main_sha": "",
+    "cicd_verified": true,
+    "defects_logged": 27,
+    "owner_signature_hash": "88ce1c59c15877892c7849e10ec42daff771e10e344acd8b7897ed848510dd162d32b977bb1c1b317ba1736e83753c4e752f3bfab406b554b8ee63e290609705",
+    "merged_main_sha": "331c39a6bd140860af7c5113d44931dc0a809780",
     "project_id": "harness-flow",
     "epoch": "epoch_04_wt61_wt80",
     "topic": "UNIVERSAL_AEROSPACE_CIA_ENGINE_AND_RC1_RC3",
@@ -2400,12 +2400,21 @@
     "rubric_score": 0,
     "decisions_count": 8,
     "dbtest_proof": {
-      "tree_digest": "bc57ee9693a85993e3f2ca6c3ae5dd4211a94b6a",
-      "head_sha": "5cdfbf9e1b4fedc42e2291bcbd8ea22d9a348f0c",
-      "verified_at": "timestamp-1798714522"
+      "tree_digest": "b5198b293ee4ed9e56db5e84547a4618a2027700",
+      "head_sha": "3ccbc3c7b9892a45684a256739d5e9044d61957b",
+      "verified_at": "timestamp-1798741171"
     },
-    "preflight_spec_hash": "756a817d263a28b3",
-    "config_pin_hash": "52c0e03b7ec68b72",
+    "ci_proof": {
+      "tree_digest": "b5198b293ee4ed9e56db5e84547a4618a2027700",
+      "head_sha": "3ccbc3c7b9892a45684a256739d5e9044d61957b",
+      "verified_at": "timestamp-1798768920"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "b5198b293ee4ed9e56db5e84547a4618a2027700",
+    "preflight_spec_hash": "44d8225e21f962eb",
+    "owner_signed_tree_hash": "b5198b293ee4ed9e56db5e84547a4618a2027700",
+    "sealed_head_sha": "3ccbc3c7b9892a45684a256739d5e9044d61957b",
+    "config_pin_hash": "8eef4204ef242db7",
     "monotonic_budget": 5800
   },
   {
