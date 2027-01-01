@@ -830,47 +830,73 @@ mod tests {
 
     #[test]
     fn test_escalation_state_machine_and_three_gates() {
-        assert!(EscalationState::Open.can_transition_to(EscalationState::AssignedToWt));
-        assert!(EscalationState::AssignedToWt.can_transition_to(EscalationState::VerifiedInSeal));
-        assert!(
-            EscalationState::VerifiedInSeal.can_transition_to(EscalationState::ReleasedResolved)
-        );
-        assert!(!EscalationState::Open.can_transition_to(EscalationState::ReleasedResolved));
-        assert!(!EscalationState::Open.can_transition_to(EscalationState::VerifiedInSeal));
-        assert!(!EscalationState::VerifiedInSeal.can_transition_to(EscalationState::Open));
+        use EscalationSeverity::{P0, P1, P2};
+        use EscalationState::*;
+        use serde_json::json as j;
+        assert!(Open.can_transition_to(AssignedToWt));
+        assert!(AssignedToWt.can_transition_to(VerifiedInSeal));
+        assert!(VerifiedInSeal.can_transition_to(ReleasedResolved));
+        assert!(!Open.can_transition_to(ReleasedResolved));
+        assert!(!Open.can_transition_to(VerifiedInSeal));
+        assert!(!VerifiedInSeal.can_transition_to(Open));
+        for (s, x) in [
+            (Open, "OPEN"),
+            (AssignedToWt, "ASSIGNED_TO_WT"),
+            (VerifiedInSeal, "VERIFIED_IN_SEAL"),
+            (ReleasedResolved, "RELEASED_RESOLVED"),
+        ] {
+            assert_eq!(s.as_str(), x);
+        }
+        assert_eq!((P0.as_str(), P1.as_str(), P2.as_str()), ("P0", "P1", "P2"));
         assert_eq!(
-            EscalationState::parse_strict("VERIFIED_IN_SEAL").expect("valid"),
-            EscalationState::VerifiedInSeal
+            EscalationState::parse_strict("VERIFIED_IN_SEAL").expect("v"),
+            VerifiedInSeal
         );
         assert!(EscalationState::parse_strict("CLOSED").is_err());
-        assert_eq!(
-            EscalationSeverity::parse_strict("p0").expect("p0"),
-            EscalationSeverity::P0
-        );
+        assert_eq!(EscalationSeverity::parse_strict("p0").expect("p0"), P0);
         assert!(EscalationSeverity::parse_strict("HIGH").is_err());
-        assert!(is_valid_esc_id("ESC-001"));
-        assert!(!is_valid_esc_id("ESC-1"));
-        assert!(!is_valid_esc_id("BUG-001"));
-        assert!(is_valid_escalation_wt_id("WT-80B"));
-        assert!(!is_valid_escalation_wt_id("80B"));
-        assert!(is_valid_commit_sha("abcdef0"));
-        assert!(!is_valid_commit_sha("not-hex"));
+        assert!(
+            is_valid_esc_id("ESC-001") && !is_valid_esc_id("ESC-1") && !is_valid_esc_id("BUG-001")
+        );
+        assert!(is_valid_escalation_wt_id("WT-80B") && is_valid_escalation_wt_id("WT-80_B-1"));
+        assert!(!is_valid_escalation_wt_id("80B") && !is_valid_escalation_wt_id("WT-"));
+        assert!(is_valid_commit_sha("abcdef0") && !is_valid_commit_sha("not-hex"));
         assert!(sql_quote_strict("bad\0nul").is_err());
 
-        let open_p1 = mk_rec(
-            "ESC-001",
-            EscalationSeverity::P1,
-            EscalationState::Open,
-            None,
-            None,
+        let ids = extract_contract_resolves_escalations(
+            &j!({"resolves_escalations":["ESC-001","ESC-001","ESC-002"]}),
+        )
+        .expect("dedup");
+        assert_eq!(ids, vec!["ESC-001", "ESC-002"]);
+        assert_eq!(
+            canonical_defer_escalation_payload(" ESC-001 ", " WT-80B ", " r "),
+            "DEFER_ESCALATION|ESC-001|WT-80B|r"
         );
-        let open_p2 = mk_rec(
-            "ESC-002",
-            EscalationSeverity::P2,
-            EscalationState::Open,
-            None,
-            None,
+        assert!(parse_exact_one_updated_row(" 1\n", "ESC-001", "T").is_ok());
+        for bad in ["0", "2", "x"] {
+            assert!(parse_exact_one_updated_row(bad, "ESC-001", "T").is_err());
+        }
+        assert_eq!(
+            verify_sealed_escalation_ids("WT-80B", &ids, "ESC-001,ESC-002").expect("s2"),
+            2
         );
+        assert!(verify_sealed_escalation_ids("WT-80B", &ids, "ESC-001").is_err());
+
+        let open_p1 = mk_rec("ESC-001", P1, Open, None, None);
+        let open_p2 = mk_rec("ESC-002", P2, Open, None, None);
+        assert!(
+            verify_and_render_bound_escalations(&["ESC-001".into()], &[open_p1.clone()])
+                .expect("vr")
+                .contains("ESC-001")
+        );
+        assert!(
+            verify_and_render_bound_escalations(
+                &["ESC-001".into(), "ESC-999".into()],
+                &[open_p1.clone()]
+            )
+            .is_err()
+        );
+
         let sk = SigningKey::from_bytes(&[9u8; 32]);
         let vk = sk.verifying_key();
         let wrong_vk = SigningKey::from_bytes(&[3u8; 32]).verifying_key();
@@ -878,8 +904,9 @@ mod tests {
             &sk.sign(canonical_defer_escalation_payload("ESC-001", "WT-80B", "next WT").as_bytes())
                 .to_bytes(),
         );
-        let empty_tc = serde_json::json!({});
-        let err1 = evaluate_preflight_open_escalations(
+        let empty_tc = j!({});
+        let ep = evaluate_preflight_open_escalations;
+        let err1 = ep(
             &[open_p1.clone(), open_p2.clone()],
             &empty_tc,
             "WT-80B",
@@ -887,107 +914,83 @@ mod tests {
         )
         .expect_err("open P1 blocks");
         assert!(err1[0].contains("OPEN_ESCALATIONS_UNACKNOWLEDGED"));
+        assert!(ep(&[open_p2.clone()], &empty_tc, "WT-80B", None).is_ok());
         assert!(
-            evaluate_preflight_open_escalations(&[open_p2.clone()], &empty_tc, "WT-80B", None)
-                .is_ok()
-        );
-        assert!(
-            evaluate_preflight_open_escalations(
+            ep(
                 &[open_p1.clone()],
-                &serde_json::json!({"resolves_escalations": ["ESC-001"]}),
+                &j!({"resolves_escalations":["ESC-001"]}),
                 "WT-80B",
                 None
             )
             .is_ok()
         );
-        assert!(
-            evaluate_preflight_open_escalations(
-                &[open_p1.clone()],
-                &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "later", "approved_by_owner": false}]}),
-                "WT-80B",
-                Some(&vk)
-            )
-            .is_err()
-        );
-        let err_unsigned_defer = evaluate_preflight_open_escalations(
-            &[open_p1.clone()],
-            &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true}]}),
-            "WT-80B",
-            Some(&vk),
-        )
-        .expect_err("unsigned self-asserted deferral must be rejected");
+        for (id, r, ok) in [
+            ("BAD", "ok", true),
+            ("ESC-001", "", true),
+            ("ESC-001", "later", false),
+        ] {
+            let x = j!({"deferred_escalations":[{"esc_id":id,"reason":r,"approved_by_owner":ok,"owner_signature_hex":"00"}]});
+            assert!(
+                ep(&[open_p1.clone()], &x, "WT-80B", Some(&vk)).expect_err("inv")[0]
+                    .contains("INVALID")
+            );
+        }
+        let err_unsigned_defer = ep(&[open_p1.clone()], &j!({"deferred_escalations":[{"esc_id":"ESC-001","reason":"next WT","approved_by_owner":true}]}), "WT-80B", Some(&vk)).expect_err("unsigned");
         assert!(err_unsigned_defer[0].contains("ESCALATION_DEFER_SIGNATURE_REQUIRED"));
-        let err_wrong_key_defer = evaluate_preflight_open_escalations(
-            &[open_p1.clone()],
-            &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true, "owner_signature_hex": defer_sig}]}),
-            "WT-80B",
-            Some(&wrong_vk),
-        )
-        .expect_err("wrong-key deferral signature must be rejected");
+        let err_wrong_key_defer = ep(&[open_p1.clone()], &j!({"deferred_escalations":[{"esc_id":"ESC-001","reason":"next WT","approved_by_owner":true,"owner_signature_hex":defer_sig}]}), "WT-80B", Some(&wrong_vk)).expect_err("wrong key");
         assert!(err_wrong_key_defer[0].contains("ESCALATION_DEFER_SIGNATURE_INVALID"));
-        assert!(
-            evaluate_preflight_open_escalations(
-                &[open_p1.clone()],
-                &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true, "owner_signature_hex": defer_sig}]}),
-                "WT-80B",
-                Some(&vk)
-            )
-            .is_ok()
-        );
+        assert!(ep(&[open_p1.clone()], &j!({"deferred_escalations":[{"esc_id":"ESC-001","reason":"next WT","approved_by_owner":true,"owner_signature_hex":defer_sig}]}), "WT-80B", Some(&vk)).is_ok());
 
         let bound = evaluate_close_prepare_escalation_bindings(
-            &["ESC-001".to_string()],
+            &["ESC-001".into()],
             &[open_p1.clone()],
             "WT-80B",
         )
         .expect("bind");
         assert_eq!(bound, vec!["ESC-001".to_string()]);
         let err_missing = evaluate_close_prepare_escalation_bindings(
-            &["ESC-999".to_string()],
+            &["ESC-999".into()],
             &[open_p1.clone()],
             "WT-80B",
         )
         .expect_err("unknown");
         assert!(err_missing[0].contains("ESCALATION_TICKET_NOT_FOUND"));
-        let other_wt = mk_rec(
-            "ESC-003",
-            EscalationSeverity::P1,
-            EscalationState::AssignedToWt,
-            Some("WT-99"),
-            None,
-        );
-        let err_other = evaluate_close_prepare_escalation_bindings(
-            &["ESC-003".to_string()],
-            &[other_wt],
-            "WT-80B",
-        )
-        .expect_err("other wt");
+        let other_wt = mk_rec("ESC-003", P1, AssignedToWt, Some("WT-99"), None);
+        let err_other =
+            evaluate_close_prepare_escalation_bindings(&["ESC-003".into()], &[other_wt], "WT-80B")
+                .expect_err("other wt");
         assert!(err_other[0].contains("ESCALATION_INVALID_STATE_FOR_WT"));
         let rendered =
-            render_bound_escalations_for_c3_section(&["ESC-001".to_string()], &[open_p1.clone()]);
+            render_bound_escalations_for_c3_section(&["ESC-001".into()], &[open_p1.clone()]);
         assert!(rendered.contains("ESC-001") && rendered.contains("Title ESC-001"));
 
-        let err_rel = evaluate_release_escalation_gate(&[open_p1], |_| Ok(true))
-            .expect_err("open P1 blocks release");
+        let err_rel =
+            evaluate_release_escalation_gate(&[open_p1], |_| Ok(true)).expect_err("open P1 blocks");
         assert!(err_rel[0].contains("RELEASE_BLOCKED_UNVERIFIED_ESCALATIONS"));
+        let p2_asgn = mk_rec("ESC-005", P2, AssignedToWt, Some("WT-80B"), None);
+        assert!(
+            evaluate_release_escalation_gate(&[open_p2.clone(), p2_asgn], |_| Ok(true))
+                .expect("p2")
+                .is_empty()
+        );
         let ver_anc = mk_rec(
             "ESC-010",
-            EscalationSeverity::P1,
-            EscalationState::VerifiedInSeal,
+            P1,
+            VerifiedInSeal,
             Some("WT-80B"),
             Some("1234567890abcdef"),
         );
         let ver_non_p1 = mk_rec(
             "ESC-011",
-            EscalationSeverity::P1,
-            EscalationState::VerifiedInSeal,
+            P1,
+            VerifiedInSeal,
             Some("WT-80C"),
             Some("fedcba0987654321"),
         );
         let ver_non_p2 = mk_rec(
             "ESC-012",
-            EscalationSeverity::P2,
-            EscalationState::VerifiedInSeal,
+            P2,
+            VerifiedInSeal,
             Some("WT-80D"),
             Some("fedcba0987654321"),
         );
@@ -995,28 +998,23 @@ mod tests {
             evaluate_release_escalation_gate(&[ver_anc.clone(), ver_non_p1], |sha| {
                 Ok(sha == "1234567890abcdef")
             })
-            .expect_err("non-ancestor verified P1 must block release");
+            .expect_err("unmerged P1");
         assert!(err_unmerged[0].contains("RELEASE_BLOCKED_UNMERGED_ESCALATION"));
         assert!(err_unmerged[0].contains("ESC-011"));
         let rel_ids = evaluate_release_escalation_gate(&[ver_anc, ver_non_p2], |sha| {
             Ok(sha == "1234567890abcdef")
         })
-        .expect("ancestor P1 released while unmerged non-blocking P2 stays pending");
+        .expect("rel");
         assert_eq!(rel_ids, vec!["ESC-010".to_string()]);
-        let mut ext_p1 = mk_rec(
-            "ESC-013",
-            EscalationSeverity::P1,
-            EscalationState::Open,
-            None,
-            None,
-        );
-        ext_p1.project_id = "nautilus-rust-v2".to_string();
-        let err_ext = evaluate_release_escalation_gate(&[ext_p1], |_| Ok(true))
-            .expect_err("open P1 from registered downstream project must block release");
+        let mut ext_p1 = mk_rec("ESC-013", P1, Open, None, None);
+        ext_p1.project_id = "nautilus-rust-v2".into();
+        let err_ext =
+            evaluate_release_escalation_gate(&[ext_p1], |_| Ok(true)).expect_err("ext P1");
         assert!(err_ext[0].contains("RELEASE_BLOCKED_UNVERIFIED_ESCALATIONS"));
         let sql_rel = build_fetch_pg_escalations_sql(None, false).expect("release sql");
-        assert!(sql_rel.contains("state <> 'RELEASED_RESOLVED'"));
-        assert!(!sql_rel.contains("project_id ="));
+        assert!(
+            sql_rel.contains("state <> 'RELEASED_RESOLVED'") && !sql_rel.contains("project_id =")
+        );
         let sql_hf =
             build_fetch_pg_escalations_sql(Some("harness-flow"), false).expect("harness sql");
         assert!(!sql_hf.contains("project_id ="));
@@ -1098,6 +1096,7 @@ mod tests {
         fs::write(repo.join("base.txt"), "base\n")?;
         git_ok(&repo, &["add", "."]);
         git_ok(&repo, &["commit", "-m", "base"]);
+        let base_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
 
         git_ok(&repo, &["checkout", "-b", "feat/wtA"]);
         fs::write(repo.join("a.txt"), "a\n")?;
@@ -1120,6 +1119,9 @@ mod tests {
             &repo,
             &["merge", "--no-ff", "feat/wtB", "-m", "diamond merge"],
         );
+        let dia_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
+        assert!(is_rev_ancestor_strict(&repo, &base_sha, "HEAD")?);
+        assert!(!is_rev_ancestor_strict(&repo, "HEAD", &base_sha)?);
 
         let sk = SigningKey::from_bytes(&[7u8; 32]);
         let vk = sk.verifying_key();
@@ -1154,6 +1156,50 @@ mod tests {
                 .to_string()
                 .contains("DIAMOND_MERGE_UNSIGNED_PARENT")
         );
+
+        let mut bad_b = card_b.clone();
+        bad_b.owner_signature_hash = "00".repeat(64);
+        assert!(verify_diamond_merge_provenance(&repo, &[card_a.clone(), bad_b], &vk).is_err());
+
+        fs::create_dir_all(repo.join("docs/reports"))?;
+        fs::write(
+            repo.join("docs/reports/worktree_harness_state.json"),
+            "{}\n",
+        )?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "meta"]);
+        assert!(
+            verify_diamond_merge_provenance(&repo, &[card_a.clone(), card_b.clone()], &vk)?
+                .is_some()
+        );
+        fs::write(repo.join("nonmeta.txt"), "x\n")?;
+        git_ok(&repo, &["add", "nonmeta.txt"]);
+        git_ok(&repo, &["commit", "-m", "nonmeta"]);
+        assert!(
+            verify_diamond_merge_provenance(&repo, &[card_a.clone(), card_b.clone()], &vk)?
+                .is_none()
+        );
+        git_ok(&repo, &["reset", "--hard", &dia_sha]);
+
+        let mut cards_d = vec![card_a.clone(), card_b.clone()];
+        for k in 1..=5usize {
+            let br = format!("feat/d{k}");
+            git_ok(&repo, &["checkout", "-b", &br, &base_sha]);
+            fs::write(repo.join(format!("d{k}.txt")), "d\n")?;
+            git_ok(&repo, &["add", "."]);
+            git_ok(&repo, &["commit", "-m", &br]);
+            let sh = git_ok(&repo, &["rev-parse", "HEAD"]);
+            let tr = commit_tree_digest(&repo, &sh)?;
+            cards_d.push(make_card(&format!("WT-D{k}"), &br, &sh, &tr));
+            git_ok(&repo, &["checkout", "main"]);
+            git_ok(&repo, &["merge", "--no-ff", &br, "-m", &br]);
+            if k == 4 {
+                assert!(verify_diamond_merge_provenance(&repo, &cards_d, &vk)?.is_some());
+            } else if k == 5 {
+                assert!(verify_diamond_merge_provenance(&repo, &cards_d, &vk).is_err());
+            }
+        }
+        git_ok(&repo, &["reset", "--hard", &dia_sha]);
 
         git_ok(&repo, &["checkout", "-b", "feat/wtC", &sha_a]);
         fs::write(repo.join("c.txt"), "c\n")?;
@@ -1192,15 +1238,14 @@ mod tests {
         fs::create_dir_all(&extra_root)?;
 
         let existing = RustRuntimeRegistry {
-            schema_version: "1.0.0".to_string(),
-            latest_active_runtime: "NRH-2.0.14".to_string(),
-            active_version: "NRH-2.0.14".to_string(),
-            binary_fnv1a64: "abcd".to_string(),
-            source_code_fnv1a64: "ef01".to_string(),
-            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.14/nautilus-rust-harness.exe"
-                .to_string(),
+            schema_version: "1.0.0".into(),
+            latest_active_runtime: "NRH-2.0.14".into(),
+            active_version: "NRH-2.0.14".into(),
+            binary_fnv1a64: "abcd".into(),
+            source_code_fnv1a64: "ef01".into(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.14/nautilus-rust-harness.exe".into(),
             registered_projects: vec![
-                "D:/nautilus-v2".to_string(),
+                "D:/nautilus-v2".into(),
                 extra_root.to_string_lossy().replace('\\', "/"),
             ],
         };
@@ -1214,17 +1259,16 @@ mod tests {
 
         fs::create_dir_all(rust_root.join(".git"))?;
         fs::create_dir_all(rust_root.join(".agents"))?;
+        let sp = sync_isolated_runtime_state_and_check_pin_changed;
         let pin = ProjectRuntimePin {
-            schema_version: "1.0.0".to_string(),
-            runtime_version_pin: "NRH-2.0.15".to_string(),
-            central_vault_path: "D:/harness-flow/bin/releases/NRH-2.0.15/bin.exe".to_string(),
-            binary_fnv1a64: "1111".to_string(),
-            source_code_fnv1a64: "2222".to_string(),
-            synced_at: "1000".to_string(),
+            schema_version: "1.0.0".into(),
+            runtime_version_pin: "NRH-2.0.15".into(),
+            central_vault_path: "D:/harness-flow/bin/releases/NRH-2.0.15/bin.exe".into(),
+            binary_fnv1a64: "1111".into(),
+            source_code_fnv1a64: "2222".into(),
+            synced_at: "1000".into(),
         };
-        assert!(sync_isolated_runtime_state_and_check_pin_changed(
-            &rust_root, &pin
-        )?);
+        assert!(sp(&rust_root, &pin)?);
         assert!(
             rust_root
                 .join(".git/harness_state/runtime_sync_state.json")
@@ -1235,21 +1279,15 @@ mod tests {
             serde_json::to_string_pretty(&pin)?,
         )?;
         let pin_new_ts = ProjectRuntimePin {
-            synced_at: "2000".to_string(),
+            synced_at: "2000".into(),
             ..pin.clone()
         };
-        assert!(!sync_isolated_runtime_state_and_check_pin_changed(
-            &rust_root,
-            &pin_new_ts
-        )?);
+        assert!(!sp(&rust_root, &pin_new_ts)?);
         let pin_bumped = ProjectRuntimePin {
-            runtime_version_pin: "NRH-2.0.16".to_string(),
+            runtime_version_pin: "NRH-2.0.16".into(),
             ..pin
         };
-        assert!(sync_isolated_runtime_state_and_check_pin_changed(
-            &rust_root,
-            &pin_bumped
-        )?);
+        assert!(sp(&rust_root, &pin_bumped)?);
 
         fs::remove_dir_all(&dir).ok();
         Ok(())
@@ -1304,7 +1342,8 @@ mod tests {
             &integ_ddl,
             format!("#[test]\nfn t() {{ let _s = \"{ddl_tok} bar\"; }}\n"),
         )?;
-        crate::quality_audit::audit_code_hygiene_and_safety_boundaries(&lint2_safe, &mut dirs)?;
+        let aud = crate::quality_audit::audit_code_hygiene_and_safety_boundaries;
+        aud(&lint2_safe, &mut dirs)?;
         assert!(
             !dirs
                 .iter()
@@ -1318,7 +1357,7 @@ mod tests {
             &prod_ddl,
             format!("pub fn bad() -> &'static str {{ \"{ddl_tok} prod_tbl\" }}\n"),
         )?;
-        crate::quality_audit::audit_code_hygiene_and_safety_boundaries(&lint2_prod, &mut dirs)?;
+        aud(&lint2_prod, &mut dirs)?;
         assert!(
             dirs.iter()
                 .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION"))
@@ -1334,9 +1373,8 @@ mod tests {
         git_ok(&grepo, &["add", "."]);
         git_ok(&grepo, &["commit", "-m", "init"]);
         let base_sha = git_ok(&grepo, &["rev-parse", "HEAD"]);
-        assert!(
-            !crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-80B")?
-        );
+        let is_m = crate::git_worktree::is_staged_commit_metadata_or_attestation_only;
+        assert!(!is_m(&grepo, "WT-80B")?);
         fs::write(
             grepo.join("docs/reports/reviewer_attestation_wt80b.json"),
             "{}\n",
@@ -1345,20 +1383,14 @@ mod tests {
             &grepo,
             &["add", "docs/reports/reviewer_attestation_wt80b.json"],
         );
-        assert!(
-            crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-80B")?
-        );
-        assert!(
-            !crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-99")?
-        );
+        assert!(is_m(&grepo, "WT-80B")?);
+        assert!(!is_m(&grepo, "WT-99")?);
         fs::write(
             grepo.join("crates/m/src/lib.rs"),
             "pub fn x() { let _ = 1; }\n",
         )?;
         git_ok(&grepo, &["add", "crates/m/src/lib.rs"]);
-        assert!(
-            !crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-80B")?
-        );
+        assert!(!is_m(&grepo, "WT-80B")?);
 
         fs::create_dir_all(grepo.join("crates/m/tests"))?;
         let mut huge_test = String::with_capacity(140_000);
@@ -1373,19 +1405,20 @@ mod tests {
         )?;
         git_ok(&grepo, &["add", "."]);
         git_ok(&grepo, &["commit", "-m", "add huge integration test"]);
-        let bundle =
-            crate::c3_evaluator::build_clean_c3_context_bundle(&grepo, "WT-80B", Some(&base_sha))?;
+        let c3b = crate::c3_evaluator::build_clean_c3_context_bundle;
+        let bundle = c3b(&grepo, "WT-80B", Some(&base_sha))?;
         assert!(
             bundle.truncated_prod_files.is_empty(),
             "{:?}",
             bundle.truncated_prod_files
         );
 
-        let res = run_cargo_test_split_build_and_exec(&grepo, "git status --short", 30)?;
+        let rsp = run_cargo_test_split_build_and_exec;
+        let res = rsp(&grepo, "git status --short", 30)?;
         assert_eq!(res.exit_code, 0);
         assert!(!res.split_applied);
         assert_eq!(res.build_ms, 0);
-        let bad_build = run_cargo_test_split_build_and_exec(
+        let bad_build = rsp(
             &grepo,
             "cargo test --manifest-path nonexistent_Cargo.toml",
             30,
@@ -1404,15 +1437,13 @@ mod tests {
             rc4_dir.join("src/lib.rs"),
             "#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_rc4_pass_case() { assert_eq!(2 + 2, 4); }\n    #[test]\n    fn test_rc4_fail_case() { assert_eq!(2 + 2, 5); }\n}\n",
         )?;
-        let pass_run =
-            run_cargo_test_split_build_and_exec(&rc4_dir, "cargo test test_rc4_pass_case", 60)?;
+        let pass_run = rsp(&rc4_dir, "cargo test test_rc4_pass_case", 60)?;
         assert!(pass_run.split_applied);
         assert_eq!(pass_run.exit_code, 0);
         assert!(!pass_run.timed_out);
         assert!(pass_run.build_ms > 0);
         assert!(pass_run.stdout.contains("test_rc4_pass_case ... ok"));
-        let fail_run =
-            run_cargo_test_split_build_and_exec(&rc4_dir, "cargo test test_rc4_fail_case", 60)?;
+        let fail_run = rsp(&rc4_dir, "cargo test test_rc4_fail_case", 60)?;
         assert!(fail_run.split_applied);
         assert_ne!(fail_run.exit_code, 0);
         assert!(!fail_run.timed_out);
@@ -1428,13 +1459,12 @@ mod tests {
             rc4_doc_dir.join("src/lib.rs"),
             "/// ```\n/// assert_eq!(rc4_doctest::add_one(1), 99);\n/// ```\npub fn add_one(x: i32) -> i32 { x + 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_unit_ok() { assert_eq!(super::add_one(1), 2); }\n}\n",
         )?;
-        let doc_fail = run_cargo_test_split_build_and_exec(&rc4_doc_dir, "cargo test", 60)?;
+        let doc_fail = rsp(&rc4_doc_dir, "cargo test", 60)?;
         assert!(doc_fail.split_applied);
         assert_ne!(doc_fail.exit_code, 0);
         assert!(!doc_fail.timed_out);
         assert!(doc_fail.stdout.contains("FAILED"));
-        let lib_only_ok =
-            run_cargo_test_split_build_and_exec(&rc4_doc_dir, "cargo test --lib", 60)?;
+        let lib_only_ok = rsp(&rc4_doc_dir, "cargo test --lib", 60)?;
         assert!(lib_only_ok.split_applied);
         assert_eq!(lib_only_ok.exit_code, 0);
         assert!(!lib_only_ok.timed_out);
@@ -1443,17 +1473,19 @@ mod tests {
         cli_cfg.state_backend = StateBackend::FileOnly;
         cli_cfg.repo.harness_flow_root = grepo.clone();
         let cli_store = StateStore::new(&cli_cfg);
-        let main_err = handle_escalation_cli_commands(
-            &cli_cfg,
-            &cli_store,
-            &[
-                "--escalate-harness".into(),
-                "WT-80B".into(),
-                "--issue".into(),
-                "on main".into(),
-            ],
-        )
-        .expect_err("main branch must reject --escalate-harness");
+        let hc = |w: &str, m: &str| {
+            handle_escalation_cli_commands(
+                &cli_cfg,
+                &cli_store,
+                &[
+                    "--escalate-harness".into(),
+                    w.into(),
+                    "--issue".into(),
+                    m.into(),
+                ],
+            )
+        };
+        let main_err = hc("WT-80B", "on main").expect_err("main");
         assert!(
             main_err
                 .to_string()
@@ -1464,41 +1496,18 @@ mod tests {
             grepo.join("task_contract.json"),
             "{\"task_id\":\"WT-80B\"}\n",
         )?;
-        let spoof_err = handle_escalation_cli_commands(
-            &cli_cfg,
-            &cli_store,
-            &[
-                "--escalate-harness".into(),
-                "WT-99".into(),
-                "--issue".into(),
-                "spoof".into(),
-            ],
-        )
-        .expect_err("mismatched worktree ID must be rejected");
+        let spoof_err = hc("WT-99", "spoof").expect_err("spoof");
         assert!(spoof_err.to_string().contains("ESCALATION_WT_ID_MISMATCH"));
         assert!(!cli_cfg.repo.escalations_inbox_path().exists());
-        let ok_cli = handle_escalation_cli_commands(
-            &cli_cfg,
-            &cli_store,
-            &[
-                "--escalate-harness".into(),
-                "WT-80B".into(),
-                "--issue".into(),
-                "legit active wt escalation".into(),
-            ],
-        )?;
-        assert!(ok_cli);
+        assert!(hc("WT-80B", "legit active wt escalation")?);
         assert!(
             fs::read_to_string(cli_cfg.repo.escalations_inbox_path())?
                 .contains("legit active wt escalation")
         );
 
-        assert_eq!(
-            load_bound_escalations_c3_context(&grepo, "{\"task_id\":\"WT-80B\"}")?,
-            ""
-        );
-        let bad_json = load_bound_escalations_c3_context(&grepo, "{not-json")
-            .expect_err("malformed contract json must fail closed");
+        let lbc = load_bound_escalations_c3_context;
+        assert_eq!(lbc(&grepo, "{\"task_id\":\"WT-80B\"}")?, "");
+        let bad_json = lbc(&grepo, "{not-json").expect_err("bad json");
         assert!(
             bad_json
                 .to_string()
@@ -1518,53 +1527,35 @@ mod tests {
         assert!(c3_fail.to_string().contains("ESCALATION_CONTRACT_INVALID"));
 
         let tc_empty = grepo.join("tc_empty.json");
-        fs::write(&tc_empty, "{\"task_id\":\"WT-80B\"}\n")?;
+        fs::write(
+            &tc_empty,
+            "{\"task_id\":\"WT-80B\",\"deferred_escalations\":[]}\n",
+        )?;
+        let tc_defer = grepo.join("tc_defer.json");
+        fs::write(
+            &tc_defer,
+            "{\"deferred_escalations\":[{\"esc_id\":\"ESC-001\",\"reason\":\"r\",\"approved_by_owner\":true,\"owner_signature_hex\":\"00\"}]}\n",
+        )?;
         let tc_bound = grepo.join("tc_bound.json");
         fs::write(
             &tc_bound,
             "{\"task_id\":\"WT-80B\",\"resolves_escalations\":[\"ESC-001\"]}\n",
         )?;
-        assert!(
-            enforce_contract_file_pg_escalations(
-                &cli_store,
-                "harness-flow",
-                "WT-80B",
-                &tc_empty,
-                true
-            )
-            .is_ok()
-        );
-        assert!(
-            enforce_contract_file_pg_escalations(
-                &cli_store,
-                "harness-flow",
-                "WT-80B",
-                &tc_empty,
-                false
-            )
-            .is_ok()
-        );
-        let close_fo_err = enforce_contract_file_pg_escalations(
-            &cli_store,
-            "harness-flow",
-            "WT-80B",
-            &tc_bound,
-            true,
-        )
-        .expect_err("FileOnly --close-prepare with bound escalations must fail closed");
+        let ef = enforce_contract_file_pg_escalations;
+        assert!(ef(&cli_store, "harness-flow", "WT-80B", &tc_empty, true).is_ok());
+        assert!(ef(&cli_store, "harness-flow", "WT-80B", &tc_empty, false).is_ok());
+        let defer_e =
+            ef(&cli_store, "harness-flow", "WT-80B", &tc_defer, false).expect_err("defer");
+        assert!(defer_e[0].contains("VAULT") || defer_e[0].contains("SIG"));
+        let close_fo_err =
+            ef(&cli_store, "harness-flow", "WT-80B", &tc_bound, true).expect_err("fo close");
         assert!(
             close_fo_err
                 .iter()
                 .any(|e| e.contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE"))
         );
-        let pre_fo_err = enforce_contract_file_pg_escalations(
-            &cli_store,
-            "harness-flow",
-            "WT-80B",
-            &tc_bound,
-            false,
-        )
-        .expect_err("FileOnly --preflight-wt with bound escalations must fail closed");
+        let pre_fo_err =
+            ef(&cli_store, "harness-flow", "WT-80B", &tc_bound, false).expect_err("fo pre");
         assert!(
             pre_fo_err
                 .iter()
@@ -1576,12 +1567,18 @@ mod tests {
         );
         let seal_fo_err =
             mark_pg_escalations_verified_in_seal(&cli_store, "WT-80B", "deadbee", Some(&tc_bound))
-                .expect_err("FileOnly --complete-seal with bound escalations must fail closed");
+                .expect_err("fo seal");
         assert!(
             seal_fo_err
                 .to_string()
                 .contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE")
         );
+        assert!(crate::pg_store::has_doc_testable_lib_target(
+            r#"{"reason":"compiler-artifact","target":{"kind":["lib"]}}"#
+        ));
+        assert!(!crate::pg_store::has_doc_testable_lib_target(
+            r#"{"reason":"compiler-artifact","target":{"kind":["bin"]}}"#
+        ));
 
         let ok_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
         fs::write(grepo.join("docs/reports/ac_behavior_wt80b.log"), ok_log)?;
@@ -1633,93 +1630,26 @@ mod tests {
         }
         probe.context("Live PostgreSQL :5442 must be reachable for WT-80B SQL-09 canary")?;
 
+        let u = |s: &str| format!("UPDATE harness.escalations SET {s} WHERE esc_id='ESC-999991'");
         let mut steps_sql = String::new();
         for (expect_err, stmt, label) in [
-            (
-                true,
-                "INSERT INTO harness.escalations (esc_id,project_id,source_wt,severity,title,state,verified_wt,verified_commit_sha) VALUES ('ESC-999990','harness-flow','WT-80B','P1','init','VERIFIED_IN_SEAL','WT-80B','deadbee')",
-                "non-OPEN init",
-            ),
-            (
-                false,
-                "INSERT INTO harness.escalations (esc_id,project_id,source_wt,severity,title,state) VALUES ('ESC-999991','harness-flow','WT-80B','P1','canary','OPEN')",
-                "",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='VERIFIED_IN_SEAL',verified_wt='WT-80B',verified_commit_sha='deadbee' WHERE esc_id='ESC-999991'",
-                "OPEN->VERIFIED",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='RELEASED_RESOLVED',released_in='NRH-2.0.15' WHERE esc_id='ESC-999991'",
-                "OPEN->RELEASED",
-            ),
-            (
-                false,
-                "UPDATE harness.escalations SET state='ASSIGNED_TO_WT',assigned_wt='WT-80B' WHERE esc_id='ESC-999991'",
-                "",
-            ),
-            (
-                false,
-                "UPDATE harness.escalations SET state='ASSIGNED_TO_WT',assigned_wt='WT-80B',details='bind' WHERE esc_id='ESC-999991'",
-                "",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='OPEN' WHERE esc_id='ESC-999991'",
-                "ASSIGNED->OPEN",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='RELEASED_RESOLVED',released_in='NRH-2.0.15' WHERE esc_id='ESC-999991'",
-                "ASSIGNED->RELEASED",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='VERIFIED_IN_SEAL',verified_wt='WT-99',verified_commit_sha='deadbee' WHERE esc_id='ESC-999991'",
-                "verified_wt!=assigned_wt",
-            ),
-            (
-                false,
-                "UPDATE harness.escalations SET state='VERIFIED_IN_SEAL',verified_wt='WT-80B',verified_commit_sha='deadbee' WHERE esc_id='ESC-999991'",
-                "",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET verified_commit_sha='cafebabe' WHERE esc_id='ESC-999991'",
-                "sha tamper",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET verified_wt='WT-99' WHERE esc_id='ESC-999991'",
-                "verified_wt tamper",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='ASSIGNED_TO_WT' WHERE esc_id='ESC-999991'",
-                "VERIFIED->ASSIGNED",
-            ),
-            (
-                false,
-                "UPDATE harness.escalations SET state='RELEASED_RESOLVED',released_in='NRH-2.0.15' WHERE esc_id='ESC-999991'",
-                "",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET released_in='NRH-9.9.99' WHERE esc_id='ESC-999991'",
-                "released_in tamper",
-            ),
-            (
-                true,
-                "UPDATE harness.escalations SET state='VERIFIED_IN_SEAL' WHERE esc_id='ESC-999991'",
-                "RELEASED->VERIFIED",
-            ),
-            (
-                true,
-                "DELETE FROM harness.escalations WHERE esc_id='ESC-999991'",
-                "DELETE",
-            ),
+            (true, "INSERT INTO harness.escalations (esc_id,project_id,source_wt,severity,title,state,verified_wt,verified_commit_sha) VALUES ('ESC-999990','harness-flow','WT-80B','P1','init','VERIFIED_IN_SEAL','WT-80B','deadbee')".into(), "non-OPEN init"),
+            (false, "INSERT INTO harness.escalations (esc_id,project_id,source_wt,severity,title,state) VALUES ('ESC-999991','harness-flow','WT-80B','P1','canary','OPEN')".into(), ""),
+            (true, u("state='VERIFIED_IN_SEAL',verified_wt='WT-80B',verified_commit_sha='deadbee'"), "OPEN->VERIFIED"),
+            (true, u("state='RELEASED_RESOLVED',released_in='NRH-2.0.15'"), "OPEN->RELEASED"),
+            (false, u("state='ASSIGNED_TO_WT',assigned_wt='WT-80B'"), ""),
+            (false, u("state='ASSIGNED_TO_WT',assigned_wt='WT-80B',details='bind'"), ""),
+            (true, u("state='OPEN'"), "ASSIGNED->OPEN"),
+            (true, u("state='RELEASED_RESOLVED',released_in='NRH-2.0.15'"), "ASSIGNED->RELEASED"),
+            (true, u("state='VERIFIED_IN_SEAL',verified_wt='WT-99',verified_commit_sha='deadbee'"), "verified_wt!=assigned_wt"),
+            (false, u("state='VERIFIED_IN_SEAL',verified_wt='WT-80B',verified_commit_sha='deadbee'"), ""),
+            (true, u("verified_commit_sha='cafebabe'"), "sha tamper"),
+            (true, u("verified_wt='WT-99'"), "verified_wt tamper"),
+            (true, u("state='ASSIGNED_TO_WT'"), "VERIFIED->ASSIGNED"),
+            (false, u("state='RELEASED_RESOLVED',released_in='NRH-2.0.15'"), ""),
+            (true, u("released_in='NRH-9.9.99'"), "released_in tamper"),
+            (true, u("state='VERIFIED_IN_SEAL'"), "RELEASED->VERIFIED"),
+            (true, "DELETE FROM harness.escalations WHERE esc_id='ESC-999991'".into(), "DELETE"),
         ] {
             if expect_err {
                 steps_sql.push_str(&format!(

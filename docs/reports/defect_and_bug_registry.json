@@ -3482,9 +3482,20 @@
     "attempt_count": 1,
     "symptom": "[MUTATION_OFFLOAD_RUN_FAILED] [MUTATION_OFFLOAD_RUN_FAILED] GitHub Actions run 53123141449 for `2d2fe70aa389d7cfb3266bc4573dc189794b156f` ended with conclusion `cancelled` (https://github.com/tandd1/harness-flow/actions/runs/53123141449).",
     "root_cause": "Quality gate `MUTATION_OFFLOAD_RUN_FAILED` failed at `harness_flow_mutation_offload.yml`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
     "lesson_candidate": "Resolve `MUTATION_OFFLOAD_RUN_FAILED` (`harness_flow_mutation_offload.yml`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "2bbdbaddf0051d4d",
+    "attempt_count": 1,
+    "symptom": "[ATOMIC_SCOPE_CAP_EXCEEDED] [ATOMIC_SCOPE_CAP_EXCEEDED] Worktree `WT-80B` mutates 18 code/config/sql files (> 15 atomic cap) without `owner_mega_wt_waiver: true` and non-empty `owner_waiver_reason` in `task_contract.json`. Split into smaller Micro-WTs to prevent Context Rot.",
+    "root_cause": "Quality gate `ATOMIC_SCOPE_CAP_EXCEEDED` failed at `WT-80B (18 code/config/sql files)`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `ATOMIC_SCOPE_CAP_EXCEEDED` (`WT-80B (18 code/config/sql files)`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
   }
 ]
