@@ -61,15 +61,7 @@ fn extract_concrete_governed_paths(raw: &str) -> Vec<String> {
         if !(t.starts_with("crates/") || t.starts_with("configs/") || t.starts_with("sql/")) {
             continue;
         }
-        if t.contains('*')
-            || t.contains('{')
-            || t.contains('}')
-            || t.contains('<')
-            || t.contains('>')
-            || t.contains('$')
-            || t.contains("..")
-            || t.contains("::")
-        {
+        if t.contains("..") || t.contains("::") || t.bytes().any(|b| b"*{}<>$".contains(&b)) {
             continue;
         }
         if let Some(last) = t.rsplit('/').next()
@@ -338,15 +330,18 @@ impl<'ast> Visit<'ast> for BoundaryAstVis {
     }
 }
 
-fn normalize_api_route(raw: &str) -> Option<String> {
+fn normalize_api_route_with_verb(raw: &str) -> Option<(String, bool)> {
     let s = raw.trim();
-    let rest = s
+    let (rest, has_verb) = if let Some(r) = s
         .strip_prefix("GET ")
         .or_else(|| s.strip_prefix("POST "))
         .or_else(|| s.strip_prefix("PUT "))
         .or_else(|| s.strip_prefix("DELETE "))
-        .unwrap_or(s)
-        .trim();
+    {
+        (r.trim(), true)
+    } else {
+        (s, false)
+    };
     if !rest.starts_with("/api/") {
         return None;
     }
@@ -357,7 +352,11 @@ fn normalize_api_route(raw: &str) -> Option<String> {
     if path.len() <= 5 || !is_safe_token(path, b"/_-") {
         return None;
     }
-    Some(path.to_string())
+    Some((path.to_string(), has_verb))
+}
+
+fn normalize_api_route(raw: &str) -> Option<String> {
+    normalize_api_route_with_verb(raw).map(|(p, _)| p)
 }
 
 fn extract_fetch_api_routes(lit: &str) -> Vec<String> {
@@ -367,8 +366,10 @@ fn extract_fetch_api_routes(lit: &str) -> Vec<String> {
     while let Some(pos) = lit[idx..].find("fetch") {
         let start = idx + pos;
         let abs = start + 5;
-        let boundary_ok =
-            start == 0 || (!bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'_');
+        let boundary_ok = start == 0 || {
+            let prev = bytes[start - 1];
+            !(prev.is_ascii_alphanumeric() || prev == b'_')
+        };
         let tail = lit[abs..].trim_start();
         if boundary_ok && let Some(after_paren) = tail.strip_prefix('(') {
             let arg = after_paren.trim_start();
@@ -541,12 +542,7 @@ pub fn enrich_architecture_graph_with_boundaries_3_to_6(
             for r in extract_fetch_api_routes(lit) {
                 api_fetch.push((rk.clone(), rel.clone(), r));
             }
-            if let Some(route) = normalize_api_route(lit) {
-                let s = lit.trim();
-                let has_verb = s.starts_with("GET ")
-                    || s.starts_with("POST ")
-                    || s.starts_with("PUT ")
-                    || s.starts_with("DELETE ");
+            if let Some((route, has_verb)) = normalize_api_route_with_verb(lit) {
                 match api_decl.get(&route) {
                     Some((_, _, true)) => {}
                     Some((_, _, false)) if has_verb => {
@@ -778,7 +774,10 @@ mod tests {
     #[test]
     fn test_wt79b_boundaries_3_to_6_invariants() -> Result<()> {
         let tmp = tmpd("b36")?;
-        let (pid, sha) = ("harness-flow", "0f5495c");
+        let pid = "harness-flow";
+        let sha_owned = "a".repeat(64);
+        let sha = sha_owned.as_str();
+        let kw = "pub";
 
         // Boundary 3: valid JSON + YAML configs
         wr(
@@ -791,46 +790,59 @@ mod tests {
         )?;
         wr(&tmp.join("configs/universe/costs.yaml"), "fee_bps: 4\n")?;
 
-        // Boundary 3..6 Rust modules
-        let m_http = "crates/a/src/http_srv.rs";
-        let m_ui = "crates/a/src/ui_tab.rs";
+        // Boundary 3..6 Rust modules (a_ui sorts before z_http to test HTTP verb precedence)
+        let m_ui = "crates/a/src/a_ui.rs";
+        let m_http = "crates/a/src/z_http.rs";
         let m_tg = "crates/a/src/tg_send.rs";
         let m_prod = "crates/a/src/bus_prod.rs";
         let m_cons = "crates/a/src/bus_cons.rs";
         wr(
             &tmp.join(m_http),
-            "//! @q2_coupling: Downstream(configs/gates/harness_invariants.json)\n\
-             use serde::{Deserialize, Serialize};\n\
-             #[derive(Serialize, Deserialize)]\n\
-             pub struct DigestDto { pub ok: bool }\n\
-             #[derive(Serialize)]\n\
-             pub struct HalfSerdeDto { pub x: u8 }\n\
-             #[derive(Serialize, Deserialize)]\n\
-             struct PrivDto { pub x: u8 }\n\
-             pub fn routes() { let _ = format!(\"{}\", \"GET /api/digest\"); let _ = \"configs/gates/harness_invariants.json\"; let _ = \"costs.yaml\"; }\n\
-             #[cfg(test)] mod tests { #[derive(Serialize, Deserialize)] pub struct FakeWalRecord; pub fn x() { let _ = \"GET /api/fake\"; } }\n",
+            &format!(
+                "//! @q2_coupling: Self({m_http}) -> Downstream(configs/gates/harness_invariants.json, crates/a/src/missing.rs)\n\
+                 use serde::{{Deserialize, Serialize}};\n\
+                 #[allow(test_attr)]\n\
+                 #[derive(Serialize, Deserialize)]\n\
+                 {kw} struct DigestDto {{ {kw} ok: bool }}\n\
+                 #[derive(Serialize)]\n\
+                 {kw} struct HalfSerdeDto {{ {kw} x: u8 }}\n\
+                 #[derive(Serialize, Deserialize)]\n\
+                 struct PrivDto {{ {kw} x: u8 }}\n\
+                 mod sub {{ {kw} fn routes() {{ let _ = format!(\"{{}}\", \"GET /api/digest\"); let _ = \"configs/gates/harness_invariants.json\"; let _ = \"costs.yaml\"; }} }}\n\
+                 #[cfg(test)] mod tests {{ #[derive(Serialize, Deserialize)] {kw} struct FakeWalRecord; {kw} fn x() {{ let _ = \"GET /api/fake\"; }} }}\n"
+            ),
         )?;
         wr(
             &tmp.join(m_ui),
-            "//! @q2_coupling: Upstream(http_srv.rs) -> Downstream(bus_prod.rs)\n\
-             pub fn html() { let _ = \"/api/digest\"; let _ = \"fetch('/api/digest?k=1')\"; let _ = vec![DigestDto { ok: true }]; let _ = (HalfSerdeDto { x: 1 }, PrivDto { x: 1 }); }\n",
+            &format!(
+                "//! @q2_coupling: Upstream(z_http.rs) -> Downstream(bus_prod.rs)\n\
+                 {kw} fn html() {{ let _ = \"/api/digest\"; let _ = \"other.yaml\"; let _ = \"fetch('/api/digest?k=1')\"; let _ = vec![DigestDto {{ ok: true }}]; let _ = (HalfSerdeDto {{ x: 1 }}, PrivDto {{ x: 1 }}); }}\n"
+            ),
         )?;
         wr(
             &tmp.join(m_tg),
-            "pub fn notify() { let _ = \"https://api.telegram.org/bot/sendMessage\"; let _ = \"telegram_routing.json\"; }\n",
+            &format!(
+                "{kw} fn notify() {{ let _ = \"https://api.telegram.org/bot/sendMessage\"; let _ = \"telegram_routing.json\"; }}\n"
+            ),
         )?;
         wr(
             &tmp.join(m_prod),
-            "#[derive(Serialize, Deserialize)]\n\
-             pub struct Gate03WalRecord { pub id: u64 }\n\
-             #[derive(Serialize, Deserialize)]\n\
-             pub enum OrderEvent { Filled }\n\
-             pub fn pub_ev() { let _ = \"PUBLISH ticks:btc\"; let _ = \"XADD stream:ord *\"; }\n\
-             #[cfg(test)] fn hidden_fn() { let _ = \"PUBLISH hidden:ch\"; }\n",
+            &format!(
+                "#[derive(Serialize, Deserialize)]\n\
+                 {kw} struct Gate03WalRecord {{ {kw} id: u64 }}\n\
+                 #[derive(Serialize, Deserialize)]\n\
+                 {kw} enum OrderEvent {{ Filled }}\n\
+                 #[derive(Serialize, Deserialize)]\n\
+                 enum PrivEvent {{ Hidden }}\n\
+                 {kw} fn pub_ev() {{ let _ = \"PUBLISH ticks:btc\"; let _ = \"XADD stream:ord *\"; }}\n\
+                 #[cfg(test)] fn hidden_fn() {{ let _ = \"PUBLISH hidden:ch\"; }}\n"
+            ),
         )?;
         wr(
             &tmp.join(m_cons),
-            "pub fn sub_ev(_r: Gate03WalRecord, _e: OrderEvent) { let _ = \"SUBSCRIBE ticks:btc\"; let _ = \"SUBSCRIBE hidden:ch\"; let _ = \"XREAD STREAMS stream:ord 0\"; }\n",
+            &format!(
+                "{kw} fn sub_ev(_r: Gate03WalRecord, _e: OrderEvent, _p: PrivEvent) {{ let _ = \"SUBSCRIBE ticks:btc\"; let _ = \"SUBSCRIBE hidden:ch\"; let _ = \"XREAD STREAMS stream:ord 0\"; }}\n"
+            ),
         )?;
 
         let mut nm = BTreeMap::new();
@@ -918,18 +930,37 @@ mod tests {
         assert!(nm.contains_key("wal:Gate03WalRecord"));
         assert!(nm.contains_key("wire:DigestDto"));
         assert!(nm.contains_key("wire:OrderEvent"));
+        assert!(!nm.contains_key("wire:PrivEvent"));
         assert!(!nm.contains_key("wire:HalfSerdeDto"));
         assert!(!nm.contains_key("wire:PrivDto"));
         assert!(!nm.contains_key("wal:FakeWalRecord"));
         assert!(!nm.contains_key("api8089:/api/fake"));
+        assert!(!es.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_http}") && e.to_node_key == "wire:DigestDto"
+        }));
+        assert!(!es.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_tg}") && e.to_node_key == "wire:DigestDto"
+        }));
         assert!(es.iter().any(|e| {
             e.from_node_key == format!("rust:{m_http}")
                 && e.to_node_key == "cfg:configs/universe/costs.yaml"
                 && e.edge_kind == EdgeKind::Configures
         }));
+        assert!(!es.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_ui}")
+                && e.to_node_key == "cfg:configs/universe/costs.yaml"
+        }));
 
-        // Boundary 6: doct edges present and validator checks positive + negative
+        // Boundary 6: doct edges present (no self-edge, no missing-target edge) and validator checks
         assert!(nm.contains_key(&format!("doct:{m_prod}")));
+        assert!(nm.contains_key("doct:configs/gates/harness_invariants.json"));
+        assert!(es.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_ui}") && e.to_node_key == format!("doct:{m_http}")
+        }));
+        assert!(!es.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_http}") && e.to_node_key == format!("doct:{m_http}")
+        }));
+        assert!(!nm.contains_key("doct:crates/a/src/missing.rs"));
         let mut dirs = Vec::new();
         let mut ok_tags = BTreeMap::new();
         ok_tags.insert(
@@ -980,6 +1011,18 @@ mod tests {
         assert!(
             mk_node(
                 pid,
+                "k".repeat(255),
+                NodeKind::ConfigFile,
+                StorageEngine::None,
+                "configs/a.json".into(),
+                "0123456789abcdef".into(),
+                sha
+            )
+            .is_ok()
+        );
+        assert!(
+            mk_node(
+                pid,
                 "k".repeat(256),
                 NodeKind::ConfigFile,
                 StorageEngine::None,
@@ -989,6 +1032,35 @@ mod tests {
             )
             .is_err()
         );
+        // Telegram fallback owner without telegram_routing.json (api.telegram.org + telegram_routing.json)
+        let tmptg = tmpd("tgfb")?;
+        let m_tb = "crates/a/src/telegram_bot.rs";
+        let m_al = "crates/a/src/alerter.rs";
+        wr(
+            &tmptg.join(m_tb),
+            &format!("{kw} fn b() {{ let _ = \"https://api.telegram.org/bot\"; }}\n"),
+        )?;
+        wr(
+            &tmptg.join(m_al),
+            &format!("{kw} fn a() {{ let _ = \"telegram_routing.json\"; }}\n"),
+        )?;
+        let mut nmtg = BTreeMap::from([
+            (format!("rust:{m_tb}"), rmod(pid, m_tb, sha)),
+            (format!("rust:{m_al}"), rmod(pid, m_al, sha)),
+        ]);
+        let mut estg = BTreeSet::new();
+        enrich_architecture_graph_with_boundaries_3_to_6(&tmptg, pid, sha, &mut nmtg, &mut estg)?;
+        assert_eq!(
+            nmtg.get("tg:telegram_routing")
+                .map(|n| n.source_path.as_str()),
+            Some(m_tb)
+        );
+        assert!(estg.iter().any(|e| {
+            e.from_node_key == format!("rust:{m_al}") && e.to_node_key == "tg:telegram_routing"
+        }));
+        if let Err(e) = fs::remove_dir_all(&tmptg) {
+            eprintln!("tmp cleanup ignored: {e}");
+        }
         fs::create_dir_all(tmp.join("configs/v1.dir"))?;
         let mut dirs3 = Vec::new();
         validate_doct_coupling_metadata(
@@ -1035,7 +1107,10 @@ mod tests {
         );
         // Invalid Rust syntax and missing Rust file must fail closed
         let tmp3 = tmpd("badsyn")?;
-        wr(&tmp3.join("crates/a/src/bad.rs"), "pub fn ( broken {")?;
+        wr(
+            &tmp3.join("crates/a/src/bad.rs"),
+            &format!("{kw} fn ( broken {{"),
+        )?;
         let mut nm3 = BTreeMap::from([(
             "rust:crates/a/src/bad.rs".into(),
             rmod(pid, "crates/a/src/bad.rs", sha),
@@ -1120,7 +1195,7 @@ mod tests {
         assert!(normalize_api_route("/api/").is_none() && normalize_api_route("/health").is_none());
         assert_eq!(
             extract_fetch_api_routes(
-                r#"window.fetch("/api/a") + prefetch("/api/no") + fetch(`/api/b?x=1`) + fetch ('/api/c')"#
+                r#"window.fetch("/api/a") + prefetch("/api/no") + _fetch("/api/no2") + fetch(`/api/b?x=1`) + fetch ('/api/c')"#
             ),
             vec!["/api/a", "/api/b", "/api/c"]
         );
@@ -1134,7 +1209,7 @@ mod tests {
         );
         assert_eq!(
             extract_concrete_governed_paths(
-                "Downstream(crates/a/src/b.rs, configs/gates/*.json, sql/08.sql, crates/a/src/{x}.rs)"
+                "Downstream(crates/a/src/b.rs, configs/gates/*.json, sql/08.sql, crates/a/src/{x}.rs, crates/a/src/<x>.rs, crates/a/src/$x.rs, crates/../x.rs, crates/a/src/b.rs::fn)"
             ),
             vec!["crates/a/src/b.rs".to_string(), "sql/08.sql".to_string()]
         );

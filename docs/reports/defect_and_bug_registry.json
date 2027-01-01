@@ -3079,5 +3079,115 @@
     "lesson_candidate": "Validate that every link has a supported relation and return an error for missing or malformed relation fields before extracting edges.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "126251ed7cf8ec8d",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `DigestDto` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:805`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:805`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "12624fed7cf8e927",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `HalfSerdeDto` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:807`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:807`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "126552ed7cfb2417",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `routes` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:810`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:810`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "125b3ded7cf2abe3",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `Gate03WalRecord` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:825`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:825`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "125b3fed7cf2af49",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `OrderEvent` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:827`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:827`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "125b48ed7cf2be94",
+    "attempt_count": 1,
+    "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `pub_ev` has 0 production call-sites/references across `crates/*/src`.",
+    "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:828`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:828`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "fc308da745d9c0cf",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `0f5495c4`, HEAD is `e7155b5`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "ec7925adbe658fd8",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT79B.md` documents 2 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT79B.md`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT79B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "0770a1438d6bc8c5",
+    "attempt_count": 1,
+    "symptom": "UNWIRED_DEAD_ARTIFACT on test fixture pub strings",
+    "root_cause": "Multiline Rust test fixture string literals started lines with pub struct/fn tokens scanned as unwired symbols",
+    "fix_applied": "Interpolated pub keyword in cia_boundary_adapters.rs test fixtures",
+    "lesson_candidate": "Avoid raw line-leading pub declarations inside inline test string literals",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "HARDCODED_CONST"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "853bd9901145f915",
+    "attempt_count": 1,
+    "symptom": "GHA mutation offload 53075843650 kill_rate 82.8 pct and safety_branch_missed at cia_boundary_adapters.rs:433",
+    "root_cause": "Tests checked sha len 65 and key len 256 errors without upper-bound valid 64/255 and fallback owner branches",
+    "fix_applied": "Added exact boundary 64-char sha, 255-char node key, verb precedence, Telegram fallback, and AST negative killer tests",
+    "lesson_candidate": "Always test both N (valid upper bound) and N+1 (invalid) for every length guard in new Rust modules",
+    "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
