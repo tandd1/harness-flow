@@ -520,7 +520,12 @@ pub fn enforce_contract_file_pg_escalations(
             .and_then(|v| v.as_array())
             .is_some_and(|a| !a.is_empty());
         let owner_vk = if has_deferred {
-            let repo_dir = contract_path.parent().unwrap_or_else(|| Path::new("."));
+            let repo_dir = contract_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .ok_or_else(|| {
+                    vec!["[ESCALATION_DEFER_VAULT_ERROR] missing contract parent dir".to_string()]
+                })?;
             let (vk, _, _) = crate::vault_crypto::resolve_owner_public_key_and_pin(repo_dir, &[])
                 .map_err(|e| vec![format!("[ESCALATION_DEFER_VAULT_ERROR] {e:#}")])?;
             Some(vk)

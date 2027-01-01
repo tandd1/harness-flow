@@ -3380,8 +3380,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1447,
-    "executable_code_lines": 1317,
+    "total_lines": 1452,
+    "executable_code_lines": 1322,
     "safety_guard_count": 34,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
@@ -3577,42 +3577,42 @@
       {
         "kind": "fn",
         "name": "mark_pg_escalations_verified_in_seal",
-        "line": 554,
+        "line": 559,
         "doc_summary": "Transitions all `ASSIGNED_TO_WT` escalations for `wt_id` to `VERIFIED_IN_SEAL` during `--complete-seal`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_release_pg_escalations",
-        "line": 582,
+        "line": 587,
         "doc_summary": "Gate 3 live PG wrapper for `--build-release-binary`: blocks unverified P0/P1 & releases ancestor-proven tickets.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "SplitAcCommandResult",
-        "line": 614,
+        "line": 619,
         "doc_summary": "Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_test_no_run_command",
-        "line": 632,
+        "line": 637,
         "doc_summary": "Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_cargo_test_split_build_and_exec",
-        "line": 660,
+        "line": 665,
         "doc_summary": "Executes a behavioral AC command, splitting `cargo test` compilation (`--no-run`) from runtime execution (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_diamond_merge_provenance",
-        "line": 788,
+        "line": 793,
         "doc_summary": "Verifies diamond-merge multi-parent Ed25519 provenance (`RC-6`): accepts ONLY when every parent is covered by a verified sealed card and the merge introduces zero non-metadata edits.",
         "is_associated_item": false
       }

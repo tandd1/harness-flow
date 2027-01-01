@@ -3343,5 +3343,16 @@
     "lesson_candidate": "Resolve the active worktree ID from the repository and reject a supplied identifier that does not match it before writing either the PG row or Markdown ticket.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "402a3c9de27f018d",
+    "attempt_count": 1,
+    "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `contract_path` uses `.unwrap_or_else(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
+    "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/escalation_gate.rs:523`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/escalation_gate.rs:523`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "FAIL_OPEN"
   }
 ]

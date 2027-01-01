@@ -135,7 +135,7 @@
       "file": "crates/nautilus-rust-harness/src/escalation_gate.rs",
       "pillar": "P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1317,
+      "executable_code_lines": 1322,
       "safety_guard_count": 34,
       "test_assertion_count": 81
     },
