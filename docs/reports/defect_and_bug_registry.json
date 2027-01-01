@@ -3310,5 +3310,38 @@
     "lesson_candidate": "Change the non-ancestor P1 case to expect a blocking error and assert its escalation ID and failure tag.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "FAIL_OPEN"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "8c5e81c331d30a1a",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A deferred P0/P1 escalation is treated as owner-approved when task_contract.json contains approved_by_owner: true. This is an unsigned, self-asserted JSON boolean, so the preflight exception has no owner-authentication check and can bypass the required escalation acknowledgement gate. (crates/nautilus-rust-harness/src/escalation_gate.rs:200)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:200`: A deferred P0/P1 escalation is treated as owner-approved when task_contract.json contains approved_by_owner: true. This is an unsigned, self-asserted JSON boolean, so the preflight exception has no owner-authentication check and can bypass the required escalation acknowledgement gate.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Require the deferral to be covered by an independently verified owner signature or another authenticated approval record before adding its ID to the acknowledged set.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "bcf01e35abd7eacf",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The RC-4 test exercises the command builder and a deliberately failing compile, but never verifies a successful compile followed by test execution or execution-phase timeout/nonzero handling. The acceptance criteria require coverage of the cargo test split build/exec behavior. (crates/nautilus-rust-harness/src/escalation_gate.rs:1134)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:1134`: The RC-4 test exercises the command builder and a deliberately failing compile, but never verifies a successful compile followed by test execution or execution-phase timeout/nonzero handling. The acceptance criteria require coverage of the cargo test split build/exec behavior.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add an isolated fixture that runs a successful cargo test command through both phases and asserts split_applied, nonzero build_ms/exec_ms as applicable, and the combined output; add execution failure or timeout coverage.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "ASYNC_IO"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "7506fbe8d6df27f2",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The new inbox/escalation CLI accepts an arbitrary --escalate-harness worktree identifier and persists it as source_wt without proving that the identifier is the current worktree. This permits callers to attribute an escalation to another worktree. (crates/nautilus-rust-harness/src/escalation_gate.rs:1070)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:1070`: The new inbox/escalation CLI accepts an arbitrary --escalate-harness worktree identifier and persists it as source_wt without proving that the identifier is the current worktree. This permits callers to attribute an escalation to another worktree.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Resolve the active worktree ID from the repository and reject a supplied identifier that does not match it before writing either the PG row or Markdown ticket.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

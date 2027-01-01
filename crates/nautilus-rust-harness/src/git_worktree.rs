@@ -530,7 +530,7 @@ fn is_valid_wt_slug(slug: &str) -> bool {
         && slug.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-fn load_active_wt_slug(repo_root: &Path) -> Option<String> {
+pub(crate) fn load_active_wt_slug(repo_root: &Path) -> Option<String> {
     let val: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(repo_root.join("task_contract.json")).ok()?)
             .ok()?;

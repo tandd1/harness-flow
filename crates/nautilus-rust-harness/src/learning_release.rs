@@ -2333,6 +2333,18 @@ pub fn handle_escalation_cli_commands(
     let Some(wt_id) = crate::config::get_arg_value(args, "--escalate-harness") else {
         return Ok(false);
     };
+    let active_slug = crate::git_worktree::load_active_wt_slug(&config.repo.repo_root)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "[ESCALATION_ACTIVE_WT_REQUIRED] `--escalate-harness` must run inside an active worktree with matching branch and task_contract.json."
+            )
+        })?;
+    let supplied_slug = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    if !crate::escalation_gate::is_valid_escalation_wt_id(&wt_id) || supplied_slug != active_slug {
+        anyhow::bail!(
+            "[ESCALATION_WT_ID_MISMATCH] Supplied `{wt_id}` does not match active worktree `{active_slug}`."
+        );
+    }
     let issue = crate::config::get_arg_value(args, "--issue")
         .unwrap_or_else(|| "Unspecified harness escalation".into());
     let sev = match crate::config::get_arg_value(args, "--severity") {

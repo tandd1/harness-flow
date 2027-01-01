@@ -18,7 +18,7 @@ use crate::pg_store::{
     tokenize_safe_verification_command,
 };
 use anyhow::{Context, Result};
-use ed25519_dalek::VerifyingKey;
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
@@ -197,11 +197,32 @@ pub fn extract_contract_resolves_escalations(v: &serde_json::Value) -> Result<Ve
     Ok(out)
 }
 
-fn extract_deferred_ids(v: &serde_json::Value) -> Result<BTreeSet<String>, String> {
+/// Canonical Ed25519 signing payload authenticating Owner deferral of an `OPEN` escalation (`L5_FAIL_CLOSED`).
+pub fn canonical_defer_escalation_payload(esc_id: &str, wt_id: &str, reason: &str) -> String {
+    format!(
+        "DEFER_ESCALATION|{}|{}|{}",
+        esc_id.trim(),
+        wt_id.trim(),
+        reason.trim()
+    )
+}
+
+fn extract_deferred_ids(
+    v: &serde_json::Value,
+    wt_id: &str,
+    owner_vk: Option<&VerifyingKey>,
+) -> Result<BTreeSet<String>, String> {
     let Some(f) = v.get("deferred_escalations").filter(|f| !f.is_null()) else {
         return Ok(BTreeSet::new());
     };
     let arr = f.as_array().ok_or("[ESCALATION_CONTRACT_INVALID]")?;
+    if arr.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    if !is_valid_escalation_wt_id(wt_id) {
+        return Err(format!("[ESCALATION_INVALID_WT_ID] `{wt_id}`"));
+    }
+    let vk = owner_vk.ok_or("[ESCALATION_DEFER_OWNER_KEY_REQUIRED]")?;
     let mut out = BTreeSet::new();
     for x in arr {
         let id = x
@@ -216,9 +237,25 @@ fn extract_deferred_ids(v: &serde_json::Value) -> Result<BTreeSet<String>, Strin
             .get("approved_by_owner")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
+        let sig_hex = x
+            .get("owner_signature_hex")
+            .and_then(|v| v.as_str())
+            .map_or("", str::trim);
         if !is_valid_esc_id(id) || rsn.is_empty() || !ok {
             return Err(format!("[ESCALATION_CONTRACT_INVALID] `{id}`"));
         }
+        if sig_hex.is_empty() {
+            return Err(format!("[ESCALATION_DEFER_SIGNATURE_REQUIRED] `{id}`"));
+        }
+        let bytes = crate::vault_crypto::decode_hex(sig_hex)
+            .map_err(|_| format!("[ESCALATION_DEFER_SIGNATURE_INVALID] `{id}`"))?;
+        let arr64: [u8; 64] = bytes
+            .try_into()
+            .map_err(|_| format!("[ESCALATION_DEFER_SIGNATURE_INVALID] `{id}`"))?;
+        let sig = Signature::from_bytes(&arr64);
+        let msg = canonical_defer_escalation_payload(id, wt_id, rsn);
+        vk.verify_strict(msg.as_bytes(), &sig)
+            .map_err(|_| format!("[ESCALATION_DEFER_SIGNATURE_INVALID] `{id}`"))?;
         out.insert(id.to_string());
     }
     Ok(out)
@@ -228,12 +265,14 @@ fn extract_deferred_ids(v: &serde_json::Value) -> Result<BTreeSet<String>, Strin
 pub fn evaluate_preflight_open_escalations(
     rows: &[EscalationRecord],
     tc: &serde_json::Value,
+    wt_id: &str,
+    owner_vk: Option<&VerifyingKey>,
 ) -> Result<(), Vec<String>> {
     let res: BTreeSet<_> = extract_contract_resolves_escalations(tc)
         .map_err(|e| vec![e])?
         .into_iter()
         .collect();
-    let def = extract_deferred_ids(tc).map_err(|e| vec![e])?;
+    let def = extract_deferred_ids(tc, wt_id, owner_vk).map_err(|e| vec![e])?;
     let mut errs = Vec::new();
     for r in rows {
         if r.state == EscalationState::Open
@@ -476,7 +515,19 @@ pub fn enforce_contract_file_pg_escalations(
     if !is_close_prepare {
         let rows = fetch_pg_escalations(store, Some(project_id), false)
             .map_err(|e| vec![format!("{e:#}")])?;
-        return evaluate_preflight_open_escalations(&rows, &val);
+        let has_deferred = val
+            .get("deferred_escalations")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty());
+        let owner_vk = if has_deferred {
+            let repo_dir = contract_path.parent().unwrap_or_else(|| Path::new("."));
+            let (vk, _, _) = crate::vault_crypto::resolve_owner_public_key_and_pin(repo_dir, &[])
+                .map_err(|e| vec![format!("[ESCALATION_DEFER_VAULT_ERROR] {e:#}")])?;
+            Some(vk)
+        } else {
+            None
+        };
+        return evaluate_preflight_open_escalations(&rows, &val, wt_id, owner_vk.as_ref());
     }
     let bound = extract_contract_resolves_escalations(&val).map_err(|e| vec![e])?;
     if bound.is_empty() || store.backend == StateBackend::FileOnly {
@@ -845,21 +896,69 @@ mod tests {
             None,
             None,
         );
+        let sk = SigningKey::from_bytes(&[9u8; 32]);
+        let vk = sk.verifying_key();
+        let wrong_vk = SigningKey::from_bytes(&[3u8; 32]).verifying_key();
+        let defer_sig = encode_hex(
+            &sk.sign(canonical_defer_escalation_payload("ESC-001", "WT-80B", "next WT").as_bytes())
+                .to_bytes(),
+        );
         let empty_tc = serde_json::json!({});
-        let err1 =
-            evaluate_preflight_open_escalations(&[open_p1.clone(), open_p2.clone()], &empty_tc)
-                .expect_err("open P1 blocks");
+        let err1 = evaluate_preflight_open_escalations(
+            &[open_p1.clone(), open_p2.clone()],
+            &empty_tc,
+            "WT-80B",
+            Some(&vk),
+        )
+        .expect_err("open P1 blocks");
         assert!(err1[0].contains("OPEN_ESCALATIONS_UNACKNOWLEDGED"));
-        assert!(evaluate_preflight_open_escalations(&[open_p2.clone()], &empty_tc).is_ok());
+        assert!(
+            evaluate_preflight_open_escalations(&[open_p2.clone()], &empty_tc, "WT-80B", None)
+                .is_ok()
+        );
         assert!(
             evaluate_preflight_open_escalations(
                 &[open_p1.clone()],
-                &serde_json::json!({"resolves_escalations": ["ESC-001"]})
+                &serde_json::json!({"resolves_escalations": ["ESC-001"]}),
+                "WT-80B",
+                None
             )
             .is_ok()
         );
-        assert!(evaluate_preflight_open_escalations(&[open_p1.clone()], &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "later", "approved_by_owner": false}]})).is_err());
-        assert!(evaluate_preflight_open_escalations(&[open_p1.clone()], &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true}]})).is_ok());
+        assert!(
+            evaluate_preflight_open_escalations(
+                &[open_p1.clone()],
+                &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "later", "approved_by_owner": false}]}),
+                "WT-80B",
+                Some(&vk)
+            )
+            .is_err()
+        );
+        let err_unsigned_defer = evaluate_preflight_open_escalations(
+            &[open_p1.clone()],
+            &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true}]}),
+            "WT-80B",
+            Some(&vk),
+        )
+        .expect_err("unsigned self-asserted deferral must be rejected");
+        assert!(err_unsigned_defer[0].contains("ESCALATION_DEFER_SIGNATURE_REQUIRED"));
+        let err_wrong_key_defer = evaluate_preflight_open_escalations(
+            &[open_p1.clone()],
+            &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true, "owner_signature_hex": defer_sig}]}),
+            "WT-80B",
+            Some(&wrong_vk),
+        )
+        .expect_err("wrong-key deferral signature must be rejected");
+        assert!(err_wrong_key_defer[0].contains("ESCALATION_DEFER_SIGNATURE_INVALID"));
+        assert!(
+            evaluate_preflight_open_escalations(
+                &[open_p1.clone()],
+                &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true, "owner_signature_hex": defer_sig}]}),
+                "WT-80B",
+                Some(&vk)
+            )
+            .is_ok()
+        );
 
         let bound = evaluate_close_prepare_escalation_bindings(
             &["ESC-001".to_string()],
@@ -1262,6 +1361,84 @@ mod tests {
         assert!(bad_build.split_applied);
         assert_ne!(bad_build.exit_code, 0);
         assert_eq!(bad_build.exec_ms, 0);
+
+        let rc4_dir = tmp.join("rc4_mini");
+        fs::create_dir_all(rc4_dir.join("src"))?;
+        fs::write(
+            rc4_dir.join("Cargo.toml"),
+            "[package]\nname = \"rc4_mini\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )?;
+        fs::write(
+            rc4_dir.join("src/lib.rs"),
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_rc4_pass_case() { assert_eq!(2 + 2, 4); }\n    #[test]\n    fn test_rc4_fail_case() { assert_eq!(2 + 2, 5); }\n}\n",
+        )?;
+        let pass_run =
+            run_cargo_test_split_build_and_exec(&rc4_dir, "cargo test test_rc4_pass_case", 60)?;
+        assert!(pass_run.split_applied);
+        assert_eq!(pass_run.exit_code, 0);
+        assert!(!pass_run.timed_out);
+        assert!(pass_run.build_ms > 0);
+        assert!(pass_run.stdout.contains("test_rc4_pass_case ... ok"));
+        let fail_run =
+            run_cargo_test_split_build_and_exec(&rc4_dir, "cargo test test_rc4_fail_case", 60)?;
+        assert!(fail_run.split_applied);
+        assert_ne!(fail_run.exit_code, 0);
+        assert!(!fail_run.timed_out);
+        assert!(fail_run.stdout.contains("test_rc4_fail_case ... FAILED"));
+
+        let mut cli_cfg = HarnessRuntimeConfig::for_repo_root(grepo.clone());
+        cli_cfg.state_backend = StateBackend::FileOnly;
+        cli_cfg.repo.harness_flow_root = grepo.clone();
+        let cli_store = StateStore::new(&cli_cfg);
+        let main_err = handle_escalation_cli_commands(
+            &cli_cfg,
+            &cli_store,
+            &[
+                "--escalate-harness".into(),
+                "WT-80B".into(),
+                "--issue".into(),
+                "on main".into(),
+            ],
+        )
+        .expect_err("main branch must reject --escalate-harness");
+        assert!(
+            main_err
+                .to_string()
+                .contains("ESCALATION_ACTIVE_WT_REQUIRED")
+        );
+        git_ok(&grepo, &["checkout", "-b", "feat/wt80b-demo"]);
+        fs::write(
+            grepo.join("task_contract.json"),
+            "{\"task_id\":\"WT-80B\"}\n",
+        )?;
+        let spoof_err = handle_escalation_cli_commands(
+            &cli_cfg,
+            &cli_store,
+            &[
+                "--escalate-harness".into(),
+                "WT-99".into(),
+                "--issue".into(),
+                "spoof".into(),
+            ],
+        )
+        .expect_err("mismatched worktree ID must be rejected");
+        assert!(spoof_err.to_string().contains("ESCALATION_WT_ID_MISMATCH"));
+        assert!(!cli_cfg.repo.escalations_inbox_path().exists());
+        let ok_cli = handle_escalation_cli_commands(
+            &cli_cfg,
+            &cli_store,
+            &[
+                "--escalate-harness".into(),
+                "WT-80B".into(),
+                "--issue".into(),
+                "legit active wt escalation".into(),
+            ],
+        )?;
+        assert!(ok_cli);
+        assert!(
+            fs::read_to_string(cli_cfg.repo.escalations_inbox_path())?
+                .contains("legit active wt escalation")
+        );
 
         fs::remove_dir_all(&tmp).ok();
         fs::remove_dir_all(&grepo).ok();
