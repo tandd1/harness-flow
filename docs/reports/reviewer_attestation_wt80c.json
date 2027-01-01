@@ -1,0 +1,66 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-80C",
+  "reviewed_head_sha": "95f74b0edba25a53669336ae3426b693de5fbb1e",
+  "reviewed_tree_sha": "c7f13103beff45af070dd5152d236cd010d8fa19",
+  "maker_model": "gemini",
+  "maker_conversation_id": "5f5a7b77-aec7-4923-ae38-496b1674160b",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2d193-d174-72d3-9ece-00e3e6c3f548",
+  "reviewer_transcript_sha256": "c56314a0496718fe1d317ed0eacd4a1505fb74a81021e9866cacd3e8adddb950",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:1192",
+        "task_contract.json:1"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:1192"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:1192"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:1192",
+        "crates/nautilus-rust-harness/src/quality_audit.rs:4189"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:4189"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/quality_audit.rs:1192",
+        "task_contract.json:1"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/quality_audit.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798812486",
+  "harness_hmac_sha256": "9780e2954854a3666c5282376f1bd52d579a547fbf4faad445f369037a0ba29b"
+}
