@@ -3086,7 +3086,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `DigestDto` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:805`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:805`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -3097,7 +3097,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `HalfSerdeDto` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:807`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:807`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -3108,7 +3108,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `routes` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:810`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:810`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -3119,7 +3119,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `Gate03WalRecord` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:825`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:825`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -3130,7 +3130,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `OrderEvent` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:827`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:827`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -3141,7 +3141,7 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `pub_ev` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:828`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:828`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
@@ -3150,9 +3150,9 @@
     "wt_id": "WT-79B",
     "failure_signature_hash": "fc308da745d9c0cf",
     "attempt_count": 1,
-    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `0f5495c4`, HEAD is `e7155b5`; run `graphify update .` and `codegraph sync .`.",
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `e7155b5c`, HEAD is `66163b7`; run `graphify update .` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -3163,7 +3163,7 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT79B.md` documents 2 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT79B.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-79B`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT79B.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -3189,5 +3189,38 @@
     "lesson_candidate": "Always test both N (valid upper bound) and N+1 (invalid) for every length guard in new Rust modules",
     "detected_stage": "MUTATION_GATE",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "e87fa800fe6bc61e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The DocSsot classification branch checks doct-prefixed current nodes and SpecDoc targets but omits EdgeKind::Supersedes. A Supersedes edge between ordinary Rust nodes therefore does not receive the required DocSsot boundary classification. (crates/harness-core-pure/src/cia_engine.rs:249)",
+    "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/cia_engine.rs:249`: The DocSsot classification branch checks doct-prefixed current nodes and SpecDoc targets but omits EdgeKind::Supersedes. A Supersedes edge between ordinary Rust nodes therefore does not receive the required DocSsot boundary classification.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Include kind == EdgeKind::Supersedes in the DocSsot classification condition and retain the required depth 1 ContractSync and depth 2 VerifyOnly severities.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "5f3cc6175ffcda40",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The new test expects ce(Supersedes, rust node, RustModule, 1) to classify as DocSsot, but the implementation branch at line 249 does not match Supersedes. This assertion should fail, leaving the required behavior unverified and the workspace test AC unsatisfied. (crates/harness-core-pure/src/cia_engine.rs:704)",
+    "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/cia_engine.rs:704`: The new test expects ce(Supersedes, rust node, RustModule, 1) to classify as DocSsot, but the implementation branch at line 249 does not match Supersedes. This assertion should fail, leaving the required behavior unverified and the workspace test AC unsatisfied.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Fix the classification condition to include Supersedes, then run the specified workspace tests and record their result.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-79B",
+    "failure_signature_hash": "bfc119420d789b5d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] CIA edge classification does not implement the SPEC's explicit Supersedes-to-DocSsot mapping, so the engine behavior diverges from the required boundary contract. (crates/harness-core-pure/src/cia_engine.rs:249)",
+    "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/cia_engine.rs:249`: CIA edge classification does not implement the SPEC's explicit Supersedes-to-DocSsot mapping, so the engine behavior diverges from the required boundary contract.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Classify EdgeKind::Supersedes as DocSsot at depth 1 and VerifyOnly at depth 2, with the specified DocSsot action.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

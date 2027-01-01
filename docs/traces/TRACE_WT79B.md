@@ -7,7 +7,8 @@
 
 ## [DEFECTS_AND_BUGS_FIXED]
 - Fixed `UNWIRED_DEAD_ARTIFACT` false positive in `cia_boundary_adapters.rs` unit test fixtures (test string literals started lines with `pub struct`/`pub fn`) and hardened `cia_engine.rs` (`EdgeKind::Supersedes` `d=1` -> `ContractSync`) + `@q2_coupling` traversal rejection.
-- Fixed GHA Mutation Offload (`53075843650`, `kill_rate=82.8%`, 1 `safety_branch_missed` at `cia_boundary_adapters.rs:433` `sha.len() > 64`): added 64-char SHA boundary test, 255-char `mk_node` boundary test, verb-precedence `a_ui`/`z_http` ordering test, Telegram fallback owner test, non-test `mod sub` & `#[allow(test_attr)]` & `PrivEvent` & `_fetch` killer tests, and deduplicated `normalize_api_route_with_verb`.
+- Fixed GHA Mutation Offload (`53075843650`, `kill_rate=82.8%`, 1 `safety_branch_missed` at `cia_boundary_adapters.rs:433` `sha.len() > 64`): added 64-char SHA boundary test, 255-char `mk_node` boundary test, verb-precedence `a_ui`/`z_http` ordering test, Telegram fallback owner test, non-test `mod sub` & `#[allow(test_attr)]` & `PrivEvent` & `_fetch` killer tests, and deduplicated `normalize_api_route_with_verb` -> GHA Mutation Offload (`53077998697`) PASSED 100%.
+- Fixed C3 Round #1 finding in `cia_engine.rs::ce`: aligned `EdgeKind::Supersedes` DocSsot action text to `"Verify @q2_coupling / Doct SSOT parity"` alongside `doct:`/`SpecDoc` with explicit assertion on tuple `(DocSsot, ContractSync, action)` at `d=1` and `VerifyOnly` at `d=2`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Blast radius: 6 `.rs` files (`<= 7`), 0 SQL migrations, 0 new Cargo dependencies.

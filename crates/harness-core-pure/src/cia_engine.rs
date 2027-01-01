@@ -256,7 +256,7 @@ fn ce(
             "Verify wire/WAL/Redis contract parity",
         );
     }
-    if cur.starts_with("doct:") || target == NodeKind::SpecDoc {
+    let (b, act) = if cur.starts_with("doct:") || target == NodeKind::SpecDoc {
         let sev = if depth <= 1 {
             CiaSeverity::ContractSync
         } else {
@@ -267,16 +267,20 @@ fn ce(
             sev,
             "Verify @q2_coupling / Doct SSOT parity",
         );
-    }
-    let (b, act) = match kind {
-        EdgeKind::Calls => (CiaBoundary::RustIcd, "Verify caller signature & tests"),
-        EdgeKind::ReadsDb | EdgeKind::WritesDb => {
-            (CiaBoundary::DbQuery, "Verify SQL columns & --dbtest-verify")
+    } else {
+        match kind {
+            EdgeKind::Calls => (CiaBoundary::RustIcd, "Verify caller signature & tests"),
+            EdgeKind::ReadsDb | EdgeKind::WritesDb => {
+                (CiaBoundary::DbQuery, "Verify SQL columns & --dbtest-verify")
+            }
+            EdgeKind::DependsOnView => (CiaBoundary::DbView, "Verify view projection parity"),
+            EdgeKind::ForeignKey => (CiaBoundary::DbColumn, "Verify FK type/nullability"),
+            EdgeKind::Configures => (CiaBoundary::ConfigSchema, "Verify config serde keys"),
+            EdgeKind::Supersedes => (
+                CiaBoundary::DocSsot,
+                "Verify @q2_coupling / Doct SSOT parity",
+            ),
         }
-        EdgeKind::DependsOnView => (CiaBoundary::DbView, "Verify view projection parity"),
-        EdgeKind::ForeignKey => (CiaBoundary::DbColumn, "Verify FK type/nullability"),
-        EdgeKind::Configures => (CiaBoundary::ConfigSchema, "Verify config serde keys"),
-        EdgeKind::Supersedes => (CiaBoundary::DocSsot, "Verify tombstone parity"),
     };
     let sev = if depth <= 1 {
         match kind {
@@ -704,6 +708,7 @@ assert_eq!(ce(cl,dc,rm,2).1,Sv::VerifyOnly);
 assert_eq!(ce(cl,"rust:x",NK::SpecDoc,1).0,CB::DocSsot);
 assert_eq!(ce(EK::Supersedes,"rust:x",rm,1).0,CB::DocSsot);
 assert_eq!(ce(EK::Supersedes,"rust:x",rm,1).1,Sv::ContractSync);
+assert_eq!(ce(EK::Supersedes,"rust:x",rm,1).2,"Verify @q2_coupling / Doct SSOT parity");
 assert_eq!(ce(EK::Supersedes,"rust:x",rm,2).1,Sv::VerifyOnly);
 }
 }
