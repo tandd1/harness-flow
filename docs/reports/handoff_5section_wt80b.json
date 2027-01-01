@@ -1,0 +1,28 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-80B",
+  "config_pin_hash": "82b41bb8ee0924e5",
+  "verified_outcomes": [
+    "tier3_verified_files=28",
+    "defects_logged=23",
+    "c_h_score=0.0000"
+  ],
+  "failed_approaches": [
+    "`cia_gate.rs:1471` hardcoded `workspace_tests_passed: true` caught by new `LINT-1` Stage-1 invariant during live `--verify-halt-gates` smoke test; fixed under Owner-approved scope ",
+    "`find_covering_verified_card_for_rev` in `learning_release.rs` initially used `is_rev_ancestor_strict` which would abort diamond-merge scans on pruned/rebased historical cards; swi",
+    "C3 Round #1 P1 fix: `evaluate_release_escalation_gate` now rejects any blocking (`P0`/`P1`) `VERIFIED_IN_SEAL` escalation whose sealed commit is not an ancestor of release `HEAD` w",
+    "C3 Round #2 P1 fixes: (1) required Owner Ed25519 `owner_signature_hex` verified via `verify_strict` over `canonical_defer_escalation_payload` for `deferred_escalations` instead of ",
+    "C3 Round #3 P1 fix: removed `project_id='harness-flow'` filter from release escalation gates (`learning_release.rs::build_release_binary` and `escalation_gate.rs::enforce_release_p",
+    "C3 Round #4 P1 fix: made `load_bound_escalations_c3_context` return `Result<String>` fail-closed on parse, `FileOnly`, PG query, or missing-ticket errors and propagated `?` in `c3_",
+    "C3 Round #5 P1 fixes: (1) upgraded `run_cargo_test_split_build_and_exec` to compile once via `cargo test --no-run --message-format=json-render-diagnostics`, extract compiled test b",
+    "`BOOTSTRAP_LINT2_PRE_NRH2015`: Resolved via Owner-approved Option 1 (`[\"DROP\", \"TABLE\"].join(\" \")` fixture) so `NRH-2.0.14 --sync --verify` passes cleanly prior to packaging `NRH-2",
+    "`LINT1_LIVE_CATCH_CIA_GATE`: New `LINT-1` rule caught pre-existing hardcoded `workspace_tests_passed: true` in `cia_gate.rs:1471`; resolved via Owner-approved 1-file scope expansio"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}

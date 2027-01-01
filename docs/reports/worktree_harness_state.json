@@ -2489,12 +2489,12 @@
     "branch_name": "feat/wt80B-shift-left-lint-escalations-and-release-provenance",
     "allowed_crate_prefix": "task_contract.json,configs/**,sql/**,crates/nautilus-rust-harness/**,docs/**",
     "requires_db_test": true,
-    "lifecycle_state": "PREPARED_LESSONS_INJECTED",
+    "lifecycle_state": "CLOSED_WITH_EVIDENCE",
     "dbtest_verified": true,
-    "cicd_verified": false,
+    "cicd_verified": true,
     "defects_logged": 23,
-    "owner_signature_hash": "",
-    "merged_main_sha": "",
+    "owner_signature_hash": "fe0b107ed025d95fab7d221ca343db175f6ab7edc3af4eac93a30787cef8940c9ff69f9ae33d382bf7bbf89220c7f062e6db72c4b3497fd67667f53b3fb43605",
+    "merged_main_sha": "58f3c07f005354e0fb219a117b4807edbd201afb",
     "project_id": "harness-flow",
     "epoch": "epoch_04_wt61_wt80",
     "topic": "SHIFT_LEFT_LINT_ESCALATIONS_AND_RELEASE_PROVENANCE",
@@ -2504,11 +2504,20 @@
     "rubric_score": 0,
     "decisions_count": 4,
     "dbtest_proof": {
-      "tree_digest": "5cbee201ca14281ff827a3725c718b5d131320c0",
-      "head_sha": "3f109f3f38e49b2f0eb2357595543618fc10c1f1",
-      "verified_at": "timestamp-1798807754"
+      "tree_digest": "3b7e55a7267073b0a53dcb618d974405321483b7",
+      "head_sha": "f567b22ab373ee8640442bcd4a5ca2c188f11fdc",
+      "verified_at": "timestamp-1798818914"
     },
+    "ci_proof": {
+      "tree_digest": "3b7e55a7267073b0a53dcb618d974405321483b7",
+      "head_sha": "f567b22ab373ee8640442bcd4a5ca2c188f11fdc",
+      "verified_at": "timestamp-1798821272"
+    },
+    "ci_verdict": "RemoteCiPassed",
+    "pre_sign_tree_hash": "3b7e55a7267073b0a53dcb618d974405321483b7",
     "preflight_spec_hash": "aeb811d30da2cfe4",
+    "owner_signed_tree_hash": "3b7e55a7267073b0a53dcb618d974405321483b7",
+    "sealed_head_sha": "f567b22ab373ee8640442bcd4a5ca2c188f11fdc",
     "config_pin_hash": "82b41bb8ee0924e5",
     "monotonic_budget": 5800
   },
