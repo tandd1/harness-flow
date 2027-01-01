@@ -2,60 +2,56 @@
   "schema_version": "2.0.0",
   "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
   "wt_id": "WT-80B",
-  "reviewed_head_sha": "2d2fe70aa389d7cfb3266bc4573dc189794b156f",
-  "reviewed_tree_sha": "617091b57b39cfe13d8e50ef5e1257804308d87f",
+  "reviewed_head_sha": "ccc4da40f308e41a82659c87333f795bf4d3683a",
+  "reviewed_tree_sha": "e3182453d82216dc3bdb50ac071fe38013cd42bf",
   "maker_model": "gemini",
   "maker_conversation_id": "5f5a7b77-aec7-4923-ae38-496b1674160b",
   "reviewer_role": "C3_ARBITER",
   "reviewer_model": "codex-c3",
   "reviewer_provider": "codex",
-  "reviewer_session_id": "01a2d0c5-eb06-7c20-9fbc-d67208443cc4",
-  "reviewer_transcript_sha256": "17215334f718c638d08d4360a3ec77eb427adc8d40b9d468848ec7df1e81c65d",
+  "reviewer_session_id": "01a2d14a-25f4-7352-aa9c-91284174045c",
+  "reviewer_transcript_sha256": "ac227c170ce32b572485165a271b2ab95c1796dcaf75822c9c08eabed5efc0a4",
   "cross_model_family": true,
   "rubric_checks": {
     "ssot_cross_layer_parity": {
       "status": "PASS",
       "citations": [
-        "sql/09_harness_escalations_lifecycle.sql:15",
-        "crates/nautilus-rust-harness/src/escalation_gate.rs:1",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2349"
+        "sql/09_harness_escalations_lifecycle.sql:14",
+        "crates/nautilus-rust-harness/src/escalation_gate.rs:1"
       ]
     },
     "zero_synthetic_and_fallback_audit": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/git_worktree.rs:926",
-        "crates/nautilus-rust-harness/src/cia_gate.rs:1470"
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1470",
+        "crates/nautilus-rust-harness/src/git_worktree.rs:905"
       ]
     },
     "fail_closed_and_auth_boundary": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/escalation_gate.rs:1",
-        "sql/09_harness_escalations_lifecycle.sql:67"
+        "sql/09_harness_escalations_lifecycle.sql:72"
       ]
     },
     "wiring_and_reachability": {
       "status": "PASS",
       "citations": [
         "crates/nautilus-rust-harness/src/lib.rs:39",
-        "crates/nautilus-rust-harness/src/lifecycle.rs:563",
-        "crates/nautilus-rust-harness/src/pg_store.rs:2350"
+        "crates/nautilus-rust-harness/src/lifecycle.rs:563"
       ]
     },
     "test_non_tautology_and_edge_cases": {
       "status": "PASS",
       "citations": [
-        "crates/nautilus-rust-harness/src/escalation_gate.rs:1",
-        "crates/nautilus-rust-harness/src/git_worktree.rs:3312"
+        "crates/nautilus-rust-harness/src/escalation_gate.rs:1639"
       ]
     },
     "spec_and_scope_fidelity": {
       "status": "PASS",
       "citations": [
-        "task_contract.json:1",
-        "crates/nautilus-rust-harness/src/c3_evaluator.rs:1759",
-        "crates/nautilus-rust-harness/src/quality_audit.rs:1192"
+        "crates/nautilus-rust-harness/src/escalation_gate.rs:1",
+        "task_contract.json:1"
       ]
     }
   },
@@ -74,9 +70,17 @@
     "task_contract.json"
   ],
   "p0_p1_findings": [],
-  "p2_deferred_backlog": [],
+  "p2_deferred_backlog": [
+    {
+      "severity": "P2",
+      "file_line": "crates/nautilus-rust-harness/src/escalation_gate.rs:300",
+      "axis": "fail_closed_and_auth_boundary",
+      "summary": "Escalation IDs are allocated from MAX(existing ID)+1, so concurrent inserts can select the same ID and one insert will fail on the primary key.",
+      "remediation": "Use a PostgreSQL sequence or another atomic ID allocator for escalation IDs."
+    }
+  ],
   "known_debt_candidates": [],
   "verdict": "APPROVED",
-  "issued_at_utc": "epoch:1798799003",
-  "harness_hmac_sha256": "97d7da97379a7174403ac40e97264f551efd15e41a894455c5bf8f1560f6c670"
+  "issued_at_utc": "epoch:1798807674",
+  "harness_hmac_sha256": "69c474c38dde866deb768a79e8d0f97699e54ab0b997d3651319b90365470e9c"
 }
