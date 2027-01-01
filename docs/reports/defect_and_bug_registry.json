@@ -3196,7 +3196,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The DocSsot classification branch checks doct-prefixed current nodes and SpecDoc targets but omits EdgeKind::Supersedes. A Supersedes edge between ordinary Rust nodes therefore does not receive the required DocSsot boundary classification. (crates/harness-core-pure/src/cia_engine.rs:249)",
     "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/cia_engine.rs:249`: The DocSsot classification branch checks doct-prefixed current nodes and SpecDoc targets but omits EdgeKind::Supersedes. A Supersedes edge between ordinary Rust nodes therefore does not receive the required DocSsot boundary classification.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #4 APPROVED for `WT-79B`)",
     "lesson_candidate": "Include kind == EdgeKind::Supersedes in the DocSsot classification condition and retain the required depth 1 ContractSync and depth 2 VerifyOnly severities.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -3207,7 +3207,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The new test expects ce(Supersedes, rust node, RustModule, 1) to classify as DocSsot, but the implementation branch at line 249 does not match Supersedes. This assertion should fail, leaving the required behavior unverified and the workspace test AC unsatisfied. (crates/harness-core-pure/src/cia_engine.rs:704)",
     "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/cia_engine.rs:704`: The new test expects ce(Supersedes, rust node, RustModule, 1) to classify as DocSsot, but the implementation branch at line 249 does not match Supersedes. This assertion should fail, leaving the required behavior unverified and the workspace test AC unsatisfied.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #4 APPROVED for `WT-79B`)",
     "lesson_candidate": "Fix the classification condition to include Supersedes, then run the specified workspace tests and record their result.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -3218,7 +3218,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:ssot_cross_layer_parity] CIA edge classification does not implement the SPEC's explicit Supersedes-to-DocSsot mapping, so the engine behavior diverges from the required boundary contract. (crates/harness-core-pure/src/cia_engine.rs:249)",
     "root_cause": "C3 Round #1 P1 on `crates/harness-core-pure/src/cia_engine.rs:249`: CIA edge classification does not implement the SPEC's explicit Supersedes-to-DocSsot mapping, so the engine behavior diverges from the required boundary contract.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #4 APPROVED for `WT-79B`)",
     "lesson_candidate": "Classify EdgeKind::Supersedes as DocSsot at depth 1 and VerifyOnly at depth 2, with the specified DocSsot action.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
@@ -3229,7 +3229,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:wiring_and_reachability] The API route node is created with the handler's source path, but the only emitted edge connects the fetch consumer to that node. No edge connects the handler module to the route node, so a handler edit cannot traverse the graph to reach UI consumers as REQ-WT79B-03 requires. (crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:765)",
     "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:765`: The API route node is created with the handler's source path, but the only emitted edge connects the fetch consumer to that node. No edge connects the handler module to the route node, so a handler edit cannot traverse the graph to reach UI consumers as REQ-WT79B-03 requires.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #4 APPROVED for `WT-79B`)",
     "lesson_candidate": "When materializing each api8089 route, add an EdgeKind::Calls edge from the declaration module node (decl_k) to the route node, then retain the consumer-to-route edge.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
@@ -3240,7 +3240,7 @@
     "attempt_count": 1,
     "symptom": "[C3_ARBITER:spec_and_scope_fidelity] Boundary 4 scans only active RustModule nodes and their Rust string literals for fetch calls. Standalone JavaScript consumers are not discovered, so editing a route handler will miss the UI modules the SPEC requires this adapter to connect. (crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:573)",
     "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:573`: Boundary 4 scans only active RustModule nodes and their Rust string literals for fetch calls. Standalone JavaScript consumers are not discovered, so editing a route handler will miss the UI modules the SPEC requires this adapter to connect.",
-    "fix_applied": "PENDING_C3_REMEDIATION",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #4 APPROVED for `WT-79B`)",
     "lesson_candidate": "Discover and parse the relevant JavaScript files under the repository, extract the specified fetch forms, and add route consumer edges for those files. Add a test with a standalone JavaScript consumer and verify the handler edit reaches it.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "HARDCODED_CONST"

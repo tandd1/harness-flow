@@ -1,0 +1,77 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-79B",
+  "reviewed_head_sha": "48a43992b8afa26cb7d83b1eaade5350daee2448",
+  "reviewed_tree_sha": "bb22805c958ac8622fbf3ad722b13fa68f8e023b",
+  "maker_model": "gemini",
+  "maker_conversation_id": "5f5a7b77-aec7-4923-ae38-496b1674160b",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2cf4b-8044-7aa2-a4b9-91a287bdc5d4",
+  "reviewer_transcript_sha256": "32452f3842daa33bc85e59c88f81e363efe9ff7806eda2640c51e395a14c3612",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/cia_engine.rs:244",
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1104",
+        "crates/nautilus-rust-harness/src/lib.rs:27"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:478",
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:534"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:108",
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:390"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1037",
+        "crates/nautilus-rust-harness/src/architecture_db_sync.rs:435",
+        "crates/nautilus-rust-harness/src/doct_scanner.rs:1397"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:882",
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:1100",
+        "crates/harness-core-pure/src/cia_engine.rs:683"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:1",
+        "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:1"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/harness-core-pure/src/cia_engine.rs",
+    "crates/nautilus-rust-harness/src/architecture_db_sync.rs",
+    "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+    "crates/nautilus-rust-harness/src/cia_gate.rs",
+    "crates/nautilus-rust-harness/src/doct_scanner.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798774210",
+  "harness_hmac_sha256": "d87aca2814c1bc397836fffa16c4e45a29ba8ff46435b64a714df4d9b7c8843c"
+}
