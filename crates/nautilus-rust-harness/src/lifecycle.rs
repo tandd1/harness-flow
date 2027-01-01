@@ -1296,10 +1296,12 @@ pub fn run_complete_seal(
         c_h_score,
         &wt_defects,
     )?;
+    let tc_seal_path = target_git_dir.join("task_contract.json");
     let _verified_esc = crate::escalation_gate::mark_pg_escalations_verified_in_seal(
         store,
         wt_id,
         head_sha.as_str(),
+        Some(&tc_seal_path),
     )?;
 
     let new_lessons = run_post_audit_learning_loop(

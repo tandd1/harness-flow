@@ -530,6 +530,17 @@ pub fn enforce_contract_file_pg_escalations(
         .map_err(|e| vec![format!("[ESCALATION_CONTRACT_READ_ERROR] {e}")])?;
     let val: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|e| vec![format!("[ESCALATION_CONTRACT_PARSE_ERROR] {e}")])?;
+    let bound = extract_contract_resolves_escalations(&val).map_err(|e| vec![e])?;
+    if !bound.is_empty() && store.backend == StateBackend::FileOnly {
+        let gate = if is_close_prepare {
+            "--close-prepare"
+        } else {
+            "--preflight-wt"
+        };
+        return Err(vec![format!(
+            "[PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE] Bound escalations {bound:?} require Postgres backend for `{gate}`."
+        )]);
+    }
     if !is_close_prepare {
         let rows = fetch_pg_escalations(store, Some(project_id), false)
             .map_err(|e| vec![format!("{e:#}")])?;
@@ -551,8 +562,7 @@ pub fn enforce_contract_file_pg_escalations(
         };
         return evaluate_preflight_open_escalations(&rows, &val, wt_id, owner_vk.as_ref());
     }
-    let bound = extract_contract_resolves_escalations(&val).map_err(|e| vec![e])?;
-    if bound.is_empty() || store.backend == StateBackend::FileOnly {
+    if bound.is_empty() {
         return Ok(());
     }
     let rows =
@@ -562,12 +572,20 @@ pub fn enforce_contract_file_pg_escalations(
     for id in ok_ids {
         let q_id = sql_quote_strict(&id).map_err(|e| vec![e.to_string()])?;
         let sql = format!(
-            "UPDATE harness.escalations SET state='ASSIGNED_TO_WT', assigned_wt={q_wt}, updated_at=NOW() WHERE esc_id={q_id} AND state IN ('OPEN','ASSIGNED_TO_WT');"
+            "WITH u AS (UPDATE harness.escalations SET state='ASSIGNED_TO_WT', assigned_wt={q_wt}, updated_at=NOW() WHERE esc_id={q_id} AND state IN ('OPEN','ASSIGNED_TO_WT') RETURNING esc_id) SELECT COUNT(*) FROM u;"
         );
-        store
+        let cnt: usize = store
             .pg
             .exec_sql(&sql)
-            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_FAILED] `{id}`: {e}")])?;
+            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_FAILED] `{id}`: {e}")])?
+            .trim()
+            .parse()
+            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_COUNT_PARSE] `{id}`: {e}")])?;
+        if cnt != 1 {
+            return Err(vec![format!(
+                "[PG_ESCALATION_ASSIGN_CONFLICT] `{id}` updated {cnt} rows (expected 1)."
+            )]);
+        }
     }
     Ok(())
 }
@@ -577,8 +595,22 @@ pub fn mark_pg_escalations_verified_in_seal(
     store: &StateStore,
     wt_id: &str,
     sealed_head_sha: &str,
+    contract_path: Option<&Path>,
 ) -> Result<usize> {
+    let bound = if let Some(cp) = contract_path.filter(|p| p.is_file()) {
+        let raw = fs::read_to_string(cp).context("[ESCALATION_CONTRACT_READ_ERROR]")?;
+        let val: serde_json::Value =
+            serde_json::from_str(&raw).context("[ESCALATION_CONTRACT_PARSE_ERROR]")?;
+        extract_contract_resolves_escalations(&val).map_err(|e| anyhow::anyhow!("{e}"))?
+    } else {
+        Vec::new()
+    };
     if store.backend == StateBackend::FileOnly {
+        if !bound.is_empty() {
+            anyhow::bail!(
+                "[PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE] Bound escalations {bound:?} require Postgres backend for `--complete-seal`."
+            );
+        }
         return Ok(0);
     }
     if !is_valid_escalation_wt_id(wt_id) || !is_valid_commit_sha(sealed_head_sha) {
@@ -589,15 +621,30 @@ pub fn mark_pg_escalations_verified_in_seal(
         sql_quote_strict(sealed_head_sha.trim())?,
     );
     let sql = format!(
-        "WITH u AS (UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt={q_wt}, verified_commit_sha={q_sha}, updated_at=NOW() WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} RETURNING esc_id) SELECT COUNT(*) FROM u;"
+        "WITH u AS (UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt={q_wt}, verified_commit_sha={q_sha}, updated_at=NOW() WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} RETURNING esc_id) SELECT COALESCE(string_agg(esc_id, ','), '') FROM u;"
     );
-    store
+    let raw_ids = store
         .pg
         .exec_sql(&sql)
-        .context("[PG_ESCALATION_VERIFY_SEAL_FAILED]")?
-        .trim()
-        .parse()
-        .context("[PG_ESCALATION_VERIFY_COUNT_PARSE_FAILED]")
+        .context("[PG_ESCALATION_VERIFY_SEAL_FAILED]")?;
+    let sealed_set: BTreeSet<String> = raw_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    let missing: Vec<&str> = bound
+        .iter()
+        .filter(|id| !sealed_set.contains(id.as_str()))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        anyhow::bail!(
+            "[PG_ESCALATION_VERIFY_SEAL_MISSING_IDS] `{wt_id}` did not seal bound escalations: {}",
+            missing.join(", ")
+        );
+    }
+    Ok(sealed_set.len())
 }
 
 /// Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).
@@ -1449,6 +1496,72 @@ mod tests {
             crate::c3_evaluator::build_clean_c3_context_bundle(&grepo, "WT-80B", Some(&base_sha))
                 .expect_err("C3 bundle must propagate bound escalation loader errors");
         assert!(c3_fail.to_string().contains("ESCALATION_CONTRACT_INVALID"));
+
+        let tc_empty = grepo.join("tc_empty.json");
+        fs::write(&tc_empty, "{\"task_id\":\"WT-80B\"}\n")?;
+        let tc_bound = grepo.join("tc_bound.json");
+        fs::write(
+            &tc_bound,
+            "{\"task_id\":\"WT-80B\",\"resolves_escalations\":[\"ESC-001\"]}\n",
+        )?;
+        assert!(
+            enforce_contract_file_pg_escalations(
+                &cli_store,
+                "harness-flow",
+                "WT-80B",
+                &tc_empty,
+                true
+            )
+            .is_ok()
+        );
+        assert!(
+            enforce_contract_file_pg_escalations(
+                &cli_store,
+                "harness-flow",
+                "WT-80B",
+                &tc_empty,
+                false
+            )
+            .is_ok()
+        );
+        let close_fo_err = enforce_contract_file_pg_escalations(
+            &cli_store,
+            "harness-flow",
+            "WT-80B",
+            &tc_bound,
+            true,
+        )
+        .expect_err("FileOnly --close-prepare with bound escalations must fail closed");
+        assert!(
+            close_fo_err
+                .iter()
+                .any(|e| e.contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE"))
+        );
+        let pre_fo_err = enforce_contract_file_pg_escalations(
+            &cli_store,
+            "harness-flow",
+            "WT-80B",
+            &tc_bound,
+            false,
+        )
+        .expect_err("FileOnly --preflight-wt with bound escalations must fail closed");
+        assert!(
+            pre_fo_err
+                .iter()
+                .any(|e| e.contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE"))
+        );
+        assert_eq!(
+            mark_pg_escalations_verified_in_seal(&cli_store, "WT-80B", "deadbee", Some(&tc_empty))?,
+            0
+        );
+        let seal_fo_err =
+            mark_pg_escalations_verified_in_seal(&cli_store, "WT-80B", "deadbee", Some(&tc_bound))
+                .expect_err("FileOnly --complete-seal with bound escalations must fail closed");
+        assert!(
+            seal_fo_err
+                .to_string()
+                .contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE")
+        );
 
         let ok_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
         fs::write(grepo.join("docs/reports/ac_behavior_wt80b.log"), ok_log)?;

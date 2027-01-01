@@ -3453,5 +3453,16 @@
     "lesson_candidate": "Reject updates that change verified_wt or verified_commit_sha after entry into VERIFIED_IN_SEAL, and reject changes to released_in after entry into RELEASED_RESOLVED. Enforce these checks in the trigger regardless of whether state changes.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "580676c3141237e9",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] Close-prepare returns success for any contract with bound escalation IDs when the backend is FileOnly. This bypasses PG ticket existence and assignment validation, despite the contract binding those IDs. (crates/nautilus-rust-harness/src/escalation_gate.rs:447)",
+    "root_cause": "C3 Round #8 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:447`: Close-prepare returns success for any contract with bound escalation IDs when the backend is FileOnly. This bypasses PG ticket existence and assignment validation, despite the contract binding those IDs.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When bound IDs are non-empty, return a blocking error if the backend is FileOnly; only return success for an empty binding list.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

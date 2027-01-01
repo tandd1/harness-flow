@@ -3380,12 +3380,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1624,
-    "executable_code_lines": 1494,
-    "safety_guard_count": 31,
+    "total_lines": 1737,
+    "executable_code_lines": 1606,
+    "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-    "test_assertion_count": 99,
+    "test_assertion_count": 105,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3577,21 +3577,21 @@
       {
         "kind": "fn",
         "name": "mark_pg_escalations_verified_in_seal",
-        "line": 576,
+        "line": 594,
         "doc_summary": "Transitions all `ASSIGNED_TO_WT` escalations for `wt_id` to `VERIFIED_IN_SEAL` during `--complete-seal`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "SplitAcCommandResult",
-        "line": 605,
+        "line": 652,
         "doc_summary": "Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_cargo_test_split_build_and_exec",
-        "line": 631,
+        "line": 678,
         "doc_summary": "Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).",
         "is_associated_item": false
       }
@@ -4179,8 +4179,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4519,
-    "executable_code_lines": 4068,
+    "total_lines": 4527,
+    "executable_code_lines": 4076,
     "safety_guard_count": 97,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
@@ -4418,7 +4418,7 @@
       {
         "kind": "fn",
         "name": "handle_escalation_cli_commands",
-        "line": 2350,
+        "line": 2358,
         "doc_summary": "Handles `--harness-inbox` and `--escalate-harness` CLI invocations (`REQ-WT80B-06`).",
         "is_associated_item": false
       }
@@ -4478,8 +4478,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3969,
-    "executable_code_lines": 3666,
+    "total_lines": 3971,
+    "executable_code_lines": 3668,
     "safety_guard_count": 66,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/lifecycle.rs::test_lifecycle_prefix_matching_and_metrics_extraction",
@@ -4570,21 +4570,21 @@
       {
         "kind": "fn",
         "name": "run_pipeline",
-        "line": 1360,
+        "line": 1362,
         "doc_summary": "Thin 2-Pass SSOT Pipeline sequencer (`--pipeline <WT-ID>`) calling the exact canonical stage engines.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "reconcile_merged_cards_on_main",
-        "line": 1406,
+        "line": 1408,
         "doc_summary": "Reconciles `merged_main_sha` for every `CLOSED_WITH_EVIDENCE` card whose merge SHA is still a placeholder,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_fast_cli_command",
-        "line": 1445,
+        "line": 1447,
         "doc_summary": "Dispatches non-Doct utility & operational CLI commands that do not require scanning all workspace Rust files.",
         "is_associated_item": false
       }

@@ -2336,12 +2336,20 @@ pub fn enforce_release_pg_escalations(
     for id in &rel {
         let q_id = crate::escalation_gate::sql_quote_strict(id)?;
         let sql = format!(
-            "UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in={q_rel}, updated_at=NOW() WHERE esc_id={q_id} AND state='VERIFIED_IN_SEAL';"
+            "WITH u AS (UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in={q_rel}, updated_at=NOW() WHERE esc_id={q_id} AND state='VERIFIED_IN_SEAL' RETURNING esc_id) SELECT COUNT(*) FROM u;"
         );
-        store
+        let cnt: usize = store
             .pg
             .exec_sql(&sql)
-            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?;
+            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?
+            .trim()
+            .parse()
+            .with_context(|| format!("[PG_ESCALATION_RELEASE_COUNT_PARSE] `{id}`"))?;
+        if cnt != 1 {
+            anyhow::bail!(
+                "[PG_ESCALATION_RELEASE_CONFLICT] `{id}` updated {cnt} rows (expected 1)"
+            );
+        }
     }
     Ok(rel.len())
 }
