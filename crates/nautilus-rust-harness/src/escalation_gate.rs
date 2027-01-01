@@ -7,28 +7,30 @@
 //! @q3_bounds: Strict 4-state forward-only transitions; fail-closed PG queries in Postgres mode; bounded `<= 32` commit diamond walk & `<= 4` merge depth; zero `Command::output()` for Cargo/test subprocesses; zero new Cargo deps
 //! @q4_test: crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates
 
-use crate::config::{HarnessRuntimeConfig, StateBackend};
-use crate::domain::WorktreeHarnessCardState;
-use crate::git_worktree::{changed_files_between, commit_tree_digest, git_stdout_checked};
-use crate::learning_release::{
-    ReleaseProvenanceVerdict, find_covering_verified_card_for_rev, is_release_metadata_only_path,
-};
-use crate::pg_store::{
-    StateStore, run_tokenized_command_with_timeout, should_apply_workspace_test_threads,
-    tokenize_safe_verification_command,
+use crate::{
+    config::{HarnessRuntimeConfig, StateBackend},
+    domain::WorktreeHarnessCardState,
+    git_worktree::{changed_files_between, commit_tree_digest, git_stdout_checked},
+    learning_release::{
+        ReleaseProvenanceVerdict, find_covering_verified_card_for_rev,
+        is_release_metadata_only_path,
+    },
+    pg_store::{
+        StateStore, run_tokenized_command_with_timeout, should_apply_workspace_test_threads,
+        tokenize_safe_verification_command,
+    },
 };
 use anyhow::{Context, Result};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
-use std::time::Instant;
+use std::{collections::BTreeSet, fs, path::Path, time::Instant};
 
 /// Re-exported strict Git ancestry and evil-merge provenance checks (`RC-6`).
 pub use crate::git_worktree::{is_rev_ancestor_strict, list_evil_merge_non_metadata_files};
-/// Re-exported escalation CLI inbox and ticket handlers (`REQ-WT80B-06`).
-pub use crate::learning_release::{format_harness_inbox_report, handle_escalation_cli_commands};
+/// Re-exported escalation CLI inbox, ticket, and release gate handlers (`REQ-WT80B-06`).
+pub use crate::learning_release::{
+    enforce_release_pg_escalations, format_harness_inbox_report, handle_escalation_cli_commands,
+};
 
 /// Maximum first-parent metadata commits walked while searching for a diamond merge (`JPL` bound).
 pub const MAX_DIAMOND_METADATA_WALK: usize = 32;
@@ -171,7 +173,7 @@ pub fn is_valid_commit_sha(raw: &str) -> bool {
     (7..=40).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn sql_quote_strict(raw: &str) -> Result<String> {
+pub(crate) fn sql_quote_strict(raw: &str) -> Result<String> {
     if raw.bytes().any(|b| b == 0) {
         anyhow::bail!("[ESCALATION_SQL_INVALID_NUL]");
     }
@@ -400,6 +402,38 @@ where
     if errs.is_empty() { Ok(rel) } else { Err(errs) }
 }
 
+/// Builds the scoped SQL query for `harness.escalations` (unscoped for `None` or central `harness-flow`, project+`shared` otherwise).
+pub(crate) fn build_fetch_pg_escalations_sql(
+    project_id: Option<&str>,
+    include_released: bool,
+) -> Result<String> {
+    let mut cls = Vec::new();
+    if !include_released {
+        cls.push("state <> 'RELEASED_RESOLVED'".into());
+    }
+    let scoped = project_id
+        .map(str::trim)
+        .filter(|p| !p.is_empty() && *p != "harness-flow");
+    if let Some(pid) = scoped {
+        cls.push(format!(
+            "(project_id = {} OR project_id = 'shared')",
+            sql_quote_strict(pid)?
+        ));
+    }
+    let wh = if cls.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", cls.join(" AND "))
+    };
+    Ok(format!(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
+         SELECT esc_id, project_id, source_wt, severity, title, details, state, \
+         assigned_wt, verified_wt, verified_commit_sha, released_in, deferred_reason \
+         FROM harness.escalations {wh} \
+         ORDER BY CASE severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, esc_id ASC) t;"
+    ))
+}
+
 /// Fetches escalation rows from PostgreSQL `harness.escalations` (empty only in `FileOnly` mode; fail-closed in `Postgres` mode).
 pub fn fetch_pg_escalations(
     store: &StateStore,
@@ -409,28 +443,7 @@ pub fn fetch_pg_escalations(
     if store.backend == StateBackend::FileOnly {
         return Ok(Vec::new());
     }
-    let mut cls = Vec::new();
-    if !include_released {
-        cls.push("state <> 'RELEASED_RESOLVED'".into());
-    }
-    if let Some(pid) = project_id {
-        cls.push(format!(
-            "(project_id = {} OR project_id = 'shared')",
-            sql_quote_strict(pid.trim())?
-        ));
-    }
-    let wh = if cls.is_empty() {
-        String::new()
-    } else {
-        format!("WHERE {}", cls.join(" AND "))
-    };
-    let sql = format!(
-        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
-         SELECT esc_id, project_id, source_wt, severity, title, details, state, \
-         assigned_wt, verified_wt, verified_commit_sha, released_in, deferred_reason \
-         FROM harness.escalations {wh} \
-         ORDER BY CASE severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, esc_id ASC) t;"
-    );
+    let sql = build_fetch_pg_escalations_sql(project_id, include_released)?;
     let raw = store
         .pg
         .exec_sql(&sql)
@@ -520,13 +533,12 @@ pub fn enforce_contract_file_pg_escalations(
             .and_then(|v| v.as_array())
             .is_some_and(|a| !a.is_empty());
         let owner_vk = if has_deferred {
-            let repo_dir = contract_path
+            let p_err = || vec!["[ESCALATION_DEFER_VAULT_ERROR] missing contract parent".into()];
+            let dir = contract_path
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
-                .ok_or_else(|| {
-                    vec!["[ESCALATION_DEFER_VAULT_ERROR] missing contract parent dir".to_string()]
-                })?;
-            let (vk, _, _) = crate::vault_crypto::resolve_owner_public_key_and_pin(repo_dir, &[])
+                .ok_or_else(p_err)?;
+            let (vk, _, _) = crate::vault_crypto::resolve_owner_public_key_and_pin(dir, &[])
                 .map_err(|e| vec![format!("[ESCALATION_DEFER_VAULT_ERROR] {e:#}")])?;
             Some(vk)
         } else {
@@ -581,37 +593,6 @@ pub fn mark_pg_escalations_verified_in_seal(
         .trim()
         .parse()
         .context("[PG_ESCALATION_VERIFY_COUNT_PARSE_FAILED]")
-}
-
-/// Gate 3 live PG wrapper for `--build-release-binary`: blocks unverified P0/P1 & releases ancestor-proven tickets.
-pub fn enforce_release_pg_escalations(
-    store: &StateStore,
-    harness_root: &Path,
-    release_id: &str,
-) -> Result<usize> {
-    if store.backend == StateBackend::FileOnly {
-        return Ok(0);
-    }
-    if release_id.trim().is_empty() {
-        anyhow::bail!("[RELEASE_ESCALATION_INVALID_ID]");
-    }
-    let rows = fetch_pg_escalations(store, Some("harness-flow"), false)?;
-    let rel = evaluate_release_escalation_gate(&rows, |s| {
-        is_rev_ancestor_strict(harness_root, s, "HEAD")
-    })
-    .map_err(|errs| anyhow::anyhow!("{}", errs.join("\n")))?;
-    let q_rel = sql_quote_strict(release_id.trim())?;
-    for id in &rel {
-        let q_id = sql_quote_strict(id)?;
-        let sql = format!(
-            "UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in={q_rel}, updated_at=NOW() WHERE esc_id={q_id} AND state='VERIFIED_IN_SEAL';"
-        );
-        store
-            .pg
-            .exec_sql(&sql)
-            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?;
-    }
-    Ok(rel.len())
 }
 
 /// Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).
@@ -1033,6 +1014,26 @@ mod tests {
         })
         .expect("ancestor P1 released while unmerged non-blocking P2 stays pending");
         assert_eq!(rel_ids, vec!["ESC-010".to_string()]);
+        let mut ext_p1 = mk_rec(
+            "ESC-013",
+            EscalationSeverity::P1,
+            EscalationState::Open,
+            None,
+            None,
+        );
+        ext_p1.project_id = "nautilus-rust-v2".to_string();
+        let err_ext = evaluate_release_escalation_gate(&[ext_p1], |_| Ok(true))
+            .expect_err("open P1 from registered downstream project must block release");
+        assert!(err_ext[0].contains("RELEASE_BLOCKED_UNVERIFIED_ESCALATIONS"));
+        let sql_rel = build_fetch_pg_escalations_sql(None, false).expect("release sql");
+        assert!(sql_rel.contains("state <> 'RELEASED_RESOLVED'"));
+        assert!(!sql_rel.contains("project_id ="));
+        let sql_hf =
+            build_fetch_pg_escalations_sql(Some("harness-flow"), false).expect("harness sql");
+        assert!(!sql_hf.contains("project_id ="));
+        let sql_nrv2 =
+            build_fetch_pg_escalations_sql(Some("nautilus-rust-v2"), false).expect("proj sql");
+        assert!(sql_nrv2.contains("(project_id = 'nautilus-rust-v2' OR project_id = 'shared')"));
         let inbox = format_harness_inbox_report(&[open_p2], false);
         assert!(inbox.contains("ESC-002") && inbox.contains("Mode=ACTIVE"));
     }

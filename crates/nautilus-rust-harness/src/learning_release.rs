@@ -1818,8 +1818,7 @@ pub fn execute_build_release_binary(
         &owner_pin[..12.min(owner_pin.len())],
         provenance.metadata_only_diff_files.len()
     );
-    let pg_esc_rows =
-        crate::escalation_gate::fetch_pg_escalations(&store, Some("harness-flow"), false)?;
+    let pg_esc_rows = crate::escalation_gate::fetch_pg_escalations(&store, None, false)?;
     crate::escalation_gate::evaluate_release_escalation_gate(&pg_esc_rows, |sha| {
         crate::escalation_gate::is_rev_ancestor_strict(harness_root, sha, "HEAD")
     })
@@ -2004,8 +2003,7 @@ pub fn execute_build_release_binary(
 
     // Auto-sync governance and 4 Red Lines across projects
     sync_governance_to_all_projects(&config.repo)?;
-    let pg_resolved_esc =
-        crate::escalation_gate::enforce_release_pg_escalations(&store, harness_root, &release_id)?;
+    let pg_resolved_esc = enforce_release_pg_escalations(&store, harness_root, &release_id)?;
     let resolved_esc =
         pg_resolved_esc + resolve_all_open_harness_escalations(&config.repo, &release_id)?;
     let (h_score_opt, _) =
@@ -2316,6 +2314,36 @@ pub fn format_harness_inbox_report(
         ));
     }
     out
+}
+
+/// Gate 3 live PG wrapper for `--build-release-binary`: blocks unverified P0/P1 across all registered projects and releases ancestor-proven tickets.
+pub fn enforce_release_pg_escalations(
+    store: &StateStore,
+    harness_root: &Path,
+    release_id: &str,
+) -> Result<usize> {
+    if store.backend == crate::config::StateBackend::FileOnly {
+        return Ok(0);
+    }
+    if release_id.trim().is_empty() {
+        anyhow::bail!("[RELEASE_ESCALATION_INVALID_ID]");
+    }
+    let rows = crate::escalation_gate::fetch_pg_escalations(store, None, false)?;
+    let anc = |s: &str| crate::escalation_gate::is_rev_ancestor_strict(harness_root, s, "HEAD");
+    let rel = crate::escalation_gate::evaluate_release_escalation_gate(&rows, anc)
+        .map_err(|e| anyhow::anyhow!("{}", e.join("\n")))?;
+    let q_rel = crate::escalation_gate::sql_quote_strict(release_id.trim())?;
+    for id in &rel {
+        let q_id = crate::escalation_gate::sql_quote_strict(id)?;
+        let sql = format!(
+            "UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in={q_rel}, updated_at=NOW() WHERE esc_id={q_id} AND state='VERIFIED_IN_SEAL';"
+        );
+        store
+            .pg
+            .exec_sql(&sql)
+            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?;
+    }
+    Ok(rel.len())
 }
 
 /// Handles `--harness-inbox` and `--escalate-harness` CLI invocations (`REQ-WT80B-06`).

@@ -3350,9 +3350,31 @@
     "attempt_count": 1,
     "symptom": "[AST_FAIL_OPEN_SAFETY] [AST_FAIL_OPEN_SAFETY] Safety-domain expression `contract_path` uses `.unwrap_or_else(...)` outside `#[cfg(test)]`. Propagate `Err(...)` explicitly (`L5_FAIL_CLOSED`).",
     "root_cause": "Quality gate `AST_FAIL_OPEN_SAFETY` failed at `crates/nautilus-rust-harness/src/escalation_gate.rs:523`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
     "lesson_candidate": "Resolve `AST_FAIL_OPEN_SAFETY` (`crates/nautilus-rust-harness/src/escalation_gate.rs:523`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "FAIL_OPEN"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "5b68fe10bc7950a4",
+    "attempt_count": 1,
+    "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT80B` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
+    "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-80B/execution_contract.json`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
+    "lesson_candidate": "Resolve `CONTRACT_EVIDENCE_FAILED` (`reports/WT-80B/execution_contract.json`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "1a1524ba005588ac",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The release escalation gate fetches only project_id='harness-flow' plus 'shared' rows. The lifecycle table permits escalations for other registered projects, so their unverified P0/P1 tickets are omitted from the release check despite the SPEC requiring the release gate to block on unverified P0/P1 tickets. (crates/nautilus-rust-harness/src/learning_release.rs:1818)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/learning_release.rs:1818`: The release escalation gate fetches only project_id='harness-flow' plus 'shared' rows. The lifecycle table permits escalations for other registered projects, so their unverified P0/P1 tickets are omitted from the release check despite the SPEC requiring the release gate to block on unverified P0/P1 tickets.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Fetch and evaluate all non-released P0/P1 escalation rows for the release gate, or define and enforce an explicit SQL/project scope in the SPEC and schema that limits release-blocking escalations to harness-flow and shared.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
