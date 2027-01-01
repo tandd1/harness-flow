@@ -1189,17 +1189,19 @@ pub fn audit_code_hygiene_and_safety_boundaries(
                 ));
             }
 
-            let upper = trimmed.to_uppercase();
-            if upper.contains(drop_table_tok)
-                || upper.contains(drop_db_tok)
-                || upper.contains(truncate_tok)
-                || upper.contains(flush_all_tok)
-                || upper.contains(flush_db_tok)
-            {
-                directives.push(format!(
-                    "[DESTRUCTIVE_COMMAND_VIOLATION] File `{rel}` Line {line_no} contains forbidden destructive command.\n  \
-                     👉 AGENT ACTION: Remove destructive statements; preserve durability invariants."
-                ));
+            if !is_test_file && prod_line_map.contains_key(&line_no) {
+                let upper = trimmed.to_uppercase();
+                if upper.contains(drop_table_tok)
+                    || upper.contains(drop_db_tok)
+                    || upper.contains(truncate_tok)
+                    || upper.contains(flush_all_tok)
+                    || upper.contains(flush_db_tok)
+                {
+                    directives.push(format!(
+                        "[DESTRUCTIVE_COMMAND_VIOLATION] File `{rel}` Line {line_no} contains forbidden destructive command.\n  \
+                         👉 AGENT ACTION: Remove destructive statements; preserve durability invariants."
+                    ));
+                }
             }
 
             if trimmed.contains(priv_key_tok)
@@ -4179,6 +4181,72 @@ mod tests {
                 && findings_raw.contains("mock_gateway.rs"),
             "Production mock_gateway.rs must be scanned for naked unwrap(): {findings_raw}"
         );
+
+        cleanup_temp_dir(&tmp);
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt80c_lint2_destructive_command_prod_only_scope() -> Result<()> {
+        let tmp = unique_temp_dir("wt80c_lint2");
+        let tokens = [
+            concat!("DROP ", "TABLE"),
+            concat!("DROP ", "DATABASE"),
+            concat!("TRUNCATE ", "TABLE"),
+            concat!("FLUSH", "ALL"),
+            concat!("FLUSH", "DB"),
+        ];
+
+        // 1. Inline #[cfg(test)] module + /tests/ integration file with all 5 destructive tokens MUST pass (0 violations)
+        let safe_root = tmp.join("safe_repo");
+        fs::create_dir_all(safe_root.join("crates/demo/src"))?;
+        fs::create_dir_all(safe_root.join("crates/demo/tests"))?;
+        let mut inline_body = String::from(
+            "pub fn ok_prod() -> usize { 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn fixture() {\n",
+        );
+        let mut integ_body = String::from("#[test]\nfn integ_fixture() {\n");
+        for (i, tok) in tokens.iter().enumerate() {
+            inline_body.push_str(&format!("        let _s{i} = \"{tok} sample_{i}\";\n"));
+            integ_body.push_str(&format!("    let _t{i} = \"{tok} integ_{i}\";\n"));
+        }
+        inline_body.push_str("    }\n}\n");
+        integ_body.push_str("}\n");
+        fs::write(
+            safe_root.join("crates/demo/src/fixture_mod.rs"),
+            inline_body,
+        )?;
+        fs::write(
+            safe_root.join("crates/demo/tests/ddl_fixture_test.rs"),
+            integ_body,
+        )?;
+        let mut directives = Vec::new();
+        audit_code_hygiene_and_safety_boundaries(&safe_root, &mut directives)?;
+        assert!(
+            !directives
+                .iter()
+                .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION")),
+            "Inline #[cfg(test)] and /tests/ fixtures must be exempt from DESTRUCTIVE_COMMAND_VIOLATION: {directives:?}"
+        );
+
+        // 2. Each of the 5 destructive tokens in production code (both UPPER and lower case) MUST fail-closed
+        let prod_root = tmp.join("prod_repo");
+        fs::create_dir_all(prod_root.join("crates/demo/src"))?;
+        for tok in tokens {
+            for sample in [tok.to_string(), tok.to_lowercase()] {
+                directives.clear();
+                fs::write(
+                    prod_root.join("crates/demo/src/prod_ddl.rs"),
+                    format!("pub fn dangerous() -> &'static str {{ \"{sample} prod_tbl\" }}\n"),
+                )?;
+                audit_code_hygiene_and_safety_boundaries(&prod_root, &mut directives)?;
+                assert!(
+                    directives
+                        .iter()
+                        .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION")),
+                    "Production destructive token `{sample}` must trigger DESTRUCTIVE_COMMAND_VIOLATION: {directives:?}"
+                );
+            }
+        }
 
         cleanup_temp_dir(&tmp);
         Ok(())

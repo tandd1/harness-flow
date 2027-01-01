@@ -453,12 +453,12 @@
   {
     "rel_path": "crates/harness-core-pure/src/cia_engine.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 642,
-    "executable_code_lines": 551,
+    "total_lines": 714,
+    "executable_code_lines": 623,
     "safety_guard_count": 13,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/harness-core-pure/src/cia_engine.rs::test_wt79a_cia_engine_bfs_vcrm_and_graphify_invariants",
-    "test_assertion_count": 48,
+    "test_assertion_count": 62,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -566,28 +566,28 @@
       {
         "kind": "fn",
         "name": "compute_cia_report_hash",
-        "line": 262,
+        "line": 307,
         "doc_summary": "Computes tamper-evident hash binding `(project_id, wt_id, touched_paths, items)`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_cia_report",
-        "line": 272,
+        "line": 317,
         "doc_summary": "Computes bounded reverse-BFS (`d=1`, `d=2`) Aerospace CIA report from architecture nodes & edges.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "render_vcrm_table",
-        "line": 408,
+        "line": 453,
         "doc_summary": "Renders a compact `<= 15`-row Aerospace VCRM table.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_graphify_rust_call_edges",
-        "line": 471,
+        "line": 516,
         "doc_summary": "Parses `graphify-out/graph.json` into Rust `EdgeKind::Calls` edges, requiring explicit membership in `active_rust_nodes`.",
         "is_associated_item": false
       }
@@ -1875,8 +1875,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/architecture_db_sync.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2171,
-    "executable_code_lines": 1972,
+    "total_lines": 2178,
+    "executable_code_lines": 1979,
     "safety_guard_count": 40,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/architecture_db_sync.rs::test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness",
@@ -1953,112 +1953,112 @@
       {
         "kind": "fn",
         "name": "build_architecture_ssot_upsert_sql",
-        "line": 490,
+        "line": 497,
         "doc_summary": "Builds an idempotent, transactional PostgreSQL `:5442` upsert script for `project_registry`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_architecture_ssot_snapshot",
-        "line": 585,
+        "line": 592,
         "doc_summary": "Persists `ArchitectureSnapshot` deterministically to `living_architecture_tombstones.json`",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "PathProbeKind",
-        "line": 701,
+        "line": 708,
         "doc_summary": "Shared fail-closed filesystem path classification (`REQ-WT79A-06` / `RC-2`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "probe_path_kind",
-        "line": 737,
+        "line": 744,
         "doc_summary": "Inspects `path` metadata fail-closed (`REQ-WT79A-06` / `RC-2`): maps `NotFound` and",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "classify_optional_file_stat",
-        "line": 776,
+        "line": 783,
         "doc_summary": "Classifies an optional regular-file `fs::metadata` result fail-closed:",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_hsm8_tombstone_stale_query_sql",
-        "line": 785,
+        "line": 792,
         "doc_summary": "Builds the read-only SQL query against `harness.v_hsm8_stale_lesson_candidates` (`SPEC_WT75B` R1 / `REQ-WT77B-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "parse_hsm8_tombstone_stale_rows",
-        "line": 799,
+        "line": 806,
         "doc_summary": "Parses and validates `harness.v_hsm8_stale_lesson_candidates` JSON rows fail-closed,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_supersede_tombstone_lesson_sql",
-        "line": 837,
+        "line": 844,
         "doc_summary": "Builds the fail-closed SQL statement transitioning a tombstone-anchored lesson `VALID -> SUPERSEDED` (`SPEC_WT75B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "merge_tombstone_stale_decisions",
-        "line": 859,
+        "line": 866,
         "doc_summary": "Merges `harness.v_hsm8_stale_lesson_candidates` tombstone matches into `prune_stale_lessons` decisions (`SPEC_WT75B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_local_tombstones_optional",
-        "line": 929,
+        "line": 936,
         "doc_summary": "Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json`,",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_local_tombstones_file",
-        "line": 957,
+        "line": 964,
         "doc_summary": "Loads retired tombstones from `docs/architecture/living_architecture_tombstones.json` (`FileOnly` / local fallback).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_tombstone_guards_for_prepare",
-        "line": 973,
+        "line": 980,
         "doc_summary": "Loads up to `limit.min(MAX_JIT_TOMBSTONE_GUARDS)` tombstone guard entries for Station 1 `--prepare-wt`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_prepare_wt_tombstone_guards",
-        "line": 1041,
+        "line": 1048,
         "doc_summary": "Prints the Station 1 `[ARCHIVED / TOMBSTONE GUARD]` warning block during `--prepare-wt` (`SPEC_WT75B` R1).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "persist_five_section_handoff_for_trace",
-        "line": 1056,
+        "line": 1063,
         "doc_summary": "Persists `docs/reports/handoff_5section_<wt_slug>.json` and returns compact 5-section summary metadata (`SPEC_WT75B` R5).",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "InitProjectResult",
-        "line": 1154,
+        "line": 1161,
         "doc_summary": "Result summary emitted by `--init-project` (`SPEC_WT75B` R5).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_init_project",
-        "line": 1174,
+        "line": 1181,
         "doc_summary": "Onboards a new satellite repository with the exact 6 canonical `docs/` directories,",
         "is_associated_item": false
       }
@@ -2789,10 +2789,52 @@
     ]
   },
   {
+    "rel_path": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
+    "taxonomy_scope": "NODE_AUDITOR",
+    "total_lines": 1327,
+    "executable_code_lines": 1239,
+    "safety_guard_count": 11,
+    "stub_violation_count": 0,
+    "protecting_test_target": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs::test_wt79b_boundaries_3_to_6_invariants",
+    "test_assertion_count": 66,
+    "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
+    "legacy_origins_evidence": [],
+    "tags": {
+      "@icd_layers": "L1_AST, L4_JSON_WIRE, L5_FAIL_CLOSED",
+      "@module": "NAUTILUS_RUST_NODE",
+      "@pillar": "P1_GOVERNANCE_AND_ARCHITECTURE_SSOT",
+      "@python_origin": "(Pure-Rust)",
+      "@q1_owner": "Universal Aerospace CIA Boundaries 3-6 adapters (Config Schema, :8089 HTTP/UI & Telegram, Wire/WAL/Redis :6389, and Doct @pillar/@icd_layers/@q2_coupling SSOT validation)",
+      "@q2_coupling": "Upstream(cia_gate.rs, architecture_db_sync.rs, doct_scanner.rs) -> Downstream(harness_core_pure::architecture_ssot, architecture_db_sync::probe_path_kind, syn, serde_json)",
+      "@q3_bounds": "Zero SQL migrations; zero unsafe; fail-closed on non-dir configs, malformed JSON, parse error, or invalid @pillar/@icd_layers/dangling @q2_coupling path",
+      "@q4_test": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs::test_wt79b_boundaries_3_to_6_invariants"
+    },
+    "symbols": [
+      {
+        "kind": "fn",
+        "name": "validate_doct_coupling_metadata",
+        "line": 89,
+        "doc_summary": "Validates `@pillar`, `@icd_layers`, and concrete `@q2_coupling` paths fail-closed (`REQ-WT79B-05`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "enrich_architecture_graph_with_boundaries_3_to_6",
+        "line": 472,
+        "doc_summary": "Enriches architecture graph with Universal CIA Boundaries 3–6 (`REQ-WT79B-02..06`).",
+        "is_associated_item": false
+      }
+    ],
+    "unit_tests": [
+      "test_wt79b_boundaries_3_to_6_invariants",
+      "test_wt79b_helper_mutation_boundaries"
+    ]
+  },
+  {
     "rel_path": "crates/nautilus-rust-harness/src/cia_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1703,
-    "executable_code_lines": 1628,
+    "total_lines": 1706,
+    "executable_code_lines": 1631,
     "safety_guard_count": 50,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/cia_gate.rs::test_wt79a_cia_gate_sqlparser_syn_gates_and_rc3_yaml",
@@ -2869,56 +2911,56 @@
       {
         "kind": "fn",
         "name": "run_cia_impact_check",
-        "line": 1042,
+        "line": 1045,
         "doc_summary": "Runs CIA Boundaries 1–2 and writes checklist when `wt` is set.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "CiaGateMachineEvidence",
-        "line": 1064,
+        "line": 1067,
         "doc_summary": "Trusted machine verification evidence for Gate B.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "compute_live_cia_diff_fingerprint",
-        "line": 1102,
-        "doc_summary": "SHA-256 fingerprint of live `crates/` and `sql/` diffs.",
+        "line": 1105,
+        "doc_summary": "SHA-256 fingerprint of live `crates/`, `sql/`, and `configs/` diffs.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "write_signed_cia_machine_proof",
-        "line": 1128,
+        "line": 1131,
         "doc_summary": "Writes Vault-HMAC proof bound to live diff.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_verified_cia_machine_evidence",
-        "line": 1153,
+        "line": 1156,
         "doc_summary": "Loads and verifies `.harness/cia_machine_proof_<wt>.json`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_preflight_cia_gate_a",
-        "line": 1183,
+        "line": 1186,
         "doc_summary": "Gate A: halts on out-of-scope `BREAKING` targets.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_stage1_cia_gate_b",
-        "line": 1199,
+        "line": 1202,
         "doc_summary": "Gate B: blocks missing/tampered/unverified `BREAKING` checklists.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "try_handle_cia_cli",
-        "line": 1430,
+        "line": 1433,
         "doc_summary": "CLI handler for `--impact-check`.",
         "is_associated_item": false
       }
@@ -3145,8 +3187,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/doct_scanner.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 3441,
-    "executable_code_lines": 3083,
+    "total_lines": 3448,
+    "executable_code_lines": 3089,
     "safety_guard_count": 37,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/doct_scanner.rs::test_run_doct_sync_and_verify_outcome_metrics",
@@ -4107,8 +4149,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/lib.rs",
     "taxonomy_scope": "CRATE_ROOT",
-    "total_lines": 71,
-    "executable_code_lines": 35,
+    "total_lines": 73,
+    "executable_code_lines": 36,
     "safety_guard_count": 0,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/domain.rs::test_domain_lifecycle_state_and_proof_invariants",
@@ -5133,12 +5175,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4186,
-    "executable_code_lines": 3761,
-    "safety_guard_count": 68,
+    "total_lines": 4254,
+    "executable_code_lines": 3823,
+    "safety_guard_count": 69,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/quality_audit.rs::test_quality_audit_five_layers_execution",
-    "test_assertion_count": 175,
+    "test_assertion_count": 177,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -5288,84 +5330,84 @@
       {
         "kind": "fn",
         "name": "audit_observability_telemetry",
-        "line": 1222,
+        "line": 1224,
         "doc_summary": "Verifies `configs/telemetry/telegram_routing.json` existence and JSON schema parity.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_trace_file",
-        "line": 1260,
+        "line": 1262,
         "doc_summary": "Audits `docs/traces/TRACE_WT<X>.md` for all 6 mandatory DO-178C sections and accountability footer keywords.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_worktree_maturity_and_trace",
-        "line": 1309,
+        "line": 1311,
         "doc_summary": "Unified validator for Worktree Maturity Tier (DO-178C Tier-3) and Score-Trace 6/6 mandatory sections.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "sync_audit_defects_to_registry",
-        "line": 1341,
+        "line": 1343,
         "doc_summary": "Auto-records failing quality/lifecycle gates into `defect_and_bug_registry.json` (`PENDING_FIX`)",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "print_wt_defect_lines",
-        "line": 1467,
+        "line": 1469,
         "doc_summary": "Prints formatted per-Worktree defect summary lines to stdout.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "validate_candidate_allowed_paths",
-        "line": 1492,
+        "line": 1494,
         "doc_summary": "Validates candidate modified files against `task_contract.json.allowed_paths` (fail-closed on empty `allowed_paths`, symmetric with `universal_gates.rs:990`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "audit_execution_contract_and_evidence_executing",
-        "line": 1524,
+        "line": 1526,
         "doc_summary": "Audits execution contract and physical AC evidence, optionally executing behavioral AC commands (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit",
-        "line": 1834,
+        "line": 1836,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality, Universal Invariant & Fail-Closed Audit Gate (`--audit-quality <WT-X>`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_options",
-        "line": 1839,
+        "line": 1841,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit including real `cargo fmt`, `cargo clippy`, and `cargo test` verification.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_with_scope",
-        "line": 1848,
+        "line": 1850,
         "doc_summary": "Executes the 5-Layer Post-Execution Quality Audit with an optional bounded live runtime probe finding injected by the caller.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_quality_audit_detailed",
-        "line": 1864,
+        "line": 1866,
         "doc_summary": "Executes the 5-Layer Quality Audit and returns the full `QualityAuditOutcome` (terminal verdict + `HEAD^{tree}` OID) for Stop Gate receipt emission (`WT-54` R3).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "matches_allowed_path_boundary",
-        "line": 2456,
+        "line": 2458,
         "doc_summary": "Matches a normalized relative path against an `allowed_paths` / `forbidden_paths` glob pattern",
         "is_associated_item": false
       }
@@ -5392,7 +5434,8 @@
       "test_wt77b_stage1_shift_left_and_pre_c3_fast_verdict",
       "test_wt78a_red_line2_base_only_diff_allows_intra_wt_refactor_blocks_base_mutation",
       "test_wt78a_hooks_fail_closed_stop_catch_and_bypass_blocks",
-      "test_wt78b_defect_stage_backfill_on_all_entries_and_no_mock_prod_bypass"
+      "test_wt78b_defect_stage_backfill_on_all_entries_and_no_mock_prod_bypass",
+      "test_wt80c_lint2_destructive_command_prod_only_scope"
     ]
   },
   {

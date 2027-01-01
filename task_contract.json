@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT79B",
-      "description": "Maintain DO-178C 6-section execution trace for WT-79B",
-      "evidence_path": "docs/traces/TRACE_WT79B.md",
+      "ac_id": "AC-TRACE-WT80C",
+      "description": "Maintain DO-178C 6-section execution trace for WT-80C",
+      "evidence_path": "docs/traces/TRACE_WT80C.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT79B.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-79B"
+      "target_file": "docs/traces/TRACE_WT80C.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-80C"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT79B",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-79B",
+      "ac_id": "AC-DOCT-SSOT-WT80C",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-80C",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,33 +19,31 @@
   ],
   "allowed_paths": [
     "task_contract.json",
-    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
   "allowed_source_files": [
-    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT79B",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-79B",
-      "evidence_path": "docs/reports/ac_behavior_wt79b.log",
+      "ac_id": "AC-BEHAVIOR-WT80C",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-80C",
+      "evidence_path": "docs/reports/ac_behavior_wt80c.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/harness-core-pure/**",
+      "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt79B-universal-cia-boundaries-3-to-6",
-  "created_epoch_secs": 1798769546,
+  "branch_name": "feat/wt80C-task",
+  "created_epoch_secs": 1798811520,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-79B SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-80C SPEC"
   },
   "jit_lessons": [
     {
@@ -76,10 +74,8 @@
       "title": "Isolate Intra-Project State Sync Across Worktrees"
     }
   ],
-  "permitted_dependencies": [
-    "WT-79A"
-  ],
-  "plan_path": "docs/plans/PLAN_WT79B_UNIVERSAL_CIA_BOUNDARIES_3_TO_6.md",
+  "permitted_dependencies": [],
+  "plan_path": ".worktrees/wt80C-task/docs/plans/PLAN_WT80C_LINT2_DESTRUCTIVE_COMMAND_PROD_ONLY_SCOPE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -87,19 +83,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798769546,
+    "epoch_secs": 1798811520,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT79B_UNIVERSAL_CIA_BOUNDARIES_3_TO_6.md",
+  "spec_path": ".worktrees/wt80C-task/docs/specs/SPEC_WT80C_LINT2_DESTRUCTIVE_COMMAND_PROD_ONLY_SCOPE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-79B",
-  "work_package_id": "WT-79B",
-  "worktree": "wt79B-universal-cia-boundaries-3-to-6",
+  "task_id": "WT-80C",
+  "work_package_id": "WT-80C",
+  "worktree": "wt80C-task",
   "worktree_binding": {
-    "base_commit_sha": "0f5495c476841d428b7c0d82c28d9cdfd7b064eb",
-    "branch_name": "feat/wt79B-universal-cia-boundaries-3-to-6",
-    "worktree_root": "D:/harness-flow/.worktrees/wt79B-universal-cia-boundaries-3-to-6"
+    "base_commit_sha": "cfa324a0646bacb1559ee9b9719789d1350c9a60",
+    "branch_name": "feat/wt80C-task",
+    "worktree_root": "D:/harness-flow/.worktrees/wt80C-task"
   },
   "wt_kind": "feature"
 }
