@@ -640,6 +640,16 @@ pub fn run_preflight_wt(
         }
     }
 
+    let stpa_stage0 = crate::harness_eval_suite::run_stage0_stpa_preflight_checks(
+        (
+            &wt_dir,
+            &wt_upper,
+            spec_opt.as_deref(),
+            &spec_targets,
+            cards[card_idx].requires_db_test,
+        ),
+        (&mut failures, &mut clarification_questions),
+    )?;
     // (6) Emit machine-readable preflight receipt ONLY on PASS; delete any stale receipt on failure (`WT-54` R2)
     let status_label = if failures.is_empty() {
         "PASS"
@@ -691,6 +701,7 @@ pub fn run_preflight_wt(
         "graph_status": graph_msg,
         "duplicate_ssot_symbols": dup_findings.len(),
         "open_escalations": open_esc_cnt,
+        "stpa_stage0": stpa_stage0,
         "failures": failures,
         "clarification_questions": clarification_questions,
     });
@@ -1481,6 +1492,10 @@ pub fn try_handle_fast_cli_command(
     }
 
     if crate::cia_gate::try_handle_cia_cli(config, args)? {
+        return Ok(true);
+    }
+
+    if crate::harness_eval_suite::try_handle_eval_and_retention_cli(&config.repo, args)? {
         return Ok(true);
     }
 

@@ -40,6 +40,8 @@ pub mod error_sanitizer;
 pub mod escalation_gate;
 /// Single Git and Worktree adapter for `--git-common-dir`, readiness guards, and merge ancestry.
 pub mod git_worktree;
+/// Two-layer Aerospace STPA/FMEA Stage-0 Pre-Flight, `--eval-harness` regression suite, rule retirement advisor, and `--prune-releases` hygiene.
+pub mod harness_eval_suite;
 /// Closed-loop factory learning engine spine (`json_agg` PG `:5442` ledger export, fail-closed JIT contract injection, graduation).
 pub mod learning_loop_engine;
 /// Runtime registry, learning loop scorecards, cross-project governance sync, and release packaging.

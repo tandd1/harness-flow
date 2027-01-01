@@ -1075,6 +1075,7 @@ pub mod halt_gate_rules {
             p.as_str(),
             "docs/reports/rust_binary_release_manifest.json"
                 | "docs/reports/worktree_harness_state.json"
+                | "docs/reports/harness_eval_scorecard.json"
                 | "docs/reports/harness_learning_scorecard.json"
                 | "docs/reports/learning_loop_scorecard.json"
                 | "docs/reports/defect_and_bug_registry.json"
@@ -3868,5 +3869,18 @@ disallowed-methods = [
             .len(),
             4
         );
+    }
+
+    #[test]
+    fn test_wt81a_harness_eval_scorecard_metadata_whitelist_parity() {
+        assert!(is_release_metadata_only_path(
+            "docs/reports/harness_eval_scorecard.json"
+        ));
+        assert!(is_release_metadata_only_path(
+            "./docs\\reports\\harness_eval_scorecard.json"
+        ));
+        assert!(!is_release_metadata_only_path(
+            "docs/reports/unlisted_eval.json"
+        ));
     }
 }
