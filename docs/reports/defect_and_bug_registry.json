@@ -3508,5 +3508,49 @@
     "lesson_candidate": "Document root cause in TRACE_WT*.md",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80D",
+    "failure_signature_hash": "b399e801d581d205",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`a40a25bc` vs HEAD `97a001e` / base `a40a25b`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt80D-task` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80D`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-80D",
+    "failure_signature_hash": "6f3f911d24aed0f6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The SPEC requires every boolean operator and branch in the traversal helper to kill mutants. The added tests exercise representative inputs, but the provided MACHINE_REPORT says diff mutation was deferred, so this acceptance criterion has no demonstrated mutation result. (crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:1348)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:1348`: The SPEC requires every boolean operator and branch in the traversal helper to kill mutants. The added tests exercise representative inputs, but the provided MACHINE_REPORT says diff mutation was deferred, so this acceptance criterion has no demonstrated mutation result.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #2 APPROVED for `WT-80D`)",
+    "lesson_candidate": "Run the required diff mutation gate and record evidence that every boolean operator and branch mutant in has_forbidden_q2_traversal_or_backslash is killed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80D",
+    "failure_signature_hash": "11ec55bbe51acfac",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] AC-WT80D-01 explicitly requires clean mutant kills for every boolean operator and branch; the available report states mutation was deferred, so full SPEC acceptance is not established. (crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:1348)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/cia_boundary_adapters.rs:1348`: AC-WT80D-01 explicitly requires clean mutant kills for every boolean operator and branch; the available report states mutation was deferred, so full SPEC acceptance is not established.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #2 APPROVED for `WT-80D`)",
+    "lesson_candidate": "Complete the diff mutation gate and verify the AC-WT80D-01 mutation requirement before approving the worktree.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80D",
+    "failure_signature_hash": "ae75e67f2e279395",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_OFFLOAD_MODE_UNSET] [MUTATION_OFFLOAD_MODE_UNSET] `.github/workflows/harness_flow_mutation_offload.yml` is configured for this repo; explicitly set `HARNESS_MUTATION_OFFLOAD=github_actions` (recommended, ~8 min CI) or `HARNESS_MUTATION_OFFLOAD=local` (~65 min local) instead of silently defaulting to local.",
+    "root_cause": "Quality gate `MUTATION_OFFLOAD_MODE_UNSET` failed at `HARNESS_MUTATION_OFFLOAD`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80D`)",
+    "lesson_candidate": "Resolve `MUTATION_OFFLOAD_MODE_UNSET` (`HARNESS_MUTATION_OFFLOAD`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
