@@ -2422,6 +2422,56 @@ pub fn validate_worktree_binding(
     Ok(())
 }
 
+/// Derives `cargo test --doc ...` when `tokens` runs default/package/workspace tests (`RC-4`).
+pub(crate) fn build_cargo_doctest_tokens(tokens: &[String]) -> Option<Vec<String>> {
+    const EXCL: &[&str] = &[
+        "--lib",
+        "--bin",
+        "--bins",
+        "--test",
+        "--tests",
+        "--bench",
+        "--benches",
+        "--example",
+        "--examples",
+        "--all-targets",
+    ];
+    let dd = tokens
+        .iter()
+        .position(|t| t == "--")
+        .unwrap_or(tokens.len());
+    if tokens[..dd].iter().any(|t| {
+        EXCL.contains(&t.as_str())
+            || ["--bin=", "--test=", "--bench=", "--example="]
+                .iter()
+                .any(|p| t.starts_with(p))
+    }) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(tokens.len() + 1);
+    out.extend([tokens[0].clone(), tokens[1].clone(), "--doc".into()]);
+    out.extend(tokens[2..].iter().cloned());
+    Some(out)
+}
+
+/// Returns true when `--no-run --message-format=json` stdout contains a doc-testable library target.
+pub(crate) fn has_doc_testable_lib_target(stdout: &str) -> bool {
+    const KINDS: &[&str] = &["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
+    stdout
+        .lines()
+        .filter(|l| l.trim_start().starts_with('{'))
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .any(|v| {
+            v.get("reason").and_then(|x| x.as_str()) == Some("compiler-artifact")
+                && v.pointer("/target/kind")
+                    .and_then(|k| k.as_array())
+                    .is_some_and(|ks| {
+                        ks.iter()
+                            .any(|k| k.as_str().is_some_and(|s| KINDS.contains(&s)))
+                    })
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

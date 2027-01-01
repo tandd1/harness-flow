@@ -3380,12 +3380,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1737,
-    "executable_code_lines": 1606,
+    "total_lines": 1775,
+    "executable_code_lines": 1642,
     "safety_guard_count": 33,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-    "test_assertion_count": 105,
+    "test_assertion_count": 113,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3591,7 +3591,7 @@
       {
         "kind": "fn",
         "name": "run_cargo_test_split_build_and_exec",
-        "line": 678,
+        "line": 690,
         "doc_summary": "Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).",
         "is_associated_item": false
       }
@@ -5002,8 +5002,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 2894,
-    "executable_code_lines": 2653,
+    "total_lines": 2944,
+    "executable_code_lines": 2699,
     "safety_guard_count": 63,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",

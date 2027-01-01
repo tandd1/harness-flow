@@ -3464,5 +3464,16 @@
     "lesson_candidate": "When bound IDs are non-empty, return a blocking error if the backend is FileOnly; only return success for an empty binding list.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "9cf5068c82f84b2d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The `cargo test` split extracts compiler artifacts with an executable and invokes those binaries directly. This omits Rust doc-test execution, which `cargo test --workspace` normally includes, so the recorded behavioral AC can pass without running all tests in its declared command. (crates/nautilus-rust-harness/src/escalation_gate.rs:505)",
+    "root_cause": "C3 Round #9 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:505`: The `cargo test` split extracts compiler artifacts with an executable and invokes those binaries directly. This omits Rust doc-test execution, which `cargo test --workspace` normally includes, so the recorded behavioral AC can pass without running all tests in its declared command.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Preserve doc-test execution in the split path, for example by separately running the relevant `cargo test --doc` commands under the execution timer, and add a test proving a failing doc test makes the behavioral AC fail.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]

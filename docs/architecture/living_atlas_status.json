@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 34,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "9342379cbe6f90e29f623fd0be98ec7b3750e82d",
+  "atlas_commit_sha": "96025a0480a30c4030de5cd94823b13b97bf23fe",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "9342379c",
+  "graphify_commit_sha": "96025a04",
   "active_db_objects_count": 81,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -3399,12 +3399,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1737,
-      "executable_code_lines": 1606,
+      "total_lines": 1775,
+      "executable_code_lines": 1642,
       "safety_guard_count": 33,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-      "test_assertion_count": 105,
+      "test_assertion_count": 113,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3610,7 +3610,7 @@
         {
           "kind": "fn",
           "name": "run_cargo_test_split_build_and_exec",
-          "line": 678,
+          "line": 690,
           "doc_summary": "Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).",
           "is_associated_item": false
         }
@@ -5021,8 +5021,8 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 2894,
-      "executable_code_lines": 2653,
+      "total_lines": 2944,
+      "executable_code_lines": 2699,
       "safety_guard_count": 63,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/pg_store.rs::test_pg_store_file_only_no_worktree_shadow_and_sql_proof_persistence",
