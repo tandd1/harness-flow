@@ -2380,9 +2380,8 @@ pub fn build_cargo_test_split_plan(tokens: &[String]) -> Option<(Vec<String>, Ve
     }
     let mut build = vec![before[0].clone(), before[1].clone()];
     let mut bin_args = Vec::new();
-    let mut i = 2usize;
-    while i < before.len() {
-        let tok = &before[i];
+    let mut iter = before[2..].iter();
+    while let Some(tok) = iter.next() {
         let takes_val = matches!(
             tok.as_str(),
             "-p" | "--package"
@@ -2401,17 +2400,14 @@ pub fn build_cargo_test_split_plan(tokens: &[String]) -> Option<(Vec<String>, Ve
         );
         if takes_val {
             build.push(tok.clone());
-            if let Some(val) = before.get(i + 1) {
+            if let Some(val) = iter.next() {
                 build.push(val.clone());
-                i += 2;
-                continue;
             }
         } else if tok.starts_with('-') {
             build.push(tok.clone());
         } else {
             bin_args.push(tok.clone());
         }
-        i += 1;
     }
     build.push("--no-run".into());
     build.push("--message-format=json-render-diagnostics".into());

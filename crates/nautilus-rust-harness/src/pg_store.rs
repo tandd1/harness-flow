@@ -2423,7 +2423,7 @@ pub fn validate_worktree_binding(
 }
 
 /// Derives `cargo test --doc ...` when `tokens` runs default/package/workspace tests (`RC-4`).
-pub(crate) fn build_cargo_doctest_tokens(tokens: &[String]) -> Option<Vec<String>> {
+pub fn build_cargo_doctest_tokens(tokens: &[String]) -> Option<Vec<String>> {
     const EXCL: &[&str] = &[
         "--lib",
         "--bin",
@@ -2455,7 +2455,7 @@ pub(crate) fn build_cargo_doctest_tokens(tokens: &[String]) -> Option<Vec<String
 }
 
 /// Returns true when `--no-run --message-format=json` stdout contains a doc-testable library target.
-pub(crate) fn has_doc_testable_lib_target(stdout: &str) -> bool {
+pub fn has_doc_testable_lib_target(stdout: &str) -> bool {
     const KINDS: &[&str] = &["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
     stdout
         .lines()

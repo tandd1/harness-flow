@@ -23,9 +23,10 @@ pub use crate::git_worktree::{
     build_cargo_test_split_plan, is_rev_ancestor_strict, list_evil_merge_non_metadata_files,
     parse_cargo_test_executables_from_json, verify_diamond_merge_provenance,
 };
-/// Re-exported escalation CLI inbox, ticket, and release gate handlers (`REQ-WT80B-06`).
+/// Re-exported escalation CLI inbox, ticket, pure validation, and release gate handlers (`REQ-WT80B-06`).
 pub use crate::learning_release::{
     enforce_release_pg_escalations, format_harness_inbox_report, handle_escalation_cli_commands,
+    parse_exact_one_updated_row, verify_and_render_bound_escalations, verify_sealed_escalation_ids,
 };
 
 /// Maximum first-parent metadata commits walked while searching for a diamond merge (`JPL` bound).
@@ -507,15 +508,7 @@ pub fn load_bound_escalations_c3_context(wt_dir: &Path, contract_raw: &str) -> R
         );
     }
     let rows = fetch_pg_escalations(&store, Some(&cfg.repo.project_id), true)?;
-    let missing: Vec<&str> = ids
-        .iter()
-        .filter(|id| !rows.iter().any(|r| r.esc_id == **id))
-        .map(String::as_str)
-        .collect();
-    if !missing.is_empty() {
-        anyhow::bail!("[PG_ESCALATIONS_MISSING_TICKETS] {}", missing.join(", "));
-    }
-    Ok(render_bound_escalations_for_c3_section(&ids, &rows))
+    verify_and_render_bound_escalations(&ids, &rows)
 }
 
 /// Fail-closed contract reader enforcing Gate 1 (`--preflight-wt`) or Gate 2 (`--close-prepare`) against PG `harness.escalations`.
@@ -574,18 +567,11 @@ pub fn enforce_contract_file_pg_escalations(
         let sql = format!(
             "WITH u AS (UPDATE harness.escalations SET state='ASSIGNED_TO_WT', assigned_wt={q_wt}, updated_at=NOW() WHERE esc_id={q_id} AND state IN ('OPEN','ASSIGNED_TO_WT') RETURNING esc_id) SELECT COUNT(*) FROM u;"
         );
-        let cnt: usize = store
+        let raw_cnt = store
             .pg
             .exec_sql(&sql)
-            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_FAILED] `{id}`: {e}")])?
-            .trim()
-            .parse()
-            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_COUNT_PARSE] `{id}`: {e}")])?;
-        if cnt != 1 {
-            return Err(vec![format!(
-                "[PG_ESCALATION_ASSIGN_CONFLICT] `{id}` updated {cnt} rows (expected 1)."
-            )]);
-        }
+            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_FAILED] `{id}`: {e}")])?;
+        parse_exact_one_updated_row(&raw_cnt, &id, "PG_ESCALATION_ASSIGN").map_err(|e| vec![e])?;
     }
     Ok(())
 }
@@ -627,24 +613,7 @@ pub fn mark_pg_escalations_verified_in_seal(
         .pg
         .exec_sql(&sql)
         .context("[PG_ESCALATION_VERIFY_SEAL_FAILED]")?;
-    let sealed_set: BTreeSet<String> = raw_ids
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect();
-    let missing: Vec<&str> = bound
-        .iter()
-        .filter(|id| !sealed_set.contains(id.as_str()))
-        .map(String::as_str)
-        .collect();
-    if !missing.is_empty() {
-        anyhow::bail!(
-            "[PG_ESCALATION_VERIFY_SEAL_MISSING_IDS] `{wt_id}` did not seal bound escalations: {}",
-            missing.join(", ")
-        );
-    }
-    Ok(sealed_set.len())
+    verify_sealed_escalation_ids(wt_id, &bound, &raw_ids)
 }
 
 /// Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).

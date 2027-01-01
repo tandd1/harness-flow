@@ -2285,6 +2285,55 @@ pub(crate) fn find_covering_verified_card_for_rev<'a>(
     Ok(best.map(|(c, _)| c))
 }
 
+/// Verifies bound escalation IDs exist in `rows` and renders them for C3.
+pub fn verify_and_render_bound_escalations(
+    ids: &[String],
+    rows: &[crate::escalation_gate::EscalationRecord],
+) -> Result<String> {
+    let missing: Vec<&str> = ids
+        .iter()
+        .filter(|id| !rows.iter().any(|r| r.esc_id == **id))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        anyhow::bail!("[PG_ESCALATIONS_MISSING_TICKETS] {}", missing.join(", "));
+    }
+    Ok(crate::escalation_gate::render_bound_escalations_for_c3_section(ids, rows))
+}
+
+/// Validates an atomic PG escalation UPDATE affected 1 row (`L5_FAIL_CLOSED`).
+pub fn parse_exact_one_updated_row(raw: &str, id: &str, tag: &str) -> Result<(), String> {
+    let cnt: usize = raw
+        .trim()
+        .parse()
+        .map_err(|e| format!("[{tag}_COUNT_PARSE] `{id}`: {e}"))?;
+    if cnt != 1 {
+        return Err(format!("[{tag}_CONFLICT] `{id}` updated {cnt} rows."));
+    }
+    Ok(())
+}
+
+/// Verifies every bound escalation ID was sealed (`L5_FAIL_CLOSED`).
+pub fn verify_sealed_escalation_ids(wt_id: &str, bound: &[String], raw_ids: &str) -> Result<usize> {
+    let sealed: std::collections::BTreeSet<&str> = raw_ids
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let missing: Vec<&str> = bound
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !sealed.contains(id))
+        .collect();
+    if !missing.is_empty() {
+        anyhow::bail!(
+            "[PG_ESCALATION_VERIFY_SEAL_MISSING_IDS] `{wt_id}`: {}",
+            missing.join(", ")
+        );
+    }
+    Ok(sealed.len())
+}
+
 /// Formats PostgreSQL `harness.escalations` rows for the `--harness-inbox` CLI view.
 pub fn format_harness_inbox_report(
     rows: &[crate::escalation_gate::EscalationRecord],
@@ -2338,18 +2387,12 @@ pub fn enforce_release_pg_escalations(
         let sql = format!(
             "WITH u AS (UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in={q_rel}, updated_at=NOW() WHERE esc_id={q_id} AND state='VERIFIED_IN_SEAL' RETURNING esc_id) SELECT COUNT(*) FROM u;"
         );
-        let cnt: usize = store
+        let raw_cnt = store
             .pg
             .exec_sql(&sql)
-            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?
-            .trim()
-            .parse()
-            .with_context(|| format!("[PG_ESCALATION_RELEASE_COUNT_PARSE] `{id}`"))?;
-        if cnt != 1 {
-            anyhow::bail!(
-                "[PG_ESCALATION_RELEASE_CONFLICT] `{id}` updated {cnt} rows (expected 1)"
-            );
-        }
+            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?;
+        parse_exact_one_updated_row(&raw_cnt, id, "PG_ESCALATION_RELEASE")
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
     }
     Ok(rel.len())
 }

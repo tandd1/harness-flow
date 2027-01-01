@@ -3475,5 +3475,16 @@
     "lesson_candidate": "Preserve doc-test execution in the split path, for example by separately running the relevant `cargo test --doc` commands under the execution timer, and add a test proving a failing doc test makes the behavioral AC fail.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "3bfd7af888e67fc0",
+    "attempt_count": 1,
+    "symptom": "[MUTATION_OFFLOAD_RUN_FAILED] [MUTATION_OFFLOAD_RUN_FAILED] GitHub Actions run 53123141449 for `2d2fe70aa389d7cfb3266bc4573dc189794b156f` ended with conclusion `cancelled` (https://github.com/tandd1/harness-flow/actions/runs/53123141449).",
+    "root_cause": "Quality gate `MUTATION_OFFLOAD_RUN_FAILED` failed at `harness_flow_mutation_offload.yml`.",
+    "fix_applied": "PENDING_FIX",
+    "lesson_candidate": "Resolve `MUTATION_OFFLOAD_RUN_FAILED` (`harness_flow_mutation_offload.yml`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

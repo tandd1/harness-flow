@@ -3380,9 +3380,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1775,
-    "executable_code_lines": 1642,
-    "safety_guard_count": 33,
+    "total_lines": 1744,
+    "executable_code_lines": 1611,
+    "safety_guard_count": 32,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
     "test_assertion_count": 113,
@@ -3402,196 +3402,196 @@
       {
         "kind": "const",
         "name": "MAX_DIAMOND_METADATA_WALK",
-        "line": 32,
+        "line": 33,
         "doc_summary": "Maximum first-parent metadata commits walked while searching for a diamond merge (`JPL` bound).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MAX_DIAMOND_RECURSION_DEPTH",
-        "line": 34,
+        "line": 35,
         "doc_summary": "Maximum nested diamond-merge recursion depth when verifying multi-parent provenance (`JPL` bound).",
         "is_associated_item": false
       },
       {
         "kind": "const",
         "name": "MIN_CARGO_BUILD_PHASE_TIMEOUT_SECS",
-        "line": 36,
+        "line": 37,
         "doc_summary": "Minimum compile timeout (seconds) applied to the `cargo test --no-run` pre-build phase (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "enum",
         "name": "EscalationState",
-        "line": 40,
+        "line": 41,
         "doc_summary": "Strict 4-state lifecycle for PostgreSQL `harness.escalations` tickets (`REQ-WT80B-06`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 57,
+        "line": 58,
         "doc_summary": "Canonical database string representation.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "parse_strict",
-        "line": 66,
+        "line": 67,
         "doc_summary": "Strict whitelist parser (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "can_transition_to",
-        "line": 76,
+        "line": 77,
         "doc_summary": "Enforces strictly monotonic forward transitions.",
         "is_associated_item": true
       },
       {
         "kind": "enum",
         "name": "EscalationSeverity",
-        "line": 88,
+        "line": 89,
         "doc_summary": "Strict severity whitelist for `harness.escalations` rows.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "as_str",
-        "line": 99,
+        "line": 100,
         "doc_summary": "Canonical string representation.",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "parse_strict",
-        "line": 107,
+        "line": 108,
         "doc_summary": "Strict whitelist parser (`L5_FAIL_CLOSED`).",
         "is_associated_item": true
       },
       {
         "kind": "fn",
         "name": "is_blocking",
-        "line": 116,
+        "line": 117,
         "doc_summary": "Returns `true` when this severity blocks preflight/release.",
         "is_associated_item": true
       },
       {
         "kind": "struct",
         "name": "EscalationRecord",
-        "line": 123,
+        "line": 124,
         "doc_summary": "Authoritative record mirrored from PostgreSQL `harness.escalations`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_valid_esc_id",
-        "line": 151,
+        "line": 152,
         "doc_summary": "Strict validator for `ESC-NNN` ticket identifiers (`^ESC-[0-9]{3,6}$`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_valid_escalation_wt_id",
-        "line": 158,
+        "line": 159,
         "doc_summary": "Strict validator for `WT-*` identifiers.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "is_valid_commit_sha",
-        "line": 167,
+        "line": 168,
         "doc_summary": "Strict validator for Git commit SHAs (`7..=40` hex chars).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "extract_contract_resolves_escalations",
-        "line": 180,
+        "line": 181,
         "doc_summary": "Extracts and validates `resolves_escalations` from `task_contract.json` (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "canonical_defer_escalation_payload",
-        "line": 199,
+        "line": 200,
         "doc_summary": "Canonical Ed25519 signing payload authenticating Owner deferral of an `OPEN` escalation (`L5_FAIL_CLOSED`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_preflight_open_escalations",
-        "line": 263,
+        "line": 264,
         "doc_summary": "Gate 1 (`--preflight-wt`): Rejects unacknowledged `OPEN` `P0`/`P1` escalations (`REQ-WT80B-06`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_close_prepare_escalation_bindings",
-        "line": 293,
+        "line": 294,
         "doc_summary": "Gate 2 (`--close-prepare`): Validates every `resolves_escalations` ticket exists and is assignable to `wt_id`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "render_bound_escalations_for_c3_section",
-        "line": 324,
+        "line": 325,
         "doc_summary": "Renders verbatim PostgreSQL escalation rows bound to the current worktree for C3 Arbiter inspection.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "evaluate_release_escalation_gate",
-        "line": 351,
+        "line": 352,
         "doc_summary": "Gate 3 (`--build-release-binary`): Blocks unverified P0/P1 escalations and selects ancestor-verified `VERIFIED_IN_SEAL` tickets.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "fetch_pg_escalations",
-        "line": 434,
+        "line": 435,
         "doc_summary": "Fetches escalation rows from PostgreSQL `harness.escalations` (empty only in `FileOnly` mode; fail-closed in `Postgres` mode).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "insert_pg_escalation",
-        "line": 455,
+        "line": 456,
         "doc_summary": "Atomically inserts a new `OPEN` escalation row into PostgreSQL `harness.escalations` (no-op in `FileOnly` mode).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "load_bound_escalations_c3_context",
-        "line": 495,
+        "line": 496,
         "doc_summary": "Live C3 bundle helper: fetches bound PG escalations for the active contract (fail-closed on parse, backend, PG, or missing-ticket errors).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_contract_file_pg_escalations",
-        "line": 522,
+        "line": 515,
         "doc_summary": "Fail-closed contract reader enforcing Gate 1 (`--preflight-wt`) or Gate 2 (`--close-prepare`) against PG `harness.escalations`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mark_pg_escalations_verified_in_seal",
-        "line": 594,
+        "line": 580,
         "doc_summary": "Transitions all `ASSIGNED_TO_WT` escalations for `wt_id` to `VERIFIED_IN_SEAL` during `--complete-seal`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "SplitAcCommandResult",
-        "line": 652,
+        "line": 621,
         "doc_summary": "Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_cargo_test_split_build_and_exec",
-        "line": 690,
+        "line": 659,
         "doc_summary": "Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).",
         "is_associated_item": false
       }
@@ -3608,8 +3608,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/git_worktree.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4360,
-    "executable_code_lines": 4031,
+    "total_lines": 4356,
+    "executable_code_lines": 4027,
     "safety_guard_count": 91,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/git_worktree.rs::test_git_worktree_guards_and_merge_resolution",
@@ -3826,7 +3826,7 @@
       {
         "kind": "fn",
         "name": "parse_cargo_test_executables_from_json",
-        "line": 2423,
+        "line": 2419,
         "doc_summary": "Extracts compiled `(test_executable, manifest_dir)` pairs from `cargo test --no-run --message-format=json-render-diagnostics` stdout.",
         "is_associated_item": false
       }
@@ -4179,9 +4179,9 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/learning_release.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4527,
-    "executable_code_lines": 4076,
-    "safety_guard_count": 97,
+    "total_lines": 4570,
+    "executable_code_lines": 4113,
+    "safety_guard_count": 101,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/learning_release.rs::test_build_release_binary_rejects_non_harness_flow_origin",
     "test_assertion_count": 202,
@@ -4403,22 +4403,43 @@
       },
       {
         "kind": "fn",
-        "name": "format_harness_inbox_report",
+        "name": "verify_and_render_bound_escalations",
         "line": 2289,
+        "doc_summary": "Verifies bound escalation IDs exist in `rows` and renders them for C3.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "parse_exact_one_updated_row",
+        "line": 2305,
+        "doc_summary": "Validates an atomic PG escalation UPDATE affected 1 row (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "verify_sealed_escalation_ids",
+        "line": 2317,
+        "doc_summary": "Verifies every bound escalation ID was sealed (`L5_FAIL_CLOSED`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "format_harness_inbox_report",
+        "line": 2338,
         "doc_summary": "Formats PostgreSQL `harness.escalations` rows for the `--harness-inbox` CLI view.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_release_pg_escalations",
-        "line": 2320,
+        "line": 2369,
         "doc_summary": "Gate 3 live PG wrapper for `--build-release-binary`: blocks unverified P0/P1 across all registered projects and releases ancestor-proven tickets.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "handle_escalation_cli_commands",
-        "line": 2358,
+        "line": 2401,
         "doc_summary": "Handles `--harness-inbox` and `--escalate-harness` CLI invocations (`REQ-WT80B-06`).",
         "is_associated_item": false
       }
@@ -5376,6 +5397,20 @@
         "name": "validate_worktree_binding",
         "line": 2382,
         "doc_summary": "Validates `task_contract.json.worktree_binding` (`WT-54` R4) without interfering with RFC-8785 `ExecutionBinding`.",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "build_cargo_doctest_tokens",
+        "line": 2426,
+        "doc_summary": "Derives `cargo test --doc ...` when `tokens` runs default/package/workspace tests (`RC-4`).",
+        "is_associated_item": false
+      },
+      {
+        "kind": "fn",
+        "name": "has_doc_testable_lib_target",
+        "line": 2458,
+        "doc_summary": "Returns true when `--no-run --message-format=json` stdout contains a doc-testable library target.",
         "is_associated_item": false
       }
     ],
