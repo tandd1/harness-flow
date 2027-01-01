@@ -25,8 +25,9 @@ pub use crate::git_worktree::{
 };
 /// Re-exported escalation CLI inbox, ticket, pure validation, and release gate handlers (`REQ-WT80B-06`).
 pub use crate::learning_release::{
-    enforce_release_pg_escalations, format_harness_inbox_report, handle_escalation_cli_commands,
-    parse_exact_one_updated_row, verify_and_render_bound_escalations, verify_sealed_escalation_ids,
+    build_mark_escalations_verified_in_seal_sql, enforce_release_pg_escalations,
+    format_harness_inbox_report, handle_escalation_cli_commands, parse_exact_one_updated_row,
+    verify_and_render_bound_escalations,
 };
 
 /// Maximum first-parent metadata commits walked while searching for a diamond merge (`JPL` bound).
@@ -599,21 +600,12 @@ pub fn mark_pg_escalations_verified_in_seal(
         }
         return Ok(0);
     }
-    if !is_valid_escalation_wt_id(wt_id) || !is_valid_commit_sha(sealed_head_sha) {
-        anyhow::bail!("[PG_ESCALATION_SEAL_INVALID_ARGS] `{wt_id}` `{sealed_head_sha}`");
-    }
-    let (q_wt, q_sha) = (
-        sql_quote_strict(wt_id.trim())?,
-        sql_quote_strict(sealed_head_sha.trim())?,
-    );
-    let sql = format!(
-        "WITH u AS (UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt={q_wt}, verified_commit_sha={q_sha}, updated_at=NOW() WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} RETURNING esc_id) SELECT COALESCE(string_agg(esc_id, ','), '') FROM u;"
-    );
-    let raw_ids = store
+    let sql = build_mark_escalations_verified_in_seal_sql(wt_id, sealed_head_sha, &bound)?;
+    store
         .pg
-        .exec_sql(&sql)
+        .exec_sql_batch(&sql)
         .context("[PG_ESCALATION_VERIFY_SEAL_FAILED]")?;
-    verify_sealed_escalation_ids(wt_id, &bound, &raw_ids)
+    Ok(bound.len())
 }
 
 /// Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).
@@ -876,11 +868,25 @@ mod tests {
         for bad in ["0", "2", "x"] {
             assert!(parse_exact_one_updated_row(bad, "ESC-001", "T").is_err());
         }
-        assert_eq!(
-            verify_sealed_escalation_ids("WT-80B", &ids, "ESC-001,ESC-002").expect("s2"),
-            2
+        let dup_ids = vec!["ESC-001".into(), "ESC-001".into(), "ESC-002".into()];
+        let s_non =
+            build_mark_escalations_verified_in_seal_sql("WT-80B", "deadbee", &dup_ids).expect("s2");
+        assert!(
+            s_non.starts_with("BEGIN;\n")
+                && s_non.ends_with("COMMIT;\n")
+                && s_non.contains("FOR UPDATE")
+                && s_non.contains("ARRAY['ESC-001','ESC-002']::TEXT[]")
+                && s_non.contains("v_cnt <> 2")
         );
-        assert!(verify_sealed_escalation_ids("WT-80B", &ids, "ESC-001").is_err());
+        let s_emp =
+            build_mark_escalations_verified_in_seal_sql("WT-80B", "deadbee", &[]).expect("s0");
+        assert!(s_emp.contains("'{}'::TEXT[]") && s_emp.contains("v_cnt <> 0"));
+        assert!(build_mark_escalations_verified_in_seal_sql("BAD", "deadbee", &[]).is_err());
+        assert!(build_mark_escalations_verified_in_seal_sql("WT-80B", "bad!", &[]).is_err());
+        assert!(
+            build_mark_escalations_verified_in_seal_sql("WT-80B", "deadbee", &["BAD".into()])
+                .is_err()
+        );
 
         let open_p1 = mk_rec("ESC-001", P1, Open, None, None);
         let open_p2 = mk_rec("ESC-002", P2, Open, None, None);
@@ -932,7 +938,7 @@ mod tests {
             let x = j!({"deferred_escalations":[{"esc_id":id,"reason":r,"approved_by_owner":ok,"owner_signature_hex":"00"}]});
             assert!(
                 ep(&[open_p1.clone()], &x, "WT-80B", Some(&vk)).expect_err("inv")[0]
-                    .contains("INVALID")
+                    .contains("ESCALATION_CONTRACT_INVALID")
             );
         }
         let err_unsigned_defer = ep(&[open_p1.clone()], &j!({"deferred_escalations":[{"esc_id":"ESC-001","reason":"next WT","approved_by_owner":true}]}), "WT-80B", Some(&vk)).expect_err("unsigned");
@@ -1027,217 +1033,164 @@ mod tests {
 
     #[test]
     fn test_rc4_cargo_test_split_builder() {
-        let (build, bin_args) = build_cargo_test_split_plan(&[
-            "cargo".into(),
-            "test".into(),
-            "--workspace".into(),
-            "test_case_a".into(),
-            "--".into(),
-            "--nocapture".into(),
-        ])
+        let s = |v: &[&str]| v.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        let (b, a) = build_cargo_test_split_plan(&s(&[
+            "cargo",
+            "test",
+            "--workspace",
+            "test_case_a",
+            "--",
+            "--nocapture",
+        ]))
         .expect("split");
-        assert_eq!(
-            build,
-            vec![
-                "cargo",
-                "test",
-                "--workspace",
-                "--no-run",
-                "--message-format=json-render-diagnostics"
-            ]
-        );
-        assert_eq!(bin_args, vec!["test_case_a", "--nocapture"]);
-        let (build_only, bin_only) = build_cargo_test_split_plan(&[
-            "cargo".into(),
-            "test".into(),
-            "--workspace".into(),
-            "--".into(),
-            "--nocapture".into(),
-        ])
-        .expect("split plan");
-        assert_eq!(
-            build_only,
-            vec![
-                "cargo",
-                "test",
-                "--workspace",
-                "--no-run",
-                "--message-format=json-render-diagnostics"
-            ]
-        );
-        assert_eq!(bin_only, vec!["--nocapture"]);
-        assert!(
-            build_cargo_test_split_plan(&["cargo".into(), "test".into(), "--no-run".into()])
-                .is_none()
-        );
-        assert!(
-            build_cargo_test_split_plan(&["cargo".into(), "clippy".into(), "--workspace".into()])
-                .is_none()
-        );
-        let sample_json = concat!(
+        let exp = vec![
+            "cargo",
+            "test",
+            "--workspace",
+            "--no-run",
+            "--message-format=json-render-diagnostics",
+        ];
+        assert_eq!(b, exp);
+        assert_eq!(a, vec!["test_case_a", "--nocapture"]);
+        let (b2, a2) =
+            build_cargo_test_split_plan(&s(&["cargo", "test", "--workspace", "--", "--nocapture"]))
+                .expect("split2");
+        assert_eq!(b2, exp);
+        assert_eq!(a2, vec!["--nocapture"]);
+        assert!(build_cargo_test_split_plan(&s(&["cargo", "test", "--no-run"])).is_none());
+        assert!(build_cargo_test_split_plan(&s(&["cargo", "clippy", "--workspace"])).is_none());
+        let sj = concat!(
             "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":false},\"executable\":\"/tmp/bin\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
             "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":true},\"executable\":null,\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
             "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":true},\"executable\":\"/tmp/test_a\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
             "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":true},\"executable\":\"/tmp/test_a\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
             "{\"reason\":\"build-finished\",\"success\":true}\n"
         );
-        let parsed = parse_cargo_test_executables_from_json(sample_json, Path::new("/fallback"));
-        assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0].0, "/tmp/test_a");
-        assert_eq!(parsed[0].1, std::path::PathBuf::from("/tmp/p"));
+        let p = parse_cargo_test_executables_from_json(sj, Path::new("/fallback"));
+        assert_eq!(
+            (p.len(), p[0].0.as_str(), p[0].1.as_path()),
+            (1, "/tmp/test_a", Path::new("/tmp/p"))
+        );
     }
 
     #[test]
     fn test_rc6_diamond_merge_provenance_positive_and_negative() -> Result<()> {
         let repo = mk_tmp("diamond");
-        git_ok(&repo, &["init", "-b", "main"]);
-        git_ok(&repo, &["config", "user.email", "ci@test.local"]);
-        git_ok(&repo, &["config", "user.name", "CI"]);
-        fs::write(repo.join("base.txt"), "base\n")?;
-        git_ok(&repo, &["add", "."]);
-        git_ok(&repo, &["commit", "-m", "base"]);
-        let base_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
+        let g = |a: &[&str]| git_ok(&repo, a);
+        let cf = |f: &str, c: &str, m: &str| -> Result<String> {
+            fs::write(repo.join(f), c)?;
+            g(&["add", f]);
+            g(&["commit", "-m", m]);
+            Ok(g(&["rev-parse", "HEAD"]))
+        };
+        g(&["init", "-b", "main"]);
+        g(&["config", "user.email", "ci@test.local"]);
+        g(&["config", "user.name", "CI"]);
+        let base_sha = cf("base.txt", "base\n", "base")?;
 
-        git_ok(&repo, &["checkout", "-b", "feat/wtA"]);
-        fs::write(repo.join("a.txt"), "a\n")?;
-        git_ok(&repo, &["add", "."]);
-        git_ok(&repo, &["commit", "-m", "wtA"]);
-        let sha_a = git_ok(&repo, &["rev-parse", "HEAD"]);
+        g(&["checkout", "-b", "feat/wtA"]);
+        let sha_a = cf("a.txt", "a\n", "wtA")?;
         let tree_a = commit_tree_digest(&repo, &sha_a)?;
-
-        git_ok(&repo, &["checkout", "main"]);
-        git_ok(&repo, &["checkout", "-b", "feat/wtB"]);
-        fs::write(repo.join("b.txt"), "b\n")?;
-        git_ok(&repo, &["add", "."]);
-        git_ok(&repo, &["commit", "-m", "wtB"]);
-        let sha_b = git_ok(&repo, &["rev-parse", "HEAD"]);
+        g(&["checkout", "main"]);
+        g(&["checkout", "-b", "feat/wtB"]);
+        let sha_b = cf("b.txt", "b\n", "wtB")?;
         let tree_b = commit_tree_digest(&repo, &sha_b)?;
-
-        git_ok(&repo, &["checkout", "main"]);
-        git_ok(&repo, &["merge", "--ff-only", "feat/wtA"]);
-        git_ok(
-            &repo,
-            &["merge", "--no-ff", "feat/wtB", "-m", "diamond merge"],
-        );
-        let dia_sha = git_ok(&repo, &["rev-parse", "HEAD"]);
+        g(&["checkout", "main"]);
+        g(&["merge", "--ff-only", "feat/wtA"]);
+        g(&["merge", "--no-ff", "feat/wtB", "-m", "diamond merge"]);
+        let dia_sha = g(&["rev-parse", "HEAD"]);
         assert!(is_rev_ancestor_strict(&repo, &base_sha, "HEAD")?);
         assert!(!is_rev_ancestor_strict(&repo, "HEAD", &base_sha)?);
 
         let sk = SigningKey::from_bytes(&[7u8; 32]);
         let vk = sk.verifying_key();
-        let make_card = |wt: &str, br: &str, sha: &str, tree: &TreeDigest| {
-            let sig = encode_hex(
-                &sk.sign(canonical_owner_sign_payload(wt, br, tree).as_bytes())
+        let mkc = |wt: &str, br: &str, sha: &str, tr: &TreeDigest| WorktreeHarnessCardState {
+            wt_id: wt.into(),
+            branch_name: br.into(),
+            project_id: "harness-flow".into(),
+            lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().into(),
+            sealed_head_sha: Some(CommitSha::parse(sha).expect("sha")),
+            owner_signed_tree_hash: Some(tr.clone()),
+            owner_signature_hash: encode_hex(
+                &sk.sign(canonical_owner_sign_payload(wt, br, tr).as_bytes())
                     .to_bytes(),
-            );
-            WorktreeHarnessCardState {
-                wt_id: wt.to_string(),
-                branch_name: br.to_string(),
-                project_id: "harness-flow".to_string(),
-                lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().to_string(),
-                sealed_head_sha: Some(CommitSha::parse(sha).expect("valid sha")),
-                owner_signed_tree_hash: Some(tree.clone()),
-                owner_signature_hash: sig,
-                ..Default::default()
-            }
+            ),
+            ..Default::default()
         };
-        let card_a = make_card("WT-A", "feat/wtA", &sha_a, &tree_a);
-        let card_b = make_card("WT-B", "feat/wtB", &sha_b, &tree_b);
-
-        let verdict =
-            verify_diamond_merge_provenance(&repo, &[card_a.clone(), card_b.clone()], &vk)?
-                .expect("verdict");
-        assert!(verdict.sealed_wt_id.contains("WT-A") && verdict.sealed_wt_id.contains("WT-B"));
-
-        let err_unsigned = verify_diamond_merge_provenance(&repo, &[card_a.clone()], &vk)
-            .expect_err("unsigned parent B");
+        let (ca, cb) = (
+            mkc("WT-A", "feat/wtA", &sha_a, &tree_a),
+            mkc("WT-B", "feat/wtB", &sha_b, &tree_b),
+        );
+        let vdp = |cs: &[WorktreeHarnessCardState]| verify_diamond_merge_provenance(&repo, cs, &vk);
+        let vd = vdp(&[ca.clone(), cb.clone()])?.expect("verdict");
+        assert!(vd.sealed_wt_id.contains("WT-A") && vd.sealed_wt_id.contains("WT-B"));
         assert!(
-            err_unsigned
+            vdp(&[ca.clone()])
+                .expect_err("unsigned")
                 .to_string()
                 .contains("DIAMOND_MERGE_UNSIGNED_PARENT")
         );
-
-        let mut bad_b = card_b.clone();
+        let mut bad_b = cb.clone();
         bad_b.owner_signature_hash = "00".repeat(64);
-        assert!(verify_diamond_merge_provenance(&repo, &[card_a.clone(), bad_b], &vk).is_err());
+        assert!(vdp(&[ca.clone(), bad_b]).is_err());
 
         fs::create_dir_all(repo.join("docs/reports"))?;
-        fs::write(
-            repo.join("docs/reports/worktree_harness_state.json"),
-            "{}\n",
-        )?;
-        git_ok(&repo, &["add", "."]);
-        git_ok(&repo, &["commit", "-m", "meta"]);
-        assert!(
-            verify_diamond_merge_provenance(&repo, &[card_a.clone(), card_b.clone()], &vk)?
-                .is_some()
-        );
-        fs::write(repo.join("nonmeta.txt"), "x\n")?;
-        git_ok(&repo, &["add", "nonmeta.txt"]);
-        git_ok(&repo, &["commit", "-m", "nonmeta"]);
-        assert!(
-            verify_diamond_merge_provenance(&repo, &[card_a.clone(), card_b.clone()], &vk)?
-                .is_none()
-        );
-        git_ok(&repo, &["reset", "--hard", &dia_sha]);
+        cf("docs/reports/worktree_harness_state.json", "{}\n", "meta")?;
+        assert!(vdp(&[ca.clone(), cb.clone()])?.is_some());
+        cf("nonmeta.txt", "x\n", "nonmeta")?;
+        assert!(vdp(&[ca.clone(), cb.clone()])?.is_none());
+        g(&["reset", "--hard", &dia_sha]);
 
-        let mut cards_d = vec![card_a.clone(), card_b.clone()];
+        let mut cd = vec![ca.clone(), cb.clone()];
         for k in 1..=5usize {
             let br = format!("feat/d{k}");
-            git_ok(&repo, &["checkout", "-b", &br, &base_sha]);
-            fs::write(repo.join(format!("d{k}.txt")), "d\n")?;
-            git_ok(&repo, &["add", "."]);
-            git_ok(&repo, &["commit", "-m", &br]);
-            let sh = git_ok(&repo, &["rev-parse", "HEAD"]);
+            g(&["checkout", "-b", &br, &base_sha]);
+            let sh = cf(&format!("d{k}.txt"), "d\n", &br)?;
             let tr = commit_tree_digest(&repo, &sh)?;
-            cards_d.push(make_card(&format!("WT-D{k}"), &br, &sh, &tr));
-            git_ok(&repo, &["checkout", "main"]);
-            git_ok(&repo, &["merge", "--no-ff", &br, "-m", &br]);
+            cd.push(mkc(&format!("WT-D{k}"), &br, &sh, &tr));
+            g(&["checkout", "main"]);
+            g(&["merge", "--no-ff", &br, "-m", &br]);
             if k == 4 {
-                assert!(verify_diamond_merge_provenance(&repo, &cards_d, &vk)?.is_some());
+                assert!(vdp(&cd)?.is_some());
             } else if k == 5 {
-                assert!(verify_diamond_merge_provenance(&repo, &cards_d, &vk).is_err());
+                assert!(vdp(&cd).is_err());
             }
         }
-        git_ok(&repo, &["reset", "--hard", &dia_sha]);
-
-        git_ok(&repo, &["checkout", "-b", "feat/wtC", &sha_a]);
-        fs::write(repo.join("c.txt"), "c\n")?;
-        git_ok(&repo, &["add", "."]);
-        git_ok(&repo, &["commit", "-m", "wtC"]);
-        let sha_c = git_ok(&repo, &["rev-parse", "HEAD"]);
-        let tree_c = commit_tree_digest(&repo, &sha_c)?;
-        let card_c = make_card("WT-C", "feat/wtC", &sha_c, &tree_c);
-
-        git_ok(&repo, &["checkout", "main"]);
-        git_ok(&repo, &["merge", "--no-ff", "--no-commit", "feat/wtC"]);
-        fs::write(repo.join("a.txt"), "evil injected line\n")?;
-        git_ok(&repo, &["add", "a.txt"]);
-        git_ok(&repo, &["commit", "-m", "evil merge"]);
-        let err_evil = verify_diamond_merge_provenance(&repo, &[card_a, card_b, card_c], &vk)
-            .expect_err("evil merge");
+        g(&["reset", "--hard", &dia_sha]);
+        g(&["checkout", "-b", "feat/wtC", &sha_a]);
+        let sha_c = cf("c.txt", "c\n", "wtC")?;
+        let cc = mkc(
+            "WT-C",
+            "feat/wtC",
+            &sha_c,
+            &commit_tree_digest(&repo, &sha_c)?,
+        );
+        g(&["checkout", "main"]);
+        g(&["merge", "--no-ff", "--no-commit", "feat/wtC"]);
+        cf("a.txt", "evil injected line\n", "evil merge")?;
         assert!(
-            err_evil
+            vdp(&[ca, cb, cc])
+                .expect_err("evil")
                 .to_string()
                 .contains("EVIL_MERGE_NON_METADATA_EDIT")
         );
-
         fs::remove_dir_all(&repo).ok();
         Ok(())
     }
 
     #[test]
     fn test_rc6_dynamic_registered_projects_and_no_churn_runtime_pin() -> Result<()> {
-        let dir = mk_tmp("reg_proj");
-        let reg_path = dir.join("rust_runtime_registry.json");
-        let rust_root = dir.join("nautilus-rust-v2");
-        let harness_root = dir.join("harness-flow");
-        let extra_root = dir.join("custom-consumer");
-        fs::create_dir_all(&rust_root)?;
-        fs::create_dir_all(&harness_root)?;
-        fs::create_dir_all(&extra_root)?;
-
-        let existing = RustRuntimeRegistry {
+        let d = mk_tmp("reg_proj");
+        let (reg, rr, hr, ex) = (
+            d.join("rust_runtime_registry.json"),
+            d.join("nautilus-rust-v2"),
+            d.join("harness-flow"),
+            d.join("custom-consumer"),
+        );
+        for p in [&rr, &hr, &ex] {
+            fs::create_dir_all(p)?;
+        }
+        let reg_val = RustRuntimeRegistry {
             schema_version: "1.0.0".into(),
             latest_active_runtime: "NRH-2.0.14".into(),
             active_version: "NRH-2.0.14".into(),
@@ -1246,19 +1199,17 @@ mod tests {
             vault_path: "D:/harness-flow/bin/releases/NRH-2.0.14/nautilus-rust-harness.exe".into(),
             registered_projects: vec![
                 "D:/nautilus-v2".into(),
-                extra_root.to_string_lossy().replace('\\', "/"),
+                ex.to_string_lossy().replace('\\', "/"),
             ],
         };
-        fs::write(&reg_path, serde_json::to_string_pretty(&existing)?)?;
-
-        let resolved = resolve_dynamic_registered_projects(&reg_path, &rust_root, &harness_root)?;
-        assert!(!resolved.iter().any(|p| p.contains("nautilus-v2")));
-        assert!(resolved.iter().any(|p| p.contains("custom-consumer")));
-        assert!(resolved.iter().any(|p| p.contains("nautilus-rust-v2")));
-        assert!(resolved.iter().any(|p| p.contains("harness-flow")));
-
-        fs::create_dir_all(rust_root.join(".git"))?;
-        fs::create_dir_all(rust_root.join(".agents"))?;
+        fs::write(&reg, serde_json::to_string_pretty(&reg_val)?)?;
+        let res = resolve_dynamic_registered_projects(&reg, &rr, &hr)?;
+        assert!(!res.iter().any(|p| p.contains("nautilus-v2")));
+        assert!(res.iter().any(|p| p.contains("custom-consumer")));
+        assert!(res.iter().any(|p| p.contains("nautilus-rust-v2")));
+        assert!(res.iter().any(|p| p.contains("harness-flow")));
+        fs::create_dir_all(rr.join(".git"))?;
+        fs::create_dir_all(rr.join(".agents"))?;
         let sp = sync_isolated_runtime_state_and_check_pin_changed;
         let pin = ProjectRuntimePin {
             schema_version: "1.0.0".into(),
@@ -1268,215 +1219,154 @@ mod tests {
             source_code_fnv1a64: "2222".into(),
             synced_at: "1000".into(),
         };
-        assert!(sp(&rust_root, &pin)?);
+        assert!(sp(&rr, &pin)?);
         assert!(
-            rust_root
-                .join(".git/harness_state/runtime_sync_state.json")
+            rr.join(".git/harness_state/runtime_sync_state.json")
                 .is_file()
         );
         fs::write(
-            rust_root.join(".agents/harness_runtime_lock.json"),
+            rr.join(".agents/harness_runtime_lock.json"),
             serde_json::to_string_pretty(&pin)?,
         )?;
-        let pin_new_ts = ProjectRuntimePin {
-            synced_at: "2000".into(),
-            ..pin.clone()
-        };
-        assert!(!sp(&rust_root, &pin_new_ts)?);
-        let pin_bumped = ProjectRuntimePin {
-            runtime_version_pin: "NRH-2.0.16".into(),
-            ..pin
-        };
-        assert!(sp(&rust_root, &pin_bumped)?);
-
-        fs::remove_dir_all(&dir).ok();
+        assert!(!sp(
+            &rr,
+            &ProjectRuntimePin {
+                synced_at: "2000".into(),
+                ..pin.clone()
+            }
+        )?);
+        assert!(sp(
+            &rr,
+            &ProjectRuntimePin {
+                runtime_version_pin: "NRH-2.0.16".into(),
+                ..pin
+            }
+        )?);
+        fs::remove_dir_all(&d).ok();
         Ok(())
     }
 
     #[test]
     fn test_wt80b_lint1_lint2_lint3_lint4_and_rc4_guards() -> Result<()> {
-        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
-            .and_then(|p| p.parent())
-            .expect("workspace root");
-        let (mp, manifest) = crate::universal_gates::load_repo_invariant_manifest(repo_root)?
-            .expect("harness_invariants.json");
+            .and_then(Path::parent)
+            .expect("root");
+        let (mp, manifest) =
+            crate::universal_gates::load_repo_invariant_manifest(root)?.expect("inv");
         let tmp = mk_tmp("lint124");
-        let bad_src = tmp.join("crates/nautilus-rust-harness/src/bad_gate.rs");
-        fs::create_dir_all(bad_src.parent().expect("parent"))?;
-        fs::write(
-            &bad_src,
+        let wf = |p: std::path::PathBuf, c: &str| -> Result<()> {
+            fs::create_dir_all(p.parent().expect("p"))?;
+            fs::write(p, c)?;
+            Ok(())
+        };
+        wf(
+            tmp.join("crates/nautilus-rust-harness/src/bad_gate.rs"),
             "pub fn f() -> bool {\n    let security_ok = None.unwrap_or(true);\n    let _x = (security_ok, clippy_passed: false, gate_passed: true);\n    security_ok\n}\n",
         )?;
-        let mut findings = Vec::new();
-        let rel_mp = mp
-            .strip_prefix(repo_root)
+        let mut fnd = Vec::new();
+        let rel = mp
+            .strip_prefix(root)
             .unwrap_or(&mp)
             .to_string_lossy()
             .replace('\\', "/");
-        crate::universal_gates::evaluate_invariant_manifest(
-            &tmp,
-            &rel_mp,
-            &manifest,
-            &mut findings,
-        )?;
-        let ids: Vec<&str> = findings.iter().map(|f| f.rule_id.as_str()).collect();
+        crate::universal_gates::evaluate_invariant_manifest(&tmp, &rel, &manifest, &mut fnd)?;
+        let ids: Vec<&str> = fnd.iter().map(|f| f.rule_id.as_str()).collect();
         assert!(ids.contains(&"HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-SECURITY"));
         assert!(ids.contains(&"HARNESS-NO-HARDCODED-GATE-PASSED-FALSE"));
         assert!(ids.contains(&"HARNESS-NO-HARDCODED-GATE-PASSED-TRUE"));
 
-        let ddl_tok = ["DROP", "TABLE"].join(" ");
-        let mut dirs: Vec<String> = Vec::new();
-        let lint2_safe = tmp.join("lint2_safe");
-        let test_ddl = lint2_safe.join("crates/nautilus-rust-harness/src/fixture_mod.rs");
-        fs::create_dir_all(test_ddl.parent().expect("parent"))?;
-        fs::write(
-            &test_ddl,
-            format!(
-                "pub fn safe() -> usize {{ 1 }}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{ let _s = \"{ddl_tok} foo\"; }}\n}}\n"
+        let ddl = ["DROP", "TABLE"].join(" ");
+        let mut dirs = Vec::new();
+        let (l2s, l2p) = (tmp.join("lint2_safe"), tmp.join("lint2_prod"));
+        wf(
+            l2s.join("crates/nautilus-rust-harness/src/fixture_mod.rs"),
+            &format!(
+                "pub fn safe() -> usize {{ 1 }}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{ let _s = \"{ddl} foo\"; }}\n}}\n"
             ),
         )?;
-        let integ_ddl = lint2_safe.join("crates/nautilus-rust-harness/tests/ddl_fixture_test.rs");
-        fs::create_dir_all(integ_ddl.parent().expect("parent"))?;
-        fs::write(
-            &integ_ddl,
-            format!("#[test]\nfn t() {{ let _s = \"{ddl_tok} bar\"; }}\n"),
+        wf(
+            l2s.join("crates/nautilus-rust-harness/tests/ddl_fixture_test.rs"),
+            &format!("#[test]\nfn t() {{ let _s = \"{ddl} bar\"; }}\n"),
         )?;
         let aud = crate::quality_audit::audit_code_hygiene_and_safety_boundaries;
-        aud(&lint2_safe, &mut dirs)?;
+        aud(&l2s, &mut dirs)?;
         assert!(
             !dirs
                 .iter()
                 .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION")),
             "{dirs:?}"
         );
-        let lint2_prod = tmp.join("lint2_prod");
-        let prod_ddl = lint2_prod.join("crates/nautilus-rust-harness/src/prod_ddl.rs");
-        fs::create_dir_all(prod_ddl.parent().expect("parent"))?;
-        fs::write(
-            &prod_ddl,
-            format!("pub fn bad() -> &'static str {{ \"{ddl_tok} prod_tbl\" }}\n"),
+        wf(
+            l2p.join("crates/nautilus-rust-harness/src/prod_ddl.rs"),
+            &format!("pub fn bad() -> &'static str {{ \"{ddl} prod_tbl\" }}\n"),
         )?;
-        aud(&lint2_prod, &mut dirs)?;
+        aud(&l2p, &mut dirs)?;
         assert!(
             dirs.iter()
                 .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION"))
         );
 
-        let grepo = mk_tmp("lint4_git");
-        git_ok(&grepo, &["init", "-b", "main"]);
-        git_ok(&grepo, &["config", "user.email", "ci@test.local"]);
-        git_ok(&grepo, &["config", "user.name", "CI"]);
-        fs::create_dir_all(grepo.join("docs/reports"))?;
-        fs::create_dir_all(grepo.join("crates/m/src"))?;
-        fs::write(grepo.join("crates/m/src/lib.rs"), "pub fn x() {}\n")?;
-        git_ok(&grepo, &["add", "."]);
-        git_ok(&grepo, &["commit", "-m", "init"]);
-        let base_sha = git_ok(&grepo, &["rev-parse", "HEAD"]);
+        let gr = mk_tmp("lint4_git");
+        let gg = |a: &[&str]| git_ok(&gr, a);
+        gg(&["init", "-b", "main"]);
+        gg(&["config", "user.email", "ci@test.local"]);
+        gg(&["config", "user.name", "CI"]);
+        fs::create_dir_all(gr.join("docs/reports"))?;
+        wf(gr.join("crates/m/src/lib.rs"), "pub fn x() {}\n")?;
+        gg(&["add", "."]);
+        gg(&["commit", "-m", "init"]);
+        let base_sha = gg(&["rev-parse", "HEAD"]);
         let is_m = crate::git_worktree::is_staged_commit_metadata_or_attestation_only;
-        assert!(!is_m(&grepo, "WT-80B")?);
-        fs::write(
-            grepo.join("docs/reports/reviewer_attestation_wt80b.json"),
+        assert!(!is_m(&gr, "WT-80B")?);
+        wf(
+            gr.join("docs/reports/reviewer_attestation_wt80b.json"),
             "{}\n",
         )?;
-        git_ok(
-            &grepo,
-            &["add", "docs/reports/reviewer_attestation_wt80b.json"],
-        );
-        assert!(is_m(&grepo, "WT-80B")?);
-        assert!(!is_m(&grepo, "WT-99")?);
-        fs::write(
-            grepo.join("crates/m/src/lib.rs"),
+        gg(&["add", "docs/reports/reviewer_attestation_wt80b.json"]);
+        assert!(is_m(&gr, "WT-80B")?);
+        assert!(!is_m(&gr, "WT-99")?);
+        wf(
+            gr.join("crates/m/src/lib.rs"),
             "pub fn x() { let _ = 1; }\n",
         )?;
-        git_ok(&grepo, &["add", "crates/m/src/lib.rs"]);
-        assert!(!is_m(&grepo, "WT-80B")?);
+        gg(&["add", "crates/m/src/lib.rs"]);
+        assert!(!is_m(&gr, "WT-80B")?);
 
-        fs::create_dir_all(grepo.join("crates/m/tests"))?;
-        let mut huge_test = String::with_capacity(140_000);
+        let mut huge = String::with_capacity(140_000);
         for i in 0..2200 {
-            huge_test.push_str(&format!(
+            huge.push_str(&format!(
                 "#[test]\nfn test_case_{i}() {{ let val = {i}; assert_eq!(val, {i}); }}\n"
             ));
         }
-        fs::write(
-            grepo.join("crates/m/tests/huge_integration_test.rs"),
-            &huge_test,
-        )?;
-        git_ok(&grepo, &["add", "."]);
-        git_ok(&grepo, &["commit", "-m", "add huge integration test"]);
+        wf(gr.join("crates/m/tests/huge_integration_test.rs"), &huge)?;
+        gg(&["add", "."]);
+        gg(&["commit", "-m", "huge"]);
         let c3b = crate::c3_evaluator::build_clean_c3_context_bundle;
-        let bundle = c3b(&grepo, "WT-80B", Some(&base_sha))?;
         assert!(
-            bundle.truncated_prod_files.is_empty(),
-            "{:?}",
-            bundle.truncated_prod_files
+            c3b(&gr, "WT-80B", Some(&base_sha))?
+                .truncated_prod_files
+                .is_empty()
         );
 
         let rsp = run_cargo_test_split_build_and_exec;
-        let res = rsp(&grepo, "git status --short", 30)?;
+        let res = rsp(&gr, "git status --short", 30)?;
         assert_eq!(res.exit_code, 0);
         assert!(!res.split_applied);
         assert_eq!(res.build_ms, 0);
-        let bad_build = rsp(
-            &grepo,
-            "cargo test --manifest-path nonexistent_Cargo.toml",
-            30,
-        )?;
-        assert!(bad_build.split_applied);
-        assert_ne!(bad_build.exit_code, 0);
-        assert_eq!(bad_build.exec_ms, 0);
+        let bad_b = rsp(&gr, "cargo test --manifest-path nonexistent_Cargo.toml", 30)?;
+        assert!(bad_b.split_applied);
+        assert_ne!(bad_b.exit_code, 0);
+        assert_eq!(bad_b.exec_ms, 0);
 
-        let rc4_dir = tmp.join("rc4_mini");
-        fs::create_dir_all(rc4_dir.join("src"))?;
-        fs::write(
-            rc4_dir.join("Cargo.toml"),
-            "[package]\nname = \"rc4_mini\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-        )?;
-        fs::write(
-            rc4_dir.join("src/lib.rs"),
-            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_rc4_pass_case() { assert_eq!(2 + 2, 4); }\n    #[test]\n    fn test_rc4_fail_case() { assert_eq!(2 + 2, 5); }\n}\n",
-        )?;
-        let pass_run = rsp(&rc4_dir, "cargo test test_rc4_pass_case", 60)?;
-        assert!(pass_run.split_applied);
-        assert_eq!(pass_run.exit_code, 0);
-        assert!(!pass_run.timed_out);
-        assert!(pass_run.build_ms > 0);
-        assert!(pass_run.stdout.contains("test_rc4_pass_case ... ok"));
-        let fail_run = rsp(&rc4_dir, "cargo test test_rc4_fail_case", 60)?;
-        assert!(fail_run.split_applied);
-        assert_ne!(fail_run.exit_code, 0);
-        assert!(!fail_run.timed_out);
-        assert!(fail_run.stdout.contains("test_rc4_fail_case ... FAILED"));
-
-        let rc4_doc_dir = tmp.join("rc4_doctest");
-        fs::create_dir_all(rc4_doc_dir.join("src"))?;
-        fs::write(
-            rc4_doc_dir.join("Cargo.toml"),
-            "[package]\nname = \"rc4_doctest\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
-        )?;
-        fs::write(
-            rc4_doc_dir.join("src/lib.rs"),
-            "/// ```\n/// assert_eq!(rc4_doctest::add_one(1), 99);\n/// ```\npub fn add_one(x: i32) -> i32 { x + 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_unit_ok() { assert_eq!(super::add_one(1), 2); }\n}\n",
-        )?;
-        let doc_fail = rsp(&rc4_doc_dir, "cargo test", 60)?;
-        assert!(doc_fail.split_applied);
-        assert_ne!(doc_fail.exit_code, 0);
-        assert!(!doc_fail.timed_out);
-        assert!(doc_fail.stdout.contains("FAILED"));
-        let lib_only_ok = rsp(&rc4_doc_dir, "cargo test --lib", 60)?;
-        assert!(lib_only_ok.split_applied);
-        assert_eq!(lib_only_ok.exit_code, 0);
-        assert!(!lib_only_ok.timed_out);
-
-        let mut cli_cfg = HarnessRuntimeConfig::for_repo_root(grepo.clone());
-        cli_cfg.state_backend = StateBackend::FileOnly;
-        cli_cfg.repo.harness_flow_root = grepo.clone();
-        let cli_store = StateStore::new(&cli_cfg);
+        let mut cfg = HarnessRuntimeConfig::for_repo_root(gr.clone());
+        cfg.state_backend = StateBackend::FileOnly;
+        cfg.repo.harness_flow_root = gr.clone();
+        let st = StateStore::new(&cfg);
         let hc = |w: &str, m: &str| {
             handle_escalation_cli_commands(
-                &cli_cfg,
-                &cli_store,
+                &cfg,
+                &st,
                 &[
                     "--escalate-harness".into(),
                     w.into(),
@@ -1485,91 +1375,93 @@ mod tests {
                 ],
             )
         };
-        let main_err = hc("WT-80B", "on main").expect_err("main");
         assert!(
-            main_err
+            hc("WT-80B", "on main")
+                .expect_err("main")
                 .to_string()
                 .contains("ESCALATION_ACTIVE_WT_REQUIRED")
         );
-        git_ok(&grepo, &["checkout", "-b", "feat/wt80b-demo"]);
-        fs::write(
-            grepo.join("task_contract.json"),
-            "{\"task_id\":\"WT-80B\"}\n",
-        )?;
-        let spoof_err = hc("WT-99", "spoof").expect_err("spoof");
-        assert!(spoof_err.to_string().contains("ESCALATION_WT_ID_MISMATCH"));
-        assert!(!cli_cfg.repo.escalations_inbox_path().exists());
+        gg(&["checkout", "-b", "feat/wt80b-demo"]);
+        wf(gr.join("task_contract.json"), "{\"task_id\":\"WT-80B\"}\n")?;
+        assert!(
+            hc("WT-99", "spoof")
+                .expect_err("spoof")
+                .to_string()
+                .contains("ESCALATION_WT_ID_MISMATCH")
+        );
+        assert!(!cfg.repo.escalations_inbox_path().exists());
         assert!(hc("WT-80B", "legit active wt escalation")?);
         assert!(
-            fs::read_to_string(cli_cfg.repo.escalations_inbox_path())?
+            fs::read_to_string(cfg.repo.escalations_inbox_path())?
                 .contains("legit active wt escalation")
         );
 
         let lbc = load_bound_escalations_c3_context;
-        assert_eq!(lbc(&grepo, "{\"task_id\":\"WT-80B\"}")?, "");
-        let bad_json = lbc(&grepo, "{not-json").expect_err("bad json");
+        assert_eq!(lbc(&gr, "{\"task_id\":\"WT-80B\"}")?, "");
         assert!(
-            bad_json
+            lbc(&gr, "{not-json")
+                .expect_err("j")
                 .to_string()
                 .contains("PG_ESCALATIONS_CONTRACT_PARSE_ERROR")
         );
-        let bad_id =
-            load_bound_escalations_c3_context(&grepo, "{\"resolves_escalations\":[\"BAD-1\"]}")
-                .expect_err("invalid escalation id must fail closed");
-        assert!(bad_id.to_string().contains("ESCALATION_CONTRACT_INVALID"));
-        fs::write(
-            grepo.join("task_contract.json"),
+        assert!(
+            lbc(&gr, "{\"resolves_escalations\":[\"BAD-1\"]}")
+                .expect_err("b")
+                .to_string()
+                .contains("ESCALATION_CONTRACT_INVALID")
+        );
+        wf(
+            gr.join("task_contract.json"),
             "{\"task_id\":\"WT-80B\",\"resolves_escalations\":[\"BAD-1\"]}\n",
         )?;
-        let c3_fail =
-            crate::c3_evaluator::build_clean_c3_context_bundle(&grepo, "WT-80B", Some(&base_sha))
-                .expect_err("C3 bundle must propagate bound escalation loader errors");
-        assert!(c3_fail.to_string().contains("ESCALATION_CONTRACT_INVALID"));
+        assert!(
+            c3b(&gr, "WT-80B", Some(&base_sha))
+                .expect_err("c3")
+                .to_string()
+                .contains("ESCALATION_CONTRACT_INVALID")
+        );
 
-        let tc_empty = grepo.join("tc_empty.json");
-        fs::write(
-            &tc_empty,
+        let (te, td, tb) = (
+            gr.join("tc_empty.json"),
+            gr.join("tc_defer.json"),
+            gr.join("tc_bound.json"),
+        );
+        wf(
+            te.clone(),
             "{\"task_id\":\"WT-80B\",\"deferred_escalations\":[]}\n",
         )?;
-        let tc_defer = grepo.join("tc_defer.json");
-        fs::write(
-            &tc_defer,
+        wf(
+            td.clone(),
             "{\"deferred_escalations\":[{\"esc_id\":\"ESC-001\",\"reason\":\"r\",\"approved_by_owner\":true,\"owner_signature_hex\":\"00\"}]}\n",
         )?;
-        let tc_bound = grepo.join("tc_bound.json");
-        fs::write(
-            &tc_bound,
+        wf(
+            tb.clone(),
             "{\"task_id\":\"WT-80B\",\"resolves_escalations\":[\"ESC-001\"]}\n",
         )?;
         let ef = enforce_contract_file_pg_escalations;
-        assert!(ef(&cli_store, "harness-flow", "WT-80B", &tc_empty, true).is_ok());
-        assert!(ef(&cli_store, "harness-flow", "WT-80B", &tc_empty, false).is_ok());
-        let defer_e =
-            ef(&cli_store, "harness-flow", "WT-80B", &tc_defer, false).expect_err("defer");
-        assert!(defer_e[0].contains("VAULT") || defer_e[0].contains("SIG"));
-        let close_fo_err =
-            ef(&cli_store, "harness-flow", "WT-80B", &tc_bound, true).expect_err("fo close");
+        assert!(ef(&st, "harness-flow", "WT-80B", &te, true).is_ok());
+        assert!(ef(&st, "harness-flow", "WT-80B", &te, false).is_ok());
+        let de = ef(&st, "harness-flow", "WT-80B", &td, false).expect_err("defer");
+        assert!(de[0].contains("VAULT") || de[0].contains("SIG"));
         assert!(
-            close_fo_err
+            ef(&st, "harness-flow", "WT-80B", &tb, true)
+                .expect_err("c")
                 .iter()
                 .any(|e| e.contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE"))
         );
-        let pre_fo_err =
-            ef(&cli_store, "harness-flow", "WT-80B", &tc_bound, false).expect_err("fo pre");
         assert!(
-            pre_fo_err
+            ef(&st, "harness-flow", "WT-80B", &tb, false)
+                .expect_err("p")
                 .iter()
                 .any(|e| e.contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE"))
         );
         assert_eq!(
-            mark_pg_escalations_verified_in_seal(&cli_store, "WT-80B", "deadbee", Some(&tc_empty))?,
+            mark_pg_escalations_verified_in_seal(&st, "WT-80B", "deadbee", Some(&te))?,
             0
         );
-        let seal_fo_err =
-            mark_pg_escalations_verified_in_seal(&cli_store, "WT-80B", "deadbee", Some(&tc_bound))
-                .expect_err("fo seal");
         assert!(
-            seal_fo_err
+            mark_pg_escalations_verified_in_seal(&st, "WT-80B", "deadbee", Some(&tb))
+                .expect_err("s")
                 .to_string()
                 .contains("PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE")
         );
@@ -1581,22 +1473,68 @@ mod tests {
         ));
 
         let ok_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
-        fs::write(grepo.join("docs/reports/ac_behavior_wt80b.log"), ok_log)?;
+        wf(gr.join("docs/reports/ac_behavior_wt80b.log"), ok_log)?;
         crate::git_worktree::save_verified_audit_reuse(
-            &grepo,
+            &gr,
             "WT-80B",
             &["t_ok".into()],
             ok_log,
             false,
         )?;
         assert!(
-            crate::git_worktree::try_load_verified_audit_reuse(&grepo, "WT-80B", &["t_ok".into()])
-                .is_none(),
-            "passing test log without strict clippy evidence must refuse audit reuse receipt"
+            crate::git_worktree::try_load_verified_audit_reuse(&gr, "WT-80B", &["t_ok".into()])
+                .is_none()
         );
-
         fs::remove_dir_all(&tmp).ok();
-        fs::remove_dir_all(&grepo).ok();
+        fs::remove_dir_all(&gr).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn test_rc4_split_exec_and_doctest() -> Result<()> {
+        let tmp = mk_tmp("rc4_exec");
+        let rsp = run_cargo_test_split_build_and_exec;
+        let (d1, d2) = (tmp.join("rc4_mini"), tmp.join("rc4_doctest"));
+        for (d, nm, src) in [
+            (
+                &d1,
+                "rc4_mini",
+                "#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_rc4_pass_case() { assert_eq!(2 + 2, 4); }\n    #[test]\n    fn test_rc4_fail_case() { assert_eq!(2 + 2, 5); }\n}\n",
+            ),
+            (
+                &d2,
+                "rc4_doctest",
+                "/// ```\n/// assert_eq!(rc4_doctest::add_one(1), 99);\n/// ```\npub fn add_one(x: i32) -> i32 { x + 1 }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn test_unit_ok() { assert_eq!(super::add_one(1), 2); }\n}\n",
+            ),
+        ] {
+            fs::create_dir_all(d.join("src"))?;
+            fs::write(
+                d.join("Cargo.toml"),
+                format!("[package]\nname = \"{nm}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            )?;
+            fs::write(d.join("src/lib.rs"), src)?;
+        }
+        let r1 = rsp(&d1, "cargo test test_rc4_pass_case", 60)?;
+        assert!(r1.split_applied);
+        assert_eq!(r1.exit_code, 0);
+        assert!(!r1.timed_out);
+        assert!(r1.build_ms > 0);
+        assert!(r1.stdout.contains("test_rc4_pass_case ... ok"));
+        let r2 = rsp(&d1, "cargo test test_rc4_fail_case", 60)?;
+        assert!(r2.split_applied);
+        assert_ne!(r2.exit_code, 0);
+        assert!(!r2.timed_out);
+        assert!(r2.stdout.contains("test_rc4_fail_case ... FAILED"));
+        let r3 = rsp(&d2, "cargo test", 60)?;
+        assert!(r3.split_applied);
+        assert_ne!(r3.exit_code, 0);
+        assert!(!r3.timed_out);
+        assert!(r3.stdout.contains("FAILED"));
+        let r4 = rsp(&d2, "cargo test --lib", 60)?;
+        assert!(r4.split_applied);
+        assert_eq!(r4.exit_code, 0);
+        assert!(!r4.timed_out);
+        fs::remove_dir_all(&tmp).ok();
         Ok(())
     }
 
@@ -1659,16 +1597,43 @@ mod tests {
                 steps_sql.push_str(&format!("{stmt};\n"));
             }
         }
+        let b_tx = |ids: &[&str]| -> Result<String> {
+            let v: Vec<String> = ids.iter().map(|s| (*s).into()).collect();
+            let s = build_mark_escalations_verified_in_seal_sql("WT-80B", "deadbee", &v)?;
+            Ok(s.trim_start_matches("BEGIN;\n")
+                .trim_end_matches("COMMIT;\n")
+                .trim()
+                .to_string())
+        };
+        let (se, s0, sm, sok) = (
+            b_tx(&["ESC-999992"])?,
+            b_tx(&[])?,
+            b_tx(&["ESC-999992", "ESC-999993", "ESC-999999"])?,
+            b_tx(&["ESC-999992", "ESC-999993"])?,
+        );
+        let seal_tx = format!(
+            "INSERT INTO harness.escalations (esc_id,project_id,source_wt,severity,title,state) VALUES ('ESC-999992','harness-flow','WT-80B','P1','t2','OPEN'),('ESC-999993','harness-flow','WT-80B','P1','t3','OPEN');\n\
+             UPDATE harness.escalations SET state='ASSIGNED_TO_WT',assigned_wt='WT-80B' WHERE esc_id IN ('ESC-999992','ESC-999993');\n\
+             DO $tx$ DECLARE v_b BOOLEAN; v_c INT; BEGIN \
+               v_b:=FALSE; BEGIN EXECUTE $e${se}$e$; EXCEPTION WHEN invalid_parameter_value THEN v_b:=TRUE; END; \
+               SELECT COUNT(*) INTO v_c FROM harness.escalations WHERE esc_id IN ('ESC-999992','ESC-999993') AND state='ASSIGNED_TO_WT'; \
+               IF NOT v_b OR v_c<>2 THEN RAISE EXCEPTION 'extra rollback'; END IF; \
+               v_b:=FALSE; BEGIN EXECUTE $e${s0}$e$; EXCEPTION WHEN invalid_parameter_value THEN v_b:=TRUE; END; \
+               IF NOT v_b THEN RAISE EXCEPTION 'empty extra'; END IF; \
+               v_b:=FALSE; BEGIN EXECUTE $e${sm}$e$; EXCEPTION WHEN invalid_parameter_value THEN v_b:=TRUE; END; \
+               SELECT COUNT(*) INTO v_c FROM harness.escalations WHERE esc_id IN ('ESC-999992','ESC-999993') AND state='ASSIGNED_TO_WT'; \
+               IF NOT v_b OR v_c<>2 THEN RAISE EXCEPTION 'miss rollback'; END IF; \
+               EXECUTE $e${sok}$e$; \
+               SELECT COUNT(*) INTO v_c FROM harness.escalations WHERE esc_id IN ('ESC-999992','ESC-999993') AND state='VERIFIED_IN_SEAL'; \
+               IF v_c<>2 THEN RAISE EXCEPTION 'seal cnt'; END IF; \
+               EXECUTE $e${s0}$e$; \
+             END $tx$;\n"
+        );
         let canary_sql = format!(
-            "BEGIN;\nSELECT pg_advisory_xact_lock(80009);\n{migration_sql}\n{migration_sql}\nDO $$ DECLARE v_blocked BOOLEAN; BEGIN\n{steps_sql}END $$;\nSELECT 'WT80B_SQL09_CANARY_PASS';\nROLLBACK;\n"
+            "BEGIN;\nSELECT pg_advisory_xact_lock(80009);\n{migration_sql}\n{migration_sql}\nDO $$ DECLARE v_blocked BOOLEAN; BEGIN\n{steps_sql}END $$;\n{seal_tx}SELECT 'WT80B_SQL09_CANARY_PASS';\nROLLBACK;\n"
         );
-        let out = exec
-            .exec_sql_batch(&canary_sql)
-            .context("WT-80B SQL-09 double-apply & trigger transactional canary failed")?;
-        assert!(
-            out.contains("WT80B_SQL09_CANARY_PASS"),
-            "Expected WT80B_SQL09_CANARY_PASS marker, got: {out}"
-        );
+        let out = exec.exec_sql_batch(&canary_sql).context("SQL-09 canary")?;
+        assert!(out.contains("WT80B_SQL09_CANARY_PASS"), "{out}");
         Ok(())
     }
 }

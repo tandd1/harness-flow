@@ -2313,25 +2313,46 @@ pub fn parse_exact_one_updated_row(raw: &str, id: &str, tag: &str) -> Result<(),
     Ok(())
 }
 
-/// Verifies every bound escalation ID was sealed (`L5_FAIL_CLOSED`).
-pub fn verify_sealed_escalation_ids(wt_id: &str, bound: &[String], raw_ids: &str) -> Result<usize> {
-    let sealed: std::collections::BTreeSet<&str> = raw_ids
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .collect();
-    let missing: Vec<&str> = bound
-        .iter()
-        .map(String::as_str)
-        .filter(|id| !sealed.contains(id))
-        .collect();
-    if !missing.is_empty() {
-        anyhow::bail!(
-            "[PG_ESCALATION_VERIFY_SEAL_MISSING_IDS] `{wt_id}`: {}",
-            missing.join(", ")
-        );
+/// Builds an atomic PostgreSQL transaction sealing exact `bound` escalations for `wt_id` (`L5_FAIL_CLOSED`).
+pub fn build_mark_escalations_verified_in_seal_sql(
+    wt_id: &str,
+    sealed_head_sha: &str,
+    bound: &[String],
+) -> Result<String> {
+    if !crate::escalation_gate::is_valid_escalation_wt_id(wt_id)
+        || !crate::escalation_gate::is_valid_commit_sha(sealed_head_sha)
+    {
+        anyhow::bail!("[PG_ESCALATION_SEAL_INVALID_ARGS] `{wt_id}` `{sealed_head_sha}`");
     }
-    Ok(sealed.len())
+    let mut q_ids = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for id in bound {
+        let t = id.trim();
+        if !crate::escalation_gate::is_valid_esc_id(t) {
+            anyhow::bail!("[PG_ESCALATION_SEAL_INVALID_ARGS] `{t}`");
+        }
+        if seen.insert(t) {
+            q_ids.push(crate::escalation_gate::sql_quote_strict(t)?);
+        }
+    }
+    let q_wt = crate::escalation_gate::sql_quote_strict(wt_id.trim())?;
+    let q_sha = crate::escalation_gate::sql_quote_strict(sealed_head_sha.trim())?;
+    let arr_sql = if q_ids.is_empty() {
+        "'{}'::TEXT[]".to_string()
+    } else {
+        format!("ARRAY[{}]::TEXT[]", q_ids.join(","))
+    };
+    let n = q_ids.len();
+    Ok(format!(
+        "BEGIN;\nDO $$ DECLARE v_extra TEXT; v_sealed TEXT; v_cnt INT; BEGIN \
+         PERFORM 1 FROM harness.escalations WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} FOR UPDATE; \
+         SELECT string_agg(esc_id, ',' ORDER BY esc_id) INTO v_extra FROM harness.escalations WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} AND NOT (esc_id = ANY({arr_sql})); \
+         IF v_extra IS NOT NULL THEN RAISE EXCEPTION '[PG_ESCALATION_VERIFY_SEAL_EXTRA_ASSIGNED] %: %', {q_wt}, v_extra USING ERRCODE='22023'; END IF; \
+         WITH u AS (UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt={q_wt}, verified_commit_sha={q_sha}, updated_at=NOW() WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} AND esc_id = ANY({arr_sql}) RETURNING esc_id) \
+         SELECT COUNT(*), COALESCE(string_agg(esc_id, ',' ORDER BY esc_id), '') INTO v_cnt, v_sealed FROM u; \
+         IF v_cnt <> {n} THEN RAISE EXCEPTION '[PG_ESCALATION_VERIFY_SEAL_MISSING_IDS] %: sealed=% expected=%', {q_wt}, v_sealed, {n} USING ERRCODE='22023'; END IF; \
+         END $$;\nCOMMIT;\n"
+    ))
 }
 
 /// Formats PostgreSQL `harness.escalations` rows for the `--harness-inbox` CLI view.
