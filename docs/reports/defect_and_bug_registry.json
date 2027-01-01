@@ -3376,5 +3376,16 @@
     "lesson_candidate": "Fetch and evaluate all non-released P0/P1 escalation rows for the release gate, or define and enforce an explicit SQL/project scope in the SPEC and schema that limits release-blocking escalations to harness-flow and shared.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "f92b7cb4dd53980f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] C3 escalation loading is not fail-closed. The helper converts PostgreSQL query or parse failures into text, and the caller adds that text to the bundle and continues. The same caller truncates the escalation context to 3 KB without checking whether rows were lost, so required verbatim PG escalation evidence can be incomplete while C3 proceeds. (crates/nautilus-rust-harness/src/c3_evaluator.rs:1557)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/c3_evaluator.rs:1557`: C3 escalation loading is not fail-closed. The helper converts PostgreSQL query or parse failures into text, and the caller adds that text to the bundle and continues. The same caller truncates the escalation context to 3 KB without checking whether rows were lost, so required verbatim PG escalation evidence can be incomplete while C3 proceeds.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return a Result from the escalation context loader and propagate PG/parse failures from C3 bundle construction. Preserve all bound escalation rows or fail bundle construction when the context exceeds its budget; do not silently truncate required rows.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

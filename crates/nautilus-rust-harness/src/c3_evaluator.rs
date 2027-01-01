@@ -1555,12 +1555,17 @@ fn build_clean_c3_context_bundle_inner(
             slice.to_string(),
         ));
         let esc_ctx =
-            crate::escalation_gate::load_bound_escalations_c3_context(wt_dir, &contract_text);
+            crate::escalation_gate::load_bound_escalations_c3_context(wt_dir, &contract_text)?;
         if !esc_ctx.trim().is_empty() {
-            let (esc_slice, _) = truncate_utf8_to_bytes(&esc_ctx, 3 * 1024);
+            if esc_ctx.len() > 6 * 1024 {
+                anyhow::bail!(
+                    "[C3_ESCALATIONS_CONTEXT_OVERFLOW] {} bytes > 6144 byte budget",
+                    esc_ctx.len()
+                );
+            }
             fixed_sections.push((
                 "ACTIVE_PG_ESCALATIONS (harness.escalations)".to_string(),
-                esc_slice.to_string(),
+                esc_ctx,
             ));
         }
     }
@@ -1664,14 +1669,21 @@ fn build_clean_c3_context_bundle_inner(
     let mut truncated_prod_files = Vec::new();
 
     for (title, body) in fixed_sections {
+        let is_pg_esc = title.starts_with("ACTIVE_PG_ESCALATIONS");
         let header = format!("\n\n=== {title} ===\n");
         if payload.len().saturating_add(header.len()) >= hard_cap {
+            if is_pg_esc {
+                anyhow::bail!("[C3_ESCALATIONS_CONTEXT_TRUNCATED] budget exhausted");
+            }
             truncated = true;
             break;
         }
         payload.push_str(&header);
         let remaining = hard_cap.saturating_sub(payload.len());
         let (slice, was_cut) = truncate_utf8_to_bytes(&body, remaining);
+        if was_cut && is_pg_esc {
+            anyhow::bail!("[C3_ESCALATIONS_CONTEXT_TRUNCATED] cut at {remaining}B");
+        }
         payload.push_str(slice);
         if was_cut {
             truncated = true;

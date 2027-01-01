@@ -495,22 +495,31 @@ pub fn insert_pg_escalation(
     Ok(Some(id))
 }
 
-/// Live C3 bundle helper: fetches bound PG escalations for the active contract (surfaces parse/load errors explicitly).
-pub fn load_bound_escalations_c3_context(wt_dir: &Path, contract_raw: &str) -> String {
-    let val = match serde_json::from_str::<serde_json::Value>(contract_raw) {
-        Ok(v) => v,
-        Err(e) => return format!("[PG_ESCALATIONS_CONTRACT_PARSE_ERROR] {e}\n"),
-    };
-    let ids = match extract_contract_resolves_escalations(&val) {
-        Ok(v) if v.is_empty() => return String::new(),
-        Ok(v) => v,
-        Err(e) => return format!("{e}\n"),
-    };
-    let cfg = HarnessRuntimeConfig::for_repo_root(wt_dir.to_path_buf());
-    match fetch_pg_escalations(&StateStore::new(&cfg), Some(&cfg.repo.project_id), true) {
-        Ok(rows) => render_bound_escalations_for_c3_section(&ids, &rows),
-        Err(e) => format!("[PG_ESCALATIONS_LOAD_ERROR] {e:#}\n"),
+/// Live C3 bundle helper: fetches bound PG escalations for the active contract (fail-closed on parse, backend, PG, or missing-ticket errors).
+pub fn load_bound_escalations_c3_context(wt_dir: &Path, contract_raw: &str) -> Result<String> {
+    let val: serde_json::Value =
+        serde_json::from_str(contract_raw).context("[PG_ESCALATIONS_CONTRACT_PARSE_ERROR]")?;
+    let ids = extract_contract_resolves_escalations(&val).map_err(|e| anyhow::anyhow!("{e}"))?;
+    if ids.is_empty() {
+        return Ok(String::new());
     }
+    let cfg = HarnessRuntimeConfig::for_repo_root(wt_dir.to_path_buf());
+    let store = StateStore::new(&cfg);
+    if store.backend == StateBackend::FileOnly {
+        anyhow::bail!(
+            "[PG_ESCALATIONS_FILE_ONLY_UNAVAILABLE] Bound escalations {ids:?} require Postgres backend."
+        );
+    }
+    let rows = fetch_pg_escalations(&store, Some(&cfg.repo.project_id), true)?;
+    let missing: Vec<&str> = ids
+        .iter()
+        .filter(|id| !rows.iter().any(|r| r.esc_id == **id))
+        .map(String::as_str)
+        .collect();
+    if !missing.is_empty() {
+        anyhow::bail!("[PG_ESCALATIONS_MISSING_TICKETS] {}", missing.join(", "));
+    }
+    Ok(render_bound_escalations_for_c3_section(&ids, &rows))
 }
 
 /// Fail-closed contract reader enforcing Gate 1 (`--preflight-wt`) or Gate 2 (`--close-prepare`) against PG `harness.escalations`.
@@ -1445,6 +1454,30 @@ mod tests {
             fs::read_to_string(cli_cfg.repo.escalations_inbox_path())?
                 .contains("legit active wt escalation")
         );
+
+        assert_eq!(
+            load_bound_escalations_c3_context(&grepo, "{\"task_id\":\"WT-80B\"}")?,
+            ""
+        );
+        let bad_json = load_bound_escalations_c3_context(&grepo, "{not-json")
+            .expect_err("malformed contract json must fail closed");
+        assert!(
+            bad_json
+                .to_string()
+                .contains("PG_ESCALATIONS_CONTRACT_PARSE_ERROR")
+        );
+        let bad_id =
+            load_bound_escalations_c3_context(&grepo, "{\"resolves_escalations\":[\"BAD-1\"]}")
+                .expect_err("invalid escalation id must fail closed");
+        assert!(bad_id.to_string().contains("ESCALATION_CONTRACT_INVALID"));
+        fs::write(
+            grepo.join("task_contract.json"),
+            "{\"task_id\":\"WT-80B\",\"resolves_escalations\":[\"BAD-1\"]}\n",
+        )?;
+        let c3_fail =
+            crate::c3_evaluator::build_clean_c3_context_bundle(&grepo, "WT-80B", Some(&base_sha))
+                .expect_err("C3 bundle must propagate bound escalation loader errors");
+        assert!(c3_fail.to_string().contains("ESCALATION_CONTRACT_INVALID"));
 
         fs::remove_dir_all(&tmp).ok();
         fs::remove_dir_all(&grepo).ok();

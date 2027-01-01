@@ -2427,8 +2427,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 4631,
-    "executable_code_lines": 4120,
+    "total_lines": 4643,
+    "executable_code_lines": 4132,
     "safety_guard_count": 106,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/c3_evaluator.rs::test_wt55_c3_evaluator_v2_gate_and_clean_bundle_invariants",
@@ -2736,35 +2736,35 @@
       {
         "kind": "fn",
         "name": "extract_c3_json_from_provider_output",
-        "line": 1815,
+        "line": 1827,
         "doc_summary": "Extracts and strictly parses `C3RawEvaluationOutput` from direct JSON, CLI wrapper JSON (`result`/`response`), or fenced JSON output.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "append_c3_round_record",
-        "line": 2049,
+        "line": 2061,
         "doc_summary": "Appends one `C3RoundRecord` JSON line to `.harness/c3_rounds_<wt_slug>.jsonl` and returns the new 1-based round count (`G9`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "update_last_verify_receipt_c3_status",
-        "line": 2091,
+        "line": 2103,
         "doc_summary": "Updates `.harness/last_verify_receipt.json` setting `c3_verified` for `current_tree_digest` without forging `overall_verdict` (`G8`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "resolve_fresh_reviewer_session_id",
-        "line": 2136,
+        "line": 2148,
         "doc_summary": "Resolves the reviewer session ID from provider JSON output and fails closed with `[C3_NOT_FRESH_CONTEXT]`",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "execute_c3_adversarial_review",
-        "line": 2279,
+        "line": 2291,
         "doc_summary": "Executes an isolated cross-model adversarial C3 review (`--run-c3-review <WT-X>`), signs `ReviewerAttestationReceiptV2`,",
         "is_associated_item": false
       }
@@ -3380,12 +3380,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1453,
-    "executable_code_lines": 1323,
-    "safety_guard_count": 34,
+    "total_lines": 1486,
+    "executable_code_lines": 1355,
+    "safety_guard_count": 32,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-    "test_assertion_count": 86,
+    "test_assertion_count": 90,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3564,48 +3564,48 @@
         "kind": "fn",
         "name": "load_bound_escalations_c3_context",
         "line": 499,
-        "doc_summary": "Live C3 bundle helper: fetches bound PG escalations for the active contract (surfaces parse/load errors explicitly).",
+        "doc_summary": "Live C3 bundle helper: fetches bound PG escalations for the active contract (fail-closed on parse, backend, PG, or missing-ticket errors).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "enforce_contract_file_pg_escalations",
-        "line": 517,
+        "line": 526,
         "doc_summary": "Fail-closed contract reader enforcing Gate 1 (`--preflight-wt`) or Gate 2 (`--close-prepare`) against PG `harness.escalations`.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "mark_pg_escalations_verified_in_seal",
-        "line": 571,
+        "line": 580,
         "doc_summary": "Transitions all `ASSIGNED_TO_WT` escalations for `wt_id` to `VERIFIED_IN_SEAL` during `--complete-seal`.",
         "is_associated_item": false
       },
       {
         "kind": "struct",
         "name": "SplitAcCommandResult",
-        "line": 600,
+        "line": 609,
         "doc_summary": "Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "build_cargo_test_no_run_command",
-        "line": 618,
+        "line": 627,
         "doc_summary": "Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_cargo_test_split_build_and_exec",
-        "line": 646,
+        "line": 655,
         "doc_summary": "Executes a behavioral AC command, splitting `cargo test` compilation (`--no-run`) from runtime execution (`RC-4`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "verify_diamond_merge_provenance",
-        "line": 774,
+        "line": 783,
         "doc_summary": "Verifies diamond-merge multi-parent Ed25519 provenance (`RC-6`): accepts ONLY when every parent is covered by a verified sealed card and the merge introduces zero non-metadata edits.",
         "is_associated_item": false
       }
