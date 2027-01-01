@@ -36,6 +36,8 @@ pub mod doct_scanner;
 pub mod domain;
 /// Pure-std fail-closed error and diagnostic sanitizer stripping inline credentials, tokens, PEM keys, and HTML bloat.
 pub mod error_sanitizer;
+/// Machine-enforced 4-state PG `harness.escalations` lifecycle (`RC-5`), AC build/exec split (`RC-4`), and diamond-merge provenance (`RC-6`).
+pub mod escalation_gate;
 /// Single Git and Worktree adapter for `--git-common-dir`, readiness guards, and merge ancestry.
 pub mod git_worktree;
 /// Closed-loop factory learning engine spine (`json_agg` PG `:5442` ledger export, fail-closed JIT contract injection, graduation).

@@ -27,8 +27,7 @@ use crate::learning_loop_engine::{
     prune_stale_lessons, run_post_audit_learning_loop, try_handle_learning_cli_command,
 };
 use crate::learning_release::{
-    append_harness_escalation_ticket, audit_always_on_rules_entropy,
-    count_open_harness_escalations, execute_build_release_binary,
+    audit_always_on_rules_entropy, count_open_harness_escalations, execute_build_release_binary,
     print_mandatory_post_milestone_chat_directive, sync_governance_to_all_projects,
     verify_merge_head_sealed_provenance,
 };
@@ -549,7 +548,7 @@ pub fn run_preflight_wt(
         ));
     }
 
-    // (5) Open Harness escalations check
+    // (5) Open Harness escalations check (Markdown inbox + PG `harness.escalations` Gate 1)
     let (open_esc_cnt, open_esc_rows) = count_open_harness_escalations(&config.repo);
     if open_esc_cnt > 0 {
         failures.push(format!(
@@ -558,6 +557,19 @@ pub fn run_preflight_wt(
         ));
         clarification_questions.push(
             "Resolve or explicitly waive open HARNESS_INBOX_ESCALATIONS tickets before proceeding."
+                .to_string(),
+        );
+    }
+    if let Err(pg_esc_errs) = crate::escalation_gate::enforce_contract_file_pg_escalations(
+        store,
+        &config.repo.project_id,
+        &wt_upper,
+        &tc_path,
+        false,
+    ) {
+        failures.extend(pg_esc_errs);
+        clarification_questions.push(
+            "Add open P0/P1 `harness.escalations` IDs to `resolves_escalations` or owner-approved `deferred_escalations`."
                 .to_string(),
         );
     }
@@ -719,6 +731,18 @@ pub fn run_pre_sign_audit(
     let mut audit_errors = Vec::new();
     if let Err(pre_errs) = evaluate_pre_sign(&cards[card_idx], &tree_digest) {
         audit_errors.extend(pre_errs);
+    }
+    let tc_close_path = target_git_dir.join("task_contract.json");
+    if tc_close_path.is_file()
+        && let Err(esc_errs) = crate::escalation_gate::enforce_contract_file_pg_escalations(
+            store,
+            &config.repo.project_id,
+            wt_id,
+            &tc_close_path,
+            true,
+        )
+    {
+        audit_errors.extend(esc_errs);
     }
 
     // Mechanical Pre-Flight verification (`R1.2`, FM-6 & `WT-54` R2 closed) when a full contract exists
@@ -1272,6 +1296,11 @@ pub fn run_complete_seal(
         c_h_score,
         &wt_defects,
     )?;
+    let _verified_esc = crate::escalation_gate::mark_pg_escalations_verified_in_seal(
+        store,
+        wt_id,
+        head_sha.as_str(),
+    )?;
 
     let new_lessons = run_post_audit_learning_loop(
         config,
@@ -1483,12 +1512,7 @@ pub fn try_handle_fast_cli_command(
         return Ok(true);
     }
 
-    if let Some(wt_id) = get_arg_value(args, "--escalate-harness") {
-        let issue = get_arg_value(args, "--issue")
-            .unwrap_or_else(|| "Unspecified harness escalation".to_string());
-        let source = format!("{} / {wt_id}", config.repo.project_id);
-        let esc_id = append_harness_escalation_ticket(&config.repo, &source, &issue)?;
-        println!("📩 [HARNESS_ESCALATION_LOGGED] {esc_id} | {source} -> {issue}");
+    if crate::escalation_gate::handle_escalation_cli_commands(config, store, args)? {
         return Ok(true);
     }
 

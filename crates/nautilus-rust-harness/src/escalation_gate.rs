@@ -1,0 +1,1252 @@
+//! @module: NAUTILUS_RUST_NODE
+//! @pillar: P5_SECURITY_RISK_AND_CAPABILITY_BOUNDARIES
+//! @icd_layers: L1_AST, L3_DB_SCHEMA, L4_JSON_WIRE, L5_FAIL_CLOSED
+//! @python_origin: (Pure-Rust)
+//! @q1_owner: Machine-enforced 4-state PG `harness.escalations` lifecycle (`RC-5`), AC-BEHAVIOR compile/exec split (`RC-4`), and diamond-merge multi-parent Ed25519 provenance verifier (`RC-6`)
+//! @q2_coupling: Upstream(lifecycle.rs, pg_store.rs, c3_evaluator.rs, learning_release.rs) -> Downstream(config.rs, domain.rs, git_worktree.rs, pg_store.rs, learning_release.rs, sql/09_harness_escalations_lifecycle.sql)
+//! @q3_bounds: Strict 4-state forward-only transitions; fail-closed PG queries in Postgres mode; bounded `<= 32` commit diamond walk & `<= 4` merge depth; zero `Command::output()` for Cargo/test subprocesses; zero new Cargo deps
+//! @q4_test: crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates
+
+use crate::config::{HarnessRuntimeConfig, StateBackend};
+use crate::domain::WorktreeHarnessCardState;
+use crate::git_worktree::{changed_files_between, commit_tree_digest, git_stdout_checked};
+use crate::learning_release::{
+    ReleaseProvenanceVerdict, find_covering_verified_card_for_rev, is_release_metadata_only_path,
+};
+use crate::pg_store::{
+    StateStore, run_tokenized_command_with_timeout, should_apply_workspace_test_threads,
+    tokenize_safe_verification_command,
+};
+use anyhow::{Context, Result};
+use ed25519_dalek::VerifyingKey;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+/// Re-exported strict Git ancestry and evil-merge provenance checks (`RC-6`).
+pub use crate::git_worktree::{is_rev_ancestor_strict, list_evil_merge_non_metadata_files};
+/// Re-exported escalation CLI inbox and ticket handlers (`REQ-WT80B-06`).
+pub use crate::learning_release::{format_harness_inbox_report, handle_escalation_cli_commands};
+
+/// Maximum first-parent metadata commits walked while searching for a diamond merge (`JPL` bound).
+pub const MAX_DIAMOND_METADATA_WALK: usize = 32;
+/// Maximum nested diamond-merge recursion depth when verifying multi-parent provenance (`JPL` bound).
+pub const MAX_DIAMOND_RECURSION_DEPTH: usize = 4;
+/// Minimum compile timeout (seconds) applied to the `cargo test --no-run` pre-build phase (`RC-4`).
+pub const MIN_CARGO_BUILD_PHASE_TIMEOUT_SECS: u64 = 300;
+
+/// Strict 4-state lifecycle for PostgreSQL `harness.escalations` tickets (`REQ-WT80B-06`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EscalationState {
+    /// Newly opened escalation awaiting worktree assignment or owner deferral.
+    #[serde(rename = "OPEN")]
+    Open,
+    /// Bound to an active worktree via `task_contract.json.resolves_escalations`.
+    #[serde(rename = "ASSIGNED_TO_WT")]
+    AssignedToWt,
+    /// Verified through C3 + Owner Ed25519 seal (`--complete-seal`) at `verified_commit_sha`.
+    #[serde(rename = "VERIFIED_IN_SEAL")]
+    VerifiedInSeal,
+    /// Proven ancestor of a packaged release binary (`--build-release-binary`).
+    #[serde(rename = "RELEASED_RESOLVED")]
+    ReleasedResolved,
+}
+
+impl EscalationState {
+    /// Canonical database string representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "OPEN",
+            Self::AssignedToWt => "ASSIGNED_TO_WT",
+            Self::VerifiedInSeal => "VERIFIED_IN_SEAL",
+            Self::ReleasedResolved => "RELEASED_RESOLVED",
+        }
+    }
+    /// Strict whitelist parser (`L5_FAIL_CLOSED`).
+    pub fn parse_strict(raw: &str) -> Result<Self, String> {
+        match raw.trim() {
+            "OPEN" => Ok(Self::Open),
+            "ASSIGNED_TO_WT" => Ok(Self::AssignedToWt),
+            "VERIFIED_IN_SEAL" => Ok(Self::VerifiedInSeal),
+            "RELEASED_RESOLVED" => Ok(Self::ReleasedResolved),
+            other => Err(format!("[ESCALATION_INVALID_STATE] `{other}`")),
+        }
+    }
+    /// Enforces strictly monotonic forward transitions.
+    pub fn can_transition_to(self, target: Self) -> bool {
+        matches!(
+            (self, target),
+            (Self::Open, Self::AssignedToWt)
+                | (Self::AssignedToWt, Self::VerifiedInSeal)
+                | (Self::VerifiedInSeal, Self::ReleasedResolved)
+        )
+    }
+}
+
+/// Strict severity whitelist for `harness.escalations` rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EscalationSeverity {
+    /// Release-blocking critical defect.
+    P0,
+    /// Release-blocking high-priority defect.
+    P1,
+    /// Non-blocking medium/advisory improvement.
+    P2,
+}
+
+impl EscalationSeverity {
+    /// Canonical string representation.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::P0 => "P0",
+            Self::P1 => "P1",
+            Self::P2 => "P2",
+        }
+    }
+    /// Strict whitelist parser (`L5_FAIL_CLOSED`).
+    pub fn parse_strict(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "P0" => Ok(Self::P0),
+            "P1" => Ok(Self::P1),
+            "P2" => Ok(Self::P2),
+            other => Err(format!("[ESCALATION_INVALID_SEVERITY] `{other}`")),
+        }
+    }
+    /// Returns `true` when this severity blocks preflight/release.
+    pub fn is_blocking(self) -> bool {
+        matches!(self, Self::P0 | Self::P1)
+    }
+}
+
+/// Authoritative record mirrored from PostgreSQL `harness.escalations`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EscalationRecord {
+    /// Primary key (`^ESC-[0-9]{3,6}$`).
+    pub esc_id: String,
+    /// Owning project ID.
+    pub project_id: String,
+    /// Source worktree ID.
+    pub source_wt: String,
+    /// Blocking severity (`P0|P1|P2`).
+    pub severity: EscalationSeverity,
+    /// Concise title.
+    pub title: String,
+    /// Diagnostic details.
+    pub details: String,
+    /// Current 4-state phase.
+    pub state: EscalationState,
+    /// Assigned worktree ID.
+    pub assigned_wt: Option<String>,
+    /// Sealing worktree ID.
+    pub verified_wt: Option<String>,
+    /// Sealed HEAD SHA.
+    pub verified_commit_sha: Option<String>,
+    /// Release ID (`NRH-x.y.z`).
+    pub released_in: Option<String>,
+    /// Optional Owner deferral reason.
+    pub deferred_reason: Option<String>,
+}
+
+/// Strict validator for `ESC-NNN` ticket identifiers (`^ESC-[0-9]{3,6}$`).
+pub fn is_valid_esc_id(raw: &str) -> bool {
+    raw.trim()
+        .strip_prefix("ESC-")
+        .is_some_and(|d| (3..=6).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Strict validator for `WT-*` identifiers.
+pub fn is_valid_escalation_wt_id(raw: &str) -> bool {
+    raw.trim().strip_prefix("WT-").is_some_and(|r| {
+        (1..=24).contains(&r.len())
+            && r.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    })
+}
+
+/// Strict validator for Git commit SHAs (`7..=40` hex chars).
+pub fn is_valid_commit_sha(raw: &str) -> bool {
+    let t = raw.trim();
+    (7..=40).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn sql_quote_strict(raw: &str) -> Result<String> {
+    if raw.bytes().any(|b| b == 0) {
+        anyhow::bail!("[ESCALATION_SQL_INVALID_NUL]");
+    }
+    Ok(format!("'{}'", raw.replace('\'', "''")))
+}
+
+/// Extracts and validates `resolves_escalations` from `task_contract.json` (`L5_FAIL_CLOSED`).
+pub fn extract_contract_resolves_escalations(v: &serde_json::Value) -> Result<Vec<String>, String> {
+    let Some(f) = v.get("resolves_escalations").filter(|f| !f.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let arr = f.as_array().ok_or("[ESCALATION_CONTRACT_INVALID]")?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let t = item.as_str().ok_or("[ESCALATION_CONTRACT_INVALID]")?.trim();
+        if !is_valid_esc_id(t) {
+            return Err(format!("[ESCALATION_CONTRACT_INVALID] `{t}`"));
+        }
+        if !out.iter().any(|x| x == t) {
+            out.push(t.to_string());
+        }
+    }
+    Ok(out)
+}
+
+fn extract_deferred_ids(v: &serde_json::Value) -> Result<BTreeSet<String>, String> {
+    let Some(f) = v.get("deferred_escalations").filter(|f| !f.is_null()) else {
+        return Ok(BTreeSet::new());
+    };
+    let arr = f.as_array().ok_or("[ESCALATION_CONTRACT_INVALID]")?;
+    let mut out = BTreeSet::new();
+    for x in arr {
+        let id = x
+            .get("esc_id")
+            .and_then(|v| v.as_str())
+            .map_or("", str::trim);
+        let rsn = x
+            .get("reason")
+            .and_then(|v| v.as_str())
+            .map_or("", str::trim);
+        let ok = x
+            .get("approved_by_owner")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !is_valid_esc_id(id) || rsn.is_empty() || !ok {
+            return Err(format!("[ESCALATION_CONTRACT_INVALID] `{id}`"));
+        }
+        out.insert(id.to_string());
+    }
+    Ok(out)
+}
+
+/// Gate 1 (`--preflight-wt`): Rejects unacknowledged `OPEN` `P0`/`P1` escalations (`REQ-WT80B-06`).
+pub fn evaluate_preflight_open_escalations(
+    rows: &[EscalationRecord],
+    tc: &serde_json::Value,
+) -> Result<(), Vec<String>> {
+    let res: BTreeSet<_> = extract_contract_resolves_escalations(tc)
+        .map_err(|e| vec![e])?
+        .into_iter()
+        .collect();
+    let def = extract_deferred_ids(tc).map_err(|e| vec![e])?;
+    let mut errs = Vec::new();
+    for r in rows {
+        if r.state == EscalationState::Open
+            && r.severity.is_blocking()
+            && !res.contains(&r.esc_id)
+            && !def.contains(&r.esc_id)
+        {
+            errs.push(format!(
+                "[OPEN_ESCALATIONS_UNACKNOWLEDGED] {} `{}` ({})",
+                r.severity.as_str(),
+                r.esc_id,
+                r.title
+            ));
+        }
+    }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
+}
+
+/// Gate 2 (`--close-prepare`): Validates every `resolves_escalations` ticket exists and is assignable to `wt_id`.
+pub fn evaluate_close_prepare_escalation_bindings(
+    bound_ids: &[String],
+    rows: &[EscalationRecord],
+    wt_id: &str,
+) -> Result<Vec<String>, Vec<String>> {
+    if !is_valid_escalation_wt_id(wt_id) {
+        return Err(vec![format!("[ESCALATION_INVALID_WT_ID] `{wt_id}`")]);
+    }
+    let (mut ok, mut errs) = (Vec::new(), Vec::new());
+    for id in bound_ids {
+        let Some(rec) = rows.iter().find(|r| r.esc_id == *id) else {
+            errs.push(format!("[ESCALATION_TICKET_NOT_FOUND] `{id}`"));
+            continue;
+        };
+        let same_wt = rec.assigned_wt.as_deref().map(str::trim) == Some(wt_id.trim());
+        match rec.state {
+            EscalationState::Open => ok.push(id.clone()),
+            EscalationState::AssignedToWt if same_wt => ok.push(id.clone()),
+            st @ (EscalationState::AssignedToWt
+            | EscalationState::VerifiedInSeal
+            | EscalationState::ReleasedResolved) => errs.push(format!(
+                "[ESCALATION_INVALID_STATE_FOR_WT] `{id}`={} ({:?}) != `{wt_id}`",
+                st.as_str(),
+                rec.assigned_wt
+            )),
+        }
+    }
+    if errs.is_empty() { Ok(ok) } else { Err(errs) }
+}
+
+/// Renders verbatim PostgreSQL escalation rows bound to the current worktree for C3 Arbiter inspection.
+pub fn render_bound_escalations_for_c3_section(
+    bound_ids: &[String],
+    rows: &[EscalationRecord],
+) -> String {
+    if bound_ids.is_empty() {
+        return String::new();
+    }
+    let mut out =
+        String::from("Verify root-cause fix & negative tests for bound PG escalations:\n");
+    for id in bound_ids {
+        if let Some(r) = rows.iter().find(|r| r.esc_id == *id) {
+            let (sv, st, p, t, d) = (
+                r.severity.as_str(),
+                r.state.as_str(),
+                &r.project_id,
+                &r.title,
+                &r.details,
+            );
+            out.push_str(&format!("- {} [{sv}|{st}|{p}]: {t} — {d}\n", r.esc_id));
+        } else {
+            out.push_str(&format!("- {id} [MISSING_IN_PG]\n"));
+        }
+    }
+    out
+}
+
+/// Gate 3 (`--build-release-binary`): Blocks unverified P0/P1 escalations and selects ancestor-verified `VERIFIED_IN_SEAL` tickets.
+pub fn evaluate_release_escalation_gate<F>(
+    rows: &[EscalationRecord],
+    mut is_anc: F,
+) -> Result<Vec<String>, Vec<String>>
+where
+    F: FnMut(&str) -> Result<bool>,
+{
+    let (mut errs, mut rel) = (Vec::new(), Vec::new());
+    for r in rows {
+        match r.state {
+            EscalationState::Open | EscalationState::AssignedToWt if r.severity.is_blocking() => {
+                errs.push(format!(
+                    "[RELEASE_BLOCKED_UNVERIFIED_ESCALATIONS] {} `{}` ({}): {}",
+                    r.severity.as_str(),
+                    r.esc_id,
+                    r.state.as_str(),
+                    r.title
+                ));
+            }
+            EscalationState::VerifiedInSeal => {
+                let sha = r.verified_commit_sha.as_deref().map_or("", str::trim);
+                if !is_valid_commit_sha(sha) {
+                    errs.push(format!(
+                        "[RELEASE_BLOCKED_CORRUPT_ESCALATION_SHA] `{}`",
+                        r.esc_id
+                    ));
+                } else if is_anc(sha)
+                    .map_err(|e| {
+                        format!("[RELEASE_BLOCKED_ANCESTOR_CHECK_ERROR] `{}`: {e}", r.esc_id)
+                    })
+                    .unwrap_or_else(|e| {
+                        errs.push(e);
+                        false
+                    })
+                {
+                    rel.push(r.esc_id.clone());
+                }
+            }
+            EscalationState::Open
+            | EscalationState::AssignedToWt
+            | EscalationState::ReleasedResolved => {}
+        }
+    }
+    if errs.is_empty() { Ok(rel) } else { Err(errs) }
+}
+
+/// Fetches escalation rows from PostgreSQL `harness.escalations` (empty only in `FileOnly` mode; fail-closed in `Postgres` mode).
+pub fn fetch_pg_escalations(
+    store: &StateStore,
+    project_id: Option<&str>,
+    include_released: bool,
+) -> Result<Vec<EscalationRecord>> {
+    if store.backend == StateBackend::FileOnly {
+        return Ok(Vec::new());
+    }
+    let mut cls = Vec::new();
+    if !include_released {
+        cls.push("state <> 'RELEASED_RESOLVED'".into());
+    }
+    if let Some(pid) = project_id {
+        cls.push(format!(
+            "(project_id = {} OR project_id = 'shared')",
+            sql_quote_strict(pid.trim())?
+        ));
+    }
+    let wh = if cls.is_empty() {
+        String::new()
+    } else {
+        format!("WHERE {}", cls.join(" AND "))
+    };
+    let sql = format!(
+        "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text FROM (\
+         SELECT esc_id, project_id, source_wt, severity, title, details, state, \
+         assigned_wt, verified_wt, verified_commit_sha, released_in, deferred_reason \
+         FROM harness.escalations {wh} \
+         ORDER BY CASE severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 ELSE 2 END, esc_id ASC) t;"
+    );
+    let raw = store
+        .pg
+        .exec_sql(&sql)
+        .context("[PG_ESCALATIONS_QUERY_FAILED]")?;
+    let t = raw.trim();
+    if t.is_empty() {
+        anyhow::bail!("[PG_ESCALATIONS_EMPTY_RESULT]");
+    }
+    serde_json::from_str(t).context("[PG_ESCALATIONS_PARSE_FAILED]")
+}
+
+/// Atomically inserts a new `OPEN` escalation row into PostgreSQL `harness.escalations` (no-op in `FileOnly` mode).
+pub fn insert_pg_escalation(
+    store: &StateStore,
+    project_id: &str,
+    source_wt: &str,
+    severity: EscalationSeverity,
+    title: &str,
+    details: &str,
+) -> Result<Option<String>> {
+    if store.backend == StateBackend::FileOnly {
+        return Ok(None);
+    }
+    let (pid, ttl) = (project_id.trim(), title.trim());
+    if pid.is_empty() || !is_valid_escalation_wt_id(source_wt) || ttl.is_empty() {
+        anyhow::bail!("[ESCALATION_INVALID_INPUT] `{pid}` `{source_wt}`");
+    }
+    let (qp, qw, qs, qt, qd) = (
+        sql_quote_strict(pid)?,
+        sql_quote_strict(source_wt.trim())?,
+        sql_quote_strict(severity.as_str())?,
+        sql_quote_strict(ttl)?,
+        sql_quote_strict(details.trim())?,
+    );
+    let sql = format!(
+        "WITH n AS (SELECT 'ESC-' || LPAD((COALESCE(MAX(CAST(SUBSTRING(esc_id FROM 5) AS INTEGER)),0)+1)::text,3,'0') AS id FROM harness.escalations) \
+         INSERT INTO harness.escalations (esc_id, project_id, source_wt, severity, title, details, state) \
+         SELECT id, {qp}, {qw}, {qs}, {qt}, {qd}, 'OPEN' FROM n RETURNING esc_id;"
+    );
+    let id = store
+        .pg
+        .exec_sql(&sql)
+        .context("[PG_ESCALATIONS_INSERT_FAILED]")?
+        .trim()
+        .to_string();
+    if !is_valid_esc_id(&id) {
+        anyhow::bail!("[PG_ESCALATIONS_INSERT_INVALID_ID] `{id}`");
+    }
+    Ok(Some(id))
+}
+
+/// Live C3 bundle helper: fetches bound PG escalations for the active contract (surfaces parse/load errors explicitly).
+pub fn load_bound_escalations_c3_context(wt_dir: &Path, contract_raw: &str) -> String {
+    let val = match serde_json::from_str::<serde_json::Value>(contract_raw) {
+        Ok(v) => v,
+        Err(e) => return format!("[PG_ESCALATIONS_CONTRACT_PARSE_ERROR] {e}\n"),
+    };
+    let ids = match extract_contract_resolves_escalations(&val) {
+        Ok(v) if v.is_empty() => return String::new(),
+        Ok(v) => v,
+        Err(e) => return format!("{e}\n"),
+    };
+    let cfg = HarnessRuntimeConfig::for_repo_root(wt_dir.to_path_buf());
+    match fetch_pg_escalations(&StateStore::new(&cfg), Some(&cfg.repo.project_id), true) {
+        Ok(rows) => render_bound_escalations_for_c3_section(&ids, &rows),
+        Err(e) => format!("[PG_ESCALATIONS_LOAD_ERROR] {e:#}\n"),
+    }
+}
+
+/// Fail-closed contract reader enforcing Gate 1 (`--preflight-wt`) or Gate 2 (`--close-prepare`) against PG `harness.escalations`.
+pub fn enforce_contract_file_pg_escalations(
+    store: &StateStore,
+    project_id: &str,
+    wt_id: &str,
+    contract_path: &Path,
+    is_close_prepare: bool,
+) -> Result<(), Vec<String>> {
+    let raw = fs::read_to_string(contract_path)
+        .map_err(|e| vec![format!("[ESCALATION_CONTRACT_READ_ERROR] {e}")])?;
+    let val: serde_json::Value = serde_json::from_str(&raw)
+        .map_err(|e| vec![format!("[ESCALATION_CONTRACT_PARSE_ERROR] {e}")])?;
+    if !is_close_prepare {
+        let rows = fetch_pg_escalations(store, Some(project_id), false)
+            .map_err(|e| vec![format!("{e:#}")])?;
+        return evaluate_preflight_open_escalations(&rows, &val);
+    }
+    let bound = extract_contract_resolves_escalations(&val).map_err(|e| vec![e])?;
+    if bound.is_empty() || store.backend == StateBackend::FileOnly {
+        return Ok(());
+    }
+    let rows =
+        fetch_pg_escalations(store, Some(project_id), true).map_err(|e| vec![format!("{e:#}")])?;
+    let ok_ids = evaluate_close_prepare_escalation_bindings(&bound, &rows, wt_id)?;
+    let q_wt = sql_quote_strict(wt_id.trim()).map_err(|e| vec![e.to_string()])?;
+    for id in ok_ids {
+        let q_id = sql_quote_strict(&id).map_err(|e| vec![e.to_string()])?;
+        let sql = format!(
+            "UPDATE harness.escalations SET state='ASSIGNED_TO_WT', assigned_wt={q_wt}, updated_at=NOW() WHERE esc_id={q_id} AND state IN ('OPEN','ASSIGNED_TO_WT');"
+        );
+        store
+            .pg
+            .exec_sql(&sql)
+            .map_err(|e| vec![format!("[PG_ESCALATION_ASSIGN_FAILED] `{id}`: {e}")])?;
+    }
+    Ok(())
+}
+
+/// Transitions all `ASSIGNED_TO_WT` escalations for `wt_id` to `VERIFIED_IN_SEAL` during `--complete-seal`.
+pub fn mark_pg_escalations_verified_in_seal(
+    store: &StateStore,
+    wt_id: &str,
+    sealed_head_sha: &str,
+) -> Result<usize> {
+    if store.backend == StateBackend::FileOnly {
+        return Ok(0);
+    }
+    if !is_valid_escalation_wt_id(wt_id) || !is_valid_commit_sha(sealed_head_sha) {
+        anyhow::bail!("[PG_ESCALATION_SEAL_INVALID_ARGS] `{wt_id}` `{sealed_head_sha}`");
+    }
+    let (q_wt, q_sha) = (
+        sql_quote_strict(wt_id.trim())?,
+        sql_quote_strict(sealed_head_sha.trim())?,
+    );
+    let sql = format!(
+        "WITH u AS (UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt={q_wt}, verified_commit_sha={q_sha}, updated_at=NOW() WHERE state='ASSIGNED_TO_WT' AND assigned_wt={q_wt} RETURNING esc_id) SELECT COUNT(*) FROM u;"
+    );
+    store
+        .pg
+        .exec_sql(&sql)
+        .context("[PG_ESCALATION_VERIFY_SEAL_FAILED]")?
+        .trim()
+        .parse()
+        .context("[PG_ESCALATION_VERIFY_COUNT_PARSE_FAILED]")
+}
+
+/// Gate 3 live PG wrapper for `--build-release-binary`: blocks unverified P0/P1 & releases ancestor-proven tickets.
+pub fn enforce_release_pg_escalations(
+    store: &StateStore,
+    harness_root: &Path,
+    release_id: &str,
+) -> Result<usize> {
+    if store.backend == StateBackend::FileOnly {
+        return Ok(0);
+    }
+    if release_id.trim().is_empty() {
+        anyhow::bail!("[RELEASE_ESCALATION_INVALID_ID]");
+    }
+    let rows = fetch_pg_escalations(store, Some("harness-flow"), false)?;
+    let rel = evaluate_release_escalation_gate(&rows, |s| {
+        is_rev_ancestor_strict(harness_root, s, "HEAD")
+    })
+    .map_err(|errs| anyhow::anyhow!("{}", errs.join("\n")))?;
+    let q_rel = sql_quote_strict(release_id.trim())?;
+    for id in &rel {
+        let q_id = sql_quote_strict(id)?;
+        let sql = format!(
+            "UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in={q_rel}, updated_at=NOW() WHERE esc_id={q_id} AND state='VERIFIED_IN_SEAL';"
+        );
+        store
+            .pg
+            .exec_sql(&sql)
+            .with_context(|| format!("[PG_ESCALATION_RELEASE_UPDATE_FAILED] `{id}`"))?;
+    }
+    Ok(rel.len())
+}
+
+/// Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).
+#[derive(Debug, Clone)]
+pub struct SplitAcCommandResult {
+    /// Final exit code.
+    pub exit_code: i32,
+    /// Captured stdout.
+    pub stdout: String,
+    /// Captured stderr.
+    pub stderr: String,
+    /// True if either phase timed out.
+    pub timed_out: bool,
+    /// Milliseconds spent compiling.
+    pub build_ms: u128,
+    /// Milliseconds spent executing.
+    pub exec_ms: u128,
+    /// True when `--no-run` pre-compilation split ran.
+    pub split_applied: bool,
+}
+
+/// Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.
+pub fn build_cargo_test_no_run_command(tokens: &[String]) -> Option<Vec<String>> {
+    if !should_apply_workspace_test_threads(tokens) {
+        return None;
+    }
+    let slice = &tokens[..tokens
+        .iter()
+        .position(|t| t == "--")
+        .unwrap_or(tokens.len())];
+    if slice
+        .iter()
+        .any(|t| matches!(t.as_str(), "--no-run" | "--doc" | "--list"))
+    {
+        return None;
+    }
+    let mut build = slice.to_vec();
+    build.push("--no-run".into());
+    Some(build)
+}
+
+fn join_streams(mut a: String, b: &str) -> String {
+    if !a.is_empty() && !a.ends_with('\n') && !b.is_empty() {
+        a.push('\n');
+    }
+    a.push_str(b);
+    a
+}
+
+/// Executes a behavioral AC command, splitting `cargo test` compilation (`--no-run`) from runtime execution (`RC-4`).
+pub fn run_cargo_test_split_build_and_exec(
+    repo_root: &Path,
+    raw_command: &str,
+    timeout_secs: u64,
+) -> Result<SplitAcCommandResult> {
+    let tokens = tokenize_safe_verification_command(raw_command)
+        .map_err(|e| anyhow::anyhow!("[AC_COMMAND_REJECTED] {e}"))?;
+    let Some(bt) = build_cargo_test_no_run_command(&tokens) else {
+        let te = Instant::now();
+        let r = run_tokenized_command_with_timeout(repo_root, &tokens, timeout_secs)?;
+        return Ok(SplitAcCommandResult {
+            exit_code: r.exit_code,
+            stdout: r.stdout,
+            stderr: r.stderr,
+            timed_out: r.timed_out,
+            build_ms: 0,
+            exec_ms: te.elapsed().as_millis(),
+            split_applied: false,
+        });
+    };
+    let tb = Instant::now();
+    let b = run_tokenized_command_with_timeout(
+        repo_root,
+        &bt,
+        timeout_secs.max(MIN_CARGO_BUILD_PHASE_TIMEOUT_SECS),
+    )?;
+    let build_ms = tb.elapsed().as_millis();
+    if b.timed_out || b.exit_code != 0 {
+        return Ok(SplitAcCommandResult {
+            exit_code: b.exit_code,
+            stdout: b.stdout,
+            stderr: b.stderr,
+            timed_out: b.timed_out,
+            build_ms,
+            exec_ms: 0,
+            split_applied: true,
+        });
+    }
+    let te = Instant::now();
+    let e = run_tokenized_command_with_timeout(repo_root, &tokens, timeout_secs)?;
+    Ok(SplitAcCommandResult {
+        exit_code: e.exit_code,
+        stdout: join_streams(b.stdout, &e.stdout),
+        stderr: join_streams(b.stderr, &e.stderr),
+        timed_out: e.timed_out,
+        build_ms,
+        exec_ms: te.elapsed().as_millis(),
+        split_applied: true,
+    })
+}
+
+fn verify_diamond_merge_provenance_at(
+    root: &Path,
+    rev: &str,
+    cards: &[WorktreeHarnessCardState],
+    vk: &VerifyingKey,
+    depth: usize,
+) -> Result<Option<ReleaseProvenanceVerdict>> {
+    if depth > MAX_DIAMOND_RECURSION_DEPTH {
+        return Ok(None);
+    }
+    let (mut cur, mut found) = (rev.to_string(), None);
+    for _ in 0..MAX_DIAMOND_METADATA_WALK {
+        let raw = git_stdout_checked(
+            root,
+            &["rev-list", "--parents", "-n", "1", &cur],
+            "PRE_RELEASE_GATE_3_PARENTS_ERROR",
+        )?;
+        let mut it = raw.split_whitespace();
+        let Some(sha) = it.next().map(str::to_string) else {
+            anyhow::bail!("[PRE_RELEASE_GATE_3_PARENTS_ERROR]");
+        };
+        let parents: Vec<String> = it.map(str::to_string).collect();
+        if parents.len() >= 2 {
+            found = Some((sha, parents));
+            break;
+        }
+        let Some(p) = parents.first() else {
+            break;
+        };
+        if changed_files_between(root, p, &sha)?
+            .iter()
+            .any(|f| !is_release_metadata_only_path(f))
+        {
+            return Ok(None);
+        }
+        cur = p.clone();
+    }
+    let Some((merge_sha, parents)) = found else {
+        return Ok(None);
+    };
+    let head_diff = changed_files_between(root, &merge_sha, rev)?;
+    if head_diff.iter().any(|f| !is_release_metadata_only_path(f)) {
+        return Ok(None);
+    }
+    let evil = list_evil_merge_non_metadata_files(root, &merge_sha)?;
+    if !evil.is_empty() {
+        anyhow::bail!(
+            "🛑 [PRE_RELEASE_GATE_3_FAILED: EVIL_MERGE_NON_METADATA_EDIT] `{merge_sha}`: `{}`",
+            evil.join(", ")
+        );
+    }
+    let mut wts = Vec::new();
+    for p in &parents {
+        let lbl = if let Some(c) = find_covering_verified_card_for_rev(root, p, cards, vk)? {
+            c.wt_id.clone()
+        } else if let Some(n) = verify_diamond_merge_provenance_at(root, p, cards, vk, depth + 1)? {
+            n.sealed_wt_id
+        } else {
+            anyhow::bail!(
+                "🛑 [PRE_RELEASE_GATE_3_FAILED: DIAMOND_MERGE_UNSIGNED_PARENT] `{merge_sha}` parent `{p}` unsigned."
+            );
+        };
+        for w in lbl.split('+').filter(|w| !w.is_empty()) {
+            if !wts.iter().any(|x| x == w) {
+                wts.push(w.to_string());
+            }
+        }
+    }
+    Ok(Some(ReleaseProvenanceVerdict {
+        sealed_wt_id: wts.join("+"),
+        sealed_head_sha: merge_sha.clone(),
+        signed_tree_digest: commit_tree_digest(root, &merge_sha)?.as_str().to_string(),
+        metadata_only_diff_files: head_diff,
+    }))
+}
+
+/// Verifies diamond-merge multi-parent Ed25519 provenance (`RC-6`): accepts ONLY when every parent is covered by a verified sealed card and the merge introduces zero non-metadata edits.
+pub fn verify_diamond_merge_provenance(
+    harness_root: &Path,
+    cards: &[WorktreeHarnessCardState],
+    vk: &VerifyingKey,
+) -> Result<Option<ReleaseProvenanceVerdict>> {
+    verify_diamond_merge_provenance_at(harness_root, "HEAD", cards, vk, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{CommitSha, LifecycleState, TreeDigest, canonical_owner_sign_payload};
+    use crate::learning_release::{
+        ProjectRuntimePin, RustRuntimeRegistry, resolve_dynamic_registered_projects,
+        sync_isolated_runtime_state_and_check_pin_changed,
+    };
+    use crate::vault_crypto::encode_hex;
+    use ed25519_dalek::{Signer, SigningKey};
+    use std::process::Command;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn mk_tmp(tag: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("nrh_wt80b_{tag}_{nanos}"));
+        fs::create_dir_all(&dir).expect("mkdir tmp");
+        dir
+    }
+
+    fn mk_rec(
+        id: &str,
+        sev: EscalationSeverity,
+        state: EscalationState,
+        assigned: Option<&str>,
+        sha: Option<&str>,
+    ) -> EscalationRecord {
+        EscalationRecord {
+            esc_id: id.to_string(),
+            project_id: "harness-flow".to_string(),
+            source_wt: "WT-80B".to_string(),
+            severity: sev,
+            title: format!("Title {id}"),
+            details: format!("Details {id}"),
+            state,
+            assigned_wt: assigned.map(str::to_string),
+            verified_wt: assigned.map(str::to_string),
+            verified_commit_sha: sha.map(str::to_string),
+            released_in: None,
+            deferred_reason: None,
+        }
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args(args)
+            .output()
+            .expect("git spawn");
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    #[test]
+    fn test_escalation_state_machine_and_three_gates() {
+        assert!(EscalationState::Open.can_transition_to(EscalationState::AssignedToWt));
+        assert!(EscalationState::AssignedToWt.can_transition_to(EscalationState::VerifiedInSeal));
+        assert!(
+            EscalationState::VerifiedInSeal.can_transition_to(EscalationState::ReleasedResolved)
+        );
+        assert!(!EscalationState::Open.can_transition_to(EscalationState::ReleasedResolved));
+        assert!(!EscalationState::Open.can_transition_to(EscalationState::VerifiedInSeal));
+        assert!(!EscalationState::VerifiedInSeal.can_transition_to(EscalationState::Open));
+        assert_eq!(
+            EscalationState::parse_strict("VERIFIED_IN_SEAL").expect("valid"),
+            EscalationState::VerifiedInSeal
+        );
+        assert!(EscalationState::parse_strict("CLOSED").is_err());
+        assert_eq!(
+            EscalationSeverity::parse_strict("p0").expect("p0"),
+            EscalationSeverity::P0
+        );
+        assert!(EscalationSeverity::parse_strict("HIGH").is_err());
+        assert!(is_valid_esc_id("ESC-001"));
+        assert!(!is_valid_esc_id("ESC-1"));
+        assert!(!is_valid_esc_id("BUG-001"));
+        assert!(is_valid_escalation_wt_id("WT-80B"));
+        assert!(!is_valid_escalation_wt_id("80B"));
+        assert!(is_valid_commit_sha("abcdef0"));
+        assert!(!is_valid_commit_sha("not-hex"));
+        assert!(sql_quote_strict("bad\0nul").is_err());
+
+        let open_p1 = mk_rec(
+            "ESC-001",
+            EscalationSeverity::P1,
+            EscalationState::Open,
+            None,
+            None,
+        );
+        let open_p2 = mk_rec(
+            "ESC-002",
+            EscalationSeverity::P2,
+            EscalationState::Open,
+            None,
+            None,
+        );
+        let empty_tc = serde_json::json!({});
+        let err1 =
+            evaluate_preflight_open_escalations(&[open_p1.clone(), open_p2.clone()], &empty_tc)
+                .expect_err("open P1 blocks");
+        assert!(err1[0].contains("OPEN_ESCALATIONS_UNACKNOWLEDGED"));
+        assert!(evaluate_preflight_open_escalations(&[open_p2.clone()], &empty_tc).is_ok());
+        assert!(
+            evaluate_preflight_open_escalations(
+                &[open_p1.clone()],
+                &serde_json::json!({"resolves_escalations": ["ESC-001"]})
+            )
+            .is_ok()
+        );
+        assert!(evaluate_preflight_open_escalations(&[open_p1.clone()], &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "later", "approved_by_owner": false}]})).is_err());
+        assert!(evaluate_preflight_open_escalations(&[open_p1.clone()], &serde_json::json!({"deferred_escalations": [{"esc_id": "ESC-001", "reason": "next WT", "approved_by_owner": true}]})).is_ok());
+
+        let bound = evaluate_close_prepare_escalation_bindings(
+            &["ESC-001".to_string()],
+            &[open_p1.clone()],
+            "WT-80B",
+        )
+        .expect("bind");
+        assert_eq!(bound, vec!["ESC-001".to_string()]);
+        let err_missing = evaluate_close_prepare_escalation_bindings(
+            &["ESC-999".to_string()],
+            &[open_p1.clone()],
+            "WT-80B",
+        )
+        .expect_err("unknown");
+        assert!(err_missing[0].contains("ESCALATION_TICKET_NOT_FOUND"));
+        let other_wt = mk_rec(
+            "ESC-003",
+            EscalationSeverity::P1,
+            EscalationState::AssignedToWt,
+            Some("WT-99"),
+            None,
+        );
+        let err_other = evaluate_close_prepare_escalation_bindings(
+            &["ESC-003".to_string()],
+            &[other_wt],
+            "WT-80B",
+        )
+        .expect_err("other wt");
+        assert!(err_other[0].contains("ESCALATION_INVALID_STATE_FOR_WT"));
+        let rendered =
+            render_bound_escalations_for_c3_section(&["ESC-001".to_string()], &[open_p1.clone()]);
+        assert!(rendered.contains("ESC-001") && rendered.contains("Title ESC-001"));
+
+        let err_rel = evaluate_release_escalation_gate(&[open_p1], |_| Ok(true))
+            .expect_err("open P1 blocks release");
+        assert!(err_rel[0].contains("RELEASE_BLOCKED_UNVERIFIED_ESCALATIONS"));
+        let ver_anc = mk_rec(
+            "ESC-010",
+            EscalationSeverity::P1,
+            EscalationState::VerifiedInSeal,
+            Some("WT-80B"),
+            Some("1234567890abcdef"),
+        );
+        let ver_non = mk_rec(
+            "ESC-011",
+            EscalationSeverity::P1,
+            EscalationState::VerifiedInSeal,
+            Some("WT-80C"),
+            Some("fedcba0987654321"),
+        );
+        let rel_ids = evaluate_release_escalation_gate(&[ver_anc, ver_non], |sha| {
+            Ok(sha == "1234567890abcdef")
+        })
+        .expect("verified seal gate");
+        assert_eq!(rel_ids, vec!["ESC-010".to_string()]);
+        let inbox = format_harness_inbox_report(&[open_p2], false);
+        assert!(inbox.contains("ESC-002") && inbox.contains("Mode=ACTIVE"));
+    }
+
+    #[test]
+    fn test_rc4_cargo_test_split_builder() {
+        let split = build_cargo_test_no_run_command(&[
+            "cargo".into(),
+            "test".into(),
+            "--workspace".into(),
+            "--".into(),
+            "--nocapture".into(),
+        ])
+        .expect("split");
+        assert_eq!(split, vec!["cargo", "test", "--workspace", "--no-run"]);
+        assert!(
+            build_cargo_test_no_run_command(&["cargo".into(), "test".into(), "--no-run".into()])
+                .is_none()
+        );
+        assert!(
+            build_cargo_test_no_run_command(&[
+                "cargo".into(),
+                "clippy".into(),
+                "--workspace".into()
+            ])
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn test_rc6_diamond_merge_provenance_positive_and_negative() -> Result<()> {
+        let repo = mk_tmp("diamond");
+        git_ok(&repo, &["init", "-b", "main"]);
+        git_ok(&repo, &["config", "user.email", "ci@test.local"]);
+        git_ok(&repo, &["config", "user.name", "CI"]);
+        fs::write(repo.join("base.txt"), "base\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "base"]);
+
+        git_ok(&repo, &["checkout", "-b", "feat/wtA"]);
+        fs::write(repo.join("a.txt"), "a\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "wtA"]);
+        let sha_a = git_ok(&repo, &["rev-parse", "HEAD"]);
+        let tree_a = commit_tree_digest(&repo, &sha_a)?;
+
+        git_ok(&repo, &["checkout", "main"]);
+        git_ok(&repo, &["checkout", "-b", "feat/wtB"]);
+        fs::write(repo.join("b.txt"), "b\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "wtB"]);
+        let sha_b = git_ok(&repo, &["rev-parse", "HEAD"]);
+        let tree_b = commit_tree_digest(&repo, &sha_b)?;
+
+        git_ok(&repo, &["checkout", "main"]);
+        git_ok(&repo, &["merge", "--ff-only", "feat/wtA"]);
+        git_ok(
+            &repo,
+            &["merge", "--no-ff", "feat/wtB", "-m", "diamond merge"],
+        );
+
+        let sk = SigningKey::from_bytes(&[7u8; 32]);
+        let vk = sk.verifying_key();
+        let make_card = |wt: &str, br: &str, sha: &str, tree: &TreeDigest| {
+            let sig = encode_hex(
+                &sk.sign(canonical_owner_sign_payload(wt, br, tree).as_bytes())
+                    .to_bytes(),
+            );
+            WorktreeHarnessCardState {
+                wt_id: wt.to_string(),
+                branch_name: br.to_string(),
+                project_id: "harness-flow".to_string(),
+                lifecycle_state: LifecycleState::ClosedWithEvidence.as_str().to_string(),
+                sealed_head_sha: Some(CommitSha::parse(sha).expect("valid sha")),
+                owner_signed_tree_hash: Some(tree.clone()),
+                owner_signature_hash: sig,
+                ..Default::default()
+            }
+        };
+        let card_a = make_card("WT-A", "feat/wtA", &sha_a, &tree_a);
+        let card_b = make_card("WT-B", "feat/wtB", &sha_b, &tree_b);
+
+        let verdict =
+            verify_diamond_merge_provenance(&repo, &[card_a.clone(), card_b.clone()], &vk)?
+                .expect("verdict");
+        assert!(verdict.sealed_wt_id.contains("WT-A") && verdict.sealed_wt_id.contains("WT-B"));
+
+        let err_unsigned = verify_diamond_merge_provenance(&repo, &[card_a.clone()], &vk)
+            .expect_err("unsigned parent B");
+        assert!(
+            err_unsigned
+                .to_string()
+                .contains("DIAMOND_MERGE_UNSIGNED_PARENT")
+        );
+
+        git_ok(&repo, &["checkout", "-b", "feat/wtC", &sha_a]);
+        fs::write(repo.join("c.txt"), "c\n")?;
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-m", "wtC"]);
+        let sha_c = git_ok(&repo, &["rev-parse", "HEAD"]);
+        let tree_c = commit_tree_digest(&repo, &sha_c)?;
+        let card_c = make_card("WT-C", "feat/wtC", &sha_c, &tree_c);
+
+        git_ok(&repo, &["checkout", "main"]);
+        git_ok(&repo, &["merge", "--no-ff", "--no-commit", "feat/wtC"]);
+        fs::write(repo.join("a.txt"), "evil injected line\n")?;
+        git_ok(&repo, &["add", "a.txt"]);
+        git_ok(&repo, &["commit", "-m", "evil merge"]);
+        let err_evil = verify_diamond_merge_provenance(&repo, &[card_a, card_b, card_c], &vk)
+            .expect_err("evil merge");
+        assert!(
+            err_evil
+                .to_string()
+                .contains("EVIL_MERGE_NON_METADATA_EDIT")
+        );
+
+        fs::remove_dir_all(&repo).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn test_rc6_dynamic_registered_projects_and_no_churn_runtime_pin() -> Result<()> {
+        let dir = mk_tmp("reg_proj");
+        let reg_path = dir.join("rust_runtime_registry.json");
+        let rust_root = dir.join("nautilus-rust-v2");
+        let harness_root = dir.join("harness-flow");
+        let extra_root = dir.join("custom-consumer");
+        fs::create_dir_all(&rust_root)?;
+        fs::create_dir_all(&harness_root)?;
+        fs::create_dir_all(&extra_root)?;
+
+        let existing = RustRuntimeRegistry {
+            schema_version: "1.0.0".to_string(),
+            latest_active_runtime: "NRH-2.0.14".to_string(),
+            active_version: "NRH-2.0.14".to_string(),
+            binary_fnv1a64: "abcd".to_string(),
+            source_code_fnv1a64: "ef01".to_string(),
+            vault_path: "D:/harness-flow/bin/releases/NRH-2.0.14/nautilus-rust-harness.exe"
+                .to_string(),
+            registered_projects: vec![
+                "D:/nautilus-v2".to_string(),
+                extra_root.to_string_lossy().replace('\\', "/"),
+            ],
+        };
+        fs::write(&reg_path, serde_json::to_string_pretty(&existing)?)?;
+
+        let resolved = resolve_dynamic_registered_projects(&reg_path, &rust_root, &harness_root)?;
+        assert!(!resolved.iter().any(|p| p.contains("nautilus-v2")));
+        assert!(resolved.iter().any(|p| p.contains("custom-consumer")));
+        assert!(resolved.iter().any(|p| p.contains("nautilus-rust-v2")));
+        assert!(resolved.iter().any(|p| p.contains("harness-flow")));
+
+        fs::create_dir_all(rust_root.join(".git"))?;
+        fs::create_dir_all(rust_root.join(".agents"))?;
+        let pin = ProjectRuntimePin {
+            schema_version: "1.0.0".to_string(),
+            runtime_version_pin: "NRH-2.0.15".to_string(),
+            central_vault_path: "D:/harness-flow/bin/releases/NRH-2.0.15/bin.exe".to_string(),
+            binary_fnv1a64: "1111".to_string(),
+            source_code_fnv1a64: "2222".to_string(),
+            synced_at: "1000".to_string(),
+        };
+        assert!(sync_isolated_runtime_state_and_check_pin_changed(
+            &rust_root, &pin
+        )?);
+        assert!(
+            rust_root
+                .join(".git/harness_state/runtime_sync_state.json")
+                .is_file()
+        );
+        fs::write(
+            rust_root.join(".agents/harness_runtime_lock.json"),
+            serde_json::to_string_pretty(&pin)?,
+        )?;
+        let pin_new_ts = ProjectRuntimePin {
+            synced_at: "2000".to_string(),
+            ..pin.clone()
+        };
+        assert!(!sync_isolated_runtime_state_and_check_pin_changed(
+            &rust_root,
+            &pin_new_ts
+        )?);
+        let pin_bumped = ProjectRuntimePin {
+            runtime_version_pin: "NRH-2.0.16".to_string(),
+            ..pin
+        };
+        assert!(sync_isolated_runtime_state_and_check_pin_changed(
+            &rust_root,
+            &pin_bumped
+        )?);
+
+        fs::remove_dir_all(&dir).ok();
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt80b_lint1_lint2_lint3_lint4_and_rc4_guards() -> Result<()> {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root");
+        let (mp, manifest) = crate::universal_gates::load_repo_invariant_manifest(repo_root)?
+            .expect("harness_invariants.json");
+        let tmp = mk_tmp("lint124");
+        let bad_src = tmp.join("crates/nautilus-rust-harness/src/bad_gate.rs");
+        fs::create_dir_all(bad_src.parent().expect("parent"))?;
+        fs::write(
+            &bad_src,
+            "pub fn f() -> bool {\n    let security_ok = None.unwrap_or(true);\n    let _x = (security_ok, clippy_passed: false, gate_passed: true);\n    security_ok\n}\n",
+        )?;
+        let mut findings = Vec::new();
+        let rel_mp = mp
+            .strip_prefix(repo_root)
+            .unwrap_or(&mp)
+            .to_string_lossy()
+            .replace('\\', "/");
+        crate::universal_gates::evaluate_invariant_manifest(
+            &tmp,
+            &rel_mp,
+            &manifest,
+            &mut findings,
+        )?;
+        let ids: Vec<&str> = findings.iter().map(|f| f.rule_id.as_str()).collect();
+        assert!(ids.contains(&"HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-SECURITY"));
+        assert!(ids.contains(&"HARNESS-NO-HARDCODED-GATE-PASSED-FALSE"));
+        assert!(ids.contains(&"HARNESS-NO-HARDCODED-GATE-PASSED-TRUE"));
+
+        let ddl_tok = ["DROP", "TABLE"].join(" ");
+        let mut dirs: Vec<String> = Vec::new();
+        let lint2_safe = tmp.join("lint2_safe");
+        let test_ddl = lint2_safe.join("crates/nautilus-rust-harness/src/fixture_mod.rs");
+        fs::create_dir_all(test_ddl.parent().expect("parent"))?;
+        fs::write(
+            &test_ddl,
+            format!(
+                "pub fn safe() -> usize {{ 1 }}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{ let _s = \"{ddl_tok} foo\"; }}\n}}\n"
+            ),
+        )?;
+        let integ_ddl = lint2_safe.join("crates/nautilus-rust-harness/tests/ddl_fixture_test.rs");
+        fs::create_dir_all(integ_ddl.parent().expect("parent"))?;
+        fs::write(
+            &integ_ddl,
+            format!("#[test]\nfn t() {{ let _s = \"{ddl_tok} bar\"; }}\n"),
+        )?;
+        crate::quality_audit::audit_code_hygiene_and_safety_boundaries(&lint2_safe, &mut dirs)?;
+        assert!(
+            !dirs
+                .iter()
+                .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION")),
+            "{dirs:?}"
+        );
+        let lint2_prod = tmp.join("lint2_prod");
+        let prod_ddl = lint2_prod.join("crates/nautilus-rust-harness/src/prod_ddl.rs");
+        fs::create_dir_all(prod_ddl.parent().expect("parent"))?;
+        fs::write(
+            &prod_ddl,
+            format!("pub fn bad() -> &'static str {{ \"{ddl_tok} prod_tbl\" }}\n"),
+        )?;
+        crate::quality_audit::audit_code_hygiene_and_safety_boundaries(&lint2_prod, &mut dirs)?;
+        assert!(
+            dirs.iter()
+                .any(|d| d.contains("DESTRUCTIVE_COMMAND_VIOLATION"))
+        );
+
+        let grepo = mk_tmp("lint4_git");
+        git_ok(&grepo, &["init", "-b", "main"]);
+        git_ok(&grepo, &["config", "user.email", "ci@test.local"]);
+        git_ok(&grepo, &["config", "user.name", "CI"]);
+        fs::create_dir_all(grepo.join("docs/reports"))?;
+        fs::create_dir_all(grepo.join("crates/m/src"))?;
+        fs::write(grepo.join("crates/m/src/lib.rs"), "pub fn x() {}\n")?;
+        git_ok(&grepo, &["add", "."]);
+        git_ok(&grepo, &["commit", "-m", "init"]);
+        let base_sha = git_ok(&grepo, &["rev-parse", "HEAD"]);
+        assert!(
+            !crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-80B")?
+        );
+        fs::write(
+            grepo.join("docs/reports/reviewer_attestation_wt80b.json"),
+            "{}\n",
+        )?;
+        git_ok(
+            &grepo,
+            &["add", "docs/reports/reviewer_attestation_wt80b.json"],
+        );
+        assert!(
+            crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-80B")?
+        );
+        assert!(
+            !crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-99")?
+        );
+        fs::write(
+            grepo.join("crates/m/src/lib.rs"),
+            "pub fn x() { let _ = 1; }\n",
+        )?;
+        git_ok(&grepo, &["add", "crates/m/src/lib.rs"]);
+        assert!(
+            !crate::git_worktree::is_staged_commit_metadata_or_attestation_only(&grepo, "WT-80B")?
+        );
+
+        fs::create_dir_all(grepo.join("crates/m/tests"))?;
+        let mut huge_test = String::with_capacity(140_000);
+        for i in 0..2200 {
+            huge_test.push_str(&format!(
+                "#[test]\nfn test_case_{i}() {{ let val = {i}; assert_eq!(val, {i}); }}\n"
+            ));
+        }
+        fs::write(
+            grepo.join("crates/m/tests/huge_integration_test.rs"),
+            &huge_test,
+        )?;
+        git_ok(&grepo, &["add", "."]);
+        git_ok(&grepo, &["commit", "-m", "add huge integration test"]);
+        let bundle =
+            crate::c3_evaluator::build_clean_c3_context_bundle(&grepo, "WT-80B", Some(&base_sha))?;
+        assert!(
+            bundle.truncated_prod_files.is_empty(),
+            "{:?}",
+            bundle.truncated_prod_files
+        );
+
+        let res = run_cargo_test_split_build_and_exec(&grepo, "git status --short", 30)?;
+        assert_eq!(res.exit_code, 0);
+        assert!(!res.split_applied);
+        assert_eq!(res.build_ms, 0);
+        let bad_build = run_cargo_test_split_build_and_exec(
+            &grepo,
+            "cargo test --manifest-path nonexistent_Cargo.toml",
+            30,
+        )?;
+        assert!(bad_build.split_applied);
+        assert_ne!(bad_build.exit_code, 0);
+        assert_eq!(bad_build.exec_ms, 0);
+
+        fs::remove_dir_all(&tmp).ok();
+        fs::remove_dir_all(&grepo).ok();
+        Ok(())
+    }
+}

@@ -457,10 +457,12 @@ pub fn push_runtime_to_project(
     }
     let agents_dir = target.join(".agents");
     fs::create_dir_all(&agents_dir)?;
-    write_file_atomic(
-        &agents_dir.join("harness_runtime_lock.json"),
-        pin_json.as_bytes(),
-    )?;
+    if sync_isolated_runtime_state_and_check_pin_changed(&target, &pin)? {
+        write_file_atomic(
+            &agents_dir.join("harness_runtime_lock.json"),
+            pin_json.as_bytes(),
+        )?;
+    }
 
     let rep_dir = target.join("docs").join("reports");
     fs::create_dir_all(&rep_dir)?;
@@ -1504,7 +1506,13 @@ pub fn verify_release_seal_and_ed25519_provenance(
         }
     }
 
-    let Some(verdict) = best_covering else {
+    let verdict = if let Some(v) = best_covering {
+        v
+    } else if let Some(diamond) =
+        crate::escalation_gate::verify_diamond_merge_provenance(harness_root, cards, verifying_key)?
+    {
+        diamond
+    } else {
         // Surface explicit unsealed merged WT diagnosis if one exists
         let mut unsealed_merged: Vec<String> = Vec::new();
         for card in cards {
@@ -1810,6 +1818,12 @@ pub fn execute_build_release_binary(
         &owner_pin[..12.min(owner_pin.len())],
         provenance.metadata_only_diff_files.len()
     );
+    let pg_esc_rows =
+        crate::escalation_gate::fetch_pg_escalations(&store, Some("harness-flow"), false)?;
+    crate::escalation_gate::evaluate_release_escalation_gate(&pg_esc_rows, |sha| {
+        crate::escalation_gate::is_rev_ancestor_strict(harness_root, sha, "HEAD")
+    })
+    .map_err(|errs| anyhow::anyhow!("{}", errs.join("\n")))?;
 
     // 2. Resolve target release version from registry or bump
     let global_reg_path = config.repo.runtime_registry_path();
@@ -1960,23 +1974,11 @@ pub fn execute_build_release_binary(
         fs::create_dir_all(reg_parent)?;
     }
 
-    let registered_projects = vec![
-        config
-            .repo
-            .nautilus_rust_root
-            .to_string_lossy()
-            .replace('\\', "/"),
-        config
-            .repo
-            .legacy_python_root
-            .to_string_lossy()
-            .replace('\\', "/"),
-        config
-            .repo
-            .harness_flow_root
-            .to_string_lossy()
-            .replace('\\', "/"),
-    ];
+    let registered_projects = resolve_dynamic_registered_projects(
+        &global_reg_path,
+        &config.repo.nautilus_rust_root,
+        &config.repo.harness_flow_root,
+    )?;
 
     let global_registry = RustRuntimeRegistry {
         schema_version: "1.0.0".to_string(),
@@ -2002,7 +2004,10 @@ pub fn execute_build_release_binary(
 
     // Auto-sync governance and 4 Red Lines across projects
     sync_governance_to_all_projects(&config.repo)?;
-    let resolved_esc = resolve_all_open_harness_escalations(&config.repo, &release_id)?;
+    let pg_resolved_esc =
+        crate::escalation_gate::enforce_release_pg_escalations(&store, harness_root, &release_id)?;
+    let resolved_esc =
+        pg_resolved_esc + resolve_all_open_harness_escalations(&config.repo, &release_id)?;
     let (h_score_opt, _) =
         crate::learning_loop_engine::evaluate_and_save_learning_scorecards(&config.repo)?;
     let h_score = h_score_opt
@@ -2143,6 +2148,213 @@ fn classify_ast_rules_dir_stat(
             src_ast_rules_dir.display()
         ),
     }
+}
+
+/// Resolves dynamic `registered_projects` for release sync, preserving valid entries and excluding legacy `nautilus-v2` (`RC-6`).
+pub fn resolve_dynamic_registered_projects(
+    global_reg_path: &Path,
+    nautilus_rust_root: &Path,
+    harness_flow_root: &Path,
+) -> Result<Vec<String>> {
+    use crate::architecture_db_sync::{PathProbeKind, probe_path_kind};
+    let mut out: Vec<String> = Vec::new();
+    let push_unique = |list: &mut Vec<String>, raw: &str| {
+        let norm = raw.trim().replace('\\', "/");
+        let lower = norm.to_ascii_lowercase();
+        let is_legacy = lower.ends_with("/nautilus-v2")
+            || lower == "nautilus-v2"
+            || lower.contains("/nautilus-v2/");
+        if !norm.is_empty() && !is_legacy && !list.iter().any(|e| e.eq_ignore_ascii_case(&norm)) {
+            list.push(norm);
+        }
+    };
+    match probe_path_kind(global_reg_path, "RUNTIME_REGISTRY_STAT_ERROR")? {
+        PathProbeKind::Missing => {}
+        PathProbeKind::File => {
+            let raw = fs::read_to_string(global_reg_path).with_context(|| {
+                format!(
+                    "[RUNTIME_REGISTRY_READ_ERROR] `{}`",
+                    global_reg_path.display()
+                )
+            })?;
+            let reg: RustRuntimeRegistry = serde_json::from_str(&raw).with_context(|| {
+                format!(
+                    "[RUNTIME_REGISTRY_PARSE_ERROR] `{}`",
+                    global_reg_path.display()
+                )
+            })?;
+            for entry in &reg.registered_projects {
+                push_unique(&mut out, entry);
+            }
+        }
+        PathProbeKind::Dir | PathProbeKind::Other => {
+            anyhow::bail!(
+                "[RUNTIME_REGISTRY_NOT_FILE] `{}` is not a regular file.",
+                global_reg_path.display()
+            );
+        }
+    }
+    if nautilus_rust_root.exists() {
+        push_unique(&mut out, &nautilus_rust_root.to_string_lossy());
+    }
+    push_unique(&mut out, &harness_flow_root.to_string_lossy());
+    Ok(out)
+}
+
+/// Persists isolated runtime telemetry under `<target>/.git/harness_state/` and reports whether pin fields changed (`RC-6`).
+pub fn sync_isolated_runtime_state_and_check_pin_changed(
+    target_root: &Path,
+    pin: &ProjectRuntimePin,
+) -> Result<bool> {
+    use crate::architecture_db_sync::{PathProbeKind, probe_path_kind};
+    let git_dir = target_root.join(".git");
+    if probe_path_kind(&git_dir, "RUNTIME_ISOLATED_GIT_STAT_ERROR")? == PathProbeKind::Dir {
+        let state_dir = git_dir.join("harness_state");
+        fs::create_dir_all(&state_dir)?;
+        write_file_atomic(
+            &state_dir.join("runtime_sync_state.json"),
+            serde_json::to_string_pretty(pin)?.as_bytes(),
+        )?;
+    }
+    let lock_path = target_root
+        .join(".agents")
+        .join("harness_runtime_lock.json");
+    match probe_path_kind(&lock_path, "RUNTIME_LOCK_STAT_ERROR")? {
+        PathProbeKind::Missing => Ok(true),
+        PathProbeKind::File => {
+            let raw = fs::read_to_string(&lock_path)
+                .with_context(|| format!("[RUNTIME_LOCK_READ_ERROR] `{}`", lock_path.display()))?;
+            let Ok(existing) = serde_json::from_str::<ProjectRuntimePin>(&raw) else {
+                return Ok(true);
+            };
+            let unchanged = existing.schema_version == pin.schema_version
+                && existing.runtime_version_pin == pin.runtime_version_pin
+                && existing.central_vault_path == pin.central_vault_path
+                && existing.binary_fnv1a64 == pin.binary_fnv1a64
+                && existing.source_code_fnv1a64 == pin.source_code_fnv1a64;
+            Ok(!unchanged)
+        }
+        PathProbeKind::Dir | PathProbeKind::Other => {
+            anyhow::bail!(
+                "[RUNTIME_LOCK_NOT_FILE] `{}` is not a regular file.",
+                lock_path.display()
+            );
+        }
+    }
+}
+
+pub(crate) fn find_covering_verified_card_for_rev<'a>(
+    harness_root: &Path,
+    target_rev: &str,
+    cards: &'a [WorktreeHarnessCardState],
+    vk: &VerifyingKey,
+) -> Result<Option<&'a WorktreeHarnessCardState>> {
+    let mut best: Option<(&WorktreeHarnessCardState, usize)> = None;
+    for c in cards {
+        if (!c.project_id.is_empty() && c.project_id != "harness-flow")
+            || c.lifecycle_state != LifecycleState::ClosedWithEvidence.as_str()
+        {
+            continue;
+        }
+        let (Some(tree), Some(sha)) = (&c.owner_signed_tree_hash, &c.sealed_head_sha) else {
+            continue;
+        };
+        if !is_rev_ancestor_of(harness_root, sha.as_str(), target_rev) {
+            continue;
+        }
+        let Ok(actual) = commit_tree_digest(harness_root, sha.as_str()) else {
+            continue;
+        };
+        if &actual != tree
+            || verify_owner_signature_for_tree(
+                vk,
+                &c.wt_id,
+                &c.branch_name,
+                tree,
+                &c.owner_signature_hash,
+            )
+            .is_err()
+        {
+            continue;
+        }
+        let diff = changed_files_between(harness_root, sha.as_str(), target_rev)?;
+        if diff.iter().all(|f| is_release_metadata_only_path(f))
+            && best.is_none_or(|(_, n)| diff.len() <= n)
+        {
+            best = Some((c, diff.len()));
+        }
+    }
+    Ok(best.map(|(c, _)| c))
+}
+
+/// Formats PostgreSQL `harness.escalations` rows for the `--harness-inbox` CLI view.
+pub fn format_harness_inbox_report(
+    rows: &[crate::escalation_gate::EscalationRecord],
+    include_released: bool,
+) -> String {
+    let mode = if include_released { "ALL" } else { "ACTIVE" };
+    let mut out = format!("📬 [HARNESS_INBOX] Mode={mode} | Count={}\n", rows.len());
+    if rows.is_empty() {
+        out.push_str("  (empty — 0 matching escalations)\n");
+    }
+    for r in rows {
+        let b = r
+            .released_in
+            .as_deref()
+            .or(r.verified_wt.as_deref())
+            .or(r.assigned_wt.as_deref())
+            .unwrap_or("-");
+        let (sv, st, p, t) = (
+            r.severity.as_str(),
+            r.state.as_str(),
+            &r.project_id,
+            &r.title,
+        );
+        out.push_str(&format!(
+            "  • {} | {sv} | {st} | proj={p} | bind={b} | {t}\n",
+            r.esc_id
+        ));
+    }
+    out
+}
+
+/// Handles `--harness-inbox` and `--escalate-harness` CLI invocations (`REQ-WT80B-06`).
+pub fn handle_escalation_cli_commands(
+    config: &HarnessRuntimeConfig,
+    store: &StateStore,
+    args: &[String],
+) -> Result<bool> {
+    if args.iter().any(|a| a == "--harness-inbox") {
+        let inc = args.iter().any(|a| a == "--all");
+        let rows = crate::escalation_gate::fetch_pg_escalations(store, None, inc)?;
+        print!("{}", format_harness_inbox_report(&rows, inc));
+        return Ok(true);
+    }
+    let Some(wt_id) = crate::config::get_arg_value(args, "--escalate-harness") else {
+        return Ok(false);
+    };
+    let issue = crate::config::get_arg_value(args, "--issue")
+        .unwrap_or_else(|| "Unspecified harness escalation".into());
+    let sev = match crate::config::get_arg_value(args, "--severity") {
+        Some(r) => crate::escalation_gate::EscalationSeverity::parse_strict(&r)
+            .map_err(|e| anyhow::anyhow!("{e}"))?,
+        None => crate::escalation_gate::EscalationSeverity::P1,
+    };
+    let src = format!("{} / {wt_id}", config.repo.project_id);
+    let pg = crate::escalation_gate::insert_pg_escalation(
+        store,
+        &config.repo.project_id,
+        &wt_id,
+        sev,
+        &issue,
+        &issue,
+    )?;
+    let eid = append_harness_escalation_ticket(&config.repo, &src, &issue)?;
+    println!(
+        "📩 [HARNESS_ESCALATION_LOGGED] {eid} (pg={}) | {src} -> {issue}",
+        pg.as_deref().unwrap_or("FILE_ONLY")
+    );
+    Ok(true)
 }
 
 #[cfg(test)]

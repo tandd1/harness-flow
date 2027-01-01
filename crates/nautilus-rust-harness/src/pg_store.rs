@@ -2149,7 +2149,7 @@ pub fn validate_safe_relative_evidence_path(
     Ok(())
 }
 
-fn tokenize_safe_verification_command(
+pub(crate) fn tokenize_safe_verification_command(
     raw_command: &str,
 ) -> std::result::Result<Vec<String>, String> {
     let trimmed = raw_command.trim();
@@ -2247,11 +2247,19 @@ pub fn run_command_with_timeout(
 ) -> Result<CommandTimeoutResult> {
     let tokens = tokenize_safe_verification_command(raw_command)
         .map_err(|e| anyhow::anyhow!("[AC_COMMAND_REJECTED] {e}"))?;
+    run_tokenized_command_with_timeout(repo_root, &tokens, timeout_secs)
+}
+
+pub(crate) fn run_tokenized_command_with_timeout(
+    repo_root: &Path,
+    tokens: &[String],
+    timeout_secs: u64,
+) -> Result<CommandTimeoutResult> {
     let mut cmd = Command::new(&tokens[0]);
     cmd.current_dir(repo_root)
         .args(&tokens[1..])
         .env_remove("HARNESS_MUTATION_OFFLOAD");
-    if should_apply_workspace_test_threads(&tokens)
+    if should_apply_workspace_test_threads(tokens)
         && std::env::var_os("RUST_TEST_THREADS").is_none()
         && let Some(threads) = universal_gates::resolve_workspace_test_threads(repo_root)
     {
@@ -2338,24 +2346,33 @@ pub fn execute_behavioral_ac_to_evidence(
         }
     };
     let timeout_secs = resolve_behavioral_ac_timeout_secs(env_timeout.as_deref())?;
-    let cmd_res = run_command_with_timeout(repo_root, verification_command, timeout_secs)
-        .map_err(|e| {
-            format!(
-                "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` failed to execute `{verification_command}`: {e}"
-            )
-        })?;
+    let cmd_res = crate::escalation_gate::run_cargo_test_split_build_and_exec(
+        repo_root,
+        verification_command,
+        timeout_secs,
+    )
+    .map_err(|e| {
+        format!(
+            "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` failed to execute `{verification_command}`: {e}"
+        )
+    })?;
     if cmd_res.timed_out || cmd_res.exit_code != expected_exit_code {
         return Err(format!(
-            "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` command `{verification_command}` exited with {} (expected {expected_exit_code}, timed_out={}).",
-            cmd_res.exit_code, cmd_res.timed_out
+            "[AUDIT_FAIL: AC_COMMAND_FAILED] AC `{ac_id}` command `{verification_command}` exited with {} (expected {expected_exit_code}, timed_out={}, build_ms={}, exec_ms={}).",
+            cmd_res.exit_code, cmd_res.timed_out, cmd_res.build_ms, cmd_res.exec_ms
         ));
     }
     if let Some(parent) = evidence_file.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("[AUDIT_FAIL: EVIDENCE_DIR_ERR] {e}"))?;
     }
     let log_payload = format!(
-        "AC_ID: {ac_id}\nCOMMAND: {verification_command}\nEXIT_CODE: {}\n--- STDOUT ---\n{}\n--- STDERR ---\n{}\n",
-        cmd_res.exit_code, cmd_res.stdout, cmd_res.stderr
+        "AC_ID: {ac_id}\nCOMMAND: {verification_command}\nEXIT_CODE: {}\n[AC_TIMING] build_ms={} exec_ms={} split={}\n--- STDOUT ---\n{}\n--- STDERR ---\n{}\n",
+        cmd_res.exit_code,
+        cmd_res.build_ms,
+        cmd_res.exec_ms,
+        cmd_res.split_applied,
+        cmd_res.stdout,
+        cmd_res.stderr
     );
     fs::write(evidence_file, log_payload.as_bytes())
         .map_err(|e| format!("[AUDIT_FAIL: EVIDENCE_WRITE_ERR] {e}"))

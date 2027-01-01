@@ -31,6 +31,76 @@
       "severity": "BLOCKED",
       "waiver_ticket": null,
       "message": "Silent `.ok().unwrap_or_default()` swallows Result::Err in production code; propagate errors or match io::ErrorKind::NotFound explicitly (L5_FAIL_CLOSED)"
+    },
+    {
+      "rule_id": "HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-SECURITY",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["security", ".unwrap_or(true)"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Fail-open `.unwrap_or(true)` on security flag forbidden in production code (WT-80B LINT-1)"
+    },
+    {
+      "rule_id": "HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-ACTIVE",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["active", ".unwrap_or(true)"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Fail-open `.unwrap_or(true)` on active flag forbidden in production code (WT-80B LINT-1)"
+    },
+    {
+      "rule_id": "HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-VERIFIED",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["verified", ".unwrap_or(true)"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Fail-open `.unwrap_or(true)` on verified flag forbidden in production code (WT-80B LINT-1)"
+    },
+    {
+      "rule_id": "HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-PASSED",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["passed", ".unwrap_or(true)"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Fail-open `.unwrap_or(true)` on passed flag forbidden in production code (WT-80B LINT-1)"
+    },
+    {
+      "rule_id": "HARNESS-NO-FAIL-OPEN-UNWRAP-OR-TRUE-ALLOWED",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["allowed", ".unwrap_or(true)"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Fail-open `.unwrap_or(true)` on allowed flag forbidden in production code (WT-80B LINT-1)"
+    },
+    {
+      "rule_id": "HARNESS-NO-HARDCODED-GATE-PASSED-FALSE",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["_passed: false"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Hardcoded `*_passed: false` literal forbidden in production CLI gate code; derive pass status from verified check results (WT-80B LINT-1)"
+    },
+    {
+      "rule_id": "HARNESS-NO-HARDCODED-GATE-PASSED-TRUE",
+      "scope": "production_only",
+      "file_path_contains": ["crates/nautilus-rust-harness/src/"],
+      "exclude_path_contains": [],
+      "contains_all_tokens": ["_passed: true"],
+      "severity": "BLOCKED",
+      "waiver_ticket": null,
+      "message": "Hardcoded `*_passed: true` literal forbidden in production CLI gate code; derive pass status from verified check results (WT-80B LINT-1)"
     }
   ],
   "required_call_edges": [

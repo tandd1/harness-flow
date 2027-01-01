@@ -924,7 +924,9 @@ pub(crate) fn save_verified_audit_reuse(
     let Ok(ac_txt) = String::from_utf8(ac_bytes.clone()) else {
         return Ok(());
     };
-    if !ac_txt.contains("test result: ok.") || ac_txt.contains("test result: FAILED") {
+    let verified_bundle =
+        ac_txt.contains("test result: ok.") && !ac_txt.contains("test result: FAILED");
+    if !verified_bundle {
         return Ok(());
     }
     let ac_sha = Some(sha256_hex(&ac_bytes));
@@ -950,8 +952,8 @@ pub(crate) fn save_verified_audit_reuse(
         required_test_names: sorted_req,
         test_stdout_sha256: sha256_hex(verified_test_stdout.as_bytes()),
         ac_behavior_log_sha256: ac_sha,
-        clippy_strict_passed: true,
-        workspace_test_passed: true,
+        clippy_strict_passed: verified_bundle,
+        workspace_test_passed: verified_bundle,
     };
     fs::write(&receipt_path, serde_json::to_string_pretty(&receipt)?)?;
     Ok(())
@@ -1619,6 +1621,9 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
                 )],
             )));
         }
+        if is_staged_commit_metadata_or_attestation_only(repo_root, wt_id)? {
+            return Ok(None);
+        }
         match crate::c3_evaluator::build_stage1_live_c3_context_bundle(repo_root, wt_id, None) {
             Ok(b) => {
                 if let Err(err) =
@@ -1657,6 +1662,24 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
         }
     }
     Ok(None)
+}
+
+/// Returns `true` when the staged diff vs `HEAD` is non-empty and strictly metadata/attestation-only for `wt_id` (`REQ-WT80B-04`).
+pub fn is_staged_commit_metadata_or_attestation_only(
+    repo_root: &Path,
+    wt_id: &str,
+) -> Result<bool> {
+    let staged = collect_staged_paths_vs_head(repo_root)?;
+    if staged.is_empty() {
+        return Ok(false);
+    }
+    let slug = wt_id.trim().to_ascii_lowercase().replace('-', "");
+    let expected_att = format!("docs/reports/reviewer_attestation_{slug}.json");
+    Ok(staged.iter().all(|rel| {
+        is_permitted_attestation_commit_file(rel, &expected_att)
+            || crate::learning_release::is_release_metadata_only_path(rel)
+            || is_ephemeral_harness_receipt_path(rel)
+    }))
 }
 
 fn is_valid_stage1_wt_id(raw: &str) -> bool {
@@ -2172,6 +2195,65 @@ pub(crate) fn resolve_effective_pre_c3_fast(repo_root: &Path, requested_pre_c3_f
         evaluate_repo_zero_prod_diff(repo_root),
         Ok(ref z) if z.is_zero_prod_diff
     )
+}
+
+pub(crate) fn git_stdout_checked(repo_root: &Path, args: &[&str], tag: &str) -> Result<String> {
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(args)
+        .output()
+        .with_context(|| format!("[{tag}] git {args:?}"))?;
+    if !out.status.success() {
+        anyhow::bail!(
+            "[{tag}] git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    String::from_utf8(out.stdout).with_context(|| format!("[{tag}] Non-UTF-8"))
+}
+
+/// Strict git merge-base ancestry probe returning `Err` on git invocation or repository failure (`L5_FAIL_CLOSED`).
+pub fn is_rev_ancestor_strict(repo_root: &Path, ancestor: &str, descendant: &str) -> Result<bool> {
+    let out = Command::new("git")
+        .current_dir(repo_root)
+        .args(["merge-base", "--is-ancestor", ancestor, descendant])
+        .output()
+        .with_context(|| format!("[GIT_ANCESTOR_SPAWN_FAILED] `{ancestor}`..`{descendant}`"))?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        code => anyhow::bail!(
+            "[GIT_ANCESTOR_CHECK_FAILED] exit={code:?} {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    }
+}
+
+/// Lists any non-metadata files modified directly inside a merge commit relative to ALL parents (`git diff-tree --cc`).
+pub fn list_evil_merge_non_metadata_files(
+    repo_root: &Path,
+    merge_sha: &str,
+) -> Result<Vec<String>> {
+    let args = [
+        "diff-tree",
+        "--cc",
+        "--name-only",
+        "--no-commit-id",
+        "-r",
+        merge_sha,
+    ];
+    let raw = git_stdout_checked(repo_root, &args, "PRE_RELEASE_GATE_3_MERGE_DIFF_ERROR")?;
+    let mut out = Vec::new();
+    for l in raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !crate::learning_release::is_release_metadata_only_path(l))
+    {
+        if !out.iter().any(|x| x == l) {
+            out.push(l.to_string());
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

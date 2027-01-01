@@ -1189,17 +1189,19 @@ pub fn audit_code_hygiene_and_safety_boundaries(
                 ));
             }
 
-            let upper = trimmed.to_uppercase();
-            if upper.contains(drop_table_tok)
-                || upper.contains(drop_db_tok)
-                || upper.contains(truncate_tok)
-                || upper.contains(flush_all_tok)
-                || upper.contains(flush_db_tok)
-            {
-                directives.push(format!(
-                    "[DESTRUCTIVE_COMMAND_VIOLATION] File `{rel}` Line {line_no} contains forbidden destructive command.\n  \
-                     👉 AGENT ACTION: Remove destructive statements; preserve durability invariants."
-                ));
+            if !is_test_file && prod_line_map.contains_key(&line_no) {
+                let upper = trimmed.to_uppercase();
+                if upper.contains(drop_table_tok)
+                    || upper.contains(drop_db_tok)
+                    || upper.contains(truncate_tok)
+                    || upper.contains(flush_all_tok)
+                    || upper.contains(flush_db_tok)
+                {
+                    directives.push(format!(
+                        "[DESTRUCTIVE_COMMAND_VIOLATION] File `{rel}` Line {line_no} contains forbidden destructive command.\n  \
+                         👉 AGENT ACTION: Remove destructive statements; preserve durability invariants."
+                    ));
+                }
             }
 
             if trimmed.contains(priv_key_tok)

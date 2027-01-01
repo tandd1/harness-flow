@@ -1,51 +1,59 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT79B",
-      "description": "Maintain DO-178C 6-section execution trace for WT-79B",
-      "evidence_path": "docs/traces/TRACE_WT79B.md",
+      "ac_id": "AC-TRACE-WT80B",
+      "description": "Maintain DO-178C 6-section execution trace for WT-80B",
+      "evidence_path": "docs/traces/TRACE_WT80B.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT79B.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-79B"
+      "target_file": "docs/traces/TRACE_WT80B.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-80B"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT79B",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-79B",
+      "ac_id": "AC-DOCT-SSOT-WT80B",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-80B",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
       "verification_command": "D:\\harness-flow\\harness-rust.cmd --sync --verify"
+    },
+    {
+      "ac_id": "AC-SQL-CANARY-WT80B",
+      "description": "Verify Harness PostgreSQL 5442 schema parity via --dbtest-verify WT-80B",
+      "evidence_path": "docs/reports/dbtest_canary_receipt_wt80b.json",
+      "evidence_sha256": null,
+      "target_file": "sql/",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --dbtest-verify WT-80B"
     }
   ],
   "allowed_paths": [
     "task_contract.json",
-    "crates/harness-core-pure/**",
+    "configs/**",
+    "sql/**",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
   "allowed_source_files": [
-    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT79B",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-79B",
-      "evidence_path": "docs/reports/ac_behavior_wt79b.log",
+      "ac_id": "AC-BEHAVIOR-WT80B",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-80B",
+      "evidence_path": "docs/reports/ac_behavior_wt80b.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/harness-core-pure/**",
+      "target_file": "crates/nautilus-rust-harness/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt79B-universal-cia-boundaries-3-to-6",
-  "created_epoch_secs": 1798769546,
+  "branch_name": "feat/wt80B-shift-left-lint-escalations-and-release-provenance",
+  "created_epoch_secs": 1798782567,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-79B SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-80B SPEC"
   },
   "jit_lessons": [
     {
@@ -77,29 +85,36 @@
     }
   ],
   "permitted_dependencies": [
-    "WT-79A"
+    "WT-79B"
   ],
-  "plan_path": "docs/plans/PLAN_WT79B_UNIVERSAL_CIA_BOUNDARIES_3_TO_6.md",
+  "plan_path": ".worktrees/wt80B-shift-left-lint-escalations-and-release-provenance/docs/plans/PLAN_WT80B_SHIFT_LEFT_LINT_ESCALATIONS_AND_RELEASE_PROVENANCE.md",
   "regression_or_parity_test": null,
-  "required_sql_objects": [],
-  "requires_db_test": false,
+  "required_sql_objects": [
+    "worktree_cards",
+    "trace_registry",
+    "task_execution_ledger",
+    "defect_registry",
+    "otel_trace_summaries",
+    "session_handovers"
+  ],
+  "requires_db_test": true,
   "requires_independent_reviewer": true,
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798769546,
+    "epoch_secs": 1798782567,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": "docs/specs/SPEC_WT79B_UNIVERSAL_CIA_BOUNDARIES_3_TO_6.md",
+  "spec_path": ".worktrees/wt80B-shift-left-lint-escalations-and-release-provenance/docs/specs/SPEC_WT80B_SHIFT_LEFT_LINT_ESCALATIONS_AND_RELEASE_PROVENANCE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-79B",
-  "work_package_id": "WT-79B",
-  "worktree": "wt79B-universal-cia-boundaries-3-to-6",
+  "task_id": "WT-80B",
+  "work_package_id": "WT-80B",
+  "worktree": "wt80B-shift-left-lint-escalations-and-release-provenance",
   "worktree_binding": {
-    "base_commit_sha": "0f5495c476841d428b7c0d82c28d9cdfd7b064eb",
-    "branch_name": "feat/wt79B-universal-cia-boundaries-3-to-6",
-    "worktree_root": "D:/harness-flow/.worktrees/wt79B-universal-cia-boundaries-3-to-6"
+    "base_commit_sha": "cfa324a0646bacb1559ee9b9719789d1350c9a60",
+    "branch_name": "feat/wt80B-shift-left-lint-escalations-and-release-provenance",
+    "worktree_root": "D:/harness-flow/.worktrees/wt80B-shift-left-lint-escalations-and-release-provenance"
   },
   "wt_kind": "feature"
 }
