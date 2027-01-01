@@ -337,16 +337,20 @@ where
                         "[RELEASE_BLOCKED_CORRUPT_ESCALATION_SHA] `{}`",
                         r.esc_id
                     ));
-                } else if is_anc(sha)
-                    .map_err(|e| {
-                        format!("[RELEASE_BLOCKED_ANCESTOR_CHECK_ERROR] `{}`: {e}", r.esc_id)
-                    })
-                    .unwrap_or_else(|e| {
-                        errs.push(e);
-                        false
-                    })
-                {
-                    rel.push(r.esc_id.clone());
+                } else {
+                    match is_anc(sha) {
+                        Ok(true) => rel.push(r.esc_id.clone()),
+                        Ok(false) if r.severity.is_blocking() => errs.push(format!(
+                            "[RELEASE_BLOCKED_UNMERGED_ESCALATION] {} `{}` sealed at `{sha}` is not an ancestor of release HEAD",
+                            r.severity.as_str(),
+                            r.esc_id
+                        )),
+                        Ok(false) => {}
+                        Err(e) => errs.push(format!(
+                            "[RELEASE_BLOCKED_ANCESTOR_CHECK_ERROR] `{}`: {e}",
+                            r.esc_id
+                        )),
+                    }
                 }
             }
             EscalationState::Open
@@ -899,17 +903,31 @@ mod tests {
             Some("WT-80B"),
             Some("1234567890abcdef"),
         );
-        let ver_non = mk_rec(
+        let ver_non_p1 = mk_rec(
             "ESC-011",
             EscalationSeverity::P1,
             EscalationState::VerifiedInSeal,
             Some("WT-80C"),
             Some("fedcba0987654321"),
         );
-        let rel_ids = evaluate_release_escalation_gate(&[ver_anc, ver_non], |sha| {
+        let ver_non_p2 = mk_rec(
+            "ESC-012",
+            EscalationSeverity::P2,
+            EscalationState::VerifiedInSeal,
+            Some("WT-80D"),
+            Some("fedcba0987654321"),
+        );
+        let err_unmerged =
+            evaluate_release_escalation_gate(&[ver_anc.clone(), ver_non_p1], |sha| {
+                Ok(sha == "1234567890abcdef")
+            })
+            .expect_err("non-ancestor verified P1 must block release");
+        assert!(err_unmerged[0].contains("RELEASE_BLOCKED_UNMERGED_ESCALATION"));
+        assert!(err_unmerged[0].contains("ESC-011"));
+        let rel_ids = evaluate_release_escalation_gate(&[ver_anc, ver_non_p2], |sha| {
             Ok(sha == "1234567890abcdef")
         })
-        .expect("verified seal gate");
+        .expect("ancestor P1 released while unmerged non-blocking P2 stays pending");
         assert_eq!(rel_ids, vec!["ESC-010".to_string()]);
         let inbox = format_harness_inbox_report(&[open_p2], false);
         assert!(inbox.contains("ESC-002") && inbox.contains("Mode=ACTIVE"));

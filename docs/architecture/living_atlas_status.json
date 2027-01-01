@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 34,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "cfa324a0646bacb1559ee9b9719789d1350c9a60",
+  "atlas_commit_sha": "5dfd2369b514a9628ce96a81eb4b06c024bf7f11",
   "codegraph_fresh": false,
-  "graphify_commit_sha": null,
+  "graphify_commit_sha": "5dfd2369",
   "active_db_objects_count": 81,
   "archived_tombstones_count": 0,
   "agent_directives": [],
@@ -3399,12 +3399,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1252,
-      "executable_code_lines": 1126,
-      "safety_guard_count": 31,
+      "total_lines": 1270,
+      "executable_code_lines": 1144,
+      "safety_guard_count": 32,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-      "test_assertion_count": 62,
+      "test_assertion_count": 64,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3561,70 +3561,70 @@
         {
           "kind": "fn",
           "name": "fetch_pg_escalations",
-          "line": 361,
+          "line": 365,
           "doc_summary": "Fetches escalation rows from PostgreSQL `harness.escalations` (empty only in `FileOnly` mode; fail-closed in `Postgres` mode).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "insert_pg_escalation",
-          "line": 403,
+          "line": 407,
           "doc_summary": "Atomically inserts a new `OPEN` escalation row into PostgreSQL `harness.escalations` (no-op in `FileOnly` mode).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "load_bound_escalations_c3_context",
-          "line": 443,
+          "line": 447,
           "doc_summary": "Live C3 bundle helper: fetches bound PG escalations for the active contract (surfaces parse/load errors explicitly).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enforce_contract_file_pg_escalations",
-          "line": 461,
+          "line": 465,
           "doc_summary": "Fail-closed contract reader enforcing Gate 1 (`--preflight-wt`) or Gate 2 (`--close-prepare`) against PG `harness.escalations`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "mark_pg_escalations_verified_in_seal",
-          "line": 499,
+          "line": 503,
           "doc_summary": "Transitions all `ASSIGNED_TO_WT` escalations for `wt_id` to `VERIFIED_IN_SEAL` during `--complete-seal`.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "enforce_release_pg_escalations",
-          "line": 527,
+          "line": 531,
           "doc_summary": "Gate 3 live PG wrapper for `--build-release-binary`: blocks unverified P0/P1 & releases ancestor-proven tickets.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "SplitAcCommandResult",
-          "line": 559,
+          "line": 563,
           "doc_summary": "Result of executing a behavioral AC command with optional compile/execution timing split (`RC-4`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "build_cargo_test_no_run_command",
-          "line": 577,
+          "line": 581,
           "doc_summary": "Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_cargo_test_split_build_and_exec",
-          "line": 605,
+          "line": 609,
           "doc_summary": "Executes a behavioral AC command, splitting `cargo test` compilation (`--no-run`) from runtime execution (`RC-4`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_diamond_merge_provenance",
-          "line": 733,
+          "line": 737,
           "doc_summary": "Verifies diamond-merge multi-parent Ed25519 provenance (`RC-6`): accepts ONLY when every parent is covered by a verified sealed card and the merge introduces zero non-metadata edits.",
           "is_associated_item": false
         }

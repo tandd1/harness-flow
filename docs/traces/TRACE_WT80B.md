@@ -14,6 +14,7 @@
 ## [DEFECTS_AND_BUGS_FIXED]
 - `cia_gate.rs:1471` hardcoded `workspace_tests_passed: true` caught by new `LINT-1` Stage-1 invariant during live `--verify-halt-gates` smoke test; fixed under Owner-approved scope addition by deriving `workspace_tests_ok = !verified_targets.is_empty()` from `vt(r, &rep, &req, db)?` with zero waivers.
 - `find_covering_verified_card_for_rev` in `learning_release.rs` initially used `is_rev_ancestor_strict` which would abort diamond-merge scans on pruned/rebased historical cards; switched to `is_rev_ancestor_of` matching linear provenance discovery while keeping `is_rev_ancestor_strict` on active `VERIFIED_IN_SEAL` escalation SHAs.
+- C3 Round #1 P1 fix: `evaluate_release_escalation_gate` now rejects any blocking (`P0`/`P1`) `VERIFIED_IN_SEAL` escalation whose sealed commit is not an ancestor of release `HEAD` with `[RELEASE_BLOCKED_UNMERGED_ESCALATION]` (instead of silently skipping), with negative+positive tests for unmerged `P1` vs unmerged non-blocking `P2`.
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Batch parallel `read_file` (`<= 800` lines) and `edit_file` calls applied; single `CARGO_TARGET_DIR=D:\harness-flow\target` + `RUST_TEST_THREADS=2` preserved cache locality without colliding with `D:\nautilus-rust-v2`.

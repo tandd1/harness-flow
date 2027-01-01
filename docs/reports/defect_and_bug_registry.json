@@ -3251,7 +3251,7 @@
     "attempt_count": 1,
     "symptom": "[AUDIT_FAIL] [AUDIT_FAIL: ACCOUNTABILITY_FOOTER_INCOMPLETE] `TRACE_WT80B.md` `## [ACCOUNTABILITY_FOOTER]` section must declare `RISKS`.",
     "root_cause": "Quality gate `AUDIT_FAIL` failed at `docs/traces/TRACE_WT80B.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
     "lesson_candidate": "Resolve `AUDIT_FAIL` (`docs/traces/TRACE_WT80B.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -3262,7 +3262,7 @@
     "attempt_count": 1,
     "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT80B.md` documents 8 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
     "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT80B.md`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
     "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT80B.md`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
@@ -3288,5 +3288,27 @@
     "lesson_candidate": "Use non-fatal ancestry probes when scanning historical worktree_cards and fail-closed strict probes on active sealed escalation SHAs",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "93c19cc335a5a305",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A VERIFIED_IN_SEAL P0/P1 escalation whose sealed commit is not an ancestor of HEAD is silently ignored: the false ancestry result adds neither a release ID nor an error. Release can therefore proceed with a blocking escalation that is not verified in the release history. (crates/nautilus-rust-harness/src/escalation_gate.rs:300)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:300`: A VERIFIED_IN_SEAL P0/P1 escalation whose sealed commit is not an ancestor of HEAD is silently ignored: the false ancestry result adds neither a release ID nor an error. Release can therefore proceed with a blocking escalation that is not verified in the release history.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Return a blocking error for every P0/P1 VERIFIED_IN_SEAL row whose commit is not an ancestor of the release HEAD; add a test proving that a non-ancestor verified P0/P1 row rejects the release.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "c448c335afa166b3",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The release-gate test supplies one ancestor and one non-ancestor VERIFIED_IN_SEAL P1 row, then expects success with only the ancestor ID returned. It codifies the fail-open behavior and does not assert rejection for the non-ancestor ticket. (crates/nautilus-rust-harness/src/escalation_gate.rs:1000)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/escalation_gate.rs:1000`: The release-gate test supplies one ancestor and one non-ancestor VERIFIED_IN_SEAL P1 row, then expects success with only the ancestor ID returned. It codifies the fail-open behavior and does not assert rejection for the non-ancestor ticket.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Change the non-ancestor P1 case to expect a blocking error and assert its escalation ID and failure tag.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "FAIL_OPEN"
   }
 ]
