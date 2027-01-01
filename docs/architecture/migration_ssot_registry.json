@@ -3380,8 +3380,8 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1586,
-    "executable_code_lines": 1456,
+    "total_lines": 1624,
+    "executable_code_lines": 1494,
     "safety_guard_count": 31,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",

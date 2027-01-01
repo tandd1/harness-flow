@@ -1483,6 +1483,9 @@ mod tests {
             "CREATE OR REPLACE VIEW harness.v_open_harness_escalations",
             "ILLEGAL_ESCALATION_INITIAL_STATE",
             "ILLEGAL_ESCALATION_STATE_TRANSITION",
+            "IMMUTABLE_ESCALATION_SEAL_PROVENANCE",
+            "IMMUTABLE_ESCALATION_RELEASED",
+            "IMMUTABLE_ESCALATION_DELETE_FORBIDDEN",
         ] {
             assert!(
                 migration_sql.contains(required_ddl),
@@ -1552,8 +1555,29 @@ mod tests {
                      v_blocked := TRUE;\n\
                  END;\n\
                  IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block ASSIGNED_TO_WT -> RELEASED_RESOLVED'; END IF;\n\
-                 -- 7. Allow ASSIGNED_TO_WT -> VERIFIED_IN_SEAL and reject backward -> ASSIGNED_TO_WT\n\
+                 -- 7. Reject mismatched verified_wt on seal, allow ASSIGNED_TO_WT -> VERIFIED_IN_SEAL, reject backward & provenance tampering\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt='WT-99', verified_commit_sha='deadbee' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block verified_wt != assigned_wt'; END IF;\n\
                  UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt='WT-80B', verified_commit_sha='deadbee' WHERE esc_id='ESC-999991';\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET verified_commit_sha='cafebabe' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block verified_commit_sha tamper in VERIFIED_IN_SEAL'; END IF;\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET verified_wt='WT-99' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block verified_wt tamper in VERIFIED_IN_SEAL'; END IF;\n\
                  v_blocked := FALSE;\n\
                  BEGIN\n\
                      UPDATE harness.escalations SET state='ASSIGNED_TO_WT' WHERE esc_id='ESC-999991';\n\
@@ -1561,8 +1585,15 @@ mod tests {
                      v_blocked := TRUE;\n\
                  END;\n\
                  IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block VERIFIED_IN_SEAL -> ASSIGNED_TO_WT'; END IF;\n\
-                 -- 8. Allow VERIFIED_IN_SEAL -> RELEASED_RESOLVED and reject backward -> VERIFIED_IN_SEAL\n\
+                 -- 8. Allow VERIFIED_IN_SEAL -> RELEASED_RESOLVED, reject released_in tamper, backward, and DELETE\n\
                  UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in='NRH-2.0.15' WHERE esc_id='ESC-999991';\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET released_in='NRH-9.9.99' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block released_in tamper in RELEASED_RESOLVED'; END IF;\n\
                  v_blocked := FALSE;\n\
                  BEGIN\n\
                      UPDATE harness.escalations SET state='VERIFIED_IN_SEAL' WHERE esc_id='ESC-999991';\n\
@@ -1570,6 +1601,13 @@ mod tests {
                      v_blocked := TRUE;\n\
                  END;\n\
                  IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block RELEASED_RESOLVED -> VERIFIED_IN_SEAL'; END IF;\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     DELETE FROM harness.escalations WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block DELETE on harness.escalations'; END IF;\n\
              END $$;\n\
              SELECT 'WT80B_SQL09_CANARY_PASS';\n\
              ROLLBACK;\n"

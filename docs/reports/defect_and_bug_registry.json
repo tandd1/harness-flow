@@ -3358,7 +3358,7 @@
   {
     "wt_id": "WT-80B",
     "failure_signature_hash": "5b68fe10bc7950a4",
-    "attempt_count": 2,
+    "attempt_count": 3,
     "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT80B` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-80B/execution_contract.json`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
@@ -3424,8 +3424,8 @@
   {
     "wt_id": "WT-80B",
     "failure_signature_hash": "4d3d4448b8df8ba9",
-    "attempt_count": 1,
-    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test process_io::tests::test_wt75c_process_io_grandchild_inherited_handles_do_not_hang ... FAILED | test runtime_soak_gate::tests::test_soak_child_guard_drop_kills_and_reaps_process ... FAILED | thread 'process_io::tests::test_wt75c_process_io_grandchild_inherited_handles_do_not_hang' panicked at crates\\nautilus-rust-harness\\src\\process_io.rs:267:9: | thread 'runtime_soak_gate::tests::test_soak_child_guard_drop_kills_and_reaps_process' panicked at crates\\nautilus-rust-harness\\src\\runtime_soak_gate.rs:1802:9: | test result: FAILED. 250 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 496.86s",
+    "attempt_count": 2,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test lifecycle::tests::test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop ... FAILED | thread 'lifecycle::tests::test_wt54_ac01_stop_gate_rust_and_receipt_and_anti_loop' panicked at crates\\nautilus-rust-harness\\src\\lifecycle.rs:2639:9: | test result: FAILED. 252 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 605.32s",
     "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
     "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
@@ -3442,5 +3442,16 @@
     "lesson_candidate": "Add a database trigger that rejects state changes except OPEN -> ASSIGNED_TO_WT -> VERIFIED_IN_SEAL -> RELEASED_RESOLVED, with any explicitly supported same-state updates allowed.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "06e7a04f57258328",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The transition trigger validates only changes to state. An UPDATE can leave a row in VERIFIED_IN_SEAL while replacing verified_commit_sha or verified_wt, or leave it in RELEASED_RESOLVED while changing released_in. The release gate then trusts the mutable verified_commit_sha for its ancestor check, so sealed provenance is not immutable after verification. (sql/09_harness_escalations_lifecycle.sql:67)",
+    "root_cause": "C3 Round #7 P1 on `sql/09_harness_escalations_lifecycle.sql:67`: The transition trigger validates only changes to state. An UPDATE can leave a row in VERIFIED_IN_SEAL while replacing verified_commit_sha or verified_wt, or leave it in RELEASED_RESOLVED while changing released_in. The release gate then trusts the mutable verified_commit_sha for its ancestor check, so sealed provenance is not immutable after verification.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Reject updates that change verified_wt or verified_commit_sha after entry into VERIFIED_IN_SEAL, and reject changes to released_in after entry into RELEASED_RESOLVED. Enforce these checks in the trigger regardless of whether state changes.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

@@ -64,6 +64,13 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION
+            'IMMUTABLE_ESCALATION_DELETE_FORBIDDEN: Escalation % cannot be deleted',
+            OLD.esc_id
+            USING ERRCODE = '22023';
+    END IF;
+
     IF TG_OP = 'INSERT' THEN
         IF NEW.state <> 'OPEN' THEN
             RAISE EXCEPTION
@@ -71,7 +78,47 @@ BEGIN
                 NEW.esc_id, NEW.state
                 USING ERRCODE = '22023';
         END IF;
+        IF NEW.verified_wt IS NOT NULL
+            OR NEW.verified_commit_sha IS NOT NULL
+            OR NEW.released_in IS NOT NULL
+        THEN
+            RAISE EXCEPTION
+                'ILLEGAL_ESCALATION_INITIAL_PROVENANCE: Escalation % cannot pre-populate seal/release provenance on INSERT',
+                NEW.esc_id
+                USING ERRCODE = '22023';
+        END IF;
         RETURN NEW;
+    END IF;
+
+    IF NEW.esc_id IS DISTINCT FROM OLD.esc_id
+        OR NEW.project_id IS DISTINCT FROM OLD.project_id
+        OR NEW.source_wt IS DISTINCT FROM OLD.source_wt
+        OR NEW.created_at IS DISTINCT FROM OLD.created_at
+    THEN
+        RAISE EXCEPTION
+            'IMMUTABLE_ESCALATION_IDENTITY: Escalation % identity columns cannot be modified',
+            OLD.esc_id
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF OLD.state = 'RELEASED_RESOLVED' THEN
+        RAISE EXCEPTION
+            'IMMUTABLE_ESCALATION_RELEASED: Escalation % is terminal RELEASED_RESOLVED and cannot be modified',
+            OLD.esc_id
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF OLD.state = 'VERIFIED_IN_SEAL' THEN
+        IF NEW.verified_wt IS DISTINCT FROM OLD.verified_wt
+            OR NEW.verified_commit_sha IS DISTINCT FROM OLD.verified_commit_sha
+            OR NEW.assigned_wt IS DISTINCT FROM OLD.assigned_wt
+            OR NEW.severity IS DISTINCT FROM OLD.severity
+        THEN
+            RAISE EXCEPTION
+                'IMMUTABLE_ESCALATION_SEAL_PROVENANCE: Escalation % sealed provenance cannot be modified after VERIFIED_IN_SEAL',
+                OLD.esc_id
+                USING ERRCODE = '22023';
+        END IF;
     END IF;
 
     IF NEW.state IS DISTINCT FROM OLD.state THEN
@@ -85,6 +132,35 @@ BEGIN
                 OLD.esc_id, OLD.state, NEW.state
                 USING ERRCODE = '22023';
         END IF;
+        IF OLD.state = 'ASSIGNED_TO_WT'
+            AND NEW.state = 'VERIFIED_IN_SEAL'
+            AND NEW.verified_wt IS DISTINCT FROM OLD.assigned_wt
+        THEN
+            RAISE EXCEPTION
+                'ILLEGAL_ESCALATION_SEAL_WT_MISMATCH: Escalation % verified_wt (%) must match assigned_wt (%)',
+                OLD.esc_id, NEW.verified_wt, OLD.assigned_wt
+                USING ERRCODE = '22023';
+        END IF;
+    END IF;
+
+    IF NEW.state IN ('OPEN', 'ASSIGNED_TO_WT')
+        AND (
+            NEW.verified_wt IS NOT NULL
+            OR NEW.verified_commit_sha IS NOT NULL
+            OR NEW.released_in IS NOT NULL
+        )
+    THEN
+        RAISE EXCEPTION
+            'ILLEGAL_ESCALATION_PREMATURE_PROVENANCE: Escalation % cannot set seal/release columns in state %',
+            OLD.esc_id, NEW.state
+            USING ERRCODE = '22023';
+    END IF;
+
+    IF NEW.state = 'VERIFIED_IN_SEAL' AND NEW.released_in IS NOT NULL THEN
+        RAISE EXCEPTION
+            'ILLEGAL_ESCALATION_PREMATURE_PROVENANCE: Escalation % cannot set released_in before RELEASED_RESOLVED',
+            OLD.esc_id
+            USING ERRCODE = '22023';
     END IF;
 
     RETURN NEW;
@@ -92,7 +168,7 @@ END;
 $$;
 
 CREATE OR REPLACE TRIGGER trg_harness_escalations_state_transition
-    BEFORE INSERT OR UPDATE ON harness.escalations
+    BEFORE INSERT OR UPDATE OR DELETE ON harness.escalations
     FOR EACH ROW
     EXECUTE FUNCTION harness.enforce_escalation_state_transition();
 
