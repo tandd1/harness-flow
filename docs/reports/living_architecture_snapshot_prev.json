@@ -87,9 +87,9 @@
       "file": "crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
       "pillar": "P1_GOVERNANCE_AND_ARCHITECTURE_SSOT",
       "implementation_tier": "TIER_3_PRODUCTION_VERIFIED",
-      "executable_code_lines": 1239,
-      "safety_guard_count": 11,
-      "test_assertion_count": 66
+      "executable_code_lines": 1321,
+      "safety_guard_count": 13,
+      "test_assertion_count": 75
     },
     "crates/nautilus-rust-harness/src/cia_gate.rs": {
       "file": "crates/nautilus-rust-harness/src/cia_gate.rs",

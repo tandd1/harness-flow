@@ -3497,5 +3497,16 @@
     "lesson_candidate": "Resolve `ATOMIC_SCOPE_CAP_EXCEEDED` (`WT-80B (18 code/config/sql files)`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "LOCAL_AUDIT",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80D",
+    "failure_signature_hash": "efd3f7ad4bb63033",
+    "attempt_count": 1,
+    "symptom": "INVALID_DOCT_Q2_COUPLING false-positive on range notation (module-a..module-e, shared_step00..shared_step06)",
+    "root_cause": "validate_doct_coupling_metadata used raw q2_raw.contains(\" ..\\)",
+    "fix_applied": "Pending fix",
+    "lesson_candidate": "Document root cause in TRACE_WT*.md",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
