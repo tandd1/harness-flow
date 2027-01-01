@@ -1,0 +1,24 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-79B",
+  "config_pin_hash": "decb12e6a3a67ffe",
+  "verified_outcomes": [
+    "tier3_verified_files=32",
+    "defects_logged=15",
+    "c_h_score=0.1200"
+  ],
+  "failed_approaches": [
+    "Fixed `UNWIRED_DEAD_ARTIFACT` false positive in `cia_boundary_adapters.rs` unit test fixtures (test string literals started lines with `pub struct`/`pub fn`) and hardened `cia_engi",
+    "Fixed GHA Mutation Offload (`53075843650`, `kill_rate=82.8%`, 1 `safety_branch_missed` at `cia_boundary_adapters.rs:433` `sha.len() > 64`): added 64-char SHA boundary test, 255-cha",
+    "Fixed C3 Round #1 finding in `cia_engine.rs::ce`: aligned `EdgeKind::Supersedes` DocSsot action text to `\"Verify @q2_coupling / Doct SSOT parity\"` alongside `doct:`/`SpecDoc` with ",
+    "Fixed C3 Round #2 finding in `cia_boundary_adapters.rs`: emit explicit handler-to-route `EdgeKind::Calls` edge (`decl_k -> api8089:<route>`) alongside consumer-to-route edge with u",
+    "Fixed C3 Round #3 finding in `cia_boundary_adapters.rs`: added `collect_ui_script_files` to discover standalone `.js`/`.mjs`/`.html` fetch consumers across the repository (skipping"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}

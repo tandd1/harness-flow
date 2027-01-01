@@ -296,7 +296,7 @@
     },
     {
       "lesson_id": "HL-064",
-      "scope": "[HARNESS_OS]",
+      "scope": "HARNESS_OS",
       "root_cause_score": 25,
       "actionable_guard_score": 25,
       "artifact_binding_score": 25,
