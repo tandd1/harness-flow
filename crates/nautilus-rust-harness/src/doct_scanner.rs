@@ -1394,6 +1394,13 @@ fn parse_rust_file(
         ));
     }
 
+    crate::cia_boundary_adapters::validate_doct_coupling_metadata(
+        &repo_ctx.repo_root,
+        &rel_path,
+        &tags,
+        directives,
+    );
+
     let py_origin_raw = tags.get("@python_origin").cloned().unwrap_or_default();
     let legacy_origins_evidence = extract_legacy_python_origins(
         &repo_ctx.legacy_python_root,

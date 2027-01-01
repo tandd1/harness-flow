@@ -226,16 +226,61 @@ pub fn cia_path_matches_allowed(rel_path: &str, allowed_patterns: &[String]) -> 
     })
 }
 
-fn ce(kind: EdgeKind, target: NodeKind, depth: u8) -> (CiaBoundary, CiaSeverity, &'static str) {
-    let (b, act) = match kind {
-        EdgeKind::Calls => (CiaBoundary::RustIcd, "Verify caller signature & tests"),
-        EdgeKind::ReadsDb | EdgeKind::WritesDb => {
-            (CiaBoundary::DbQuery, "Verify SQL columns & --dbtest-verify")
+fn ce(
+    kind: EdgeKind,
+    cur: &str,
+    target: NodeKind,
+    depth: u8,
+) -> (CiaBoundary, CiaSeverity, &'static str) {
+    if cur.starts_with("api8089:") || cur.starts_with("tg:") {
+        let sev = if depth <= 1 {
+            CiaSeverity::Breaking
+        } else {
+            CiaSeverity::ContractSync
+        };
+        return (
+            CiaBoundary::ApiUi8089,
+            sev,
+            "Verify :8089 route / Telegram DTO parity",
+        );
+    }
+    if cur.starts_with("wire:") || cur.starts_with("wal:") || cur.starts_with("redis:") {
+        let sev = if depth <= 1 {
+            CiaSeverity::Breaking
+        } else {
+            CiaSeverity::ContractSync
+        };
+        return (
+            CiaBoundary::WireContract,
+            sev,
+            "Verify wire/WAL/Redis contract parity",
+        );
+    }
+    let (b, act) = if cur.starts_with("doct:") || target == NodeKind::SpecDoc {
+        let sev = if depth <= 1 {
+            CiaSeverity::ContractSync
+        } else {
+            CiaSeverity::VerifyOnly
+        };
+        return (
+            CiaBoundary::DocSsot,
+            sev,
+            "Verify @q2_coupling / Doct SSOT parity",
+        );
+    } else {
+        match kind {
+            EdgeKind::Calls => (CiaBoundary::RustIcd, "Verify caller signature & tests"),
+            EdgeKind::ReadsDb | EdgeKind::WritesDb => {
+                (CiaBoundary::DbQuery, "Verify SQL columns & --dbtest-verify")
+            }
+            EdgeKind::DependsOnView => (CiaBoundary::DbView, "Verify view projection parity"),
+            EdgeKind::ForeignKey => (CiaBoundary::DbColumn, "Verify FK type/nullability"),
+            EdgeKind::Configures => (CiaBoundary::ConfigSchema, "Verify config serde keys"),
+            EdgeKind::Supersedes => (
+                CiaBoundary::DocSsot,
+                "Verify @q2_coupling / Doct SSOT parity",
+            ),
         }
-        EdgeKind::DependsOnView => (CiaBoundary::DbView, "Verify view projection parity"),
-        EdgeKind::ForeignKey => (CiaBoundary::DbColumn, "Verify FK type/nullability"),
-        EdgeKind::Configures => (CiaBoundary::ConfigSchema, "Verify config serde keys"),
-        EdgeKind::Supersedes => (CiaBoundary::DocSsot, "Verify tombstone parity"),
     };
     let sev = if depth <= 1 {
         match kind {
@@ -244,8 +289,8 @@ fn ce(kind: EdgeKind, target: NodeKind, depth: u8) -> (CiaBoundary, CiaSeverity,
             | EdgeKind::DependsOnView
             | EdgeKind::ForeignKey => CiaSeverity::Breaking,
             EdgeKind::Calls if target == NodeKind::RustModule => CiaSeverity::Breaking,
-            EdgeKind::Configures => CiaSeverity::ContractSync,
-            EdgeKind::Calls | EdgeKind::Supersedes => CiaSeverity::VerifyOnly,
+            EdgeKind::Configures | EdgeKind::Supersedes => CiaSeverity::ContractSync,
+            EdgeKind::Calls => CiaSeverity::VerifyOnly,
         }
     } else if matches!(
         kind,
@@ -340,7 +385,7 @@ pub fn compute_cia_report(
             if dep == cur || dn.source_path == orig {
                 continue;
             }
-            let (b, sev, act) = ce(ek, dn.node_kind, nd);
+            let (b, sev, act) = ce(ek, cur, dn.node_kind, nd);
             if best.get(dep).is_none_or(|p| (sev, nd) < (p.1, p.0)) {
                 best.insert(dep, (nd, sev, b, orig, act));
             }
@@ -638,5 +683,32 @@ assert!(render_vcrm_table(&r15).contains("... (+1 more; see JSON)"));
 let g=r#"{"nodes":[{"id":"a","file_type":"code","source_file":"crates/x/src/a.rs"},{"id":"b","file_type":"code","source_file":"scripts/b.rs"},{"id":"c","file_type":"code","source_file":"crates/x/Cargo.toml"}],"links":[{"source":"a","target":"b","relation":"calls"},{"source":"a","target":"c","relation":"calls"}]}"#;
 let ga=BTreeSet::from(["rust:crates/x/src/a.rs".into(),"rust:scripts/b.rs".into(),"rust:crates/x/Cargo.toml".into()]);
 assert!(parse_graphify_rust_call_edges(p,g,h,&ga).expect("g").is_empty());
+let(api,tg,wr,wl,rdn,dc)=("api8089:/api/digest","tg:telegram_routing","wire:OrderDto","wal:Gate03Wal","redis:ticks:btc","doct:crates/a/src/c.rs");
+use CiaBoundary as CB;
+let(u1,u2)=("rust:crates/a/src/u1.rs","rust:crates/a/src/u2.rs");
+let bns=vec![mn(api,NK::WorkflowFlow,c),mn(tg,NK::WorkflowFlow,x),mn(wr,NK::WorkflowFlow,c),mn(wl,NK::WorkflowFlow,c),mn(rdn,NK::WorkflowFlow,c),mn(dc,NK::SpecDoc,c),mn(u1,rm,r),mn(u2,rm,o)];
+let bes=vec![me(u1,api,cl,r),me(u2,u1,cl,o),me(u1,tg,cl,r),me(u1,wr,cl,r),me(u1,wl,cl,r),me(u1,rdn,cl,r),me(u1,dc,cl,r),me(u1,&kg,EK::Configures,r)];
+let r_api=compute_cia_report(p,Some("WT-79B"),&[c.into()],&[],&bns,&[me(u1,api,cl,r),me(u2,api,cl,o)],&BTreeSet::new()).expect("api");
+assert!(r_api.items.iter().any(|i|i.impacted_target==u1&&i.boundary==CB::ApiUi8089&&i.severity==Sv::Breaking));
+let r_tg=compute_cia_report(p,Some("WT-79B"),&[x.into()],&[],&bns,&[me(u1,tg,cl,r)],&BTreeSet::new()).expect("tg");
+assert!(r_tg.items.iter().any(|i|i.impacted_target==u1&&i.boundary==CB::ApiUi8089&&i.severity==Sv::Breaking));
+for k in [wr,wl,rdn]{
+let rw=compute_cia_report(p,Some("WT-79B"),&[c.into()],&[],&bns,&[me(u1,k,cl,r)],&BTreeSet::new()).expect("w");
+assert!(rw.items.iter().any(|i|i.impacted_target==u1&&i.boundary==CB::WireContract&&i.severity==Sv::Breaking));
+}
+let r_dc=compute_cia_report(p,Some("WT-79B"),&[c.into()],&[],&bns,&[me(u1,dc,cl,r)],&BTreeSet::new()).expect("dc");
+assert!(r_dc.items.iter().any(|i|i.impacted_target==u1&&i.boundary==CB::DocSsot&&i.severity==Sv::ContractSync));
+let r_cfg=compute_cia_report(p,Some("WT-79B"),&[x.into()],&[],&[mn(&kg,NK::ConfigFile,x),mn(u1,rm,r)],&[me(u1,&kg,EK::Configures,r)],&BTreeSet::new()).expect("cfg");
+assert!(r_cfg.items.iter().any(|i|i.impacted_target==u1&&i.boundary==CB::ConfigSchema&&i.severity==Sv::ContractSync));
+let r_d2=compute_cia_report(p,Some("WT-79B"),&[c.into()],&[],&bns,&bes,&BTreeSet::new()).expect("d2");
+assert!(r_d2.items.iter().any(|i|i.impacted_target==u2&&i.depth==2));
+assert_eq!(ce(cl,api,rm,2).1,Sv::ContractSync);
+assert_eq!(ce(cl,wr,rm,2).1,Sv::ContractSync);
+assert_eq!(ce(cl,dc,rm,2).1,Sv::VerifyOnly);
+assert_eq!(ce(cl,"rust:x",NK::SpecDoc,1).0,CB::DocSsot);
+assert_eq!(ce(EK::Supersedes,"rust:x",rm,1).0,CB::DocSsot);
+assert_eq!(ce(EK::Supersedes,"rust:x",rm,1).1,Sv::ContractSync);
+assert_eq!(ce(EK::Supersedes,"rust:x",rm,1).2,"Verify @q2_coupling / Doct SSOT parity");
+assert_eq!(ce(EK::Supersedes,"rust:x",rm,2).1,Sv::VerifyOnly);
 }
 }

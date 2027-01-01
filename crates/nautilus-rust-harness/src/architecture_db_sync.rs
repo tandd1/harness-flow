@@ -432,6 +432,13 @@ pub fn build_live_architecture_snapshot(
         &mut edges_set,
         sql_files,
     )?;
+    crate::cia_boundary_adapters::enrich_architecture_graph_with_boundaries_3_to_6(
+        &repo_ctx.repo_root,
+        &project_id,
+        commit,
+        &mut nodes_by_key,
+        &mut edges_set,
+    )?;
 
     let mut snapshot = ArchitectureSnapshot {
         schema_version: "living-ssot-v1".to_string(),
