@@ -137,7 +137,7 @@ jobs:
     name: "Mutate Shard ${{ matrix.shard }}/${{ needs.plan.outputs.shard_total }} (L5_FAIL_CLOSED)"
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

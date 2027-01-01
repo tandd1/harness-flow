@@ -424,6 +424,15 @@ pub fn build_live_architecture_snapshot(
         }
     }
 
+    let _ = crate::cia_gate::enrich_architecture_graph_with_cia_edges(
+        &repo_ctx.repo_root,
+        &project_id,
+        commit,
+        &mut nodes_by_key,
+        &mut edges_set,
+        sql_files,
+    )?;
+
     let mut snapshot = ArchitectureSnapshot {
         schema_version: "living-ssot-v1".to_string(),
         project_id,
@@ -594,13 +603,74 @@ pub fn sync_architecture_ssot_snapshot(
         .with_context(|| format!("Failed writing `{}`", out_path.display()))?;
 
     if backend == StateBackend::Postgres {
-        let sql_batch = build_architecture_ssot_upsert_sql(snapshot)?;
+        let mut snap = snapshot.clone();
+        let keys: BTreeSet<&str> = snap.nodes.iter().map(|n| n.node_key.as_str()).collect();
+        let deps = crate::cia_gate::query_live_pg_depend_edges(
+            pg_cfg,
+            &snap.project_id,
+            &snap.commit_sha,
+        )?;
+        let mut eset: BTreeSet<ArchitectureEdge> = snap.edges.iter().cloned().collect();
+        eset.extend(deps.into_iter().filter(|e| {
+            keys.contains(e.from_node_key.as_str()) && keys.contains(e.to_node_key.as_str())
+        }));
+        snap.edges = eset.into_iter().collect();
+
+        let sql_rels: BTreeSet<String> = snap
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.source_path.ends_with(".sql")
+                    && (n.status == NodeStatus::Active
+                        || n.retired_wt.as_deref() == Some("DDL_DROP"))
+            })
+            .map(|n| n.source_path.clone())
+            .collect();
+        let mut loaded = Vec::with_capacity(sql_rels.len());
+        for rel in sql_rels {
+            let sp = repo_ctx.repo_root.join(&rel);
+            match probe_path_kind(&sp, "ARCH_SQL_STAT_FAILED")? {
+                PathProbeKind::File => loaded.push((rel, fs::read_to_string(&sp)?)),
+                PathProbeKind::Missing => anyhow::bail!("[ARCH_SQL_MISSING] `{}`", sp.display()),
+                PathProbeKind::Dir | PathProbeKind::Other => {
+                    anyhow::bail!("[ARCH_SQL_NON_FILE] `{}`", sp.display())
+                }
+            }
+        }
+        let base_cols =
+            crate::cia_gate::load_existing_architecture_columns_from_pg(pg_cfg, &snap.project_id)?;
+        let rec = crate::cia_gate::parse_sql_schema_with_sqlparser(
+            &snap.project_id,
+            &loaded,
+            &snap.commit_sha,
+            &base_cols,
+        )?;
+        let batch_sql = build_architecture_ssot_with_columns_upsert_sql(&snap, &rec.columns)?;
         PgExecutor::new(pg_cfg.clone())
-            .exec_sql_batch(&sql_batch)
-            .context("Failed syncing Unified Living Architecture SSOT to PostgreSQL :5442")?;
+            .exec_sql_batch(&batch_sql)
+            .context("Failed atomically syncing Unified Living Architecture SSOT + columns to PostgreSQL :5442")?;
     }
 
     Ok(out_path)
+}
+
+fn build_architecture_ssot_with_columns_upsert_sql(
+    snap: &ArchitectureSnapshot,
+    cols: &[harness_core_pure::cia_engine::ArchitectureColumn],
+) -> Result<String> {
+    let base = build_architecture_ssot_upsert_sql(snap)?;
+    let Some(pfx) = base.strip_suffix("COMMIT;\n") else {
+        anyhow::bail!("[ARCH_SQL_TX_MALFORMED] missing COMMIT terminator.");
+    };
+    let col_sql = if cols.is_empty() {
+        format!(
+            "UPDATE harness.architecture_columns SET is_active=FALSE WHERE project_id='{}';\n",
+            snap.project_id.replace('\'', "''")
+        )
+    } else {
+        crate::cia_gate::build_architecture_columns_upsert_statements(&snap.project_id, cols)?
+    };
+    Ok(format!("{pfx}{col_sql}COMMIT;\n"))
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -626,21 +696,75 @@ struct ArchivedTombstoneViewRow {
     archive_reason: Option<String>,
 }
 
+/// Shared fail-closed filesystem path classification (`REQ-WT79A-06` / `RC-2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathProbeKind {
+    /// Path does not exist (`NotFound` or non-directory parent `NotADirectory`/`ENOTDIR`).
+    Missing,
+    /// Existing regular file.
+    File,
+    /// Existing directory.
+    Dir,
+    /// Existing non-file/non-directory entry (e.g. socket/FIFO).
+    Other,
+}
+
+/// Single canonical fail-closed classifier shared by `probe_path_kind` and `classify_optional_path_stat` (`REQ-WT79A-06` / `RC-2`).
+fn classify_path_probe_result(
+    stat: std::io::Result<PathProbeKind>,
+    path: &Path,
+    err_code: &str,
+) -> Result<PathProbeKind> {
+    match stat {
+        Ok(kind) => Ok(kind),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(PathProbeKind::Missing)
+        }
+        Err(err) => anyhow::bail!(
+            "[{err_code}] Failed inspecting `{}` metadata: {err}",
+            path.display()
+        ),
+    }
+}
+
+/// Inspects `path` metadata fail-closed (`REQ-WT79A-06` / `RC-2`): maps `NotFound` and
+/// `NotADirectory` (`ENOTDIR`) to `Ok(PathProbeKind::Missing)` and propagates all other I/O errors.
+pub fn probe_path_kind(path: &Path, err_code: &str) -> Result<PathProbeKind> {
+    let stat = fs::metadata(path).map(|meta| {
+        if meta.is_file() {
+            PathProbeKind::File
+        } else if meta.is_dir() {
+            PathProbeKind::Dir
+        } else {
+            PathProbeKind::Other
+        }
+    });
+    classify_path_probe_result(stat, path, err_code)
+}
+
 pub(crate) fn classify_optional_path_stat(
     stat: std::io::Result<bool>,
     path: &Path,
     expected_kind: &str,
     err_code: &str,
 ) -> Result<bool> {
-    match stat {
-        Ok(true) => Ok(true),
-        Ok(false) => anyhow::bail!(
+    let mapped = stat.map(|ok| {
+        if ok {
+            PathProbeKind::File
+        } else {
+            PathProbeKind::Other
+        }
+    });
+    match classify_path_probe_result(mapped, path, err_code)? {
+        PathProbeKind::File => Ok(true),
+        PathProbeKind::Missing => Ok(false),
+        PathProbeKind::Dir | PathProbeKind::Other => anyhow::bail!(
             "[{err_code}] Path `{}` exists but is not {expected_kind}.",
-            path.display()
-        ),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(err) => anyhow::bail!(
-            "[{err_code}] Failed inspecting `{}` metadata: {err}",
             path.display()
         ),
     }
@@ -1157,6 +1281,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_wt79a_rc2_probe_path_kind_fail_closed() -> Result<()> {
+        let ns = std::time::SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .context("clock")?
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("wt79a_rc2_probe_{}_{ns}", std::process::id()));
+        fs::create_dir_all(&tmp)?;
+        let file_path = tmp.join("regular.txt");
+        fs::write(&file_path, "ok")?;
+
+        assert_eq!(probe_path_kind(&tmp, "PROBE_ERR")?, PathProbeKind::Dir);
+        assert_eq!(
+            probe_path_kind(&file_path, "PROBE_ERR")?,
+            PathProbeKind::File
+        );
+        assert_eq!(
+            probe_path_kind(&tmp.join("absent.txt"), "PROBE_ERR")?,
+            PathProbeKind::Missing
+        );
+        // ENOTDIR / NotADirectory (treating regular file as parent dir) maps cleanly to Missing
+        assert_eq!(
+            probe_path_kind(&file_path.join("child"), "PROBE_ERR")?,
+            PathProbeKind::Missing
+        );
+        // Non-NotFound / non-ENOTDIR errors still fail closed
+        let perm_err = classify_optional_path_stat(
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "denied",
+            )),
+            &file_path,
+            "a regular file",
+            "PROBE_PERM",
+        )
+        .expect_err("permission denied must fail closed")
+        .to_string();
+        assert!(perm_err.contains("PROBE_PERM"));
+
+        if let Err(e) = fs::remove_dir_all(&tmp) {
+            eprintln!("cleanup warn: {e}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn test_wt75a_architecture_db_sync_file_only_sql_batch_and_freshness() -> Result<()> {
         let tmp = std::env::temp_dir().join(format!(
             "wt75a_arch_db_sync_{}",
@@ -1292,6 +1461,26 @@ mod tests {
         assert!(sql_batch.contains("INSERT INTO harness.architecture_nodes"));
         assert!(sql_batch.contains("INSERT INTO harness.architecture_edges"));
         assert!(sql_batch.contains("Retired ''legacy'' view"));
+
+        let empty_tx = build_architecture_ssot_with_columns_upsert_sql(&snap, &[])?;
+        assert!(empty_tx.starts_with("BEGIN;\n") && empty_tx.ends_with("COMMIT;\n"));
+        assert!(empty_tx.contains("UPDATE harness.architecture_columns SET is_active=FALSE WHERE project_id='harness-flow';"));
+        assert!(!empty_tx.contains("INSERT INTO harness.architecture_columns"));
+        let c1 = crate::cia_gate::parse_sql_schema_with_sqlparser(
+            "harness-flow",
+            &[(
+                "sql/08_ssot.sql".into(),
+                "CREATE TABLE harness.project_registry (project_id VARCHAR(32) PRIMARY KEY);"
+                    .into(),
+            )],
+            "ade09ca",
+            &[],
+        )?
+        .columns;
+        assert!(
+            build_architecture_ssot_with_columns_upsert_sql(&snap, &c1)?
+                .contains("INSERT INTO harness.architecture_columns")
+        );
 
         // Verify second snapshot without lib.rs detects DROPPED tombstone
         let snap2 = build_live_architecture_snapshot(

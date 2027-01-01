@@ -1452,7 +1452,75 @@ pub(crate) fn evaluate_stage1_shift_left_from_repo(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
         Err(e) => return Err(e).context("[CONTRACT_READ_ERROR] task_contract.json"),
     };
-    evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())
+    if let Some(halt) = evaluate_stage1_shift_left_halt_details(repo_root, sz, wt.as_deref())? {
+        return Ok(Some(halt));
+    }
+    if let Some(wt_id) = wt.as_deref() {
+        let ev = crate::cia_gate::load_verified_cia_machine_evidence(
+            repo_root,
+            wt_id,
+            &crate::config::resolve_vault_root_dir(),
+        )?;
+        if let Some(cia_err) = crate::cia_gate::evaluate_stage1_cia_gate_b(repo_root, wt_id, &ev)? {
+            return Ok(Some((
+                "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED",
+                vec![cia_err],
+            )));
+        }
+    }
+    Ok(None)
+}
+
+fn parse_diff_git_b_path(header_line: &str) -> Option<String> {
+    let (_, b) = header_line
+        .strip_prefix("diff --git ")?
+        .rsplit_once(" b/")?;
+    let t = b.trim().trim_matches('"');
+    (!t.is_empty()).then(|| t.to_string())
+}
+
+/// Computes production-only diff bytes over `crates/` (`REQ-WT79A-05` / `RC-1`), stripping inline `#[cfg(test)]` hunks.
+pub(crate) fn compute_live_prod_diff_bytes(repo_root: &Path, raw_diff: &str) -> Result<usize> {
+    use crate::architecture_db_sync::{PathProbeKind, probe_path_kind};
+    use crate::c3_evaluator::{find_inline_cfg_test_line, split_rust_diff_prod_and_inline_tests};
+    if raw_diff.is_empty() {
+        return Ok(0);
+    }
+    let mut chunks: Vec<(Option<String>, String)> = Vec::new();
+    for line in raw_diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            chunks.push((parse_diff_git_b_path(line), line.into()));
+        } else if let Some((_, buf)) = chunks.last_mut() {
+            buf.push_str(line);
+        } else {
+            chunks.push((None, line.into()));
+        }
+    }
+    let mut total: usize = 0;
+    for (rel_opt, chunk) in chunks {
+        let Some(rel) = rel_opt else {
+            total = total.saturating_add(chunk.len());
+            continue;
+        };
+        if rel.contains("/tests/") || rel.starts_with("tests/") {
+            continue;
+        }
+        let add = if rel.ends_with(".rs") {
+            let full = repo_root.join(&rel);
+            let ln = if probe_path_kind(&full, "STAGE1_DIFF_STAT_FAILED")? == PathProbeKind::File {
+                let src = fs::read_to_string(&full)
+                    .with_context(|| format!("[STAGE1_DIFF_READ_FAILED] `{}`", full.display()))?;
+                find_inline_cfg_test_line(&src)
+            } else {
+                None
+            };
+            split_rust_diff_prod_and_inline_tests(&chunk, ln).0.len()
+        } else {
+            chunk.len()
+        };
+        total = total.saturating_add(add);
+    }
+    Ok(total)
 }
 
 fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usize> {
@@ -1460,14 +1528,15 @@ fn run_stage1_prod_diff_for_base(repo_root: &Path, base_oid: &str) -> Result<usi
         .current_dir(repo_root)
         .args(["diff", base_oid, "--", "crates/", ":(exclude)**/tests/**"])
         .output()
-        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] git diff {base_oid}"))?;
+        .with_context(|| format!("[STAGE1_GIT_DIFF_FAILED] {base_oid}"))?;
     if !out.status.success() {
         anyhow::bail!(
             "[STAGE1_GIT_DIFF_FAILED] {}",
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(out.stdout.len())
+    let raw = String::from_utf8(out.stdout).context("[STAGE1_GIT_DIFF_UTF8_ERROR]")?;
+    compute_live_prod_diff_bytes(repo_root, &raw)
 }
 
 fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
@@ -1479,7 +1548,7 @@ fn stage1_live_prod_diff_bytes(repo_root: &Path) -> Result<usize> {
             .current_dir(repo_root)
             .args(["merge-base", r, "HEAD"])
             .output()
-            .context("[STAGE1_GIT_DIFF_FAILED] merge-base")?;
+            .context("[STAGE1_GIT_DIFF_FAILED]")?;
         let oid = String::from_utf8_lossy(&out.stdout).trim().to_string();
         if out.status.success() && !oid.is_empty() {
             return run_stage1_prod_diff_for_base(repo_root, &oid);
@@ -1536,12 +1605,13 @@ pub(crate) fn evaluate_stage1_shift_left_halt_details(
             )));
         }
         let ge = repo_root.join(".git");
-        if !crate::architecture_db_sync::classify_optional_path_stat(
-            fs::metadata(&ge).map(|m| m.is_dir() || m.is_file()),
-            &ge,
-            "a git dir/file",
-            "STAGE1_GIT_METADATA_ERROR",
-        )? {
+        let git_kind =
+            crate::architecture_db_sync::probe_path_kind(&ge, "STAGE1_GIT_METADATA_ERROR")?;
+        if !matches!(
+            git_kind,
+            crate::architecture_db_sync::PathProbeKind::Dir
+                | crate::architecture_db_sync::PathProbeKind::File
+        ) {
             return Ok(Some((
                 "STAGE 1 - C3 BUNDLE PRECHECK FAILED",
                 vec![format!(
@@ -3596,6 +3666,34 @@ mod tests {
                 .expect("orp");
         assert_eq!(orp_title, "STAGE 1 - C3 BUNDLE PRECHECK FAILED");
         assert!(orp_msgs[0].contains("STAGE1_GIT_DIFF_FAILED"));
+
+        // RC-1: +50 KB inline #[cfg(test)] with tiny prod edit MUST stay under 120 KB prod diff cap
+        let test_only_src = format!(
+            "pub fn prod_ok() -> usize {{ 1 }}\n#[cfg(test)]\nmod tests {{\n    // {}\n}}\n",
+            "x".repeat(55_000)
+        );
+        fs::write(linked_wt.join("crates/demo/src/lib.rs"), &test_only_src)?;
+        let prod_bytes = stage1_live_prod_diff_bytes(&linked_wt)?;
+        assert!(
+            prod_bytes < 4_096,
+            "RC-1: inline #[cfg(test)] must be excluded from prod diff cap, got {prod_bytes}B"
+        );
+        assert!(
+            evaluate_stage1_shift_left_halt_details(&linked_wt, Some(128), Some("WT-79A"))?
+                .is_none(),
+            "RC-1: +55KB inline #[cfg(test)] must NOT halt Stage 1"
+        );
+        // Gate B via evaluate_stage1_shift_left_from_repo MUST fail closed on missing checklist
+        fs::write(
+            linked_wt.join("task_contract.json"),
+            r#"{"task_id":"WT-79A","allowed_paths":["crates/**"]}"#,
+        )?;
+        let (cia_t, cia_m) = evaluate_stage1_shift_left_from_repo(&linked_wt)?
+            .expect("active worktree without CIA checklist must halt Stage 1");
+        assert_eq!(cia_t, "STAGE 1 - AEROSPACE CIA CHECKLIST UNRESOLVED");
+        assert!(cia_m[0].contains("[CIA_CHECKLIST_MISSING]"), "{cia_m:?}");
+        fs::remove_file(linked_wt.join("task_contract.json"))?;
+
         for p in [&orphan_repo, &linked_wt, &tmp] {
             if let Err(e) = fs::remove_dir_all(p) {
                 eprintln!("{e}");
@@ -3936,6 +4034,15 @@ mod tests {
         if let Err(e) = fs::remove_dir_all(&repo) {
             eprintln!("{e}");
         }
+        Ok(())
+    }
+
+    #[test]
+    #[rustfmt::skip]
+    fn test_wt79a_compute_live_prod_diff_bytes_skips_root_and_nested_tests() -> Result<()> {
+        let tmp = std::env::temp_dir();
+        assert_eq!(compute_live_prod_diff_bytes(&tmp, "diff --git a/tests/it.rs b/tests/it.rs\n+++ b/tests/it.rs\n+fn x() {}\n")?, 0);
+        assert_eq!(compute_live_prod_diff_bytes(&tmp, "diff --git a/crates/a/tests/it.rs b/crates/a/tests/it.rs\n+++ b/crates/a/tests/it.rs\n+fn y() {}\n")?, 0);
         Ok(())
     }
 }

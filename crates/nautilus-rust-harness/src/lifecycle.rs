@@ -575,6 +575,59 @@ pub fn run_preflight_wt(
         );
     }
 
+    // (5c) Aerospace CIA Gate A: fail-closed contract load + out-of-scope BREAKING check (`REQ-WT79A-04`)
+    {
+        use crate::architecture_db_sync::{PathProbeKind, probe_path_kind};
+        match probe_path_kind(&tc_path, "CIA_CONTRACT_STAT_FAILED") {
+            Err(e) => failures.push(e.to_string()),
+            Ok(PathProbeKind::Missing) => {
+                failures.push(format!("[CIA_CONTRACT_MISSING] `{}`", tc_path.display()));
+            }
+            Ok(PathProbeKind::Dir | PathProbeKind::Other) => {
+                failures.push(format!("[CIA_CONTRACT_NON_FILE] `{}`", tc_path.display()));
+            }
+            Ok(PathProbeKind::File) => match fs::read_to_string(&tc_path)
+                .map_err(|e| format!("[CIA_CONTRACT_READ_FAILED] `{}`: {e}", tc_path.display()))
+                .and_then(|raw| {
+                    serde_json::from_str::<serde_json::Value>(&raw).map_err(|e| {
+                        format!("[CIA_CONTRACT_MALFORMED] `{}`: {e}", tc_path.display())
+                    })
+                }) {
+                Err(msg) => failures.push(msg),
+                Ok(tc_val) => {
+                    let allowed_list = tc_val
+                        .get("allowed_paths")
+                        .and_then(|v| v.as_array())
+                        .and_then(|a| {
+                            a.iter()
+                                .map(|x| x.as_str().map(str::to_string))
+                                .collect::<Option<Vec<_>>>()
+                        })
+                        .filter(|v| !v.is_empty());
+                    match allowed_list {
+                        None => failures.push(
+                            "[CIA_CONTRACT_ALLOWED_PATHS_INVALID] `allowed_paths` must be a non-empty string array.".into(),
+                        ),
+                        Some(list) => {
+                            if let Some(err) = crate::cia_gate::evaluate_preflight_cia_gate_a(
+                                &wt_dir,
+                                &config.repo.project_id,
+                                &wt_upper,
+                                &spec_targets,
+                                &list,
+                            )? {
+                                failures.push(err);
+                                clarification_questions.push(
+                                    "Expand SPEC target_files / allowed_paths for BREAKING CIA targets.".into(),
+                                );
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+
     // (6) Emit machine-readable preflight receipt ONLY on PASS; delete any stale receipt on failure (`WT-54` R2)
     let status_label = if failures.is_empty() {
         "PASS"
@@ -830,6 +883,21 @@ pub fn run_pre_sign_audit(
         ));
     }
     enforce_soak_gate_for_audit(config, &target_git_dir, wt_id, &mut audit_errors)?;
+    let mut cia_evidence = crate::cia_gate::load_verified_cia_machine_evidence(
+        &target_git_dir,
+        wt_id,
+        &resolve_vault_root_dir(),
+    )?;
+    cia_evidence.workspace_tests_passed = quality_pass;
+    cia_evidence.dbtest_passed = cards[card_idx]
+        .dbtest_proof
+        .as_ref()
+        .is_some_and(|p| p.tree_digest == tree_digest);
+    if let Some(cia_gate_b_err) =
+        crate::cia_gate::evaluate_stage1_cia_gate_b(&target_git_dir, wt_id, &cia_evidence)?
+    {
+        audit_errors.push(format!("[AUDIT_FAIL: CIA_CHECKLIST] {cia_gate_b_err}"));
+    }
     audit_trace_honesty_for_worktree(&target_git_dir, wt_id, &mut audit_errors);
     let prev_audit_err_len = audit_errors.len();
     let reviewer_gate_status = audit_reviewer_attestation_gate(
@@ -1378,6 +1446,10 @@ pub fn try_handle_fast_cli_command(
     }
 
     if crate::mutation_offload_gate::try_handle_mutation_offload_cli(&config.repo, args)? {
+        return Ok(true);
+    }
+
+    if crate::cia_gate::try_handle_cia_cli(config, args)? {
         return Ok(true);
     }
 
