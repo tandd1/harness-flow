@@ -1,0 +1,21 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-80D",
+  "config_pin_hash": "98bf2b5a932b56d5",
+  "verified_outcomes": [
+    "tier3_verified_files=33",
+    "defects_logged=5",
+    "c_h_score=0.0500"
+  ],
+  "failed_approaches": [
+    "`NRH_2_0_15_Q2_COUPLING_RANGE_FALSE_POSITIVE`: `validate_doct_coupling_metadata` previously used raw substring `q2_raw.contains(\"..\")`, falsely flagging legitimate range notation (",
+    "`FRICTION-WT80D-01`: Running `NRH-2.0.15 --verify --repo-root D:\\nautilus-rust-v2` tripped `[INVALID_DOCT_Q2_COUPLING]` on two range-notation `@q2_coupling` headers (`module-a..mod"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}
