@@ -3387,5 +3387,27 @@
     "lesson_candidate": "Return a Result from the escalation context loader and propagate PG/parse failures from C3 bundle construction. Preserve all bound escalation rows or fail bundle construction when the context exceeds its budget; do not silently truncate required rows.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "62191d1098c83f8b",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The split AC path compiles with cargo test --no-run, then runs the original cargo test command. The second invocation can compile again, so the execution timer still includes build work and the test binary is not executed directly as required by RC-4. (crates/nautilus-rust-harness/src/pg_store.rs:2346)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/pg_store.rs:2346`: The split AC path compiles with cargo test --no-run, then runs the original cargo test command. The second invocation can compile again, so the execution timer still includes build work and the test binary is not executed directly as required by RC-4.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Capture the test executables produced by --no-run and invoke those binaries under the execution timer; report build and execution timing for those distinct phases.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "151a3e6269750148",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The derived verified_bundle checks only for a successful test-result marker, but it is also used to set clippy_strict_passed. A passing test log can therefore create a receipt claiming clippy passed without clippy evidence. (crates/nautilus-rust-harness/src/git_worktree.rs:955)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/git_worktree.rs:955`: The derived verified_bundle checks only for a successful test-result marker, but it is also used to set clippy_strict_passed. A passing test log can therefore create a receipt claiming clippy passed without clippy evidence.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Derive clippy_strict_passed from verified strict-clippy evidence and workspace_test_passed from verified test evidence independently; refuse receipt creation when either required evidence is missing.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
   }
 ]

@@ -9,15 +9,8 @@
 
 use crate::{
     config::{HarnessRuntimeConfig, StateBackend},
-    domain::WorktreeHarnessCardState,
-    git_worktree::{changed_files_between, commit_tree_digest, git_stdout_checked},
-    learning_release::{
-        ReleaseProvenanceVerdict, find_covering_verified_card_for_rev,
-        is_release_metadata_only_path,
-    },
     pg_store::{
-        StateStore, run_tokenized_command_with_timeout, should_apply_workspace_test_threads,
-        tokenize_safe_verification_command,
+        StateStore, run_tokenized_command_with_timeout, tokenize_safe_verification_command,
     },
 };
 use anyhow::{Context, Result};
@@ -25,8 +18,11 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, fs, path::Path, time::Instant};
 
-/// Re-exported strict Git ancestry and evil-merge provenance checks (`RC-6`).
-pub use crate::git_worktree::{is_rev_ancestor_strict, list_evil_merge_non_metadata_files};
+/// Re-exported strict Git ancestry, evil-merge, diamond-merge, and `RC-4` split-plan helpers.
+pub use crate::git_worktree::{
+    build_cargo_test_split_plan, is_rev_ancestor_strict, list_evil_merge_non_metadata_files,
+    parse_cargo_test_executables_from_json, verify_diamond_merge_provenance,
+};
 /// Re-exported escalation CLI inbox, ticket, and release gate handlers (`REQ-WT80B-06`).
 pub use crate::learning_release::{
     enforce_release_pg_escalations, format_harness_inbox_report, handle_escalation_cli_commands,
@@ -625,22 +621,7 @@ pub struct SplitAcCommandResult {
 
 /// Derives a `cargo test ... --no-run` token list when `tokens` is a splittable `cargo test` invocation.
 pub fn build_cargo_test_no_run_command(tokens: &[String]) -> Option<Vec<String>> {
-    if !should_apply_workspace_test_threads(tokens) {
-        return None;
-    }
-    let slice = &tokens[..tokens
-        .iter()
-        .position(|t| t == "--")
-        .unwrap_or(tokens.len())];
-    if slice
-        .iter()
-        .any(|t| matches!(t.as_str(), "--no-run" | "--doc" | "--list"))
-    {
-        return None;
-    }
-    let mut build = slice.to_vec();
-    build.push("--no-run".into());
-    Some(build)
+    build_cargo_test_split_plan(tokens).map(|(b, _)| b)
 }
 
 fn join_streams(mut a: String, b: &str) -> String {
@@ -651,7 +632,7 @@ fn join_streams(mut a: String, b: &str) -> String {
     a
 }
 
-/// Executes a behavioral AC command, splitting `cargo test` compilation (`--no-run`) from runtime execution (`RC-4`).
+/// Executes a behavioral AC command, compiling `cargo test --no-run` once and invoking the resulting test binaries directly under a separate execution timer (`RC-4`).
 pub fn run_cargo_test_split_build_and_exec(
     repo_root: &Path,
     raw_command: &str,
@@ -659,7 +640,7 @@ pub fn run_cargo_test_split_build_and_exec(
 ) -> Result<SplitAcCommandResult> {
     let tokens = tokenize_safe_verification_command(raw_command)
         .map_err(|e| anyhow::anyhow!("[AC_COMMAND_REJECTED] {e}"))?;
-    let Some(bt) = build_cargo_test_no_run_command(&tokens) else {
+    let Some((bt, mut bin_args)) = build_cargo_test_split_plan(&tokens) else {
         let te = Instant::now();
         let r = run_tokenized_command_with_timeout(repo_root, &tokens, timeout_secs)?;
         return Ok(SplitAcCommandResult {
@@ -690,108 +671,66 @@ pub fn run_cargo_test_split_build_and_exec(
             split_applied: true,
         });
     }
+    let executables = parse_cargo_test_executables_from_json(&b.stdout, repo_root);
+    if executables.is_empty() {
+        anyhow::bail!(
+            "[AC_SPLIT_NO_TEST_EXECUTABLES] `cargo test --no-run` exited 0 but emitted 0 test executables."
+        );
+    }
+    if std::env::var_os("RUST_TEST_THREADS").is_none()
+        && !bin_args.iter().any(|a| a.starts_with("--test-threads"))
+        && let Some(threads) = crate::universal_gates::resolve_workspace_test_threads(repo_root)
+    {
+        bin_args.push(format!("--test-threads={threads}"));
+    }
     let te = Instant::now();
-    let e = run_tokenized_command_with_timeout(repo_root, &tokens, timeout_secs)?;
+    let (mut stdout, mut stderr, mut final_exit, mut timed_out) =
+        (String::new(), b.stderr, 0i32, false);
+    for (exe, work_dir) in &executables {
+        if !Path::new(exe).is_file() {
+            anyhow::bail!("[AC_SPLIT_TEST_BINARY_MISSING] `{exe}`");
+        }
+        let elapsed = te.elapsed().as_secs();
+        if elapsed >= timeout_secs {
+            timed_out = true;
+            final_exit = -1;
+            break;
+        }
+        let mut run_tokens = Vec::with_capacity(1 + bin_args.len());
+        run_tokens.push(exe.clone());
+        run_tokens.extend(bin_args.iter().cloned());
+        let r = run_tokenized_command_with_timeout(work_dir, &run_tokens, timeout_secs - elapsed)?;
+        stdout = join_streams(stdout, &r.stdout);
+        stderr = join_streams(stderr, &r.stderr);
+        if r.timed_out {
+            timed_out = true;
+            final_exit = -1;
+            break;
+        }
+        if r.exit_code != 0 {
+            final_exit = r.exit_code;
+            break;
+        }
+    }
     Ok(SplitAcCommandResult {
-        exit_code: e.exit_code,
-        stdout: join_streams(b.stdout, &e.stdout),
-        stderr: join_streams(b.stderr, &e.stderr),
-        timed_out: e.timed_out,
+        exit_code: final_exit,
+        stdout,
+        stderr,
+        timed_out,
         build_ms,
         exec_ms: te.elapsed().as_millis(),
         split_applied: true,
     })
 }
 
-fn verify_diamond_merge_provenance_at(
-    root: &Path,
-    rev: &str,
-    cards: &[WorktreeHarnessCardState],
-    vk: &VerifyingKey,
-    depth: usize,
-) -> Result<Option<ReleaseProvenanceVerdict>> {
-    if depth > MAX_DIAMOND_RECURSION_DEPTH {
-        return Ok(None);
-    }
-    let (mut cur, mut found) = (rev.to_string(), None);
-    for _ in 0..MAX_DIAMOND_METADATA_WALK {
-        let raw = git_stdout_checked(
-            root,
-            &["rev-list", "--parents", "-n", "1", &cur],
-            "PRE_RELEASE_GATE_3_PARENTS_ERROR",
-        )?;
-        let mut it = raw.split_whitespace();
-        let Some(sha) = it.next().map(str::to_string) else {
-            anyhow::bail!("[PRE_RELEASE_GATE_3_PARENTS_ERROR]");
-        };
-        let parents: Vec<String> = it.map(str::to_string).collect();
-        if parents.len() >= 2 {
-            found = Some((sha, parents));
-            break;
-        }
-        let Some(p) = parents.first() else {
-            break;
-        };
-        if changed_files_between(root, p, &sha)?
-            .iter()
-            .any(|f| !is_release_metadata_only_path(f))
-        {
-            return Ok(None);
-        }
-        cur = p.clone();
-    }
-    let Some((merge_sha, parents)) = found else {
-        return Ok(None);
-    };
-    let head_diff = changed_files_between(root, &merge_sha, rev)?;
-    if head_diff.iter().any(|f| !is_release_metadata_only_path(f)) {
-        return Ok(None);
-    }
-    let evil = list_evil_merge_non_metadata_files(root, &merge_sha)?;
-    if !evil.is_empty() {
-        anyhow::bail!(
-            "🛑 [PRE_RELEASE_GATE_3_FAILED: EVIL_MERGE_NON_METADATA_EDIT] `{merge_sha}`: `{}`",
-            evil.join(", ")
-        );
-    }
-    let mut wts = Vec::new();
-    for p in &parents {
-        let lbl = if let Some(c) = find_covering_verified_card_for_rev(root, p, cards, vk)? {
-            c.wt_id.clone()
-        } else if let Some(n) = verify_diamond_merge_provenance_at(root, p, cards, vk, depth + 1)? {
-            n.sealed_wt_id
-        } else {
-            anyhow::bail!(
-                "🛑 [PRE_RELEASE_GATE_3_FAILED: DIAMOND_MERGE_UNSIGNED_PARENT] `{merge_sha}` parent `{p}` unsigned."
-            );
-        };
-        for w in lbl.split('+').filter(|w| !w.is_empty()) {
-            if !wts.iter().any(|x| x == w) {
-                wts.push(w.to_string());
-            }
-        }
-    }
-    Ok(Some(ReleaseProvenanceVerdict {
-        sealed_wt_id: wts.join("+"),
-        sealed_head_sha: merge_sha.clone(),
-        signed_tree_digest: commit_tree_digest(root, &merge_sha)?.as_str().to_string(),
-        metadata_only_diff_files: head_diff,
-    }))
-}
-
-/// Verifies diamond-merge multi-parent Ed25519 provenance (`RC-6`): accepts ONLY when every parent is covered by a verified sealed card and the merge introduces zero non-metadata edits.
-pub fn verify_diamond_merge_provenance(
-    harness_root: &Path,
-    cards: &[WorktreeHarnessCardState],
-    vk: &VerifyingKey,
-) -> Result<Option<ReleaseProvenanceVerdict>> {
-    verify_diamond_merge_provenance_at(harness_root, "HEAD", cards, vk, 0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{CommitSha, LifecycleState, TreeDigest, canonical_owner_sign_payload};
+    use crate::domain::{
+        CommitSha, LifecycleState, TreeDigest, WorktreeHarnessCardState,
+        canonical_owner_sign_payload,
+    };
+    use crate::git_worktree::commit_tree_digest;
     use crate::learning_release::{
         ProjectRuntimePin, RustRuntimeRegistry, resolve_dynamic_registered_projects,
         sync_isolated_runtime_state_and_check_pin_changed,
@@ -1049,15 +988,43 @@ mod tests {
 
     #[test]
     fn test_rc4_cargo_test_split_builder() {
-        let split = build_cargo_test_no_run_command(&[
+        let (build, bin_args) = build_cargo_test_split_plan(&[
             "cargo".into(),
             "test".into(),
             "--workspace".into(),
+            "test_case_a".into(),
             "--".into(),
             "--nocapture".into(),
         ])
         .expect("split");
-        assert_eq!(split, vec!["cargo", "test", "--workspace", "--no-run"]);
+        assert_eq!(
+            build,
+            vec![
+                "cargo",
+                "test",
+                "--workspace",
+                "--no-run",
+                "--message-format=json-render-diagnostics"
+            ]
+        );
+        assert_eq!(bin_args, vec!["test_case_a", "--nocapture"]);
+        assert_eq!(
+            build_cargo_test_no_run_command(&[
+                "cargo".into(),
+                "test".into(),
+                "--workspace".into(),
+                "--".into(),
+                "--nocapture".into(),
+            ])
+            .expect("no-run"),
+            vec![
+                "cargo",
+                "test",
+                "--workspace",
+                "--no-run",
+                "--message-format=json-render-diagnostics"
+            ]
+        );
         assert!(
             build_cargo_test_no_run_command(&["cargo".into(), "test".into(), "--no-run".into()])
                 .is_none()
@@ -1070,6 +1037,17 @@ mod tests {
             ])
             .is_none()
         );
+        let sample_json = concat!(
+            "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":false},\"executable\":\"/tmp/bin\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
+            "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":true},\"executable\":null,\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
+            "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":true},\"executable\":\"/tmp/test_a\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
+            "{\"reason\":\"compiler-artifact\",\"profile\":{\"test\":true},\"executable\":\"/tmp/test_a\",\"manifest_path\":\"/tmp/p/Cargo.toml\"}\n",
+            "{\"reason\":\"build-finished\",\"success\":true}\n"
+        );
+        let parsed = parse_cargo_test_executables_from_json(sample_json, Path::new("/fallback"));
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].0, "/tmp/test_a");
+        assert_eq!(parsed[0].1, std::path::PathBuf::from("/tmp/p"));
     }
 
     #[test]
@@ -1478,6 +1456,21 @@ mod tests {
             crate::c3_evaluator::build_clean_c3_context_bundle(&grepo, "WT-80B", Some(&base_sha))
                 .expect_err("C3 bundle must propagate bound escalation loader errors");
         assert!(c3_fail.to_string().contains("ESCALATION_CONTRACT_INVALID"));
+
+        let ok_log = "running 1 test\ntest t_ok ... ok\n\ntest result: ok. 1 passed; 0 failed;\n";
+        fs::write(grepo.join("docs/reports/ac_behavior_wt80b.log"), ok_log)?;
+        crate::git_worktree::save_verified_audit_reuse(
+            &grepo,
+            "WT-80B",
+            &["t_ok".into()],
+            ok_log,
+            false,
+        )?;
+        assert!(
+            crate::git_worktree::try_load_verified_audit_reuse(&grepo, "WT-80B", &["t_ok".into()])
+                .is_none(),
+            "passing test log without strict clippy evidence must refuse audit reuse receipt"
+        );
 
         fs::remove_dir_all(&tmp).ok();
         fs::remove_dir_all(&grepo).ok();

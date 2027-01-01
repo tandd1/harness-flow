@@ -3674,6 +3674,7 @@ mod tests {
             "WT-77A",
             &["t_v".to_string()],
             ac_log,
+            true,
         )?;
 
         // 1. Commit ONLY reviewer_attestation_wt77a.json -> reuse HIT
