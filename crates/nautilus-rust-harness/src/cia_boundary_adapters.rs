@@ -19,6 +19,17 @@ use std::path::{Path, PathBuf};
 use syn::visit::Visit;
 
 const CONFIG_EXTS: &[&str] = &["json", "yaml", "yml", "toml"];
+const UI_EXTS: &[&str] = &["js", "mjs", "html"];
+const UI_SKIP_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    "graphify-out",
+    "docs",
+    "data",
+    "bin",
+    "configs",
+    "sql",
+];
 const ICD_LAYERS: &[&str] = &[
     "L1_AST",
     "L2_CONTAINER_ENV",
@@ -176,6 +187,41 @@ fn collect_config_files(repo_root: &Path) -> Result<Vec<(String, PathBuf)>> {
                 let rel_raw = p
                     .strip_prefix(repo_root)
                     .map_err(|_| anyhow!("[CIA_CONFIG_PATH_OUTSIDE_REPO]"))?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let rel = validate_safe_rel_path(&rel_raw).map_err(|e| anyhow!("{e}"))?;
+                out.push((rel, p));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
+}
+
+fn collect_ui_script_files(repo_root: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let (mut stk, mut out) = (vec![repo_root.to_path_buf()], Vec::new());
+    while let Some(dir) = stk.pop() {
+        for ent in fs::read_dir(&dir)
+            .with_context(|| format!("[CIA_UI_READ_DIR_FAILED] `{}`", dir.display()))?
+        {
+            let ent = ent?;
+            let (p, ft) = (ent.path(), ent.file_type()?);
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.starts_with('.') || UI_SKIP_DIRS.contains(&name) {
+                continue;
+            }
+            if ft.is_symlink() {
+                bail!("[CIA_UI_SYMLINK_FORBIDDEN] `{}`", p.display());
+            }
+            if ft.is_dir() {
+                stk.push(p);
+            } else if ft.is_file()
+                && let Some(ext) = p.extension().and_then(|e| e.to_str())
+                && UI_EXTS.contains(&ext.to_ascii_lowercase().as_str())
+            {
+                let rel_raw = p
+                    .strip_prefix(repo_root)
+                    .map_err(|_| anyhow!("[CIA_UI_PATH_OUTSIDE_REPO]"))?
                     .to_string_lossy()
                     .replace('\\', "/");
                 let rel = validate_safe_rel_path(&rel_raw).map_err(|e| anyhow!("{e}"))?;
@@ -622,6 +668,30 @@ pub fn enrich_architecture_graph_with_boundaries_3_to_6(
         }
     }
 
+    // Boundary 4: discover standalone JS/HTML UI fetch consumers outside ignored dirs.
+    for (rel, full) in collect_ui_script_files(root)? {
+        let src =
+            fs::read_to_string(&full).with_context(|| format!("[CIA_UI_READ_FAILED] `{rel}`"))?;
+        let routes = extract_fetch_api_routes(&src);
+        if routes.is_empty() {
+            continue;
+        }
+        let uk = format!("ui:{rel}");
+        let node = mk_node(
+            &proj,
+            uk.clone(),
+            NodeKind::WorkflowFlow,
+            StorageEngine::None,
+            rel.clone(),
+            compute_ssot_fnv1a64_hex(src.as_bytes()),
+            sha,
+        )?;
+        nm.entry(uk.clone()).or_insert(node);
+        for r in routes {
+            api_fetch.push((uk.clone(), rel.clone(), r));
+        }
+    }
+
     // Materialize Boundary 4 HTTP :8089 nodes & edges.
     for (cons_k, cons_rel, route) in api_fetch {
         if let Some((decl_k, decl_rel, _)) = api_decl.get(&route)
@@ -846,6 +916,19 @@ mod tests {
             ),
         )?;
 
+        wr(
+            &tmp.join("web/sub/app.js"),
+            "async function load() { return fetch(`/api/digest?k=1`); }\n",
+        )?;
+        wr(&tmp.join("web/sub/util.js"), "export const v = 1;\n")?;
+        wr(&tmp.join("web/sub/notes.txt"), "fetch('/api/digest')\n")?;
+        wr(
+            &tmp.join("crates/a/ui/panel.html"),
+            "<script>fetch('/api/digest');</script>\n",
+        )?;
+        wr(&tmp.join(".hidden/bad.js"), "fetch('/api/digest');\n")?;
+        wr(&tmp.join("target/gen.js"), "fetch('/api/digest');\n")?;
+
         let mut nm = BTreeMap::new();
         for m in [m_http, m_ui, m_tg, m_prod, m_cons] {
             let n = rmod(pid, m, sha);
@@ -895,6 +978,27 @@ mod tests {
             e.from_node_key == format!("rust:{m_http}")
                 && e.to_node_key == "api8089:/api/digest"
                 && e.edge_kind == EdgeKind::Calls
+        }));
+        assert!(nm.contains_key("ui:web/sub/app.js"));
+        assert!(nm.contains_key("ui:crates/a/ui/panel.html"));
+        assert!(!nm.contains_key("ui:web/sub/util.js"));
+        assert!(!nm.contains_key("ui:web/sub/notes.txt"));
+        assert!(!nm.contains_key("ui:.hidden/bad.js"));
+        assert!(!nm.contains_key("ui:target/gen.js"));
+        assert!(es.iter().any(|e| {
+            e.from_node_key == "ui:web/sub/app.js"
+                && e.to_node_key == "api8089:/api/digest"
+                && e.edge_kind == EdgeKind::Calls
+        }));
+        assert!(rep_api.items.iter().any(|i| {
+            i.target_path == "web/sub/app.js"
+                && i.boundary == CiaBoundary::ApiUi8089
+                && i.severity == CiaSeverity::Breaking
+        }));
+        assert!(rep_api.items.iter().any(|i| {
+            i.target_path == "crates/a/ui/panel.html"
+                && i.boundary == CiaBoundary::ApiUi8089
+                && i.severity == CiaSeverity::Breaking
         }));
 
         // Boundary 4b: editing telegram_routing.json impacts tg_send.rs as ApiUi8089 (Breaking)
