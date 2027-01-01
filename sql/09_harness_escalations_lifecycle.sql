@@ -59,6 +59,43 @@ CREATE TABLE IF NOT EXISTS harness.escalations (
 CREATE INDEX IF NOT EXISTS idx_harness_escalations_state_sev
     ON harness.escalations (state, severity, project_id);
 
+CREATE OR REPLACE FUNCTION harness.enforce_escalation_state_transition()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.state <> 'OPEN' THEN
+            RAISE EXCEPTION
+                'ILLEGAL_ESCALATION_INITIAL_STATE: Escalation % must start in OPEN (got %)',
+                NEW.esc_id, NEW.state
+                USING ERRCODE = '22023';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    IF NEW.state IS DISTINCT FROM OLD.state THEN
+        IF NOT (
+            (OLD.state = 'OPEN' AND NEW.state = 'ASSIGNED_TO_WT')
+            OR (OLD.state = 'ASSIGNED_TO_WT' AND NEW.state = 'VERIFIED_IN_SEAL')
+            OR (OLD.state = 'VERIFIED_IN_SEAL' AND NEW.state = 'RELEASED_RESOLVED')
+        ) THEN
+            RAISE EXCEPTION
+                'ILLEGAL_ESCALATION_STATE_TRANSITION: Escalation % cannot transition from % to %',
+                OLD.esc_id, OLD.state, NEW.state
+                USING ERRCODE = '22023';
+        END IF;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER trg_harness_escalations_state_transition
+    BEFORE INSERT OR UPDATE ON harness.escalations
+    FOR EACH ROW
+    EXECUTE FUNCTION harness.enforce_escalation_state_transition();
+
 CREATE OR REPLACE VIEW harness.v_open_harness_escalations AS
 SELECT
     esc_id,

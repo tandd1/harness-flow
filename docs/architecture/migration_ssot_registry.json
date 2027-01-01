@@ -3380,12 +3380,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1472,
-    "executable_code_lines": 1345,
-    "safety_guard_count": 30,
+    "total_lines": 1586,
+    "executable_code_lines": 1456,
+    "safety_guard_count": 31,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/escalation_gate.rs::test_escalation_state_machine_and_three_gates",
-    "test_assertion_count": 97,
+    "test_assertion_count": 99,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3601,7 +3601,8 @@
       "test_rc4_cargo_test_split_builder",
       "test_rc6_diamond_merge_provenance_positive_and_negative",
       "test_rc6_dynamic_registered_projects_and_no_churn_runtime_pin",
-      "test_wt80b_lint1_lint2_lint3_lint4_and_rc4_guards"
+      "test_wt80b_lint1_lint2_lint3_lint4_and_rc4_guards",
+      "test_wt80b_sql_09_idempotent_double_apply_and_state_transition_trigger"
     ]
   },
   {

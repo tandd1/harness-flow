@@ -1469,4 +1469,118 @@ mod tests {
         fs::remove_dir_all(&grepo).ok();
         Ok(())
     }
+
+    #[test]
+    fn test_wt80b_sql_09_idempotent_double_apply_and_state_transition_trigger() -> Result<()> {
+        let migration_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../sql/09_harness_escalations_lifecycle.sql");
+        let migration_sql = fs::read_to_string(&migration_path)
+            .with_context(|| format!("Failed reading {}", migration_path.display()))?;
+        for required_ddl in [
+            "CREATE TABLE IF NOT EXISTS harness.escalations",
+            "CREATE OR REPLACE FUNCTION harness.enforce_escalation_state_transition()",
+            "CREATE OR REPLACE TRIGGER trg_harness_escalations_state_transition",
+            "CREATE OR REPLACE VIEW harness.v_open_harness_escalations",
+            "ILLEGAL_ESCALATION_INITIAL_STATE",
+            "ILLEGAL_ESCALATION_STATE_TRANSITION",
+        ] {
+            assert!(
+                migration_sql.contains(required_ddl),
+                "Missing expected DDL fragment `{required_ddl}` in sql/09_harness_escalations_lifecycle.sql"
+            );
+        }
+
+        let exec = crate::pg_store::PgExecutor::new(crate::config::PgConnectionConfig::from_env());
+        let probe = exec.exec_sql("SELECT 1;");
+        if probe.is_err() && std::env::var("CI").ok().as_deref() == Some("true") {
+            return Ok(());
+        }
+        probe.context("Live PostgreSQL :5442 must be reachable for WT-80B SQL-09 canary")?;
+
+        let canary_sql = format!(
+            "BEGIN;\n\
+             SELECT pg_advisory_xact_lock(80009);\n\
+             {migration_sql}\n\
+             {migration_sql}\n\
+             DO $$\n\
+             DECLARE\n\
+                 v_blocked BOOLEAN;\n\
+             BEGIN\n\
+                 -- 1. Direct INSERT into non-OPEN state must be rejected\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     INSERT INTO harness.escalations (esc_id, project_id, source_wt, severity, title, state, verified_wt, verified_commit_sha)\n\
+                     VALUES ('ESC-999990', 'harness-flow', 'WT-80B', 'P1', 'illegal init', 'VERIFIED_IN_SEAL', 'WT-80B', 'deadbee');\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block non-OPEN initial INSERT'; END IF;\n\
+                 -- 2. Valid OPEN insert\n\
+                 INSERT INTO harness.escalations (esc_id, project_id, source_wt, severity, title, state)\n\
+                 VALUES ('ESC-999991', 'harness-flow', 'WT-80B', 'P1', 'lifecycle canary', 'OPEN');\n\
+                 -- 3. Reject OPEN -> VERIFIED_IN_SEAL skip\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt='WT-80B', verified_commit_sha='deadbee' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block OPEN -> VERIFIED_IN_SEAL'; END IF;\n\
+                 -- 4. Reject OPEN -> RELEASED_RESOLVED skip\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in='NRH-2.0.15' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block OPEN -> RELEASED_RESOLVED'; END IF;\n\
+                 -- 5. Allow OPEN -> ASSIGNED_TO_WT and same-state update\n\
+                 UPDATE harness.escalations SET state='ASSIGNED_TO_WT', assigned_wt='WT-80B' WHERE esc_id='ESC-999991';\n\
+                 UPDATE harness.escalations SET state='ASSIGNED_TO_WT', assigned_wt='WT-80B', details='idempotent bind' WHERE esc_id='ESC-999991';\n\
+                 -- 6. Reject backward ASSIGNED_TO_WT -> OPEN and skip ASSIGNED_TO_WT -> RELEASED_RESOLVED\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='OPEN' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block ASSIGNED_TO_WT -> OPEN'; END IF;\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in='NRH-2.0.15' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block ASSIGNED_TO_WT -> RELEASED_RESOLVED'; END IF;\n\
+                 -- 7. Allow ASSIGNED_TO_WT -> VERIFIED_IN_SEAL and reject backward -> ASSIGNED_TO_WT\n\
+                 UPDATE harness.escalations SET state='VERIFIED_IN_SEAL', verified_wt='WT-80B', verified_commit_sha='deadbee' WHERE esc_id='ESC-999991';\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='ASSIGNED_TO_WT' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block VERIFIED_IN_SEAL -> ASSIGNED_TO_WT'; END IF;\n\
+                 -- 8. Allow VERIFIED_IN_SEAL -> RELEASED_RESOLVED and reject backward -> VERIFIED_IN_SEAL\n\
+                 UPDATE harness.escalations SET state='RELEASED_RESOLVED', released_in='NRH-2.0.15' WHERE esc_id='ESC-999991';\n\
+                 v_blocked := FALSE;\n\
+                 BEGIN\n\
+                     UPDATE harness.escalations SET state='VERIFIED_IN_SEAL' WHERE esc_id='ESC-999991';\n\
+                 EXCEPTION WHEN invalid_parameter_value THEN\n\
+                     v_blocked := TRUE;\n\
+                 END;\n\
+                 IF NOT v_blocked THEN RAISE EXCEPTION 'Failed to block RELEASED_RESOLVED -> VERIFIED_IN_SEAL'; END IF;\n\
+             END $$;\n\
+             SELECT 'WT80B_SQL09_CANARY_PASS';\n\
+             ROLLBACK;\n"
+        );
+        let out = exec
+            .exec_sql_batch(&canary_sql)
+            .context("WT-80B SQL-09 double-apply & trigger transactional canary failed")?;
+        assert!(
+            out.contains("WT80B_SQL09_CANARY_PASS"),
+            "Expected WT80B_SQL09_CANARY_PASS marker, got: {out}"
+        );
+        Ok(())
+    }
 }

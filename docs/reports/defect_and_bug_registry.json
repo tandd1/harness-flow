@@ -3358,7 +3358,7 @@
   {
     "wt_id": "WT-80B",
     "failure_signature_hash": "5b68fe10bc7950a4",
-    "attempt_count": 1,
+    "attempt_count": 2,
     "symptom": "[CONTRACT_EVIDENCE_FAILED] [AUDIT_FAIL: AC_COMMAND_FAILED] AC `AC-BEHAVIOR-WT80B` command `cargo test --workspace` exited with -1 (expected 0, timed_out=true).",
     "root_cause": "Quality gate `CONTRACT_EVIDENCE_FAILED` failed at `reports/WT-80B/execution_contract.json`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
@@ -3416,9 +3416,31 @@
     "attempt_count": 1,
     "symptom": "[UNWIRED_DEAD_ARTIFACT] Newly added public symbol `build_cargo_test_no_run_command` has 0 production call-sites/references across `crates/*/src`.",
     "root_cause": "Quality gate `UNWIRED_DEAD_ARTIFACT` failed at `crates/nautilus-rust-harness/src/escalation_gate.rs:623`.",
-    "fix_applied": "PENDING_FIX",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
     "lesson_candidate": "Resolve `UNWIRED_DEAD_ARTIFACT` (`crates/nautilus-rust-harness/src/escalation_gate.rs:623`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "PRE_COMMIT",
     "root_cause_bucket": "UNWIRED_CODE"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "4d3d4448b8df8ba9",
+    "attempt_count": 1,
+    "symptom": "[LOCAL_CARGO_TEST_FAILED] cargo test failed: test tests::test_wt76b_canonical_test_assertion_macros_and_float_ssot_bump_parity ... ok | test process_io::tests::test_wt75c_process_io_grandchild_inherited_handles_do_not_hang ... FAILED | test runtime_soak_gate::tests::test_soak_child_guard_drop_kills_and_reaps_process ... FAILED | thread 'process_io::tests::test_wt75c_process_io_grandchild_inherited_handles_do_not_hang' panicked at crates\\nautilus-rust-harness\\src\\process_io.rs:267:9: | thread 'runtime_soak_gate::tests::test_soak_child_guard_drop_kills_and_reaps_process' panicked at crates\\nautilus-rust-harness\\src\\runtime_soak_gate.rs:1802:9: | test result: FAILED. 250 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 496.86s",
+    "root_cause": "Quality gate `LOCAL_CARGO_TEST_FAILED` failed at `Cargo.toml`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-80B`)",
+    "lesson_candidate": "Resolve `LOCAL_CARGO_TEST_FAILED` (`Cargo.toml`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-80B",
+    "failure_signature_hash": "45869930aab5ecc1",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The database CHECK constraint restricts state values but does not enforce forward-only transitions. Direct SQL can move a ticket from OPEN straight to VERIFIED_IN_SEAL or RELEASED_RESOLVED, bypassing the lifecycle enforced by application helpers. (sql/09_harness_escalations_lifecycle.sql:27)",
+    "root_cause": "C3 Round #6 P1 on `sql/09_harness_escalations_lifecycle.sql:27`: The database CHECK constraint restricts state values but does not enforce forward-only transitions. Direct SQL can move a ticket from OPEN straight to VERIFIED_IN_SEAL or RELEASED_RESOLVED, bypassing the lifecycle enforced by application helpers.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add a database trigger that rejects state changes except OPEN -> ASSIGNED_TO_WT -> VERIFIED_IN_SEAL -> RELEASED_RESOLVED, with any explicitly supported same-state updates allowed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
