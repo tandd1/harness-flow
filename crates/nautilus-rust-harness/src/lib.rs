@@ -24,6 +24,8 @@ pub mod architecture_db_sync;
 pub mod ast_policy_gate;
 /// Tamper-proof cross-model adversarial C3 Evaluator runner and `ReviewerAttestationReceiptV2` gate.
 pub mod c3_evaluator;
+/// Universal Aerospace CIA Boundaries 3–6 adapters (Configs, `:8089`/Telegram, Wire/WAL/Redis, Doct SSOT).
+pub mod cia_boundary_adapters;
 /// Universal Aerospace CIA Engine imperative adapter (`sqlparser` DDL, `syn` Rust SQL/ICD edges, `pg_depend`, `--impact-check`, Gates A & B).
 pub mod cia_gate;
 /// Centralized startup configuration, repository context, and storage backend resolution.

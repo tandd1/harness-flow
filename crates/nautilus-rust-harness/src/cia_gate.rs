@@ -1034,6 +1034,9 @@ fn lr(
     }
     let sqs = ce(r, "sql", "sql")?;
     let _ = enrich_architecture_graph_with_cia_edges(r, pid, &sha, &mut nm, &mut es, &sqs)?;
+    crate::cia_boundary_adapters::enrich_architecture_graph_with_boundaries_3_to_6(
+        r, pid, &sha, &mut nm, &mut es,
+    )?;
     let (ns, es): (Vec<_>, Vec<_>) = (nm.into_values().collect(), es.into_iter().collect());
     compute_cia_report(pid, wt, td, al, &ns, &es, vt).map_err(|e| anyhow!("{e}"))
 }
@@ -1098,13 +1101,13 @@ fn gb(r: &Path) -> Result<String> {
     bail!("[CIA_GIT_DIFF_FAILED]")
 }
 
-/// SHA-256 fingerprint of live `crates/` and `sql/` diffs.
+/// SHA-256 fingerprint of live `crates/`, `sql/`, and `configs/` diffs.
 pub fn compute_live_cia_diff_fingerprint(root: &Path) -> Result<String> {
     let (b, mut buf) = (gb(root)?, Vec::new());
     for a in [
-        &["diff", b.as_str(), "--", "crates/", "sql/"][..],
-        &["diff", "--cached", "--", "crates/", "sql/"][..],
-        &["status", "--porcelain", "--", "crates/", "sql/"][..],
+        &["diff", b.as_str(), "--", "crates/", "sql/", "configs/"][..],
+        &["diff", "--cached", "--", "crates/", "sql/", "configs/"][..],
+        &["status", "--porcelain", "--", "crates/", "sql/", "configs/"][..],
     ] {
         buf.extend_from_slice(&rg(root, a)?);
         buf.push(0);
