@@ -264,7 +264,8 @@ fn new_ephemeral_eval_dir(tag: &str) -> Result<pio::TempDirCleanupGuard> {
     let seq = EVAL_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
+        .context("[EVAL_TMP_CLOCK_ERROR]")?
+        .as_nanos();
     let name = format!("nrh_wt81a_{tag}_{}_{seq}_{ns}", std::process::id());
     let dir = std::env::temp_dir().join(name);
     fs::create_dir_all(&dir).context("[EVAL_TMP_CREATE_FAILED]")?;

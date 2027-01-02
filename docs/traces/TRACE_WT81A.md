@@ -41,7 +41,7 @@
   - `--prune-releases --repo-root D:\harness-flow` (dry-run): `EXIT=0`, `apply=false | keep=5 | prot=5 | cand=65 | del=0 | ign=1`, safely ignored `NHR-1.3.38`, protected active `NRH-2.0.16` + project pins, exempted frozen `nautilus-v2`.
 
 ## [FRICTION_TAGS]
-- `FRICTION-WT81A-01`: `rustfmt` multi-line expansion pushed `harness_eval_suite.rs` slightly over the `900` prod LOC ceiling across iterations; resolved by structural compaction down to `893` prod LOC before `#[cfg(test)]`.
+- `FRICTION-WT81A-01`: `rustfmt` multi-line expansion pushed `harness_eval_suite.rs` slightly over the `900` prod LOC ceiling across iterations; resolved by structural compaction down to `894` prod LOC before `#[cfg(test)]` (including fail-closed `[EVAL_TMP_CLOCK_ERROR]` propagation replacing `map_or(0, ...)` from C3 Round #11).
 - `FRICTION-WT81A-02`: `EVAL-01` synthetic fixture initially triggered unrelated repo-wide `required_call_edges`; fixed by scoping the test manifest to the exact Lint 1 invariant under test.
 
 ## [LESSON_CANDIDATES]
@@ -55,5 +55,5 @@
 - Worktree: WT-81A
 - Lifecycle: IN_PROGRESS
 - SKIPPED: NONE (`REQ-WT81A-01..06` and all 7 1:1 STPA fault-injection tests implemented and verified).
-- UNCHECKED: C3 Round #11 cross-model re-review on final `HEAD`, full GHA-mutation `--audit-quality WT-81A`, `--close-prepare WT-81A`, Owner `\vault\sign WT-81A`, and `--complete-seal WT-81A`.
+- UNCHECKED: C3 Round #12 cross-model re-review on final `HEAD`, full GHA-mutation `--audit-quality WT-81A`, `--close-prepare WT-81A`, Owner `\vault\sign WT-81A`, and `--complete-seal WT-81A`.
 - RISKS: `--eval-harness` live run reported `gd=2` on `main` (`CodeGraph` index older than `00f09e87`, Atlas snapshot `a40a25bc != 00f09e87`); both are advisory graph-freshness indicators refreshed on sync/seal and do not block `WT-81A` correctness.
