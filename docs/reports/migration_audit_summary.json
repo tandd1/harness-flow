@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 35,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "bc18c213cf5e402b2fe1102a2b227220a039599e",
+  "atlas_commit_sha": "71b3df859ad351f87aff5e7ab1a19ebb5da55a7b",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "bc18c213",
+  "graphify_commit_sha": "71b3df85",
   "active_db_objects_count": 81,
   "archived_tombstones_count": 1,
   "agent_directives": [],
@@ -3873,12 +3873,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1583,
-      "executable_code_lines": 1484,
+      "total_lines": 1628,
+      "executable_code_lines": 1525,
       "safety_guard_count": 35,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants",
-      "test_assertion_count": 81,
+      "test_assertion_count": 83,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3916,77 +3916,77 @@
         {
           "kind": "struct",
           "name": "EvalCaseResult",
-          "line": 53,
+          "line": 52,
           "doc_summary": "Result of a single positive + negative historical regression case in `--eval-harness`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RuleRetirementCandidate",
-          "line": 64,
+          "line": 63,
           "doc_summary": "Advisory-only rule retirement candidate emitted by `REQ-WT81A-02`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "GraphFreshnessEval",
-          "line": 73,
+          "line": 72,
           "doc_summary": "Live Graphify, CodeGraph, and Atlas freshness telemetry (`REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "HarnessEvalScorecard",
-          "line": 85,
+          "line": 84,
           "doc_summary": "Deterministic JSON scorecard persisted to `docs/reports/harness_eval_scorecard.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ReleaseRetentionReport",
-          "line": 100,
+          "line": 99,
           "doc_summary": "Deterministic audit report returned by `--prune-releases` (`REQ-WT81A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "CapabilityHazardEntry",
-          "line": 111,
+          "line": 110,
           "doc_summary": "Prospective Stage-0 STPA/FMEA capability hazard item combining UCA templates + retrospective candidates.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "Stage0StpaSummary",
-          "line": 119,
+          "line": 118,
           "doc_summary": "Stage-0 STPA/FMEA Pre-Flight summary written into `preflight_receipt_<wt>.json` (`REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_eval_and_retention_cli",
-          "line": 143,
+          "line": 142,
           "doc_summary": "Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_prune_releases",
-          "line": 205,
+          "line": 204,
           "doc_summary": "Evaluates and optionally applies central release vault retention hygiene (`REQ-WT81A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_eval_harness",
-          "line": 633,
+          "line": 632,
           "doc_summary": "Executes the `12`-case historical regression mini-suite, rule retirement advisor, and live graph freshness check (`REQ-WT81A-01`, `REQ-WT81A-02`, `REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_stage0_stpa_preflight_checks",
-          "line": 866,
+          "line": 870,
           "doc_summary": "Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).",
           "is_associated_item": false
         }

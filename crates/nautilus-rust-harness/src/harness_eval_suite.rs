@@ -44,8 +44,7 @@ const IMMUTABLE_RULE_IDS: &str = "HARNESS-NO-PYTHON-SUBPROCESS|HARNESS-NO-HARDCO
 const PROTECTED_KEYS: &str =
     "PGPASSWORD|SECRET|PYTHON|FAIL-OPEN|SILENT-OK|HARDCODED-GATE-PASSED|ED25519|PROVENANCE";
 const UCA_CLASSES: [&str; 4] = ["UCA-1", "UCA-2", "UCA-3", "UCA-4"];
-const EPH_PFX: &str =
-    "preflight_receipt_|cia_checklist_|reviewer_attestation_|mutation_|handoff_5section_";
+const EPH_PFX: &str = "preflight_receipt_|audit_findings_|cia_checklist_|reviewer_attestation_|mutation_|handoff_5section_";
 const EVAL_META: &str = "EVAL-01-LINT1-FAIL-OPEN|WT-80B|manifest+ast;EVAL-02-LINT2-DESTRUCTIVE-SQL|WT-80C|code_hygiene;EVAL-03-LINT3-INLINE-TEST-SPLIT|WT-76A|inline_split;EVAL-04-LINT4-METADATA-ONLY-GUARD|WT-80B|metadata;EVAL-05-RC5-PG-ESCALATION-GATE|WT-80B|escalation;EVAL-06-RC6-DIAMOND-MERGE-PROVENANCE|WT-80B|diamond;EVAL-07-WT79B-Q2-COUPLING-TRAVERSAL|WT-79B|q2_path;EVAL-08-WT80D-Q2-COUPLING-RANGE|WT-80D|q2_range;EVAL-09-ALWAYS-ON-TOKEN-CEILING|WT-70|entropy;EVAL-10-EARS-AMBIGUITY-ZERO|WT-54|ears;EVAL-11-HIGH-RISK-PATH-SYMMETRY|WT-71|high_risk;EVAL-12-WT81A-STAGE0-STPA-MATRIX|WT-81A|stage0_stpa";
 
 /// Result of a single positive + negative historical regression case in `--eval-harness`.
@@ -832,9 +831,11 @@ fn audit_stage0_stpa_fmea_grounding(
     } else if req {
         adv.push("[PREFLIGHT_STPA_COMMIT_BINDING_MISSING] SPEC lacks `commit_binding`.".into());
     }
-    let core = targets
+    let norm_targets: BTreeSet<String> = targets
         .iter()
-        .any(|p| p.replace('\\', "/") == "crates/harness-core-pure/src/lib.rs");
+        .map(|p| p.trim().trim_start_matches("./").replace('\\', "/"))
+        .collect();
+    let core = norm_targets.contains("crates/harness-core-pure/src/lib.rs");
     let mut seen = BTreeSet::new();
     for tok in spec.split(|c: char| c.is_whitespace() || "`'\"()[],;".contains(c)) {
         let rel = tok.trim_start_matches("./").replace('\\', "/");
@@ -842,10 +843,13 @@ fn audit_stage0_stpa_fmea_grounding(
         if !ok_p || rel.contains(['<', '*']) || rel.contains("..") || !seen.insert(rel.clone()) {
             continue;
         }
-        let eph = rel
-            .strip_prefix("docs/reports/")
-            .is_some_and(|n| EPH_PFX.split('|').any(|p| n.starts_with(p)));
-        if !(eph || is_release_metadata_only_path(&rel) || core) {
+        let eph = rel.strip_prefix("docs/reports/").is_some_and(|n| {
+            !n.contains('/')
+                && (n == "rule_graduation_candidates.json"
+                    || EPH_PFX.split('|').any(|p| n.starts_with(p)))
+        });
+        let paired = core && norm_targets.contains(&rel);
+        if !(eph || is_release_metadata_only_path(&rel) || paired) {
             fail(
                 "UNWHITELISTED_REPORT_ARTIFACT",
                 &format!("`{rel}` lacks whitelist."),
@@ -1328,7 +1332,47 @@ mod tests {
             "{errs:?}"
         );
 
-        // Allowed when crates/harness-core-pure/src/lib.rs is included in target_files
+        // Core lib.rs alone (without the report path in target_files) MUST still fail closed
+        let mut core_only_errs = Vec::new();
+        let _ = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-81A",
+            &bad_spec,
+            &[
+                "crates/harness-core-pure/src/lib.rs".into(),
+                "crates/nautilus-rust-harness/src/harness_eval_suite.rs".into(),
+            ],
+            true,
+            &mut core_only_errs,
+        )?;
+        assert!(
+            core_only_errs
+                .iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_UNWHITELISTED_REPORT_ARTIFACT")),
+            "{core_only_errs:?}"
+        );
+
+        // Report path alone (without crates/harness-core-pure/src/lib.rs) MUST still fail closed
+        let mut report_only_errs = Vec::new();
+        let _ = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-81A",
+            &bad_spec,
+            &[
+                "docs/reports/brand_new_unlisted.json".into(),
+                "crates/nautilus-rust-harness/src/harness_eval_suite.rs".into(),
+            ],
+            true,
+            &mut report_only_errs,
+        )?;
+        assert!(
+            report_only_errs
+                .iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_UNWHITELISTED_REPORT_ARTIFACT")),
+            "{report_only_errs:?}"
+        );
+
+        // Allowed ONLY when BOTH crates/harness-core-pure/src/lib.rs AND the new report path are explicitly in target_files
         let mut ok_errs = Vec::new();
         let _ = audit_stage0_stpa_fmea_grounding(
             g.path(),
@@ -1336,6 +1380,7 @@ mod tests {
             &bad_spec,
             &[
                 "crates/harness-core-pure/src/lib.rs".into(),
+                "docs/reports/brand_new_unlisted.json".into(),
                 "crates/nautilus-rust-harness/src/harness_eval_suite.rs".into(),
             ],
             true,
