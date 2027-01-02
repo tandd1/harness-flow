@@ -43,7 +43,6 @@ const IMMUTABLE_RULE_IDS: &str = "HARNESS-NO-PYTHON-SUBPROCESS|HARNESS-NO-HARDCO
 const PROTECTED_KEYS: &str =
     "PGPASSWORD|SECRET|PYTHON|FAIL-OPEN|SILENT-OK|HARDCODED-GATE-PASSED|ED25519|PROVENANCE";
 const UCA_CLASSES: [&str; 4] = ["UCA-1", "UCA-2", "UCA-3", "UCA-4"];
-const EPH_PFX: &str = "preflight_receipt_|audit_findings_|cia_checklist_|reviewer_attestation_|mutation_|handoff_5section_";
 const CAP_HAZ: &str = "FS_MUTATION|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.;EXTERNAL_SCHEMA_READ|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.;NEW_REPORT_ARTIFACT|UCA-1..4: Gate-3 whitelist parity + atomic write.;SQL_SCHEMA|UCA-1..4: forward-only transitions, bounded queries, rollback.";
 const DEFAULT_CAP_HAZ: &str = "UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.";
 const EVAL_META: &str = "EVAL-01-LINT1-FAIL-OPEN|WT-80B|manifest+ast;EVAL-02-LINT2-DESTRUCTIVE-SQL|WT-80C|code_hygiene;EVAL-03-LINT3-INLINE-TEST-SPLIT|WT-76A|inline_split;EVAL-04-LINT4-METADATA-ONLY-GUARD|WT-80B|metadata;EVAL-05-RC5-PG-ESCALATION-GATE|WT-80B|escalation;EVAL-06-RC6-DIAMOND-MERGE-PROVENANCE|WT-80B|diamond;EVAL-07-WT79B-Q2-COUPLING-TRAVERSAL|WT-79B|q2_path;EVAL-08-WT80D-Q2-COUPLING-RANGE|WT-80D|q2_range;EVAL-09-ALWAYS-ON-TOKEN-CEILING|WT-70|entropy;EVAL-10-EARS-AMBIGUITY-ZERO|WT-54|ears;EVAL-11-HIGH-RISK-PATH-SYMMETRY|WT-71|high_risk;EVAL-12-WT81A-STAGE0-STPA-MATRIX|WT-81A|stage0_stpa";
@@ -266,8 +265,8 @@ fn new_ephemeral_eval_dir(tag: &str) -> Result<pio::TempDirCleanupGuard> {
     let ns = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir =
-        std::env::temp_dir().join(format!("nrh_wt81a_{tag}_{}_{seq}_{ns}", std::process::id()));
+    let name = format!("nrh_wt81a_{tag}_{}_{seq}_{ns}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
     fs::create_dir_all(&dir).context("[EVAL_TMP_CREATE_FAILED]")?;
     Ok(pio::TempDirCleanupGuard::new(dir, Some("EVAL_TMP_CLEANUP")))
 }
@@ -294,13 +293,12 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let (mut out, mut t0) = (Vec::with_capacity(12), Instant::now());
     let mut add = |i: usize, pos: bool, fp: bool| {
         let p: Vec<&str> = meta[i].split('|').collect();
-        let elapsed_us = t0.elapsed().as_micros();
         out.push(EvalCaseResult {
             case_id: p[0].into(),
             origin_wt: p[1].into(),
             positive_caught: pos,
             false_positive: fp,
-            elapsed_us,
+            elapsed_us: t0.elapsed().as_micros(),
             detail: p[2].into(),
         });
         t0 = Instant::now();
@@ -425,7 +423,7 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let g = mk_git("stpa12")?;
     let d = g.path();
     let tgt = ["crates/nautilus-rust-harness/src/harness_eval_suite.rs".to_string()];
-    let stub = "#[test]\nfn test_wt81a_wh() {}\n#[test]\nfn test_wt81a_ext() {}\n#[test]\nfn test_wt81a_stpa() {}\n";
+    let stub = "#[test]\nfn test_wt81a_wh() { assert!(Err::<(), &str>(\"e\").is_err()); }\n#[test]\nfn test_wt81a_ext() { assert!(None::<u8>.is_none()); }\n#[test]\nfn test_wt81a_stpa() { assert!(!false); }\n#[test]\nfn test_wt81a_missing() {}\n";
     wf(d, &tgt[0], stub)?;
     git_seq(d, "add .; commit -m init")?;
     let (head, _) = ads::read_head_commit_info(d)?;
@@ -464,22 +462,13 @@ fn evaluate_rule_retirement_candidates(
     let rows: Vec<serde_json::Value> = read_json(&dp, "EVAL_DEFECT_REGISTRY")?;
     let gp = root.join("docs/reports/rule_graduation_candidates.json");
     let g: Option<serde_json::Value> = read_opt_json(&gp, "EVAL_GRADUATION_CANDIDATES")?;
-    let ptr = g
-        .as_ref()
-        .and_then(|v| v.pointer("/shift_left_metrics/left_catch_ratio"));
-    let f = ptr
-        .and_then(serde_json::Value::as_f64)
-        .filter(|v| v.is_finite());
+    let lp = |v: &serde_json::Value| v.pointer("/shift_left_metrics/left_catch_ratio")?.as_f64();
+    let f = g.as_ref().and_then(lp).filter(|v| v.is_finite());
     let left_pct = f.map(|v| (v * 1000.0).round() / 10.0);
-    let cands = g
-        .as_ref()
-        .and_then(|v| v.get("candidates"))
-        .and_then(|v| v.as_array());
-    let it = cands
-        .into_iter()
-        .flatten()
-        .filter_map(|c| c.get("proposed_rule_id")?.as_str());
-    let ids: BTreeSet<_> = it.map(str::to_ascii_uppercase).collect();
+    let cands = g.as_ref().and_then(|v| v.get("candidates")?.as_array());
+    let pid =
+        |c: &serde_json::Value| Some(c.get("proposed_rule_id")?.as_str()?.to_ascii_uppercase());
+    let ids: BTreeSet<_> = cands.into_iter().flatten().filter_map(pid).collect();
     let (mut wts, mut texts) = (BTreeSet::new(), Vec::with_capacity(rows.len()));
     for d in &rows {
         let w = jstr(d, "wt_id").trim().to_ascii_uppercase();
@@ -519,23 +508,21 @@ fn evaluate_live_graph_freshness(root: &Path) -> Result<GraphFreshnessEval> {
     let gf = lv.graphify_fresh == Some(true);
     let ap = root.join("docs/architecture/living_atlas_status.json");
     let av = read_opt_json::<serde_json::Value>(&ap, "EVAL_ATLAS_STATUS")?;
-    let asha = av
-        .map(|v| jstr(&v, "atlas_commit_sha").trim().to_string())
-        .filter(|s| !s.is_empty());
+    let asha = av.map(|v| jstr(&v, "atlas_commit_sha").trim().to_string());
+    let asha = asha.filter(|s| !s.is_empty());
     let af = asha.as_deref().is_some_and(|s| commit_sha_matches(&h, s));
     let sh = &h[..h.len().min(8)];
     let gs = lv.graphify_commit_sha.as_deref().unwrap_or("MISSING");
     let am = asha.as_deref().unwrap_or("MISSING");
-    let mut dirs = Vec::new();
-    if !cg {
-        dirs.push(format!("[STALE_CODEGRAPH_INDEX] older than `{sh}`."));
-    }
-    if !gf {
-        dirs.push(format!("[STALE_GRAPHIFY_INDEX] `{gs}` != `{sh}`."));
-    }
-    if !af {
-        dirs.push(format!("[STALE_ATLAS_SNAPSHOT] `{am}` != `{sh}`."));
-    }
+    let raw = [
+        (!cg, format!("[STALE_CODEGRAPH_INDEX] older than `{sh}`.")),
+        (!gf, format!("[STALE_GRAPHIFY_INDEX] `{gs}` != `{sh}`.")),
+        (!af, format!("[STALE_ATLAS_SNAPSHOT] `{am}` != `{sh}`.")),
+    ];
+    let dirs = raw
+        .into_iter()
+        .filter_map(|(s, m)| s.then_some(m))
+        .collect();
     Ok(GraphFreshnessEval {
         head_commit_sha: Some(h),
         codegraph_fresh: cg,
@@ -603,10 +590,8 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
         return Ok(out);
     };
     let msg = "[STPA_GRAD_SCHEMA_INVALID] Missing `candidates`.";
-    let arr = v
-        .get("candidates")
-        .and_then(|x| x.as_array())
-        .context(msg)?;
+    let arr = v.get("candidates").and_then(|x| x.as_array());
+    let arr = arr.context(msg)?;
     let mut rows: Vec<_> = arr
         .iter()
         .filter_map(|c| {
@@ -671,18 +656,56 @@ fn collect_target_test_sources(root: &Path, targets: &[String]) -> Vec<String> {
             files.extend(rd.flatten().map(|e| e.path()).filter(rs));
         }
     }
-    let read = |p| fs::read_to_string(p).ok();
-    files.into_iter().filter_map(read).collect()
+    files
+        .into_iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .collect()
 }
 fn has_test_fn(src: &str, tid: &str) -> bool {
+    const AT: &str = "assert!(|assert_eq!(|assert_ne!(|expect_err(";
+    const FT: &str = "is_err()|unwrap_err()|expect_err(|is_none()|Err(|assert!(!|assert_ne!(";
     let (pat, ls) = (format!("fn {tid}("), src.lines().collect::<Vec<_>>());
     let is_t = |s: &str| s.contains("#[test]") || s.contains("#[tokio::test]");
     let attr = |s: &&str| s.starts_with("#[") && s.ends_with(']');
-    let rev = |i: usize| ls[..i].iter().rev().map(|s| s.trim());
-    let ok = |i: usize| rev(i).take_while(attr).any(is_t);
-    ls.iter()
-        .enumerate()
-        .any(|(i, l)| l.contains(&pat) && (is_t(l) || ok(i)))
+    let prev = |i: usize| ls[..i].iter().rev().map(|s| s.trim());
+    let hit = |(i, l): (usize, &&str)| {
+        l.contains(&pat) && (is_t(l) || prev(i).take_while(attr).any(is_t))
+    };
+    let Some(i) = ls.iter().enumerate().position(hit) else {
+        return false;
+    };
+    let (mut depth, mut opened, mut in_s, mut esc) = (0usize, false, false, false);
+    let mut body = String::new();
+    for l in &ls[i..] {
+        for ch in l.chars() {
+            match (esc, in_s, ch) {
+                (true, _, _) => esc = false,
+                (false, true, c) => (esc, in_s) = (c == '\\', c != '"'),
+                (false, false, '"') => in_s = true,
+                (false, false, '{') => (depth, opened) = (depth + 1, true),
+                (false, false, '}') => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        body.push_str(&format!("{l}\n"));
+        if opened && depth == 0 {
+            break;
+        }
+    }
+    let has_a = |l: &str| AT.split('|').any(|k| l.contains(k));
+    let non_vac = |l: &str| !l.contains("assert!(true)") && !l.contains("assert_eq!(1, 1)");
+    let has_f = FT.split('|').any(|k| body.contains(k));
+    opened && depth == 0 && body.lines().any(|l| has_a(l) && non_vac(l)) && has_f
+}
+fn parse_wt_number(wt: &str) -> Result<u32> {
+    let tag = "[PREFLIGHT_STPA_INVALID_WT_ID]";
+    let up = wt.trim().to_ascii_uppercase();
+    let rest = up.strip_prefix("WT-").context(tag)?;
+    let ds: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    if ds.is_empty() || !rest[ds.len()..].chars().all(|c| c.is_ascii_alphanumeric()) {
+        anyhow::bail!("{tag} `{wt}`");
+    }
+    ds.parse::<u32>().context(tag)
 }
 fn validate_stpa_matrix_section(
     root: &Path,
@@ -724,10 +747,8 @@ fn validate_stpa_matrix_section(
         let gt = r.get(2).is_some_and(gt_fn);
         if !has_uca || is_placeholder_cell(cap) || tid.is_none() {
             ok = false;
-            fail(
-                "MATRIX_ROW_INCOMPLETE",
-                &format!("row #{} incomplete.", i + 1),
-            );
+            let m = format!("row #{} incomplete.", i + 1);
+            fail("MATRIX_ROW_INCOMPLETE", &m);
         } else if !gt {
             ok = false;
             let m = format!("row #{} ungrounded.", i + 1);
@@ -780,37 +801,29 @@ fn audit_stage0_stpa_fmea_grounding(
     let tag = "[STPA_FMEA_HAZARD_MATRIX]";
     let is_hdr = |l: &str| l.trim().starts_with("##") && l.to_ascii_uppercase().contains(tag);
     let has_matrix = spec.lines().any(is_hdr);
-    let rest = wt.trim().get(3..).unwrap_or("");
-    let ds: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    let wt_num: u32 = ds.parse().unwrap_or(0);
+    let wt_num = parse_wt_number(wt)?;
     let req = has_matrix || high_risk || wt_num >= 81;
     let valid = if req && !has_matrix {
         fail("MATRIX_MISSING", "needs `## [STPA_FMEA_HAZARD_MATRIX]`.");
         false
     } else if req {
         let end = |l: &&str| !l.trim().starts_with("# ") && !l.trim().starts_with("## ");
-        let it = spec
-            .lines()
-            .skip_while(|l| !is_hdr(l))
-            .skip(1)
-            .take_while(end);
-        let sec = it.collect::<Vec<_>>().join("\n");
+        let body = spec.lines().skip_while(|l| !is_hdr(l)).skip(1);
+        let sec = body.take_while(end).collect::<Vec<_>>().join("\n");
         validate_stpa_matrix_section(root, targets, &sec, &caps, &mut fail)
     } else {
         true
     };
     let mut adv = Vec::new();
-    let has_fm = spec.lines().next().is_some_and(|l| l.trim() == "---");
-    let bind = has_fm
-        .then(|| {
-            let fm = spec.lines().skip(1).take_while(|l| l.trim() != "---");
-            let clean = |v: &str| v.trim().trim_matches(['"', '\'']).trim().to_string();
-            let mut it = fm
-                .filter_map(|l| l.trim().strip_prefix("commit_binding:"))
-                .map(clean);
-            it.find(|s| !s.is_empty())
-        })
-        .flatten();
+    let bind = if spec.lines().next().is_some_and(|l| l.trim() == "---") {
+        let fm = spec.lines().skip(1).take_while(|l| l.trim() != "---");
+        let clean = |v: &str| v.trim().trim_matches(['"', '\'']).trim().to_string();
+        fm.filter_map(|l| l.trim().strip_prefix("commit_binding:"))
+            .map(clean)
+            .find(|s| !s.is_empty())
+    } else {
+        None
+    };
     if let Some(b) = &bind {
         if !(7..=40).contains(&b.len()) || !b.chars().all(|c| c.is_ascii_hexdigit()) {
             fail("COMMIT_BINDING_INVALID", &format!("`{b}` not 7..40 hex."));
@@ -838,12 +851,7 @@ fn audit_stage0_stpa_fmea_grounding(
         if !ok_p || rel.contains(['<', '*']) || rel.contains("..") || !seen.insert(rel.clone()) {
             continue;
         }
-        let is_eph = |n: &str| {
-            let pfx = EPH_PFX.split('|').any(|p| n.starts_with(p));
-            !n.contains('/') && (n == "rule_graduation_candidates.json" || pfx)
-        };
-        let eph = rel.strip_prefix("docs/reports/").is_some_and(is_eph);
-        if !(eph || is_release_metadata_only_path(&rel) || (core && norm_targets.contains(&rel))) {
+        if !(is_release_metadata_only_path(&rel) || (core && norm_targets.contains(&rel))) {
             let m = format!("`{rel}` lacks whitelist.");
             fail("UNWHITELISTED_REPORT_ARTIFACT", &m);
         }
@@ -1374,12 +1382,12 @@ mod tests {
         write_temp_file(
             g.path(),
             "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
-            "#[test]\nfn test_wt81a_wh() {}\n#[test]\nfn test_wt81a_ext() {}\n#[test]\nfn test_wt81a_gate() {}\nfn test_wt81a_helper_only() {}\n",
+            "#[test]\nfn test_wt81a_wh() { assert!(Err::<(), &str>(\"e\").is_err()); }\n#[test]\nfn test_wt81a_ext() { assert!(None::<u8>.is_none()); }\n#[test]\nfn test_wt81a_gate() { assert!(!false); }\n#[test]\nfn test_wt81a_empty_stub() {}\n#[test]\nfn test_wt81a_vacuous_stub() { assert!(true); }\n#[test]\nfn test_wt81a_happy_only() { assert_eq!(1 + 1, 2); }\nfn test_wt81a_helper_only() { assert!(Err::<(), &str>(\"e\").is_err()); }\n",
         )?;
         write_temp_file(
             g.path(),
             "crates/nautilus-rust-harness/tests/it_stpa_test.rs",
-            "#[tokio::test]\nasync fn test_wt81a_integration_probe() {}\n",
+            "#[tokio::test]\nasync fn test_wt81a_integration_probe() { assert!(Err::<(), &str>(\"e\").is_err()); }\n",
         )?;
         run_git_in_dir(g.path(), &["add", "."])?;
         run_git_in_dir(g.path(), &["commit", "-m", "init"])?;
@@ -1528,6 +1536,21 @@ mod tests {
                 "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_helper_only` |\n",
                 "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
             ),
+            (
+                "empty_stub_test",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_empty_stub` |\n",
+                "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
+            ),
+            (
+                "vacuous_stub_test",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_vacuous_stub` |\n",
+                "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
+            ),
+            (
+                "happy_only_test",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_happy_only` |\n",
+                "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
+            ),
         ] {
             let mut ne = Vec::new();
             let ns = audit_stage0_stpa_fmea_grounding(
@@ -1628,7 +1651,7 @@ mod tests {
         write_temp_file(
             g.path(),
             "crates/nautilus-rust-harness/src/lifecycle.rs",
-            "#[test]\nfn test_wt81a_gate() {}\n",
+            "#[test]\nfn test_wt81a_gate() { assert!(Err::<(), &str>(\"e\").is_err()); }\n",
         )?;
         let bad_spec = "---\ncommit_binding: not-hex!\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 | Verified `HEAD` | `test_wt81a_gate` |\n";
         let mut errs = Vec::new();
@@ -1772,7 +1795,7 @@ mod tests {
         write_temp_file(
             g.path(),
             "crates/demo/src/sql_test.rs",
-            "#[test]\nfn test_sql_ok() {}\n#[test]\nfn test_ext_ok() {}\n#[test]\nfn test_gate_ok() {}\n",
+            "#[test]\nfn test_sql_ok() { assert!(Err::<(), &str>(\"e\").is_err()); }\n#[test]\nfn test_ext_ok() { assert!(None::<u8>.is_none()); }\n#[test]\nfn test_gate_ok() { assert!(!false); }\n",
         )?;
         run_git_in_dir(g.path(), &["add", "."])?;
         run_git_in_dir(g.path(), &["commit", "-m", "second"])?;
@@ -2004,20 +2027,92 @@ mod tests {
         assert!(!has_concrete_ground_truth("Verified `unclosed.rs"));
         assert_eq!(extract_test_ident("`test_abc`"), Some("test_abc"));
         assert_eq!(extract_test_ident("`test_ab`"), None);
-        assert!(has_test_fn("#[test]\nfn test_ok_fn() {}", "test_ok_fn"));
         assert!(has_test_fn(
-            "#[test] fn test_inline_fn() {}",
+            "#[test]\nfn test_ok_fn(\n) {\n    if true {\n        assert!(Err::<(), &str>(\"e\").is_err());\n    }\n}",
+            "test_ok_fn"
+        ));
+        assert!(has_test_fn(
+            "#[test]\nfn test_str_braces() {\n    let s = \"\\\"{unbalanced\";\n    assert!(!s.is_empty());\n}",
+            "test_str_braces"
+        ));
+        assert!(has_test_fn(
+            "#[test] fn test_inline_fn() { assert!(None::<u8>.is_none()); }",
             "test_inline_fn"
         ));
         assert!(has_test_fn(
-            "#[tokio::test]\n#[allow(unused)]\nasync fn test_async_fn() {}",
+            "#[tokio::test]\n#[allow(unused)]\nasync fn test_async_fn() { assert!(!false); }",
             "test_async_fn"
         ));
         assert!(!has_test_fn(
-            "#[test] fn test_inline_fn() {}\nfn test_bleed_fn() {}",
+            "#[test] fn test_empty_fn() {}",
+            "test_empty_fn"
+        ));
+        assert!(!has_test_fn(
+            "#[test]\nfn test_unclosed_fn() {\n    assert!(Err::<(), &str>(\"e\").is_err());\n",
+            "test_unclosed_fn"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_happy_fn() { assert_eq!(1 + 1, 2); }",
+            "test_happy_fn"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_no_assert() { let _ = Err::<(), &str>(\"e\").is_err(); }",
+            "test_no_assert"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_vac1() { assert!(true); let _ = Err::<(), &str>(\"e\").is_err(); }",
+            "test_vac1"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_vac2() { assert_eq!(1, 1); let _ = Err::<(), &str>(\"e\").is_err(); }",
+            "test_vac2"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_inline_fn() { assert!(!false); }\nfn test_bleed_fn() { assert!(!false); }",
             "test_bleed_fn"
         ));
-        assert!(!has_test_fn("fn test_not_attr() {}", "test_not_attr"));
+        assert!(!has_test_fn(
+            "fn test_not_attr() { assert!(!false); }",
+            "test_not_attr"
+        ));
+        assert_eq!(parse_wt_number("WT-81A")?, 81);
+        assert_eq!(parse_wt_number(" wt-70 ")?, 70);
+        assert_eq!(parse_wt_number("WT-60A2")?, 60);
+        for bad_wt in ["", "BAD", "WT-", "WT-ABC", "WT-81-bad", "WT-99999999999"] {
+            assert!(
+                parse_wt_number(bad_wt).is_err(),
+                "expected invalid WT error for `{bad_wt}`"
+            );
+        }
+        let mut bad_wt_errs = Vec::new();
+        assert!(
+            audit_stage0_stpa_fmea_grounding(
+                g.path(),
+                "INVALID",
+                "# Spec\n",
+                &["docs/notes.md".into()],
+                false,
+                &mut bad_wt_errs,
+            )
+            .is_err()
+        );
+        // Unwhitelisted audit_findings_* report MUST fail closed (no EPH_PFX exemption)
+        let mut eph_errs = Vec::new();
+        let eph_spec = "---\ncommit_binding: deadbeef\n---\nWrites `docs/reports/audit_findings_custom.json`.\n";
+        let _ = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-70",
+            eph_spec,
+            &["docs/notes.md".into()],
+            false,
+            &mut eph_errs,
+        )?;
+        assert!(
+            eph_errs
+                .iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_UNWHITELISTED_REPORT_ARTIFACT")),
+            "{eph_errs:?}"
+        );
         assert!(collect_target_test_sources(g.path(), &["../escape.rs".into()]).is_empty());
         assert_eq!(parse_strict_nrh_semver("NRH-2.0.16"), Some((2, 0, 16)));
         assert_eq!(parse_strict_nrh_semver("NRH-0.0.0"), Some((0, 0, 0)));
