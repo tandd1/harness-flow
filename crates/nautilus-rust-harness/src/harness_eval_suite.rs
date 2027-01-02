@@ -117,7 +117,6 @@ pub struct Stage0StpaSummary {
     pub capability_hazards: Vec<CapabilityHazardEntry>,
     pub advisory_directives: Vec<String>,
 }
-
 fn read_opt_json<T: DeserializeOwned>(p: &Path, tag: &str) -> Result<Option<T>> {
     match fs::read_to_string(p) {
         Ok(raw) => serde_json::from_str(&raw)
@@ -139,7 +138,6 @@ fn all3(a: bool, b: bool, c: bool) -> bool {
 fn any2(a: bool, b: bool) -> bool {
     a || b
 }
-
 /// Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`).
 /// `--repo-root` is parsed upstream by `config::RepoContext::resolve` into `repo.repo_root`.
 pub fn try_handle_eval_and_retention_cli(repo: &RepoContext, args: &[String]) -> Result<bool> {
@@ -192,7 +190,6 @@ fn parse_strict_nrh_semver(name: &str) -> Option<(u64, u64, u64)> {
     let t = (num(it.next()?)?, num(it.next()?)?, num(it.next()?)?);
     it.next().is_none().then_some(t)
 }
-
 /// Evaluates and optionally applies central release vault retention hygiene (`REQ-WT81A-03`).
 pub fn run_prune_releases(
     repo: &RepoContext,
@@ -203,10 +200,9 @@ pub fn run_prune_releases(
     anyhow::ensure!(ok, "[PRUNE_RELEASES_INVALID_KEEP_LAST] `{keep}`.");
     let orig = !apply || repo.is_harness_flow;
     anyhow::ensure!(orig, "[PRUNE_RELEASES_NON_HARNESS_ORIGIN]");
-    let hf = &repo.harness_flow_root;
+    let (hf, mut prot) = (&repo.harness_flow_root, BTreeSet::new());
     let rp = hf.join("harness/config/rust_runtime_registry.json");
     let reg: RustRuntimeRegistry = read_json(&rp, "PRUNE_RELEASES_REGISTRY")?;
-    let mut prot = BTreeSet::new();
     let mut add = |v: &str, t: &str| -> Result<()> {
         anyhow::ensure!(parse_strict_nrh_semver(v).is_some(), "[{t}] `{v}`");
         prot.insert(v.to_string());
@@ -224,7 +220,7 @@ pub fn run_prune_releases(
         }
     }
     let rel_dir = hf.join("bin/releases");
-    let (mut dirs, mut ign) = (Vec::new(), Vec::new());
+    let (mut dirs, mut ign, mut del) = (Vec::new(), Vec::new(), Vec::new());
     for entry in fs::read_dir(&rel_dir).context("[PRUNE_RELEASES_VAULT_UNREADABLE]")? {
         let e = entry.context("[PRUNE_RELEASES_DIR_ENTRY_ERROR]")?;
         let name = e.file_name().to_string_lossy().into_owned();
@@ -241,7 +237,6 @@ pub fn run_prune_releases(
     let keep_c = |(_, n): ((u64, u64, u64), String)| (!prot.contains(&n)).then_some(n);
     let mut cand: Vec<String> = dirs.into_iter().filter_map(keep_c).collect();
     cand.sort();
-    let mut del = Vec::new();
     for rel in cand.iter().filter(|_| apply) {
         let t = rel_dir.join(rel);
         let m = fs::symlink_metadata(&t).context("[PRUNE_RELEASES_STAT_FAILED]")?;
@@ -259,7 +254,6 @@ pub fn run_prune_releases(
         ignored_non_semver_entries: ign,
     })
 }
-
 fn new_ephemeral_eval_dir(tag: &str) -> Result<pio::TempDirCleanupGuard> {
     let seq = EVAL_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let ns = SystemTime::now()
@@ -321,10 +315,8 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
         let (mut mf, mut af) = (Vec::new(), Vec::new());
         ug::evaluate_invariant_manifest(d, "configs/gates/harness_invariants.json", &pat, &mut mf)?;
         sg::audit_ast_fail_open_on_safety_domain(d, &em, &ut, &mut af);
-        Ok(mf
-            .iter()
-            .chain(&af)
-            .any(|f| f.severity == ug::FindingSeverity::Blocked))
+        let is_b = |f: &ug::AuditFinding| f.severity == ug::FindingSeverity::Blocked;
+        Ok(mf.iter().chain(&af).any(is_b))
     };
     let (sv, tv) = ("security_ok", "true");
     let b1 = format!("pub fn f({sv}: Option<bool>) -> bool {{ {sv}.unwrap_or({tv}) }}\n");
@@ -415,12 +407,10 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     add(8, p9, audit_always_on_rules_entropy(d)?.blocked);
     let b10 = "# SPEC\n## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\n- Origin: TBD\n";
     let o10 = "# SPEC\n## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\n- Origin: Owner | RESOLVED\n- Units & Bounds: 5 | RESOLVED\n- Failure Behavior (IF): Err | RESOLVED\n- Auth / Risk Boundary: high_risk | RESOLVED\n- Cross-Domain Impact: none | RESOLVED\n";
-    let p10 = !sg::audit_spec_ambiguity_zero_ears(b10).is_empty();
-    let f10 = !sg::audit_spec_ambiguity_zero_ears(o10).is_empty();
-    add(9, p10, f10);
+    let ears = |s| !sg::audit_spec_ambiguity_zero_ears(s).is_empty();
+    add(9, ears(b10), ears(o10));
     let p11 = sg::any_high_risk_path(["crates/nautilus-rust-harness/src/lifecycle.rs"]);
-    let f11 = sg::any_high_risk_path(["docs/reports/notes.md"]);
-    add(10, p11, f11);
+    add(10, p11, sg::any_high_risk_path(["docs/reports/notes.md"]));
     let g = mk_git("stpa12")?;
     let d = g.path();
     let tgt = ["crates/nautilus-rust-harness/src/harness_eval_suite.rs".to_string()];
@@ -452,8 +442,9 @@ fn is_immutable_protected_rule(rule_id: &str, message: &str) -> bool {
         || msg.contains("L5_FAIL_CLOSED")
         || msg.contains("ED25519")
 }
-fn jstr<'a>(v: &'a serde_json::Value, k: &str) -> &'a str {
-    v.get(k).and_then(|x| x.as_str()).unwrap_or("")
+fn req_str<'a>(v: &'a serde_json::Value, k: &str, tag: &str) -> Result<&'a str> {
+    let e = || format!("[{tag}_SCHEMA_INVALID] `{k}`.");
+    v.get(k).and_then(|x| x.as_str()).with_context(e)
 }
 fn evaluate_rule_retirement_candidates(
     root: &Path,
@@ -462,22 +453,27 @@ fn evaluate_rule_retirement_candidates(
     let dp = root.join("docs/reports/defect_and_bug_registry.json");
     let rows: Vec<serde_json::Value> = read_json(&dp, "EVAL_DEFECT_REGISTRY")?;
     let gp = root.join("docs/reports/rule_graduation_candidates.json");
-    let g: Option<serde_json::Value> = read_opt_json(&gp, "EVAL_GRADUATION_CANDIDATES")?;
-    let lp = |v: &serde_json::Value| v.pointer("/shift_left_metrics/left_catch_ratio")?.as_f64();
-    let f = g.as_ref().and_then(lp).filter(|v| v.is_finite());
+    let Some(gv) = read_opt_json::<serde_json::Value>(&gp, "EVAL_GRADUATION_CANDIDATES")? else {
+        return Ok((Vec::new(), None));
+    };
+    let lp = gv.pointer("/shift_left_metrics/left_catch_ratio");
+    let f = lp.and_then(|v| v.as_f64()).filter(|v| v.is_finite());
     let left_pct = f.map(|v| (v * 1000.0).round() / 10.0);
-    let cands = g.as_ref().and_then(|v| v.get("candidates")?.as_array());
-    let pid =
-        |c: &serde_json::Value| Some(c.get("proposed_rule_id")?.as_str()?.to_ascii_uppercase());
-    let ids: BTreeSet<_> = cands.into_iter().flatten().filter_map(pid).collect();
+    let cands = gv.get("candidates").and_then(|v| v.as_array());
+    let cands = cands.context("[EVAL_GRADUATION_SCHEMA_INVALID] `candidates`.")?;
+    let mut ids = BTreeSet::new();
+    for c in cands {
+        ids.insert(req_str(c, "proposed_rule_id", "EVAL_GRADUATION")?.to_ascii_uppercase());
+    }
     let (mut wts, mut texts) = (BTreeSet::new(), Vec::with_capacity(rows.len()));
     for d in &rows {
-        let w = jstr(d, "wt_id").trim().to_ascii_uppercase();
+        let w = req_str(d, "wt_id", "EVAL_DEFECT")?.trim();
         if !w.is_empty() {
-            wts.insert(w);
+            wts.insert(w.to_ascii_uppercase());
         }
-        let (s, r) = (jstr(d, "symptom"), jstr(d, "root_cause"));
-        texts.push(format!("{s} {r} {}", jstr(d, "lesson_candidate")));
+        let rs = |k| req_str(d, k, "EVAL_DEFECT");
+        let (s, r, l) = (rs("symptom")?, rs("root_cause")?, rs("lesson_candidate")?);
+        texts.push(format!("{s} {r} {l}"));
     }
     let (span, mut out) = (wts.len(), Vec::new());
     for r in &m.forbidden_patterns {
@@ -509,8 +505,11 @@ fn evaluate_live_graph_freshness(root: &Path) -> Result<GraphFreshnessEval> {
     let gf = lv.graphify_fresh == Some(true);
     let ap = root.join("docs/architecture/living_atlas_status.json");
     let av = read_opt_json::<serde_json::Value>(&ap, "EVAL_ATLAS_STATUS")?;
-    let asha = av.map(|v| jstr(&v, "atlas_commit_sha").trim().to_string());
-    let asha = asha.filter(|s| !s.is_empty());
+    let a = match &av {
+        Some(v) => Some(req_str(v, "atlas_commit_sha", "EVAL_ATLAS_STATUS")?.trim()),
+        None => None,
+    };
+    let asha = a.filter(|s| !s.is_empty()).map(str::to_string);
     let af = asha.as_deref().is_some_and(|s| commit_sha_matches(&h, s));
     let sh = &h[..h.len().min(8)];
     let gs = lv.graphify_commit_sha.as_deref().unwrap_or("MISSING");
@@ -520,10 +519,8 @@ fn evaluate_live_graph_freshness(root: &Path) -> Result<GraphFreshnessEval> {
         (!gf, format!("[STALE_GRAPHIFY_INDEX] `{gs}` != `{sh}`.")),
         (!af, format!("[STALE_ATLAS_SNAPSHOT] `{am}` != `{sh}`.")),
     ];
-    let dirs = raw
-        .into_iter()
-        .filter_map(|(s, m)| s.then_some(m))
-        .collect();
+    let keep_m = |(s, m): (bool, String)| s.then_some(m);
+    let dirs = raw.into_iter().filter_map(keep_m).collect();
     Ok(GraphFreshnessEval {
         head_commit_sha: Some(h),
         codegraph_fresh: cg,
@@ -564,14 +561,12 @@ fn finalize_eval_scorecard(
     anyhow::ensure!(pass, "[EVAL_HARNESS_REGRESSION_BLOCKED] {pct:.1}% fp={fp}");
     Ok(card)
 }
-
 /// Executes the `12`-case historical regression mini-suite, rule retirement advisor, and live graph freshness check (`REQ-WT81A-01`, `REQ-WT81A-02`, `REQ-WT81A-04`).
 pub fn run_eval_harness(repo_root: &Path) -> Result<HarnessEvalScorecard> {
     let (_, m) = ug::load_repo_invariant_manifest(repo_root)?
         .ok_or_else(|| anyhow::anyhow!("[EVAL_HARNESS_MISSING_MANIFEST] Missing manifest."))?;
     finalize_eval_scorecard(repo_root, &m, run_all_12_eval_cases(&m)?)
 }
-
 fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<CapabilityHazardEntry>> {
     let mut out = Vec::with_capacity(caps.len() + 5);
     let mut push = |c: &str, m: String, s: &str| {
@@ -595,14 +590,13 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
     let msg = "[STPA_GRAD_SCHEMA_INVALID] Missing `candidates`.";
     let arr = v.get("candidates").and_then(|x| x.as_array());
     let arr = arr.context(msg)?;
-    let mut rows: Vec<_> = arr
-        .iter()
-        .filter_map(|c| {
-            let n = c.get("occurrence_count")?.as_u64()?;
-            let k = c.get("defect_class")?.as_str()?;
-            Some((n, k, jstr(c, "remediation_hint")))
-        })
-        .collect();
+    let mut rows = Vec::with_capacity(arr.len());
+    for c in arr {
+        let oc = c.get("occurrence_count").and_then(|x| x.as_u64());
+        let n = oc.context("[STPA_GRAD_SCHEMA_INVALID] `occurrence_count`.")?;
+        let rs = |k| req_str(c, k, "STPA_GRAD");
+        rows.push((n, rs("defect_class")?, rs("remediation_hint")?));
+    }
     rows.sort_by(|a, b| b.0.cmp(&a.0));
     for (cnt, cls, hint) in rows.into_iter().take(5) {
         let lo = cls.to_ascii_lowercase();
@@ -621,15 +615,18 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
     Ok(out)
 }
 fn is_placeholder_cell(c: &str) -> bool {
-    let t = c.trim().trim_matches(['`', '*', '_']).trim();
-    let u = t.to_ascii_uppercase();
+    let u = c
+        .trim()
+        .trim_matches(['`', '*', '_'])
+        .trim()
+        .to_ascii_uppercase();
     u.len() < 3 || "TBD|TODO|N/A|NONE|PENDING|---".split('|').any(|x| x == u)
 }
 fn has_concrete_ground_truth(cell: &str) -> bool {
     let mut it = cell.split('`').skip(1);
     while let (Some(tok), Some(_)) = (it.next(), it.next()) {
         let t = tok.trim();
-        let ok = t.contains('.') || t.contains('/') || t.contains(':') || t.contains("HEAD");
+        let ok = t.contains(['.', '/', ':']) || t.contains("HEAD");
         if !is_placeholder_cell(t) && ok {
             return true;
         }
@@ -659,10 +656,8 @@ fn collect_target_test_sources(root: &Path, targets: &[String]) -> Vec<String> {
             files.extend(rd.flatten().map(|e| e.path()).filter(rs));
         }
     }
-    files
-        .into_iter()
-        .filter_map(|p| fs::read_to_string(p).ok())
-        .collect()
+    let rd = |p| fs::read_to_string(p).ok();
+    files.into_iter().filter_map(rd).collect()
 }
 fn has_test_fn(src: &str, tid: &str) -> bool {
     const AT: &str = "assert!(|assert_eq!(|assert_ne!(|expect_err(";
@@ -711,12 +706,12 @@ fn parse_wt_number(wt: &str) -> Result<u32> {
     ds.parse::<u32>().context(tag)
 }
 fn validate_stpa_matrix_section(
-    root: &Path,
-    targets: &[String],
+    ctx: (&Path, &[String]),
     sec: &str,
     caps: &[String],
     fail: &mut impl FnMut(&str, &str),
 ) -> bool {
+    let (root, targets) = ctx;
     let mut rows: Vec<Vec<&str>> = Vec::new();
     let is_bar = |l: &&str| l.starts_with('|') && l.ends_with('|');
     for l in sec.lines().map(str::trim).filter(is_bar) {
@@ -742,25 +737,29 @@ fn validate_stpa_matrix_section(
     }
     let srcs = collect_target_test_sources(root, targets);
     for (i, r) in data.iter().enumerate() {
-        let cap = r.first().copied().unwrap_or("");
-        let uca = r.get(1).map(|s| s.to_ascii_uppercase()).unwrap_or_default();
+        let n = i + 1;
+        let [cap, u_raw, gt_c, fi_c, ..] = r.as_slice() else {
+            ok = false;
+            fail("MATRIX_ROW_INCOMPLETE", &format!("row #{n} <4 cols."));
+            continue;
+        };
+        let uca = u_raw.to_ascii_uppercase();
         let has_uca = UCA_CLASSES.iter().any(|u| uca.contains(u));
-        let tid = r.get(3).and_then(|c| extract_test_ident(c));
-        let gt_fn = |c: &&str| !is_placeholder_cell(c) && has_concrete_ground_truth(c);
-        let gt = r.get(2).is_some_and(gt_fn);
+        let tid = extract_test_ident(fi_c);
+        let gt = !is_placeholder_cell(gt_c) && has_concrete_ground_truth(gt_c);
         if !has_uca || is_placeholder_cell(cap) || tid.is_none() {
             ok = false;
-            let m = format!("row #{} incomplete.", i + 1);
+            let m = format!("row #{n} incomplete.");
             fail("MATRIX_ROW_INCOMPLETE", &m);
         } else if !gt {
             ok = false;
-            let m = format!("row #{} ungrounded.", i + 1);
+            let m = format!("row #{n} ungrounded.");
             fail("MATRIX_GROUND_TRUTH_UNGROUNDED", &m);
         } else if let Some(t) = tid
             && !srcs.iter().any(|s| has_test_fn(s, t))
         {
             ok = false;
-            let m = format!("row #{} missing `fn {t}`.", i + 1);
+            let m = format!("row #{n} missing `fn {t}`.");
             fail("MATRIX_TEST_NOT_FOUND", &m);
         } else {
             sc.push_str(&cap.to_ascii_uppercase());
@@ -813,7 +812,7 @@ fn audit_stage0_stpa_fmea_grounding(
         let end = |l: &&str| !l.trim().starts_with("# ") && !l.trim().starts_with("## ");
         let body = spec.lines().skip_while(|l| !is_hdr(l)).skip(1);
         let sec = body.take_while(end).collect::<Vec<_>>().join("\n");
-        validate_stpa_matrix_section(root, targets, &sec, &caps, &mut fail)
+        validate_stpa_matrix_section((root, targets), &sec, &caps, &mut fail)
     } else {
         true
     };
@@ -868,7 +867,6 @@ fn audit_stage0_stpa_fmea_grounding(
         advisory_directives: adv,
     })
 }
-
 /// Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).
 pub fn run_stage0_stpa_preflight_checks(
     ctx: (&Path, &str, Option<&Path>, &[String], bool),
@@ -1324,6 +1322,52 @@ mod tests {
         )?;
         let fresh_empty = evaluate_live_graph_freshness(g.path())?;
         assert!(fresh_empty.atlas_commit_sha.is_none() && !fresh_empty.atlas_fresh);
+
+        // Fail-closed schema validation: non-string atlas_commit_sha, absent graduation suppresses retirement,
+        // malformed graduation or defect JSON fails closed instead of substituting empty strings
+        fs::write(
+            g.path().join("docs/architecture/living_atlas_status.json"),
+            r#"{"atlas_commit_sha":123}"#,
+        )?;
+        assert!(
+            evaluate_live_graph_freshness(g.path())
+                .unwrap_err()
+                .to_string()
+                .contains("EVAL_ATLAS_STATUS_SCHEMA_INVALID")
+        );
+        fs::remove_file(
+            g.path()
+                .join("docs/reports/rule_graduation_candidates.json"),
+        )?;
+        let (retire_no_grad, ratio_no_grad) =
+            evaluate_rule_retirement_candidates(g.path(), &manifest)?;
+        assert!(retire_no_grad.is_empty() && ratio_no_grad.is_none());
+        fs::write(
+            g.path()
+                .join("docs/reports/rule_graduation_candidates.json"),
+            r#"{"candidates":[{"proposed_rule_id":42}]}"#,
+        )?;
+        assert!(
+            evaluate_rule_retirement_candidates(g.path(), &manifest)
+                .unwrap_err()
+                .to_string()
+                .contains("EVAL_GRADUATION_SCHEMA_INVALID")
+        );
+        fs::write(
+            g.path()
+                .join("docs/reports/rule_graduation_candidates.json"),
+            r#"{"candidates":[]}"#,
+        )?;
+        fs::write(
+            g.path().join("docs/reports/defect_and_bug_registry.json"),
+            r#"[{"wt_id":"WT-1","symptom":99,"root_cause":"r","lesson_candidate":"l"}]"#,
+        )?;
+        assert!(
+            evaluate_rule_retirement_candidates(g.path(), &manifest)
+                .unwrap_err()
+                .to_string()
+                .contains("EVAL_DEFECT_SCHEMA_INVALID")
+        );
         Ok(())
     }
 
