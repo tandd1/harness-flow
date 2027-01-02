@@ -8,14 +8,12 @@
 //! @q4_test: crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants
 
 use crate::{
-    architecture_db_sync as ads,
-    c3_evaluator::{split_rust_diff_prod_and_inline_tests, summarize_inline_test_diff},
-    cia_boundary_adapters as cia,
-    config::{RepoContext, get_arg_value},
+    architecture_db_sync as ads, c3_evaluator as c3, cia_boundary_adapters as cia,
+    config::{self, RepoContext},
     escalation_gate as esc, git_worktree as gw,
     learning_loop_engine::write_file_atomic,
-    learning_release::{ProjectRuntimePin, RustRuntimeRegistry, audit_always_on_rules_entropy},
-    process_io as pio, quality_audit as qa, semantic_gates as sg, universal_gates as ug,
+    learning_release as lr, process_io as pio, quality_audit as qa, semantic_gates as sg,
+    universal_gates as ug,
 };
 use anyhow::{Context, Result};
 use ed25519_dalek::SigningKey;
@@ -23,14 +21,10 @@ use harness_core_pure::{
     architecture_ssot::commit_sha_matches, halt_gate_rules::is_release_metadata_only_path,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    path::Path,
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
-    time::{Instant, SystemTime, UNIX_EPOCH},
-};
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::{fs, io::ErrorKind, path::Path, process::Command};
 
 /// Default number of newest semantic-versioned `NRH-*` releases retained by `--prune-releases`.
 pub const DEFAULT_KEEP_LAST_RELEASES: usize = 5;
@@ -122,21 +116,12 @@ fn read_opt_json<T: DeserializeOwned>(p: &Path, tag: &str) -> Result<Option<T>> 
         Ok(raw) => serde_json::from_str(&raw)
             .map(Some)
             .with_context(|| format!("[{tag}_CORRUPT] `{}`", p.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("[{tag}_UNREADABLE] `{}`", p.display())),
     }
 }
 fn read_json<T: DeserializeOwned>(p: &Path, tag: &str) -> Result<T> {
     read_opt_json(p, tag)?.with_context(|| format!("[{tag}_UNREADABLE] `{}`", p.display()))
-}
-fn all2(a: bool, b: bool) -> bool {
-    a && b
-}
-fn all3(a: bool, b: bool, c: bool) -> bool {
-    a && b && c
-}
-fn any2(a: bool, b: bool) -> bool {
-    a || b
 }
 /// Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`).
 /// `--repo-root` is parsed upstream by `config::RepoContext::resolve` into `repo.repo_root`.
@@ -170,11 +155,10 @@ fn parse_keep_last_arg(args: &[String]) -> Result<usize> {
     if !args.iter().any(|a| a == "--keep-last") {
         return Ok(DEFAULT_KEEP_LAST_RELEASES);
     }
-    let bounds = MIN_KEEP_LAST_RELEASES..=MAX_KEEP_LAST_RELEASES;
-    get_arg_value(args, "--keep-last")
+    config::get_arg_value(args, "--keep-last")
         .filter(|v| !v.starts_with("--"))
         .and_then(|v| v.trim().parse::<usize>().ok())
-        .filter(|n| bounds.contains(n))
+        .filter(|n| (MIN_KEEP_LAST_RELEASES..=MAX_KEEP_LAST_RELEASES).contains(n))
         .ok_or_else(|| anyhow::anyhow!("[PRUNE_RELEASES_INVALID_KEEP_LAST] Expected 3..=20."))
 }
 fn is_legacy_frozen_nautilus_v2(raw: &str) -> bool {
@@ -202,7 +186,7 @@ pub fn run_prune_releases(
     anyhow::ensure!(orig, "[PRUNE_RELEASES_NON_HARNESS_ORIGIN]");
     let (hf, mut prot) = (&repo.harness_flow_root, BTreeSet::new());
     let rp = hf.join("harness/config/rust_runtime_registry.json");
-    let reg: RustRuntimeRegistry = read_json(&rp, "PRUNE_RELEASES_REGISTRY")?;
+    let reg: lr::RustRuntimeRegistry = read_json(&rp, "PRUNE_RELEASES_REGISTRY")?;
     let mut add = |v: &str, t: &str| -> Result<()> {
         anyhow::ensure!(parse_strict_nrh_semver(v).is_some(), "[{t}] `{v}`");
         prot.insert(v.to_string());
@@ -214,7 +198,7 @@ pub fn run_prune_releases(
     for p in &reg.registered_projects {
         if !is_legacy_frozen_nautilus_v2(p) {
             let lp = Path::new(p).join(".agents/harness_runtime_lock.json");
-            let pin: ProjectRuntimePin = read_json(&lp, "PRUNE_RELEASES_LOCKFILE")?;
+            let pin: lr::ProjectRuntimePin = read_json(&lp, "PRUNE_RELEASES_LOCKFILE")?;
             let pv = pin.runtime_version_pin.trim();
             add(pv, "PRUNE_RELEASES_LOCKFILE_INVALID_PIN")?;
         }
@@ -256,12 +240,10 @@ pub fn run_prune_releases(
 }
 fn new_ephemeral_eval_dir(tag: &str) -> Result<pio::TempDirCleanupGuard> {
     let seq = EVAL_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let ns = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .context("[EVAL_TMP_CLOCK_ERROR]")?
-        .as_nanos();
-    let name = format!("nrh_wt81a_{tag}_{}_{seq}_{ns}", std::process::id());
-    let dir = std::env::temp_dir().join(name);
+    let clk = SystemTime::now().duration_since(UNIX_EPOCH);
+    let ns = clk.context("[EVAL_TMP_CLOCK_ERROR]")?.as_nanos();
+    let dir =
+        std::env::temp_dir().join(format!("nrh_wt81a_{tag}_{}_{seq}_{ns}", std::process::id()));
     fs::create_dir_all(&dir).context("[EVAL_TMP_CREATE_FAILED]")?;
     Ok(pio::TempDirCleanupGuard::new(dir, Some("EVAL_TMP_CLEANUP")))
 }
@@ -281,6 +263,12 @@ fn git_seq(dir: &Path, script: &str) -> Result<()> {
         anyhow::ensure!(r.status.success(), "[EVAL_GIT_FAILED] `git {step}`");
     }
     Ok(())
+}
+fn all2(a: bool, b: bool) -> bool {
+    a && b
+}
+fn any2(a: bool, b: bool) -> bool {
+    a || b
 }
 fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<EvalCaseResult>> {
     let (wf, tmp) = (write_temp_file, new_ephemeral_eval_dir);
@@ -338,13 +326,11 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     qa::audit_code_hygiene_and_safety_boundaries(d, &mut ds)?;
     add(1, p2, ds.iter().any(is_ddl));
     let df3 = "@@ -1,7 +1,7 @@\n pub fn a() -> i32 { 1 }\n #[cfg(test)]\n mod tests {\n     #[test]\n     fn t() { assert_eq!(a(), 1); }\n+    fn t2() { assert_eq!(a(), 1); }\n }\n";
-    let (_, th) = split_rust_diff_prod_and_inline_tests(df3, Some(2));
-    let s3 = |t: &str| summarize_inline_test_diff("crates/demo/src/a.rs", t).contains("a.rs");
-    let p3 = th
-        .as_deref()
-        .is_some_and(|t| all2(!t.trim().is_empty(), s3(t)));
+    let (_, th) = c3::split_rust_diff_prod_and_inline_tests(df3, Some(2));
+    let s3 = |t: &str| c3::summarize_inline_test_diff("crates/demo/src/a.rs", t).contains("a.rs");
+    let p3 = th.is_some_and(|t| all2(!t.trim().is_empty(), s3(&t)));
     let df3o = "@@ -1,2 +1,2 @@\n-pub fn a() -> i32 { 1 }\n+pub fn a() -> i32 { 2 }\n";
-    let (pr3, e3) = split_rust_diff_prod_and_inline_tests(df3o, Some(3));
+    let (pr3, e3) = c3::split_rust_diff_prod_and_inline_tests(df3o, Some(3));
     add(2, p3, any2(pr3.trim().is_empty(), e3.is_some()));
     let g = mk_git("lint4")?;
     let (d, s4) = (g.path(), "crates/demo/src/lib.rs");
@@ -371,10 +357,9 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let f5b = ec(&["ESC-101".into()], &es[..1], "WT-81A").is_err();
     add(4, all2(p5a, p5b), any2(f5a, f5b));
     let g = mk_git("rc6")?;
-    let d = g.path();
+    let (d, vk) = (g.path(), SigningKey::from_bytes(&[7u8; 32]).verifying_key());
     wf(d, "a.txt", "base\n")?;
     git_seq(d, "add .; commit -m base")?;
-    let vk = SigningKey::from_bytes(&[7u8; 32]).verifying_key();
     let f6 = gw::verify_diamond_merge_provenance(d, &[], &vk)?.is_some();
     git_seq(d, "checkout -b side")?;
     wf(d, "b.txt", "side\n")?;
@@ -402,9 +387,9 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let g = tmp("entropy")?;
     let d = g.path();
     wf(d, "AGENTS.md", &"rule ".repeat(5000))?;
-    let p9 = audit_always_on_rules_entropy(d)?.blocked;
+    let p9 = lr::audit_always_on_rules_entropy(d)?.blocked;
     wf(d, "AGENTS.md", "# Compact Governance\n- L5_FAIL_CLOSED\n")?;
-    add(8, p9, audit_always_on_rules_entropy(d)?.blocked);
+    add(8, p9, lr::audit_always_on_rules_entropy(d)?.blocked);
     let b10 = "# SPEC\n## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\n- Origin: TBD\n";
     let o10 = "# SPEC\n## [ASSUMPTIONS_AND_OPEN_QUESTIONS]\n- Origin: Owner | RESOLVED\n- Units & Bounds: 5 | RESOLVED\n- Failure Behavior (IF): Err | RESOLVED\n- Auth / Risk Boundary: high_risk | RESOLVED\n- Cross-Domain Impact: none | RESOLVED\n";
     let ears = |s| !sg::audit_spec_ambiguity_zero_ears(s).is_empty();
@@ -421,17 +406,21 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let h = format!("---\ncommit_binding: {}\n---\n", &head[..head.len().min(7)]);
     let b12 = format!("{h}`docs/reports/unlisted_custom_eval.json`\n");
     let hdr = "## [STPA_FMEA_HAZARD_MATRIX]\n| Cap | UCA-1 UCA-2 UCA-3 UCA-4 | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n";
-    let b12h = format!("{h}{hdr}");
     let rows = "| `NEW_REPORT_ARTIFACT` | UCA-1 UCA-2 | Verified `lib.rs` | `test_wt81a_missing` |\n| `EXTERNAL_SCHEMA_READ` | UCA-3 | Verified `a.json` | `test_wt81a_ext` |\n| `GIT_OR_AUTH_GATE` | UCA-4 | Verified `HEAD` | `test_wt81a_stpa` |\n";
     let b12n = format!("{h}`docs/reports/harness_eval_scorecard.json`\n{hdr}{rows}");
     let o12 = b12n.replace("test_wt81a_missing", "test_wt81a_wh");
-    let chk12 = |sp: &str| -> Result<bool> {
-        let mut errs = Vec::new();
-        let _ = audit_stage0_stpa_fmea_grounding(d, "WT-81A", sp, &tgt, true, &mut errs)?;
-        Ok(!errs.is_empty())
+    let chk12 = |sp: &str, w: &str| -> Result<bool> {
+        let mut e = Vec::new();
+        let _ = audit_stage0_stpa_fmea_grounding(d, "WT-81A", sp, &tgt, true, &mut e)?;
+        Ok(e.iter().any(|s| s.contains(w)))
     };
-    let p12 = all3(chk12(&b12)?, chk12(&b12h)?, chk12(&b12n)?);
-    add(11, p12, chk12(&o12)?);
+    let c1 = all2(
+        chk12(&b12, "UNWHITELISTED_REPORT_ARTIFACT")?,
+        chk12(&b12, "MATRIX_MISSING")?,
+    );
+    let c2a = chk12(&format!("{h}{hdr}"), "MATRIX_INCOMPLETE")?;
+    let c2b = chk12(&b12n, "MATRIX_TEST_NOT_FOUND")?;
+    add(11, all2(c1, all2(c2a, c2b)), chk12(&o12, "")?);
     Ok(out)
 }
 fn is_immutable_protected_rule(rule_id: &str, message: &str) -> bool {
@@ -467,11 +456,11 @@ fn evaluate_rule_retirement_candidates(
     }
     let (mut wts, mut texts) = (BTreeSet::new(), Vec::with_capacity(rows.len()));
     for d in &rows {
-        let w = req_str(d, "wt_id", "EVAL_DEFECT")?.trim();
+        let rs = |k| req_str(d, k, "EVAL_DEFECT");
+        let w = rs("wt_id")?.trim();
         if !w.is_empty() {
             wts.insert(w.to_ascii_uppercase());
         }
-        let rs = |k| req_str(d, k, "EVAL_DEFECT");
         let (s, r, l) = (rs("symptom")?, rs("root_cause")?, rs("lesson_candidate")?);
         texts.push(format!("{s} {r} {l}"));
     }
@@ -487,12 +476,11 @@ fn evaluate_rule_retirement_candidates(
             id_m || (!tks.is_empty() && tks.iter().all(|t| b.contains(t.as_str())))
         });
         if !hit {
-            let rationale = format!("Advisory-only: 0 hits across {span} WTs; unlinked.");
             out.push(RuleRetirementCandidate {
                 rule_id: r.rule_id.clone(),
                 hit_count: 0,
                 distinct_wt_span: span,
-                rationale,
+                rationale: format!("Advisory-only: 0 hits across {span} WTs; unlinked."),
             });
         }
     }
@@ -505,10 +493,8 @@ fn evaluate_live_graph_freshness(root: &Path) -> Result<GraphFreshnessEval> {
     let gf = lv.graphify_fresh == Some(true);
     let ap = root.join("docs/architecture/living_atlas_status.json");
     let av = read_opt_json::<serde_json::Value>(&ap, "EVAL_ATLAS_STATUS")?;
-    let a = match &av {
-        Some(v) => Some(req_str(v, "atlas_commit_sha", "EVAL_ATLAS_STATUS")?.trim()),
-        None => None,
-    };
+    let rs = |v| req_str(v, "atlas_commit_sha", "EVAL_ATLAS_STATUS");
+    let a = av.as_ref().map(rs).transpose()?.map(str::trim);
     let asha = a.filter(|s| !s.is_empty()).map(str::to_string);
     let af = asha.as_deref().is_some_and(|s| commit_sha_matches(&h, s));
     let sh = &h[..h.len().min(8)];
@@ -540,7 +526,6 @@ fn finalize_eval_scorecard(
     let hit = cases.iter().filter(|c| c.positive_caught).count();
     let fp = cases.iter().filter(|c| c.false_positive).count();
     let pct = (hit as f64 * 1000.0 / tot.max(1) as f64).round() / 10.0;
-    let tok = audit_always_on_rules_entropy(root)?.estimated_tokens;
     let (retire, left) = evaluate_rule_retirement_candidates(root, manifest)?;
     let card = HarnessEvalScorecard {
         schema_version: "1.0.0".into(),
@@ -548,7 +533,7 @@ fn finalize_eval_scorecard(
         total_cases: tot,
         catch_rate_pct: pct,
         false_positive_count: fp,
-        always_on_tokens: tok,
+        always_on_tokens: lr::audit_always_on_rules_entropy(root)?.estimated_tokens,
         left_catch_ratio_pct: left,
         graph_freshness: evaluate_live_graph_freshness(root)?,
         retire_candidates: retire,
@@ -557,7 +542,7 @@ fn finalize_eval_scorecard(
     let out_p = root.join("docs/reports/harness_eval_scorecard.json");
     let body = format!("{}\n", serde_json::to_string_pretty(&card)?);
     write_file_atomic(&out_p, body.as_bytes())?;
-    let pass = pct >= 100.0 && fp == 0;
+    let pass = tot > 0 && hit == tot && fp == 0;
     anyhow::ensure!(pass, "[EVAL_HARNESS_REGRESSION_BLOCKED] {pct:.1}% fp={fp}");
     Ok(card)
 }
@@ -565,7 +550,9 @@ fn finalize_eval_scorecard(
 pub fn run_eval_harness(repo_root: &Path) -> Result<HarnessEvalScorecard> {
     let (_, m) = ug::load_repo_invariant_manifest(repo_root)?
         .ok_or_else(|| anyhow::anyhow!("[EVAL_HARNESS_MISSING_MANIFEST] Missing manifest."))?;
-    finalize_eval_scorecard(repo_root, &m, run_all_12_eval_cases(&m)?)
+    let cases = run_all_12_eval_cases(&m)?;
+    anyhow::ensure!(cases.len() == 12, "[EVAL_HARNESS_CASE_COUNT_INVALID]");
+    finalize_eval_scorecard(repo_root, &m, cases)
 }
 fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<CapabilityHazardEntry>> {
     let mut out = Vec::with_capacity(caps.len() + 5);
@@ -587,9 +574,8 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
     let Some(v) = read_opt_json::<serde_json::Value>(&gp, "STPA_GRAD")? else {
         return Ok(out);
     };
-    let msg = "[STPA_GRAD_SCHEMA_INVALID] Missing `candidates`.";
     let arr = v.get("candidates").and_then(|x| x.as_array());
-    let arr = arr.context(msg)?;
+    let arr = arr.context("[STPA_GRAD_SCHEMA_INVALID] Missing `candidates`.")?;
     let mut rows = Vec::with_capacity(arr.len());
     for c in arr {
         let oc = c.get("occurrence_count").and_then(|x| x.as_u64());
@@ -600,26 +586,21 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
     rows.sort_by(|a, b| b.0.cmp(&a.0));
     for (cnt, cls, hint) in rows.into_iter().take(5) {
         let lo = cls.to_ascii_lowercase();
-        let m = if lo.contains("ssot") || lo.contains("parity") {
-            "NEW_REPORT_ARTIFACT"
-        } else if lo.contains("spec") || lo.contains("graph") {
-            "EXTERNAL_SCHEMA_READ"
-        } else {
-            "GIT_OR_AUTH_GATE"
+        let m = match () {
+            _ if lo.contains("ssot") || lo.contains("parity") => "NEW_REPORT_ARTIFACT",
+            _ if lo.contains("spec") || lo.contains("graph") => "EXTERNAL_SCHEMA_READ",
+            _ => "GIT_OR_AUTH_GATE",
         };
         if caps.iter().any(|c| c == m) {
-            let msg = format!("{cls} ({cnt}x): {hint}");
-            push(m, msg, "RETROSPECTIVE_GRADUATION");
+            let s = format!("{cls} ({cnt}x): {hint}");
+            push(m, s, "RETROSPECTIVE_GRADUATION");
         }
     }
     Ok(out)
 }
 fn is_placeholder_cell(c: &str) -> bool {
-    let u = c
-        .trim()
-        .trim_matches(['`', '*', '_'])
-        .trim()
-        .to_ascii_uppercase();
+    let t = c.trim().trim_matches(['`', '*', '_']).trim();
+    let u = t.to_ascii_uppercase();
     u.len() < 3 || "TBD|TODO|N/A|NONE|PENDING|---".split('|').any(|x| x == u)
 }
 fn has_concrete_ground_truth(cell: &str) -> bool {
@@ -638,8 +619,8 @@ fn extract_test_ident(cell: &str) -> Option<&str> {
     cell.split(sep)
         .find(|t| t.starts_with("test_") && t.len() >= 8)
 }
-fn collect_target_test_sources(root: &Path, targets: &[String]) -> Vec<String> {
-    let mut files = BTreeSet::new();
+fn collect_target_test_sources(root: &Path, targets: &[String]) -> Result<Vec<String>> {
+    let (mut files, mut out) = (BTreeSet::new(), Vec::new());
     for t in targets {
         let rel = t.trim().trim_start_matches("./").replace('\\', "/");
         if rel.contains("..") {
@@ -649,15 +630,29 @@ fn collect_target_test_sources(root: &Path, targets: &[String]) -> Vec<String> {
             files.insert(root.join(&rel));
         }
         let mut sp = rel.split('/');
-        if let (Some("crates"), Some(pkg)) = (sp.next(), sp.next())
-            && let Ok(rd) = fs::read_dir(root.join("crates").join(pkg).join("tests"))
-        {
-            let rs = |p: &std::path::PathBuf| p.extension() == Some("rs".as_ref());
-            files.extend(rd.flatten().map(|e| e.path()).filter(rs));
+        if let (Some("crates"), Some(pkg)) = (sp.next(), sp.next()) {
+            let td = root.join("crates").join(pkg).join("tests");
+            let rd = match fs::read_dir(td) {
+                Ok(rd) => rd,
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(e) => anyhow::bail!("[PREFLIGHT_STPA_TEST_DIR_READ_ERROR] {e}"),
+            };
+            for e in rd {
+                let p = e.context("[PREFLIGHT_STPA_TEST_DIR_READ_ERROR]")?.path();
+                if p.extension() == Some("rs".as_ref()) {
+                    files.insert(p);
+                }
+            }
         }
     }
-    let rd = |p| fs::read_to_string(p).ok();
-    files.into_iter().filter_map(rd).collect()
+    for p in files {
+        match fs::read_to_string(&p) {
+            Ok(s) => out.push(s),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => anyhow::bail!("[PREFLIGHT_STPA_TEST_READ_ERROR] {e}"),
+        }
+    }
+    Ok(out)
 }
 fn has_test_fn(src: &str, tid: &str) -> bool {
     const AT: &str = "assert!(|assert_eq!(|assert_ne!(|expect_err(";
@@ -700,9 +695,8 @@ fn parse_wt_number(wt: &str) -> Result<u32> {
     let up = wt.trim().to_ascii_uppercase();
     let rest = up.strip_prefix("WT-").context(tag)?;
     let ds: String = rest.chars().take_while(char::is_ascii_digit).collect();
-    if ds.is_empty() || !rest[ds.len()..].chars().all(|c| c.is_ascii_alphanumeric()) {
-        anyhow::bail!("{tag} `{wt}`");
-    }
+    let ok = !ds.is_empty() && rest[ds.len()..].chars().all(|c| c.is_ascii_alphanumeric());
+    anyhow::ensure!(ok, "{tag} `{wt}`");
     ds.parse::<u32>().context(tag)
 }
 fn validate_stpa_matrix_section(
@@ -710,7 +704,7 @@ fn validate_stpa_matrix_section(
     sec: &str,
     caps: &[String],
     fail: &mut impl FnMut(&str, &str),
-) -> bool {
+) -> Result<bool> {
     let (root, targets) = ctx;
     let mut rows: Vec<Vec<&str>> = Vec::new();
     let is_bar = |l: &&str| l.starts_with('|') && l.ends_with('|');
@@ -723,24 +717,26 @@ fn validate_stpa_matrix_section(
     }
     let Some((hdr, data)) = rows.split_first() else {
         fail("MATRIX_INCOMPLETE", "missing STPA table.");
-        return false;
+        return Ok(false);
     };
     let hs = hdr.join(" ").to_ascii_uppercase();
     let (mut ok, mut ucas, mut sc) = (true, BTreeSet::new(), String::new());
-    if !(hs.contains("GROUND-TRUTH") && hs.contains("FAULT-INJECTION")) {
+    let mut bad = |t: &str, m: &str| {
         ok = false;
-        fail("MATRIX_INCOMPLETE", "missing header columns.");
+        fail(t, m);
+    };
+    if !(hs.contains("GROUND-TRUTH") && hs.contains("FAULT-INJECTION")) {
+        bad("MATRIX_INCOMPLETE", "missing header columns.");
     }
     if data.is_empty() {
-        fail("MATRIX_INCOMPLETE", "has 0 capability rows.");
-        return false;
+        bad("MATRIX_INCOMPLETE", "has 0 capability rows.");
+        return Ok(false);
     }
-    let srcs = collect_target_test_sources(root, targets);
+    let srcs = collect_target_test_sources(root, targets)?;
     for (i, r) in data.iter().enumerate() {
         let n = i + 1;
         let [cap, u_raw, gt_c, fi_c, ..] = r.as_slice() else {
-            ok = false;
-            fail("MATRIX_ROW_INCOMPLETE", &format!("row #{n} <4 cols."));
+            bad("MATRIX_ROW_INCOMPLETE", &format!("row #{n} <4 cols."));
             continue;
         };
         let uca = u_raw.to_ascii_uppercase();
@@ -748,34 +744,27 @@ fn validate_stpa_matrix_section(
         let tid = extract_test_ident(fi_c);
         let gt = !is_placeholder_cell(gt_c) && has_concrete_ground_truth(gt_c);
         if !has_uca || is_placeholder_cell(cap) || tid.is_none() {
-            ok = false;
-            let m = format!("row #{n} incomplete.");
-            fail("MATRIX_ROW_INCOMPLETE", &m);
+            bad("MATRIX_ROW_INCOMPLETE", &format!("row #{n} incomplete."));
         } else if !gt {
-            ok = false;
             let m = format!("row #{n} ungrounded.");
-            fail("MATRIX_GROUND_TRUTH_UNGROUNDED", &m);
+            bad("MATRIX_GROUND_TRUTH_UNGROUNDED", &m);
         } else if let Some(t) = tid
             && !srcs.iter().any(|s| has_test_fn(s, t))
         {
-            ok = false;
             let m = format!("row #{n} missing `fn {t}`.");
-            fail("MATRIX_TEST_NOT_FOUND", &m);
+            bad("MATRIX_TEST_NOT_FOUND", &m);
         } else {
-            sc.push_str(&cap.to_ascii_uppercase());
-            sc.push(' ');
+            sc.push_str(&format!("{} ", cap.to_ascii_uppercase()));
             ucas.extend(UCA_CLASSES.iter().copied().filter(|u| uca.contains(u)));
         }
     }
     for u in UCA_CLASSES.iter().filter(|u| !ucas.contains(**u)) {
-        ok = false;
-        fail("MATRIX_INCOMPLETE", &format!("rows missing `{u}`."));
+        bad("MATRIX_INCOMPLETE", &format!("rows missing `{u}`."));
     }
     for c in caps.iter().filter(|c| !sc.contains(c.as_str())) {
-        ok = false;
-        fail("MATRIX_CAPABILITY_MISSING", &format!("missing row `{c}`."));
+        bad("MATRIX_CAPABILITY_MISSING", &format!("missing row `{c}`."));
     }
-    ok
+    Ok(ok)
 }
 fn audit_stage0_stpa_fmea_grounding(
     root: &Path,
@@ -802,8 +791,7 @@ fn audit_stage0_stpa_fmea_grounding(
     let caps: Vec<String> = cset.into_iter().collect();
     let tag = "[STPA_FMEA_HAZARD_MATRIX]";
     let is_hdr = |l: &str| l.trim().starts_with("##") && l.to_ascii_uppercase().contains(tag);
-    let has_matrix = spec.lines().any(is_hdr);
-    let wt_num = parse_wt_number(wt)?;
+    let (has_matrix, wt_num) = (spec.lines().any(is_hdr), parse_wt_number(wt)?);
     let req = has_matrix || high_risk || wt_num >= 81;
     let valid = if req && !has_matrix {
         fail("MATRIX_MISSING", "needs `## [STPA_FMEA_HAZARD_MATRIX]`.");
@@ -812,20 +800,19 @@ fn audit_stage0_stpa_fmea_grounding(
         let end = |l: &&str| !l.trim().starts_with("# ") && !l.trim().starts_with("## ");
         let body = spec.lines().skip_while(|l| !is_hdr(l)).skip(1);
         let sec = body.take_while(end).collect::<Vec<_>>().join("\n");
-        validate_stpa_matrix_section((root, targets), &sec, &caps, &mut fail)
+        validate_stpa_matrix_section((root, targets), &sec, &caps, &mut fail)?
     } else {
         true
     };
     let mut adv = Vec::new();
-    let bind = if spec.lines().next().is_some_and(|l| l.trim() == "---") {
-        let fm = spec.lines().skip(1).take_while(|l| l.trim() != "---");
-        let clean = |v: &str| v.trim().trim_matches(['"', '\'']).trim().to_string();
-        fm.filter_map(|l| l.trim().strip_prefix("commit_binding:"))
+    let clean = |v: &str| v.trim().trim_matches(['"', '\'']).trim().to_string();
+    let mut ls = spec.lines();
+    let bind = ls.next().filter(|l| l.trim() == "---").and_then(|_| {
+        ls.take_while(|l| l.trim() != "---")
+            .filter_map(|l| l.trim().strip_prefix("commit_binding:"))
             .map(clean)
             .find(|s| !s.is_empty())
-    } else {
-        None
-    };
+    });
     if let Some(b) = &bind {
         if !(7..=40).contains(&b.len()) || !b.chars().all(|c| c.is_ascii_hexdigit()) {
             fail("COMMIT_BINDING_INVALID", &format!("`{b}` not 7..40 hex."));
@@ -867,6 +854,20 @@ fn audit_stage0_stpa_fmea_grounding(
         advisory_directives: adv,
     })
 }
+fn is_contract_high_risk(wt_dir: &Path) -> Result<bool> {
+    let p = wt_dir.join("task_contract.json");
+    let Some(v) = read_opt_json::<serde_json::Value>(&p, "PREFLIGHT_STPA_CONTRACT")? else {
+        return Ok(false);
+    };
+    let b = "[PREFLIGHT_STPA_CONTRACT_SCHEMA_INVALID]";
+    let nl = |x: &serde_json::Value| {
+        sg::normalize_risk_lane(x.as_str().context(b)?).map_err(|_| anyhow::anyhow!(b))
+    };
+    let l = v.get("risk_lane").map(nl).transpose()? == Some("high_risk");
+    let rb = |x: &serde_json::Value| x.as_bool().context(b);
+    let r = v.get("requires_independent_reviewer").map(rb).transpose()?;
+    Ok(l || r == Some(true))
+}
 /// Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).
 pub fn run_stage0_stpa_preflight_checks(
     ctx: (&Path, &str, Option<&Path>, &[String], bool),
@@ -877,7 +878,9 @@ pub fn run_stage0_stpa_preflight_checks(
         return Ok(None);
     };
     let raw = fs::read_to_string(sp).context("[PREFLIGHT_STPA_SPEC_READ_ERROR]")?;
-    let hr = req_db || sg::any_high_risk_path(targets.iter().map(String::as_str));
+    let hr = req_db
+        || is_contract_high_risk(wt_dir)?
+        || sg::any_high_risk_path(targets.iter().map(String::as_str));
     let before = failures.len();
     let s = audit_stage0_stpa_fmea_grounding(wt_dir, wt, &raw, targets, hr, failures)?;
     if failures.len() > before {
@@ -893,6 +896,7 @@ pub fn run_stage0_stpa_preflight_checks(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::learning_release::{ProjectRuntimePin, RustRuntimeRegistry};
     use crate::universal_gates::load_repo_invariant_manifest;
 
     fn run_git_in_dir(dir: &Path, args: &[&str]) -> Result<()> {
@@ -2091,12 +2095,6 @@ mod tests {
 
         // 4. Helper edge cases (strict semver, legacy exemption, protected rules, boolean/parser helpers, CLI dispatch)
         assert!(all2(true, true) && !all2(true, false) && !all2(false, true));
-        assert!(
-            all3(true, true, true)
-                && !all3(true, true, false)
-                && !all3(true, false, true)
-                && !all3(false, true, true)
-        );
         assert!(!any2(false, false) && any2(true, false) && any2(false, true));
         assert!(
             is_placeholder_cell("ab") && !is_placeholder_cell("abc") && is_placeholder_cell("TBD")
@@ -2196,7 +2194,179 @@ mod tests {
                 .any(|e| e.contains("PREFLIGHT_STPA_UNWHITELISTED_REPORT_ARTIFACT")),
             "{eph_errs:?}"
         );
-        assert!(collect_target_test_sources(g.path(), &["../escape.rs".into()]).is_empty());
+        assert!(collect_target_test_sources(g.path(), &["../escape.rs".into()])?.is_empty());
+
+        // R14+R15 hardening: empty eval cases fail closed; non-NotFound IO errors in test source
+        // collection propagate; task_contract.json risk_lane & requires_independent_reviewer enforce Stage-0 STPA
+        let err_empty = finalize_eval_scorecard(g.path(), &manifest, vec![])
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err_empty.contains("EVAL_HARNESS_REGRESSION_BLOCKED"),
+            "{err_empty}"
+        );
+        let io_g = new_ephemeral_eval_dir("stpa_io_err")?;
+        write_temp_file(io_g.path(), "crates/badpkg/tests", "not-a-directory")?;
+        let dir_io_err =
+            collect_target_test_sources(io_g.path(), &["crates/badpkg/src/lib.rs".into()])
+                .unwrap_err()
+                .to_string();
+        assert!(
+            dir_io_err.contains("PREFLIGHT_STPA_TEST_DIR_READ_ERROR"),
+            "{dir_io_err}"
+        );
+        fs::create_dir_all(io_g.path().join("crates/dirpkg/src/bad.rs"))?;
+        let file_io_err =
+            collect_target_test_sources(io_g.path(), &["crates/dirpkg/src/bad.rs".into()])
+                .unwrap_err()
+                .to_string();
+        assert!(
+            file_io_err.contains("PREFLIGHT_STPA_TEST_READ_ERROR"),
+            "{file_io_err}"
+        );
+        let tc_g = new_ephemeral_eval_dir("stpa_contract_hr")?;
+        let tc_spec = tc_g.path().join("SPEC_WT70.md");
+        fs::write(&tc_spec, "# Legacy Spec\n")?;
+        // 1) No contract + low-risk WT-70 + non-high-risk path => matrix NOT required
+        let (mut f0, mut q0) = (Vec::new(), Vec::new());
+        let s0 = run_stage0_stpa_preflight_checks(
+            (
+                tc_g.path(),
+                "WT-70",
+                Some(tc_spec.as_path()),
+                &["docs/notes.md".into()],
+                false,
+            ),
+            (&mut f0, &mut q0),
+        )?
+        .ok_or_else(|| anyhow::anyhow!("expected summary"))?;
+        assert!(!s0.matrix_required && f0.is_empty());
+        // 1b) No contract + low-risk WT-70 + non-high-risk path + req_db=true => matrix REQUIRED
+        let (mut f0db, mut q0db) = (Vec::new(), Vec::new());
+        let _ = run_stage0_stpa_preflight_checks(
+            (
+                tc_g.path(),
+                "WT-70",
+                Some(tc_spec.as_path()),
+                &["docs/notes.md".into()],
+                true,
+            ),
+            (&mut f0db, &mut q0db),
+        )?;
+        assert!(
+            f0db.iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_MATRIX_MISSING"))
+        );
+        // 2) No contract + high-risk path on WT-70 => matrix REQUIRED
+        let (mut fp_hr, mut qp_hr) = (Vec::new(), Vec::new());
+        let _ = run_stage0_stpa_preflight_checks(
+            (
+                tc_g.path(),
+                "WT-70",
+                Some(tc_spec.as_path()),
+                &["crates/nautilus-rust-harness/src/lifecycle.rs".into()],
+                false,
+            ),
+            (&mut fp_hr, &mut qp_hr),
+        )?;
+        assert!(
+            fp_hr
+                .iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_MATRIX_MISSING"))
+        );
+        // 3) Standard contract => matrix NOT required
+        write_temp_file(
+            tc_g.path(),
+            "task_contract.json",
+            r#"{"risk_lane":"standard","requires_independent_reviewer":false}"#,
+        )?;
+        let (mut f1, mut q1) = (Vec::new(), Vec::new());
+        let s1 = run_stage0_stpa_preflight_checks(
+            (
+                tc_g.path(),
+                "WT-70",
+                Some(tc_spec.as_path()),
+                &["docs/notes.md".into()],
+                false,
+            ),
+            (&mut f1, &mut q1),
+        )?
+        .ok_or_else(|| anyhow::anyhow!("expected summary"))?;
+        assert!(!s1.matrix_required && f1.is_empty());
+        // 4) Contract risk_lane=high_risk => matrix REQUIRED even with non-high-risk path & req_db=false
+        write_temp_file(
+            tc_g.path(),
+            "task_contract.json",
+            r#"{"risk_lane":"high_risk"}"#,
+        )?;
+        let (mut f2, mut q2) = (Vec::new(), Vec::new());
+        let _ = run_stage0_stpa_preflight_checks(
+            (
+                tc_g.path(),
+                "WT-70",
+                Some(tc_spec.as_path()),
+                &["docs/notes.md".into()],
+                false,
+            ),
+            (&mut f2, &mut q2),
+        )?;
+        assert!(
+            f2.iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_MATRIX_MISSING"))
+        );
+        // 5) Contract requires_independent_reviewer=true => matrix REQUIRED
+        write_temp_file(
+            tc_g.path(),
+            "task_contract.json",
+            r#"{"risk_lane":"standard","requires_independent_reviewer":true}"#,
+        )?;
+        let (mut f3, mut q3) = (Vec::new(), Vec::new());
+        let _ = run_stage0_stpa_preflight_checks(
+            (
+                tc_g.path(),
+                "WT-70",
+                Some(tc_spec.as_path()),
+                &["docs/notes.md".into()],
+                false,
+            ),
+            (&mut f3, &mut q3),
+        )?;
+        assert!(
+            f3.iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_MATRIX_MISSING"))
+        );
+        // 6) Invalid contract schema or corrupt JSON => fail closed Err
+        for (bad_tc, want_tag) in [
+            (
+                r#"{"risk_lane":"bogus"}"#,
+                "PREFLIGHT_STPA_CONTRACT_SCHEMA_INVALID",
+            ),
+            (
+                r#"{"risk_lane":123}"#,
+                "PREFLIGHT_STPA_CONTRACT_SCHEMA_INVALID",
+            ),
+            (
+                r#"{"requires_independent_reviewer":"yes"}"#,
+                "PREFLIGHT_STPA_CONTRACT_SCHEMA_INVALID",
+            ),
+            ("{corrupt", "PREFLIGHT_STPA_CONTRACT_CORRUPT"),
+        ] {
+            write_temp_file(tc_g.path(), "task_contract.json", bad_tc)?;
+            let (mut fb, mut qb) = (Vec::new(), Vec::new());
+            let err_tc = run_stage0_stpa_preflight_checks(
+                (
+                    tc_g.path(),
+                    "WT-70",
+                    Some(tc_spec.as_path()),
+                    &["docs/notes.md".into()],
+                    false,
+                ),
+                (&mut fb, &mut qb),
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(err_tc.contains(want_tag), "`{bad_tc}` -> {err_tc}");
+        }
         assert_eq!(parse_strict_nrh_semver("NRH-2.0.16"), Some((2, 0, 16)));
         assert_eq!(parse_strict_nrh_semver("NRH-0.0.0"), Some((0, 0, 0)));
         assert!(parse_strict_nrh_semver("NRH-02.0.1").is_none());
