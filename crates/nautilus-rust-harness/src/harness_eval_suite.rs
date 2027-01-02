@@ -43,8 +43,7 @@ const IMMUTABLE_RULE_IDS: &str = "HARNESS-NO-PYTHON-SUBPROCESS|HARNESS-NO-HARDCO
 const PROTECTED_KEYS: &str =
     "PGPASSWORD|SECRET|PYTHON|FAIL-OPEN|SILENT-OK|HARDCODED-GATE-PASSED|ED25519|PROVENANCE";
 const UCA_CLASSES: [&str; 4] = ["UCA-1", "UCA-2", "UCA-3", "UCA-4"];
-const CAP_HAZ: &str = "FS_MUTATION|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.;EXTERNAL_SCHEMA_READ|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.;NEW_REPORT_ARTIFACT|UCA-1..4: Gate-3 whitelist parity + atomic write.;SQL_SCHEMA|UCA-1..4: forward-only transitions, bounded queries, rollback.";
-const DEFAULT_CAP_HAZ: &str = "UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.";
+const CAP_HAZ: &str = "FS_MUTATION|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.;EXTERNAL_SCHEMA_READ|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.;NEW_REPORT_ARTIFACT|UCA-1..4: Gate-3 whitelist parity + atomic write.;SQL_SCHEMA|UCA-1..4: forward-only transitions, bounded queries, rollback.;GIT_OR_AUTH_GATE|UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.";
 const EVAL_META: &str = "EVAL-01-LINT1-FAIL-OPEN|WT-80B|manifest+ast;EVAL-02-LINT2-DESTRUCTIVE-SQL|WT-80C|code_hygiene;EVAL-03-LINT3-INLINE-TEST-SPLIT|WT-76A|inline_split;EVAL-04-LINT4-METADATA-ONLY-GUARD|WT-80B|metadata;EVAL-05-RC5-PG-ESCALATION-GATE|WT-80B|escalation;EVAL-06-RC6-DIAMOND-MERGE-PROVENANCE|WT-80B|diamond;EVAL-07-WT79B-Q2-COUPLING-TRAVERSAL|WT-79B|q2_path;EVAL-08-WT80D-Q2-COUPLING-RANGE|WT-80D|q2_range;EVAL-09-ALWAYS-ON-TOKEN-CEILING|WT-70|entropy;EVAL-10-EARS-AMBIGUITY-ZERO|WT-54|ears;EVAL-11-HIGH-RISK-PATH-SYMMETRY|WT-71|high_risk;EVAL-12-WT81A-STAGE0-STPA-MATRIX|WT-81A|stage0_stpa";
 
 /// Result of a single positive + negative historical regression case in `--eval-harness`.
@@ -142,6 +141,7 @@ fn any2(a: bool, b: bool) -> bool {
 }
 
 /// Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`).
+/// `--repo-root` is parsed upstream by `config::RepoContext::resolve` into `repo.repo_root`.
 pub fn try_handle_eval_and_retention_cli(repo: &RepoContext, args: &[String]) -> Result<bool> {
     let has = |f: &str| args.iter().any(|a| a == f);
     if has("--eval-harness") {
@@ -582,8 +582,10 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
     };
     for cap in caps {
         let mut it = CAP_HAZ.split(';').filter_map(|p| p.split_once('|'));
-        let m = it.find_map(|(k, v)| (k == cap).then_some(v));
-        push(cap, m.unwrap_or(DEFAULT_CAP_HAZ).into(), "PROSPECTIVE_STPA");
+        let m = it
+            .find_map(|(k, v)| (k == cap).then_some(v))
+            .with_context(|| format!("[STPA_UNKNOWN_CAPABILITY] `{cap}`"))?;
+        push(cap, m.into(), "PROSPECTIVE_STPA");
     }
     let gp = root.join("docs/reports/rule_graduation_candidates.json");
     let Some(v) = read_opt_json::<serde_json::Value>(&gp, "STPA_GRAD")? else {
@@ -1396,6 +1398,32 @@ mod tests {
         let bad_spec = format!(
             "---\ncommit_binding: {head_short}\n---\nWrites `docs/reports/brand_new_unlisted.json` and `docs/reports/audit_<wt>.json`.\n## [STPA_FMEA_HAZARD_MATRIX]\n| stray single pipe prose\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `NEW_REPORT_ARTIFACT` | UCA-1 UCA-2 | Verified `lib.rs` whitelist | `test_wt81a_wh` |\n| `EXTERNAL_SCHEMA_READ` | UCA-3 | Verified `a.json` schema | `test_wt81a_integration_probe` |\n| `GIT_OR_AUTH_GATE` | UCA-4 | Verified `HEAD` binding | `test_wt81a_gate` |\n"
         );
+        // Staged-commit Gate-3 parity: rule_graduation_candidates.json accepted; unlisted report rejected
+        write_temp_file(
+            g.path(),
+            "docs/reports/rule_graduation_candidates.json",
+            r#"{"candidates":[]}"#,
+        )?;
+        run_git_in_dir(
+            g.path(),
+            &["add", "docs/reports/rule_graduation_candidates.json"],
+        )?;
+        assert!(gw::is_staged_commit_metadata_or_attestation_only(
+            g.path(),
+            "WT-81A"
+        )?);
+        write_temp_file(g.path(), "docs/reports/unlisted_staged_eval.json", "{}")?;
+        run_git_in_dir(g.path(), &["add", "docs/reports/unlisted_staged_eval.json"])?;
+        assert!(!gw::is_staged_commit_metadata_or_attestation_only(
+            g.path(),
+            "WT-81A"
+        )?);
+        run_git_in_dir(g.path(), &["reset", "HEAD"])?;
+        fs::remove_file(
+            g.path()
+                .join("docs/reports/rule_graduation_candidates.json"),
+        )?;
+        fs::remove_file(g.path().join("docs/reports/unlisted_staged_eval.json"))?;
         // Existing file on disk MUST NOT bypass Gate-3 whitelist when core lib.rs is not in target_files
         let mut errs = Vec::new();
         let summary = audit_stage0_stpa_fmea_grounding(
@@ -1853,6 +1881,10 @@ mod tests {
                 .any(|h| h.capability == "GIT_OR_AUTH_GATE"
                     && h.hazard_summary.contains("fail-closed Result"))
         );
+        let err_unk = build_capability_hazards(g.path(), &["UNKNOWN_CAP".into()])
+            .unwrap_err()
+            .to_string();
+        assert!(err_unk.contains("STPA_UNKNOWN_CAPABILITY"), "{err_unk}");
 
         let ok_spec_path = g.path().join("SPEC_OK.md");
         fs::write(
