@@ -3854,12 +3854,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1514,
-    "executable_code_lines": 1420,
-    "safety_guard_count": 34,
+    "total_lines": 1583,
+    "executable_code_lines": 1484,
+    "safety_guard_count": 35,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants",
-    "test_assertion_count": 70,
+    "test_assertion_count": 81,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3953,21 +3953,21 @@
       {
         "kind": "fn",
         "name": "run_prune_releases",
-        "line": 206,
+        "line": 205,
         "doc_summary": "Evaluates and optionally applies central release vault retention hygiene (`REQ-WT81A-03`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_eval_harness",
-        "line": 634,
+        "line": 633,
         "doc_summary": "Executes the `12`-case historical regression mini-suite, rule retirement advisor, and live graph freshness check (`REQ-WT81A-01`, `REQ-WT81A-02`, `REQ-WT81A-04`).",
         "is_associated_item": false
       },
       {
         "kind": "fn",
         "name": "run_stage0_stpa_preflight_checks",
-        "line": 869,
+        "line": 866,
         "doc_summary": "Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).",
         "is_associated_item": false
       }

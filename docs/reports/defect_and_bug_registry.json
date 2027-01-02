@@ -3662,5 +3662,38 @@
     "lesson_candidate": "Remove the `root.join(&rel).is_file()` authorization branch. Permit report paths only when `is_release_metadata_only_path` accepts them or when the core whitelist file is included in the target list.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "c210aea0f584ed1f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The strict release parser accepts leading-zero components such as NRH-02.0.1 because each component is parsed directly as u64. Such a non-semver directory can enter prune_candidates and be deleted with --apply, contrary to the requirement to delete only strict semantic-versioned NRH directories. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:185)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:185`: The strict release parser accepts leading-zero components such as NRH-02.0.1 because each component is parsed directly as u64. Such a non-semver directory can enter prune_candidates and be deleted with --apply, contrary to the requirement to delete only strict semantic-versioned NRH directories.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Reject numeric components with leading zeroes (except the component 0) before accepting a parsed version, and add an apply-mode fault-injection test proving a leading-zero directory is ignored and preserved.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "bf8d4919ed8cc7f6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Malformed rule_graduation_candidates.json is silently treated as absent by build_capability_hazards, dropping retrospective graduated defect classes from the preflight receipt without an error or directive. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:683)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:683`: Malformed rule_graduation_candidates.json is silently treated as absent by build_capability_hazards, dropping retrospective graduated defect classes from the preflight receipt without an error or directive.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Propagate JSON read and parse errors from build_capability_hazards through audit_stage0_stpa_fmea_grounding so malformed graduation data fails preflight closed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "32f0991d51d17e4d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The pruning tests cover malformed active lockfiles but do not cover malformed runtime registry JSON or malformed lockfiles in other active registered projects. The implementation reads these inputs before deletion, but the specified fail-closed hazards lack direct fault-injection coverage. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1328)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1328`: The pruning tests cover malformed active lockfiles but do not cover malformed runtime registry JSON or malformed lockfiles in other active registered projects. The implementation reads these inputs before deletion, but the specified fail-closed hazards lack direct fault-injection coverage.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Add tests that corrupt the runtime registry and each active registered project's lockfile, then assert pruning returns an error and leaves all release directories intact.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

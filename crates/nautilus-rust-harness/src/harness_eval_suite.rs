@@ -190,15 +190,14 @@ fn is_legacy_frozen_nautilus_v2(raw_path: &str) -> bool {
 }
 
 fn parse_strict_nrh_semver(name: &str) -> Option<(u64, u64, u64)> {
-    let r = name
-        .strip_prefix("NRH-")
-        .filter(|s| !s.contains(['/', '\\']) && !s.contains(".."))?;
-    let mut it = r.split('.');
-    let (a, b, c) = (
-        it.next()?.parse().ok()?,
-        it.next()?.parse().ok()?,
-        it.next()?.parse().ok()?,
-    );
+    let mut it = name.strip_prefix("NRH-")?.split('.');
+    let num = |s: &str| -> Option<u64> {
+        let ok = !s.is_empty()
+            && s.bytes().all(|b| b.is_ascii_digit())
+            && (s.len() == 1 || !s.starts_with('0'));
+        ok.then(|| s.parse().ok()).flatten()
+    };
+    let (a, b, c) = (num(it.next()?)?, num(it.next()?)?, num(it.next()?)?);
     it.next().is_none().then_some((a, b, c))
 }
 
@@ -637,7 +636,7 @@ pub fn run_eval_harness(repo_root: &Path) -> Result<HarnessEvalScorecard> {
     finalize_eval_scorecard(repo_root, &m, run_all_12_eval_cases(&m)?)
 }
 
-fn build_capability_hazards(root: &Path, caps: &[String]) -> Vec<CapabilityHazardEntry> {
+fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<CapabilityHazardEntry>> {
     let mut out = Vec::with_capacity(caps.len() + 5);
     for cap in caps {
         let m = match cap.as_str() {
@@ -654,21 +653,19 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Vec<CapabilityHazar
         });
     }
     let gp = root.join("docs/reports/rule_graduation_candidates.json");
-    let Ok(Some(v)) = read_opt_json::<serde_json::Value>(&gp, "STPA_GRAD") else {
-        return out;
+    let Some(v) = read_opt_json::<serde_json::Value>(&gp, "STPA_GRAD")? else {
+        return Ok(out);
     };
-    let Some(arr) = v.get("candidates").and_then(|x| x.as_array()) else {
-        return out;
-    };
+    let arr = v
+        .get("candidates")
+        .and_then(|x| x.as_array())
+        .ok_or_else(|| anyhow::anyhow!("[STPA_GRAD_SCHEMA_INVALID] Missing `candidates`."))?;
     let mut rows: Vec<_> = arr
         .iter()
         .filter_map(|c| {
             let n = c.get("occurrence_count")?.as_u64()?;
-            Some((
-                n,
-                c.get("defect_class")?.as_str()?,
-                jstr(c, "remediation_hint"),
-            ))
+            let cls = c.get("defect_class")?.as_str()?;
+            Some((n, cls, jstr(c, "remediation_hint")))
         })
         .collect();
     rows.sort_by(|a, b| b.0.cmp(&a.0));
@@ -689,7 +686,7 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Vec<CapabilityHazar
             });
         }
     }
-    out
+    Ok(out)
 }
 
 fn validate_stpa_matrix_section(
@@ -856,7 +853,7 @@ fn audit_stage0_stpa_fmea_grounding(
         }
     }
     Ok(Stage0StpaSummary {
-        capability_hazards: build_capability_hazards(root, &caps),
+        capability_hazards: build_capability_hazards(root, &caps)?,
         detected_capabilities: caps,
         matrix_required: req,
         matrix_valid: valid,
@@ -1006,27 +1003,64 @@ mod tests {
         )?;
 
         let ctx = mk_repo_ctx(&hf, true);
+        let all_rels = [
+            "NRH-2.0.1",
+            "NRH-2.0.5",
+            "NRH-2.0.10",
+            "NRH-2.0.14",
+            "NRH-2.0.15",
+            "NRH-2.0.16",
+        ];
+        let assert_all_intact = || {
+            for r in all_rels {
+                assert!(hf.join("bin/releases").join(r).is_dir(), "deleted `{r}`");
+            }
+        };
         let rep = run_prune_releases(&ctx, 3, false)?;
         assert!(rep.protected_releases.contains(&"NRH-2.0.10".to_string()));
         assert!(rep.protected_releases.contains(&"NRH-2.0.16".to_string()));
         assert_eq!(rep.prune_candidates, vec!["NRH-2.0.1", "NRH-2.0.5"]);
         assert!(rep.deleted_releases.is_empty());
 
-        // Fault injection: corrupt lockfile in active project MUST fail closed
-        fs::write(
-            active_proj.join(".agents/harness_runtime_lock.json"),
-            "{bad_json",
-        )?;
-        let err = run_prune_releases(&ctx, 3, false).unwrap_err().to_string();
-        assert!(err.contains("PRUNE_RELEASES_LOCKFILE_CORRUPT"), "{err}");
-
-        // Fault injection: missing lockfile in active project MUST fail closed
-        fs::remove_file(active_proj.join(".agents/harness_runtime_lock.json"))?;
-        let err2 = run_prune_releases(&ctx, 3, false).unwrap_err().to_string();
+        // Fault injection: corrupt runtime registry MUST fail closed with 0 deletions in apply mode
+        let reg_path = hf.join("harness/config/rust_runtime_registry.json");
+        let saved_reg = fs::read_to_string(&reg_path)?;
+        fs::write(&reg_path, "{bad_registry_json")?;
+        let err_reg = run_prune_releases(&ctx, 3, true).unwrap_err().to_string();
         assert!(
-            err2.contains("PRUNE_RELEASES_LOCKFILE_UNREADABLE"),
-            "{err2}"
+            err_reg.contains("PRUNE_RELEASES_REGISTRY_CORRUPT"),
+            "{err_reg}"
         );
+        assert_all_intact();
+
+        // Fault injection: missing runtime registry MUST fail closed with 0 deletions in apply mode
+        fs::remove_file(&reg_path)?;
+        let err_reg_miss = run_prune_releases(&ctx, 3, true).unwrap_err().to_string();
+        assert!(
+            err_reg_miss.contains("PRUNE_RELEASES_REGISTRY_UNREADABLE"),
+            "{err_reg_miss}"
+        );
+        assert_all_intact();
+        fs::write(&reg_path, &saved_reg)?;
+
+        // Fault injection: corrupt & missing lockfile in EACH active registered project MUST fail closed with 0 deletions
+        for proj in [&active_proj, &hf] {
+            let lock_path = proj.join(".agents/harness_runtime_lock.json");
+            let saved_lock = fs::read_to_string(&lock_path)?;
+            fs::write(&lock_path, "{bad_json")?;
+            let err = run_prune_releases(&ctx, 3, true).unwrap_err().to_string();
+            assert!(err.contains("PRUNE_RELEASES_LOCKFILE_CORRUPT"), "{err}");
+            assert_all_intact();
+
+            fs::remove_file(&lock_path)?;
+            let err2 = run_prune_releases(&ctx, 3, true).unwrap_err().to_string();
+            assert!(
+                err2.contains("PRUNE_RELEASES_LOCKFILE_UNREADABLE"),
+                "{err2}"
+            );
+            assert_all_intact();
+            fs::write(&lock_path, &saved_lock)?;
+        }
         Ok(())
     }
 
@@ -1041,6 +1075,8 @@ mod tests {
             vec![hf.to_string_lossy().replace('\\', "/")],
             &[
                 "NHR-1.3.38",
+                "NRH-02.0.1",
+                "NRH-+2.0.2",
                 "NRH-2.0.5",
                 "NRH-2.0.9",
                 "NRH-2.0.10",
@@ -1050,8 +1086,13 @@ mod tests {
         )?;
         let ctx = mk_repo_ctx(&hf, true);
         let rep = run_prune_releases(&ctx, 3, true)?;
-        assert_eq!(rep.ignored_non_semver_entries, vec!["NHR-1.3.38"]);
+        assert_eq!(
+            rep.ignored_non_semver_entries,
+            vec!["NHR-1.3.38", "NRH-+2.0.2", "NRH-02.0.1"]
+        );
         assert!(hf.join("bin/releases/NHR-1.3.38").is_dir());
+        assert!(hf.join("bin/releases/NRH-02.0.1").is_dir());
+        assert!(hf.join("bin/releases/NRH-+2.0.2").is_dir());
         assert!(rep.protected_releases.contains(&"NRH-2.0.10".to_string()));
         assert!(rep.protected_releases.contains(&"NRH-2.0.15".to_string()));
         assert!(rep.protected_releases.contains(&"NRH-2.0.16".to_string()));
@@ -1488,8 +1529,36 @@ mod tests {
         );
         assert!(!qs.is_empty());
 
-        // 3. Helper edge cases (semver traversal, legacy exemption, protected rules, CLI unhandled)
+        // 3. Malformed rule_graduation_candidates.json MUST fail Stage-0 STPA preflight closed
+        write_temp_file(
+            g.path(),
+            "docs/reports/rule_graduation_candidates.json",
+            "{bad_json",
+        )?;
+        let mut grad_errs = Vec::new();
+        let err_grad = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-81A",
+            "---\ncommit_binding: deadbeef\n---\n# SPEC\n",
+            &["crates/nautilus-rust-harness/src/lifecycle.rs".into()],
+            true,
+            &mut grad_errs,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err_grad.contains("STPA_GRAD_CORRUPT"), "{err_grad}");
+        fs::remove_file(
+            g.path()
+                .join("docs/reports/rule_graduation_candidates.json"),
+        )?;
+
+        // 4. Helper edge cases (strict semver leading-zero/sign/traversal, legacy exemption, protected rules, CLI unhandled)
         assert!(parse_strict_nrh_semver("NRH-2.0.16").is_some());
+        assert!(parse_strict_nrh_semver("NRH-0.0.0").is_some());
+        assert!(parse_strict_nrh_semver("NRH-02.0.1").is_none());
+        assert!(parse_strict_nrh_semver("NRH-2.00.1").is_none());
+        assert!(parse_strict_nrh_semver("NRH-2.0.01").is_none());
+        assert!(parse_strict_nrh_semver("NRH-+2.0.1").is_none());
         assert!(parse_strict_nrh_semver("NRH-2.0.16.1").is_none());
         assert!(parse_strict_nrh_semver("NRH-../2.0.1").is_none());
         assert!(parse_strict_nrh_semver("NHR-1.3.38").is_none());

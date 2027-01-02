@@ -10,9 +10,9 @@
   "tier3_verified_files_count": 35,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "3d9f17e16d8dbc8b94ffeee61b23e83a88cf514f",
+  "atlas_commit_sha": "bc18c213cf5e402b2fe1102a2b227220a039599e",
   "codegraph_fresh": false,
-  "graphify_commit_sha": "3d9f17e1",
+  "graphify_commit_sha": "bc18c213",
   "active_db_objects_count": 81,
   "archived_tombstones_count": 1,
   "agent_directives": [],
@@ -3873,12 +3873,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1514,
-      "executable_code_lines": 1420,
-      "safety_guard_count": 34,
+      "total_lines": 1583,
+      "executable_code_lines": 1484,
+      "safety_guard_count": 35,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants",
-      "test_assertion_count": 70,
+      "test_assertion_count": 81,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3972,21 +3972,21 @@
         {
           "kind": "fn",
           "name": "run_prune_releases",
-          "line": 206,
+          "line": 205,
           "doc_summary": "Evaluates and optionally applies central release vault retention hygiene (`REQ-WT81A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_eval_harness",
-          "line": 634,
+          "line": 633,
           "doc_summary": "Executes the `12`-case historical regression mini-suite, rule retirement advisor, and live graph freshness check (`REQ-WT81A-01`, `REQ-WT81A-02`, `REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_stage0_stpa_preflight_checks",
-          "line": 869,
+          "line": 866,
           "doc_summary": "Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).",
           "is_associated_item": false
         }
