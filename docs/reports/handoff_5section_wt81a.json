@@ -1,0 +1,44 @@
+{
+  "schema_version": "handoff-5section-v1",
+  "wt_id": "WT-81A",
+  "config_pin_hash": "a873e3d5174b3638",
+  "verified_outcomes": [
+    "tier3_verified_files=33",
+    "defects_logged=15",
+    "c_h_score=0.2000"
+  ],
+  "failed_approaches": [
+    "`WT81A_EVAL01_REPO_WIDE_MANIFEST_FALSE_POSITIVE`: Initial `EVAL-01-LINT1-FAIL-OPEN` fixture evaluated the full repo-wide `HarnessInvariantManifest` (`required_call_edges`), causing",
+    "`WT81A_RUSTFMT_PROD_LOC_CEILING_DRIFT`: `cargo fmt --all` expanded compact expressions in `harness_eval_suite.rs` above the `900` prod LOC ceiling (`1006 -> 906 -> 903`). Resolved ",
+    "`WT81A_CLIPPY_UNINLINED_FORMAT_ARGS`: Resolved `clippy::uninlined_format_args` (`\"git failed: {args:?}\"`), `clippy::field_reassign_with_default`, and `unused_mut` in `harness_eval_",
+    "`C3_R1_FAIL_CLOSED_STPA_MATRIX_ROW_VALIDATION` (`fail_closed_and_auth_boundary`): C3 Round #1 flagged that `audit_stage0_stpa_fmea_grounding` only checked section-wide token presen",
+    "`C3_R1_EVAL12_NEGATIVE_AND_LIVE_SPEC_PARITY` (`spec_and_scope_fidelity`): C3 Round #1 flagged that `EVAL-12` positive/negative fixtures did not exercise populated STPA rows vs. hea",
+    "`C3_R1_IMMUTABLE_RULE_IDS_RETIREMENT_GUARD` (`zero_synthetic_and_fallback_audit`): C3 Round #1 flagged that `is_immutable_protected_rule` missed `HARNESS-NO-HARDCODED-GATE-PASSED-F",
+    "`C3_R2_FAIL_CLOSED_COMMIT_BINDING_HEAD_UNREADABLE` (`fail_closed_and_auth_boundary`): C3 Round #2 flagged that `audit_stage0_stpa_fmea_grounding` skipped live `HEAD` and ancestry c",
+    "`C3_R2_REMOVE_EXISTING_FILE_REPORT_BYPASS` (`ssot_cross_layer_parity`): C3 Round #2 flagged that `root.join(&rel).is_file()` bypassed Gate-3 whitelist enforcement for existing unwh",
+    "`C3_R3_STRICT_SEMVER_LEADING_ZERO_REJECTION` (`fail_closed_and_auth_boundary`): C3 Round #3 flagged that `parse_strict_nrh_semver` accepted leading-zero components (`NRH-02.0.1`). ",
+    "`C3_R3_FAIL_CLOSED_GRADUATION_CANDIDATES_READ` (`zero_synthetic_and_fallback_audit`): C3 Round #3 flagged that `build_capability_hazards` swallowed malformed `rule_graduation_candi",
+    "`C3_R3_REGISTRY_AND_ALL_ACTIVE_LOCKFILE_APPLY_TESTS` (`test_non_tautology_and_edge_cases`): C3 Round #3 flagged missing `--apply`-mode fault-injection coverage for corrupt/missing ",
+    "`C3_R4_PAIRED_REPORT_AND_CORE_TARGET_WHITELIST_PROBE` (`fail_closed_and_auth_boundary`, `ssot_cross_layer_parity`): C3 Round #4 flagged that listing `crates/harness-core-pure/src/l",
+    "`C3_R5_FAIL_CLOSED_MISSING_COMMIT_BINDING` (`fail_closed_and_auth_boundary`): C3 Round #5 flagged that missing/empty `commit_binding` when STPA is required emitted an advisory inst",
+    "`GHA_MUTATION_BASELINE_NOGIT_DOGFOOD` (`MUTATION_OFFLOAD_RUN_FAILED`, run `53230366348`): `cargo-mutants` strips `.git/` when copying the workspace, causing the live `SPEC_WT81A` d",
+    "`C3_R7_STPA_CONCRETE_GROUND_TRUTH_AND_TEST_EXISTENCE` (`test_non_tautology_and_edge_cases`): C3 Round #7 flagged that `validate_stpa_matrix_section` accepted arbitrary ground-truth",
+    "`GHA_MUTATION_KILL_RATE_HARDENING` (`run 53234224410`, `146/180 = 81.1% < 85%`, `13` `safety_branch_missed`): Eliminated all `13` safety-branch missed mutants and hardened remainin",
+    "`GHA_MUTATION_LINE723_SAFETY_BRANCH_ZERO` (`run 53245511510`, `kill_rate=96.7%`, `safety_branch_missed=3` on `validate_stpa_matrix_section:723`): Removed redundant `r.len() < 4` co",
+    "`C3_R8_DETERMINISTIC_SCORECARD_ELAPSED_US` (`spec_and_scope_fidelity`, `test_non_tautology_and_edge_cases`): Marked `EvalCaseResult.elapsed_us` with `#[serde(default, skip_serializ",
+    "`C3_R9_STPA_STRICT_WHITELIST_WT_PARSE_AND_FAULT_TEST_BODY` (`ssot_cross_layer_parity`, `zero_synthetic_and_fallback_audit`, `test_non_tautology_and_edge_cases`): (1) Removed `EPH_P",
+    "`C3_R10_AMBIGUOUS_PEER_CONFLICT_RESOLUTION` (Owner-approved Option 1 resolving Round #8 vs Round #10 `elapsed_us` oscillation): Clarified in `SPEC_WT81A` (`REQ-WT81A-01`) that `ela",
+    "`C3_R14_R15_STAGE0_CONTRACT_IO_AND_EVAL_HARDENING` (`fail_closed_and_auth_boundary`, `zero_synthetic_and_fallback_audit`, `test_non_tautology_and_edge_cases`): Fixed all 4 genuine ",
+    "`C3_R17_TARGET_FILE_CAPABILITY_PARITY_AND_CAP_HAZ_CLARITY` (`spec_and_scope_fidelity`): Unified `audit_stage0_stpa_fmea_grounding` to infer all capabilities (`FS_MUTATION`, `EXTERN",
+    "`C3_R18_ANTI_TAUTOLOGY_AND_CAPABILITY_BOUND_FAULT_TESTS` (`zero_synthetic_and_fallback_audit`, `test_non_tautology_and_edge_cases`): Hardened `has_test_fn` to inspect strictly the ",
+    "`FRICTION-WT81A-01`: `rustfmt` multi-line expansion pushed `harness_eval_suite.rs` slightly over the `900` prod LOC ceiling across iterations; resolved by structural compaction dow",
+    "`FRICTION-WT81A-02`: `EVAL-01` synthetic fixture initially triggered unrelated repo-wide `required_call_edges`; fixed by scoping the test manifest to the exact Lint 1 invariant und"
+  ],
+  "archived_tombstones_touched": [
+    "NONE"
+  ],
+  "next_directives": [
+    "NO_NEW_LESSON_CANDIDATES"
+  ],
+  "monotonic_budget": 5800
+}

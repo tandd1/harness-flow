@@ -10,11 +10,11 @@
   "tier3_verified_files_count": 35,
   "tier2_ported_files_count": 0,
   "tier1_skeleton_files_count": 1,
-  "atlas_commit_sha": "3bf8e4ff32857b2d6c99917b4d6cfcdf8fb94309",
-  "codegraph_fresh": false,
-  "graphify_commit_sha": "68ac39c9",
+  "atlas_commit_sha": "e7c94964607b76bce2211e0e79617063f74e503c",
+  "codegraph_fresh": true,
+  "graphify_commit_sha": "00f09e87",
   "active_db_objects_count": 81,
-  "archived_tombstones_count": 1,
+  "archived_tombstones_count": 0,
   "agent_directives": [],
   "overall_status": "PASS",
   "files": [
@@ -619,12 +619,12 @@
     {
       "rel_path": "crates/harness-core-pure/src/lib.rs",
       "taxonomy_scope": "CRATE_ROOT",
-      "total_lines": 3886,
-      "executable_code_lines": 3479,
+      "total_lines": 3893,
+      "executable_code_lines": 3486,
       "safety_guard_count": 65,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/harness-core-pure/src/lib.rs::test_wt62a_harness_core_pure_all_invariants",
-      "test_assertion_count": 370,
+      "test_assertion_count": 372,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -963,147 +963,147 @@
         {
           "kind": "fn",
           "name": "extract_release_dir_from_modified_files",
-          "line": 1104,
+          "line": 1105,
           "doc_summary": "Extracts the single canonical `bin/releases/NRH-<ver>` release directory from `modified_files` (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_release_manifest_parity_contents",
-          "line": 1138,
+          "line": 1139,
           "doc_summary": "Verifies strict JSON + FNV-1a64 sidecar checksum parity for a packaged `NRH-*` release directory (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_authorized_main_release_commit_files",
-          "line": 1181,
+          "line": 1182,
           "doc_summary": "Returns `true` ONLY when on `main`/`master`, `manifest_parity_ok` holds, a single valid `NRH-*` release binary",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "CANONICAL_TEST_ASSERTION_MACROS",
-          "line": 1212,
+          "line": 1213,
           "doc_summary": "Closed allowlist of canonical Rust and NautilusTrader-aligned float SSOT test assertion macro calls (`SPEC_WT76B` REQ-WT76B-01).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "line_contains_test_assertion_macro",
-          "line": 1223,
+          "line": 1224,
           "doc_summary": "Returns `true` when `line` contains any canonical Rust or float SSOT test assertion macro call (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_approved_ssot_version_bump_hunk",
-          "line": 1231,
+          "line": 1232,
           "doc_summary": "Returns `true` ONLY when a deleted test assertion line (`-`) is replaced in the same diff hunk by a `+` line",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "is_rust_test_file_path",
-          "line": 1255,
+          "line": 1256,
           "doc_summary": "Returns `true` when `file` is a Rust integration test path (`tests/...` or `.../tests/...`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "find_disallowed_test_assertion_mutations",
-          "line": 1261,
+          "line": 1262,
           "doc_summary": "Scans unified `-U0` diff output for disallowed test assertion mutations, allowing only exact",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "extract_yaml_approved_ssot_bumps_from_spec_str",
-          "line": 1332,
+          "line": 1333,
           "doc_summary": "Extracts optional `approved_ssot_version_bumps` (`from` / `to` pairs) from a SPEC Markdown YAML frontmatter block (`SPEC_WT62B` R4).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "MIN_REQUIRED_COOLDOWN_DAYS",
-          "line": 1409,
+          "line": 1410,
           "doc_summary": "Minimum permitted supply-chain cooldown window in days (`SPEC_WT62B` R1 / `L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "enum",
           "name": "LintLevel",
-          "line": 1413,
+          "line": 1414,
           "doc_summary": "Strict workspace lint enforcement level.",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse",
-          "line": 1422,
+          "line": 1423,
           "doc_summary": "Parses `\"deny\"` or `\"warn\"` fail-closed.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "as_str",
-          "line": 1433,
+          "line": 1434,
           "doc_summary": "Canonical lowercase name.",
           "is_associated_item": true
         },
         {
           "kind": "fn",
           "name": "satisfies",
-          "line": 1441,
+          "line": 1442,
           "doc_summary": "Returns `true` when `self` is at least as strict as `required` (`deny >= warn`).",
           "is_associated_item": true
         },
         {
           "kind": "struct",
           "name": "LintSsotBaseline",
-          "line": 1452,
+          "line": 1453,
           "doc_summary": "Parsed central SSOT baseline loaded from `harness/config/lint_ssot_baseline.toml`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RepoLintSsotInputs",
-          "line": 1509,
+          "line": 1510,
           "doc_summary": "In-memory file contents loaded for a target repository to verify against [`LintSsotBaseline`].",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "LintSsotReport",
-          "line": 1528,
+          "line": 1529,
           "doc_summary": "Summary emitted when a repository satisfies 100% of [`LintSsotBaseline`].",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "requires_v110_lint_ssot_sections",
-          "line": 1652,
+          "line": 1653,
           "doc_summary": "Returns `true` when `schema_version` parses as semantic version `>= 1.1.0` (`major > 1 || (major == 1 && minor >= 1)`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "parse_lint_ssot_baseline",
-          "line": 1668,
+          "line": 1669,
           "doc_summary": "Strictly parses `harness/config/lint_ssot_baseline.toml` (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "verify_repo_lint_ssot_contents",
-          "line": 2038,
+          "line": 2039,
           "doc_summary": "Verifies a repository's `Cargo.toml`, `clippy.toml`, `rustfmt.toml`, `rust-toolchain.toml`,",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "merge_deny_toml_preserving_advisories_ignore",
-          "line": 2435,
+          "line": 2436,
           "doc_summary": "Synchronizes SSOT `deny.toml` (`licenses`, `bans`, `sources`, `advisories.yanked`) while strictly",
           "is_associated_item": false
         }
@@ -3873,12 +3873,12 @@
     {
       "rel_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
       "taxonomy_scope": "NODE_AUDITOR",
-      "total_lines": 1818,
-      "executable_code_lines": 1705,
-      "safety_guard_count": 35,
+      "total_lines": 2563,
+      "executable_code_lines": 2457,
+      "safety_guard_count": 45,
       "stub_violation_count": 0,
       "protecting_test_target": "crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants",
-      "test_assertion_count": 101,
+      "test_assertion_count": 220,
       "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
       "legacy_origins_evidence": [],
       "tags": {
@@ -3895,98 +3895,98 @@
         {
           "kind": "const",
           "name": "DEFAULT_KEEP_LAST_RELEASES",
-          "line": 36,
+          "line": 29,
           "doc_summary": "Default number of newest semantic-versioned `NRH-*` releases retained by `--prune-releases`.",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "MIN_KEEP_LAST_RELEASES",
-          "line": 38,
+          "line": 31,
           "doc_summary": "Minimum allowed `--keep-last` value (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "const",
           "name": "MAX_KEEP_LAST_RELEASES",
-          "line": 40,
+          "line": 33,
           "doc_summary": "Maximum allowed `--keep-last` value (`L5_FAIL_CLOSED`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "EvalCaseResult",
-          "line": 52,
+          "line": 49,
           "doc_summary": "Result of a single positive + negative historical regression case in `--eval-harness`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "RuleRetirementCandidate",
-          "line": 63,
+          "line": 60,
           "doc_summary": "Advisory-only rule retirement candidate emitted by `REQ-WT81A-02`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "GraphFreshnessEval",
-          "line": 72,
+          "line": 68,
           "doc_summary": "Live Graphify, CodeGraph, and Atlas freshness telemetry (`REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "HarnessEvalScorecard",
-          "line": 84,
+          "line": 79,
           "doc_summary": "Deterministic JSON scorecard persisted to `docs/reports/harness_eval_scorecard.json`.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "ReleaseRetentionReport",
-          "line": 99,
+          "line": 93,
           "doc_summary": "Deterministic audit report returned by `--prune-releases` (`REQ-WT81A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "CapabilityHazardEntry",
-          "line": 110,
+          "line": 103,
           "doc_summary": "Prospective Stage-0 STPA/FMEA capability hazard item combining UCA templates + retrospective candidates.",
           "is_associated_item": false
         },
         {
           "kind": "struct",
           "name": "Stage0StpaSummary",
-          "line": 118,
+          "line": 110,
           "doc_summary": "Stage-0 STPA/FMEA Pre-Flight summary written into `preflight_receipt_<wt>.json` (`REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "try_handle_eval_and_retention_cli",
-          "line": 142,
-          "doc_summary": "Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`).",
+          "line": 131,
+          "doc_summary": "Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`; `--repo-root` parsed by `RepoContext::resolve`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_prune_releases",
-          "line": 204,
+          "line": 181,
           "doc_summary": "Evaluates and optionally applies central release vault retention hygiene (`REQ-WT81A-03`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_eval_harness",
-          "line": 632,
+          "line": 546,
           "doc_summary": "Executes the `12`-case historical regression mini-suite, rule retirement advisor, and live graph freshness check (`REQ-WT81A-01`, `REQ-WT81A-02`, `REQ-WT81A-04`).",
           "is_associated_item": false
         },
         {
           "kind": "fn",
           "name": "run_stage0_stpa_preflight_checks",
-          "line": 870,
+          "line": 878,
           "doc_summary": "Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).",
           "is_associated_item": false
         }

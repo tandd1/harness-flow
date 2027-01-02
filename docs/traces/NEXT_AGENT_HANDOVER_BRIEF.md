@@ -18,3 +18,4 @@
 | **`WT-79B`** | `15` defects (`TRACE_WT79B.md`). | `0` lạ (`32` Tier-3). | `C_h=0.1200`. | NO_NEW_LESSON_CANDIDATES |
 | **`WT-80C`** | `2` defects (`TRACE_WT80C.md`). | `0` lạ (`32` Tier-3). | `C_h=0.1200`. | NO_NEW_LESSON_CANDIDATES |
 | **`WT-80D`** | `5` defects (`TRACE_WT80D.md`). | `0` lạ (`33` Tier-3). | `C_h=0.0500`. | NO_NEW_LESSON_CANDIDATES |
+| **`WT-81A`** | `15` defects (`TRACE_WT81A.md`). | `0` lạ (`33` Tier-3). | `C_h=0.2000`. | NO_NEW_LESSON_CANDIDATES |
