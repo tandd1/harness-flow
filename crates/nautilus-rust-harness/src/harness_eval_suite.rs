@@ -25,7 +25,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use std::{fs, io::ErrorKind, path::Path, process::Command};
-
 /// Default number of newest semantic-versioned `NRH-*` releases retained by `--prune-releases`.
 pub const DEFAULT_KEEP_LAST_RELEASES: usize = 5;
 /// Minimum allowed `--keep-last` value (`L5_FAIL_CLOSED`).
@@ -37,9 +36,14 @@ const IMMUTABLE_RULE_IDS: &str = "HARNESS-NO-PYTHON-SUBPROCESS|HARNESS-NO-HARDCO
 const PROTECTED_KEYS: &str =
     "PGPASSWORD|SECRET|PYTHON|FAIL-OPEN|SILENT-OK|HARDCODED-GATE-PASSED|ED25519|PROVENANCE";
 const UCA_CLASSES: [&str; 4] = ["UCA-1", "UCA-2", "UCA-3", "UCA-4"];
-const CAP_HAZ: &str = "FS_MUTATION|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.;EXTERNAL_SCHEMA_READ|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.;NEW_REPORT_ARTIFACT|UCA-1..4: Gate-3 whitelist parity + atomic write.;SQL_SCHEMA|UCA-1..4: forward-only transitions, bounded queries, rollback.;GIT_OR_AUTH_GATE|UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.";
+const CAP_HAZ: [&str; 5] = [
+    "FS_MUTATION|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.",
+    "EXTERNAL_SCHEMA_READ|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.",
+    "NEW_REPORT_ARTIFACT|UCA-1..4: Gate-3 whitelist parity + atomic write.",
+    "SQL_SCHEMA|UCA-1..4: forward-only transitions, bounded queries, rollback.",
+    "GIT_OR_AUTH_GATE|UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.",
+];
 const EVAL_META: &str = "EVAL-01-LINT1-FAIL-OPEN|WT-80B|manifest+ast;EVAL-02-LINT2-DESTRUCTIVE-SQL|WT-80C|code_hygiene;EVAL-03-LINT3-INLINE-TEST-SPLIT|WT-76A|inline_split;EVAL-04-LINT4-METADATA-ONLY-GUARD|WT-80B|metadata;EVAL-05-RC5-PG-ESCALATION-GATE|WT-80B|escalation;EVAL-06-RC6-DIAMOND-MERGE-PROVENANCE|WT-80B|diamond;EVAL-07-WT79B-Q2-COUPLING-TRAVERSAL|WT-79B|q2_path;EVAL-08-WT80D-Q2-COUPLING-RANGE|WT-80D|q2_range;EVAL-09-ALWAYS-ON-TOKEN-CEILING|WT-70|entropy;EVAL-10-EARS-AMBIGUITY-ZERO|WT-54|ears;EVAL-11-HIGH-RISK-PATH-SYMMETRY|WT-71|high_risk;EVAL-12-WT81A-STAGE0-STPA-MATRIX|WT-81A|stage0_stpa";
-
 /// Result of a single positive + negative historical regression case in `--eval-harness`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EvalCaseResult {
@@ -564,22 +568,21 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
         });
     };
     for cap in caps {
-        let mut it = CAP_HAZ.split(';').filter_map(|p| p.split_once('|'));
-        let m = it
-            .find_map(|(k, v)| (k == cap).then_some(v))
-            .with_context(|| format!("[STPA_UNKNOWN_CAPABILITY] `{cap}`"))?;
+        let f = |p: &'static str| p.strip_prefix(cap)?.strip_prefix('|');
+        let m = CAP_HAZ.into_iter().find_map(f);
+        let m = m.with_context(|| format!("[STPA_UNKNOWN_CAPABILITY] `{cap}`"))?;
         push(cap, m.into(), "PROSPECTIVE_STPA");
     }
     let gp = root.join("docs/reports/rule_graduation_candidates.json");
     let Some(v) = read_opt_json::<serde_json::Value>(&gp, "STPA_GRAD")? else {
         return Ok(out);
     };
-    let arr = v.get("candidates").and_then(|x| x.as_array());
-    let arr = arr.context("[STPA_GRAD_SCHEMA_INVALID] Missing `candidates`.")?;
+    let b = "[STPA_GRAD_SCHEMA_INVALID]";
+    let arr = v.get("candidates").and_then(|x| x.as_array()).context(b)?;
     let mut rows = Vec::with_capacity(arr.len());
     for c in arr {
         let oc = c.get("occurrence_count").and_then(|x| x.as_u64());
-        let n = oc.context("[STPA_GRAD_SCHEMA_INVALID] `occurrence_count`.")?;
+        let n = oc.context(b)?;
         let rs = |k| req_str(c, k, "STPA_GRAD");
         rows.push((n, rs("defect_class")?, rs("remediation_hint")?));
     }
@@ -776,13 +779,16 @@ fn audit_stage0_stpa_fmea_grounding(
 ) -> Result<Stage0StpaSummary> {
     let mut fail = |t: &str, m: &str| failures.push(format!("[PREFLIGHT_STPA_{t}] `{wt}` {m}"));
     const RULES: &str = "FS_MUTATION:remove_dir|prune|delete|bin/releases|fs_mutation;EXTERNAL_SCHEMA_READ:.json|schema|lockfile|external_schema_read;NEW_REPORT_ARTIFACT:docs/reports/|new_report_artifact;GIT_OR_AUTH_GATE:ed25519|provenance|preflight|git_or_auth_gate";
-    let (lo, mut cset) = (spec.to_ascii_lowercase(), BTreeSet::new());
+    let tgt = targets.join("\n").replace('\\', "/").to_ascii_lowercase();
+    let lo = format!("{}\n{tgt}", spec.to_ascii_lowercase());
+    let mut cset = BTreeSet::new();
     for (cap, keys) in RULES.split(';').filter_map(|p| p.split_once(':')) {
         if keys.split('|').any(|k| lo.contains(k)) {
             cset.insert(cap.to_string());
         }
     }
-    if targets.iter().any(|p| p.ends_with(".sql")) {
+    let is_sql = |p: &str| p.ends_with(".sql") || p.contains("sql/");
+    if tgt.lines().any(is_sql) {
         cset.insert("SQL_SCHEMA".into());
     }
     if sg::any_high_risk_path(targets.iter().map(String::as_str)) {
@@ -804,9 +810,8 @@ fn audit_stage0_stpa_fmea_grounding(
     } else {
         true
     };
-    let mut adv = Vec::new();
+    let (mut adv, mut ls) = (Vec::new(), spec.lines());
     let clean = |v: &str| v.trim().trim_matches(['"', '\'']).trim().to_string();
-    let mut ls = spec.lines();
     let bind = ls.next().filter(|l| l.trim() == "---").and_then(|_| {
         ls.take_while(|l| l.trim() != "---")
             .filter_map(|l| l.trim().strip_prefix("commit_binding:"))
@@ -831,8 +836,8 @@ fn audit_stage0_stpa_fmea_grounding(
         fail("COMMIT_BINDING_MISSING", "lacks `commit_binding`.");
     }
     let norm = |p: &String| p.trim().trim_start_matches("./").replace('\\', "/");
-    let norm_targets: BTreeSet<String> = targets.iter().map(norm).collect();
-    let core = norm_targets.contains("crates/harness-core-pure/src/lib.rs");
+    let nt: BTreeSet<String> = targets.iter().map(norm).collect();
+    let core = nt.contains("crates/harness-core-pure/src/lib.rs");
     let mut seen = BTreeSet::new();
     for tok in spec.split(|c: char| c.is_whitespace() || "`'\"()[],;".contains(c)) {
         let rel = tok.trim_start_matches("./").replace('\\', "/");
@@ -840,7 +845,7 @@ fn audit_stage0_stpa_fmea_grounding(
         if !ok_p || rel.contains(['<', '*']) || rel.contains("..") || !seen.insert(rel.clone()) {
             continue;
         }
-        if !(is_release_metadata_only_path(&rel) || (core && norm_targets.contains(&rel))) {
+        if !(is_release_metadata_only_path(&rel) || (core && nt.contains(&rel))) {
             let m = format!("`{rel}` lacks whitelist.");
             fail("UNWHITELISTED_REPORT_ARTIFACT", &m);
         }
@@ -878,9 +883,8 @@ pub fn run_stage0_stpa_preflight_checks(
         return Ok(None);
     };
     let raw = fs::read_to_string(sp).context("[PREFLIGHT_STPA_SPEC_READ_ERROR]")?;
-    let hr = req_db
-        || is_contract_high_risk(wt_dir)?
-        || sg::any_high_risk_path(targets.iter().map(String::as_str));
+    let hr_p = sg::any_high_risk_path(targets.iter().map(String::as_str));
+    let hr = req_db || is_contract_high_risk(wt_dir)? || hr_p;
     let before = failures.len();
     let s = audit_stage0_stpa_fmea_grounding(wt_dir, wt, &raw, targets, hr, failures)?;
     if failures.len() > before {
@@ -2367,6 +2371,64 @@ mod tests {
             .to_string();
             assert!(err_tc.contains(want_tag), "`{bad_tc}` -> {err_tc}");
         }
+        // Target-file-only capability inference (prose omits keywords; Windows slashes + .sql + sql/ + FS_MUTATION)
+        for (tgt_path, expected_cap) in [
+            ("bin\\releases\\NRH-2.0.16", "FS_MUTATION"),
+            ("migrations/01_init.sql", "SQL_SCHEMA"),
+            ("sql/manifest.txt", "SQL_SCHEMA"),
+            ("docs/reports/out.json", "NEW_REPORT_ARTIFACT"),
+            ("docs/reports/out.json", "EXTERNAL_SCHEMA_READ"),
+        ] {
+            let mut tf = Vec::new();
+            let s_tgt = audit_stage0_stpa_fmea_grounding(
+                g.path(),
+                "WT-70",
+                "# Plain prose\n",
+                &[tgt_path.into()],
+                false,
+                &mut tf,
+            )?;
+            assert!(
+                s_tgt
+                    .detected_capabilities
+                    .contains(&expected_cap.to_string()),
+                "`{tgt_path}` missing `{expected_cap}`: {:?}",
+                s_tgt.detected_capabilities
+            );
+            assert!(
+                s_tgt
+                    .capability_hazards
+                    .iter()
+                    .any(|h| h.capability == expected_cap && h.source == "PROSPECTIVE_STPA")
+            );
+            // Fault-injection: WT-81A SPEC omitting target capability row MUST fail closed
+            let mut mf = Vec::new();
+            let _ = audit_stage0_stpa_fmea_grounding(
+                g.path(),
+                "WT-81A",
+                "## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_gate_ok` |\n",
+                &[tgt_path.into(), "crates/demo/src/sql_test.rs".into()],
+                true,
+                &mut mf,
+            )?;
+            assert!(
+                mf.iter().any(|e| {
+                    e.contains("PREFLIGHT_STPA_MATRIX_CAPABILITY_MISSING")
+                        && e.contains(expected_cap)
+                }),
+                "`{tgt_path}` expected MATRIX_CAPABILITY_MISSING for `{expected_cap}`: {mf:?}"
+            );
+        }
+        let mut nf = Vec::new();
+        let s_none = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-70",
+            "# Plain prose\n",
+            &["crates/demo/src/plain.rs".into()],
+            false,
+            &mut nf,
+        )?;
+        assert!(s_none.detected_capabilities.is_empty() && nf.is_empty());
         assert_eq!(parse_strict_nrh_semver("NRH-2.0.16"), Some((2, 0, 16)));
         assert_eq!(parse_strict_nrh_semver("NRH-0.0.0"), Some((0, 0, 0)));
         assert!(parse_strict_nrh_semver("NRH-02.0.1").is_none());
