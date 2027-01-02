@@ -1333,14 +1333,23 @@ fn verify_sql_schema_hash_parity(r: &Path, v: &serde_json::Value) -> Result<bool
         if !safe_rel.starts_with("sql/") || !safe_rel.ends_with(".sql") {
             return Ok(false);
         }
-        let full = r.join(&safe_rel);
-        let Ok(meta) = fs::symlink_metadata(&full) else {
-            return Ok(false);
-        };
-        if !meta.file_type().is_file() {
+        let mut cur = r.to_path_buf();
+        let mut final_ft = None;
+        for comp in Path::new(&safe_rel).components() {
+            cur.push(comp);
+            let Ok(meta) = fs::symlink_metadata(&cur) else {
+                return Ok(false);
+            };
+            let ft = meta.file_type();
+            if ft.is_symlink() {
+                return Ok(false);
+            }
+            final_ft = Some(ft);
+        }
+        if !final_ft.is_some_and(|ft| ft.is_file()) {
             return Ok(false);
         }
-        let actual_hash = compute_fnv1a64_hex(&fs::read(&full)?);
+        let actual_hash = compute_fnv1a64_hex(&fs::read(&cur)?);
         if actual_hash != expected_hash {
             return Ok(false);
         }
@@ -1931,6 +1940,17 @@ fs::remove_dir_all(tmp.join("sql/dir.sql"))?;
     wr(&dbp,&mkdb(serde_json::json!({"sql/link.sql":&mod_h,base_rel:&mod_h,new_rel:&new_h})))?;
     assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
     fs::remove_file(tmp.join("sql/link.sql"))?;
+
+    let ext_dir=tmp.join("ext_sql");
+    fs::create_dir_all(&ext_dir)?;
+    let ext_sql="CREATE TABLE public.ext_escape (id INT);\n";
+    let ext_h=compute_fnv1a64_hex(ext_sql.as_bytes());
+    wr(&ext_dir.join("01_ext.sql"),ext_sql)?;
+    std::os::unix::fs::symlink(&ext_dir,tmp.join("sql/link_dir"))?;
+    wr(&dbp,&mkdb(serde_json::json!({"sql/link_dir/01_ext.sql":&ext_h,base_rel:&mod_h,new_rel:&new_h})))?;
+    assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+    fs::remove_file(tmp.join("sql/link_dir"))?;
+    fs::remove_dir_all(&ext_dir)?;
 }
 
 // Deleted tracked .sql fails closed even if removed from verified_sql_schemas.

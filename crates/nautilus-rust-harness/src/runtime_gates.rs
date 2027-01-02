@@ -219,12 +219,15 @@ fn collect_sql_schema_files_sorted(base_root: &Path) -> Result<Option<Vec<String
                 )
             })?;
             if ft.is_symlink() {
-                anyhow::bail!(
-                    "[DBTEST_FAIL] Symlinked entry is forbidden under sql/: `{}`",
-                    path.display()
-                );
-            }
-            if ft.is_dir() {
+                if path.extension().and_then(|ext| ext.to_str()) == Some("sql")
+                    || fs::metadata(&path).is_ok_and(|meta| meta.is_dir())
+                {
+                    anyhow::bail!(
+                        "[DBTEST_FAIL] Symlinked SQL entry or directory is forbidden under sql/: `{}`",
+                        path.display()
+                    );
+                }
+            } else if ft.is_dir() {
                 stack.push(path);
             } else if ft.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("sql") {
                 let rel = path
@@ -2490,6 +2493,20 @@ pub fn sample() {
             let sym_err = collect_sql_schema_files_sorted(&root).unwrap_err();
             assert!(sym_err.to_string().contains("[DBTEST_FAIL]"));
             fs::remove_file(&sym_sql)?;
+
+            let sym_dir = root.join("sql/linked_dir");
+            std::os::unix::fs::symlink(root.join("sql/timescale_ticks"), &sym_dir)?;
+            let sym_dir_err = collect_sql_schema_files_sorted(&root).unwrap_err();
+            assert!(sym_dir_err.to_string().contains("[DBTEST_FAIL]"));
+            fs::remove_file(&sym_dir)?;
+
+            let sym_non_sql = root.join("sql/postgres_trading/readme_link.md");
+            std::os::unix::fs::symlink(root.join("sql/postgres_trading/README.md"), &sym_non_sql)?;
+            assert_eq!(
+                collect_sql_schema_files_sorted(&root)?.expect("sql dir must exist"),
+                found
+            );
+            fs::remove_file(&sym_non_sql)?;
         }
 
         // 4. resolve_dbtest_sql_files covers worktree override, existing-empty sql/ fail-closed (no main_root mask), absent sql/ main_root fallback, and defaults.
