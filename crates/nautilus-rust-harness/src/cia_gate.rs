@@ -1260,7 +1260,8 @@ pub fn evaluate_stage1_cia_gate_b(root: &Path, wt: &str, ev: &Ev) -> Result<Opti
     Ok((!un.is_empty()).then(|| format!("[CIA_CHECKLIST_UNRESOLVED] {}", un.join(", "))))
 }
 
-fn parse_porcelain_z_sql_paths(raw: &[u8]) -> Result<BTreeSet<String>> {
+fn parse_porcelain_z_sql_paths(raw: &[u8]) -> Result<(bool, BTreeSet<String>)> {
+    let mut has_any_dirty = false;
     let mut dirty = BTreeSet::new();
     let mut parts = raw.split(|&b| b == 0);
     while let Some(rec) = parts.next() {
@@ -1270,6 +1271,7 @@ fn parse_porcelain_z_sql_paths(raw: &[u8]) -> Result<BTreeSet<String>> {
         if rec.len() < 4 || rec[2] != b' ' {
             bail!("[CIA_VERIFY_DBTEST_INVALID]");
         }
+        has_any_dirty = true;
         let (x, y) = (rec[0], rec[1]);
         let rel = std::str::from_utf8(&rec[3..])
             .map_err(|_| anyhow!("[CIA_VERIFY_DBTEST_INVALID]"))?
@@ -1284,7 +1286,7 @@ fn parse_porcelain_z_sql_paths(raw: &[u8]) -> Result<BTreeSet<String>> {
             dirty.insert(rel);
         }
     }
-    Ok(dirty)
+    Ok((has_any_dirty, dirty))
 }
 
 fn verify_sql_schema_hash_parity(r: &Path, v: &serde_json::Value) -> Result<bool> {
@@ -1299,9 +1301,9 @@ fn verify_sql_schema_hash_parity(r: &Path, v: &serde_json::Value) -> Result<bool
             "sql",
         ],
     )?;
-    let dirty_sql = parse_porcelain_z_sql_paths(&raw_status)?;
+    let (has_any_dirty, dirty_sql) = parse_porcelain_z_sql_paths(&raw_status)?;
     let Some(schemas_val) = v.get("verified_sql_schemas") else {
-        return Ok(dirty_sql.is_empty());
+        return Ok(!has_any_dirty);
     };
     let Some(schemas) = schemas_val.as_object() else {
         return Ok(false);
@@ -1796,15 +1798,15 @@ rm(&tmp);Ok(())
 #[test]
 fn test_wt81b_cd_dirty_sql_hash_parity_and_rt_bin_targets()->Result<()>{
 // 1. NUL-delimited porcelain parser positive, rename/copy, boundary, and fail-closed tests.
-assert!(parse_porcelain_z_sql_paths(b"")?.is_empty());
-assert_eq!(parse_porcelain_z_sql_paths(b" M sql/a.sql\0?? sql/sub/b.sql\0 M sql/readme.txt\0")?,bs(&["sql/a.sql","sql/sub/b.sql"]));
-assert_eq!(parse_porcelain_z_sql_paths(b" M sql\\win.sql\0")?,bs(&["sql/win.sql"]));
-assert!(parse_porcelain_z_sql_paths(b" M a\0")?.is_empty());
+assert_eq!(parse_porcelain_z_sql_paths(b"")?,(false,BTreeSet::new()));
+assert_eq!(parse_porcelain_z_sql_paths(b" M sql/a.sql\0?? sql/sub/b.sql\0 M sql/readme.txt\0")?,(true,bs(&["sql/a.sql","sql/sub/b.sql"])));
+assert_eq!(parse_porcelain_z_sql_paths(b" M sql\\win.sql\0")?,(true,bs(&["sql/win.sql"])));
+assert_eq!(parse_porcelain_z_sql_paths(b" M a\0")?,(true,BTreeSet::new()));
 assert!(eh(parse_porcelain_z_sql_paths(b" M \0"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"MMxsql/a.sql\0"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(&[b' ',b'M',b' ',0xff,0x00]),"DBTEST_INVALID]"));
-assert_eq!(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0sql/old.sql\0")?,bs(&["sql/new.sql"]));
-assert_eq!(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0sql/orig.sql\0")?,bs(&["sql/cp.sql"]));
+assert_eq!(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0sql/old.sql\0")?,(true,bs(&["sql/new.sql"])));
+assert_eq!(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0sql/orig.sql\0")?,(true,bs(&["sql/cp.sql"])));
 assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0"),"DBTEST_INVALID]"));
@@ -1824,6 +1826,16 @@ assert!(gi(&tmp,Some("feat/wt81b-test"))?);
 let (hd,tr)=(gt(&tmp,&["rev-parse","HEAD"])?,gt(&tmp,&["rev-parse","HEAD^{tree}"])?);
 let wt="WT-81B";
 let dbp=rep_dir.join("dbtest_canary_receipt_wt81b.json");
+let legacy_db=serde_json::json!({
+    "receipt_type":"DBTEST_CANARY_RECEIPT",
+    "wt_id":wt,
+    "verdict":"PASS_BEHAVIORAL_SQL_VERIFIED",
+    "canary_leaked":false,
+    "zero_live_db_mutation":true,
+    "head_sha":hd,
+    "tree_digest":tr,
+    "proof":{"tree_digest":tr}
+}).to_string();
 let mkdb=|schemas:serde_json::Value|serde_json::json!({
     "receipt_type":"DBTEST_CANARY_RECEIPT",
     "wt_id":wt,
@@ -1836,6 +1848,17 @@ let mkdb=|schemas:serde_json::Value|serde_json::json!({
     "verified_sql_schemas":schemas
 }).to_string();
 
+// Legacy receipt omitting verified_sql_schemas passes ONLY when sql/ has zero dirty entries,
+// and fails closed if even a non-.sql file under sql/ (e.g., sql/README.md) is dirty.
+wr(&dbp,&legacy_db)?;
+assert!(super::cd(&tmp,wt)?);
+wr(&tmp.join("sql/README.md"),"# sql docs\n")?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+// Modern receipt with matching verified_sql_schemas passes even when non-.sql sql/README.md is dirty.
+wr(&dbp,&mkdb(serde_json::json!({base_rel:compute_fnv1a64_hex(base_sql.as_bytes())})))?;
+assert!(super::cd(&tmp,wt)?);
+fs::remove_file(tmp.join("sql/README.md"))?;
+
 // Clean tree with matching hash passes.
 wr(&dbp,&mkdb(serde_json::json!({base_rel:compute_fnv1a64_hex(base_sql.as_bytes())})))?;
 assert!(super::cd(&tmp,wt)?);
@@ -1846,6 +1869,8 @@ let new_rel="sql/postgres_trading/04_new.sql";
 let new_sql="CREATE TABLE public.regime_guard (id INT);\n";
 wr(&tmp.join(base_rel),mod_sql)?;
 wr(&tmp.join(new_rel),new_sql)?;
+wr(&dbp,&legacy_db)?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
 let mod_h=compute_fnv1a64_hex(mod_sql.as_bytes());
 let new_h=compute_fnv1a64_hex(new_sql.as_bytes());
 wr(&dbp,&mkdb(serde_json::json!({base_rel:&mod_h,new_rel:&new_h})))?;
