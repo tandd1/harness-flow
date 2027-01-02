@@ -175,6 +175,104 @@ pub fn is_cicd_status_passed(status: &str) -> bool {
     CiVerdict::parse(status).is_seal_eligible()
 }
 
+fn collect_sql_schema_files_sorted(base_root: &Path) -> Result<Vec<String>> {
+    let sql_root = base_root.join("sql");
+    let root_meta = match fs::symlink_metadata(&sql_root) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => {
+            return Err(err).with_context(|| {
+                format!(
+                    "[DBTEST_FAIL] Failed inspecting SQL schema directory `{}`",
+                    sql_root.display()
+                )
+            });
+        }
+    };
+    if !root_meta.file_type().is_dir() {
+        anyhow::bail!(
+            "[DBTEST_FAIL] SQL schema path `{}` is not a regular directory",
+            sql_root.display()
+        );
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![sql_root];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir).with_context(|| {
+            format!(
+                "[DBTEST_FAIL] Failed reading SQL schema directory `{}`",
+                dir.display()
+            )
+        })?;
+        for entry in entries {
+            let entry = entry.with_context(|| {
+                format!(
+                    "[DBTEST_FAIL] Failed iterating SQL schema directory `{}`",
+                    dir.display()
+                )
+            })?;
+            let path = entry.path();
+            let ft = entry.file_type().with_context(|| {
+                format!(
+                    "[DBTEST_FAIL] Failed reading file type for `{}`",
+                    path.display()
+                )
+            })?;
+            if ft.is_symlink() {
+                anyhow::bail!(
+                    "[DBTEST_FAIL] Symlinked entry is forbidden under sql/: `{}`",
+                    path.display()
+                );
+            }
+            if ft.is_dir() {
+                stack.push(path);
+            } else if ft.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("sql") {
+                let rel = path
+                    .strip_prefix(base_root)
+                    .with_context(|| {
+                        format!(
+                            "[DBTEST_FAIL] SQL schema path `{}` escaped base root `{}`",
+                            path.display(),
+                            base_root.display()
+                        )
+                    })?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn resolve_dbtest_sql_files(
+    target_git_dir: &Path,
+    main_root: &Path,
+    is_harness_flow: bool,
+) -> Result<Vec<String>> {
+    let mut discovered = collect_sql_schema_files_sorted(target_git_dir)?;
+    if discovered.is_empty() && target_git_dir != main_root {
+        discovered = collect_sql_schema_files_sorted(main_root)?;
+    }
+    if !discovered.is_empty() {
+        return Ok(discovered);
+    }
+    Ok(if is_harness_flow {
+        vec![
+            "sql/01_harness_os_services_live_schema.sql".to_string(),
+            "sql/02_harness_master_schema.sql".to_string(),
+            "sql/03_quant_data_plane_and_actuation_schema.sql".to_string(),
+        ]
+    } else {
+        vec![
+            "sql/postgres_trading/01_nautilus_trading_live_schema.sql".to_string(),
+            "sql/postgres_trading/02_runtime_control_live_schema.sql".to_string(),
+            "sql/timescale_ticks/01_nautilus_ticks_live_schema.sql".to_string(),
+        ]
+    })
+}
+
 /// Executes `--dbtest-verify <WT-X>`: verifies SQL schema DDL parity, Layer-4 Transaction Rollback Canary,
 /// and binds an `AttestationProof` to the target worktree's current `HEAD` and `HEAD^{tree}`.
 pub fn execute_dbtest_verification(
@@ -195,38 +293,8 @@ pub fn execute_dbtest_verification(
 
     let (head_sha_opt, tree_digest_opt, proof_opt) = capture_git_proof(&target_git_dir)?;
 
-    let sql_files: Vec<String> = if is_harness_flow {
-        let mut files = Vec::new();
-        let sql_dir = target_git_dir.join("sql");
-        if let Ok(entries) = fs::read_dir(&sql_dir) {
-            let mut paths: Vec<PathBuf> = entries
-                .filter_map(|e| e.ok())
-                .map(|e| e.path())
-                .filter(|p| p.extension().and_then(|ext| ext.to_str()) == Some("sql"))
-                .collect();
-            paths.sort();
-            for p in paths {
-                if let Ok(rel) = p.strip_prefix(&target_git_dir) {
-                    files.push(rel.to_string_lossy().replace('\\', "/"));
-                }
-            }
-        }
-        if files.is_empty() {
-            vec![
-                "sql/01_harness_os_services_live_schema.sql".to_string(),
-                "sql/02_harness_master_schema.sql".to_string(),
-                "sql/03_quant_data_plane_and_actuation_schema.sql".to_string(),
-            ]
-        } else {
-            files
-        }
-    } else {
-        vec![
-            "sql/postgres_trading/01_nautilus_trading_live_schema.sql".to_string(),
-            "sql/postgres_trading/02_runtime_control_live_schema.sql".to_string(),
-            "sql/timescale_ticks/01_nautilus_ticks_live_schema.sql".to_string(),
-        ]
-    };
+    let sql_files =
+        resolve_dbtest_sql_files(&target_git_dir, &config.repo.main_root, is_harness_flow)?;
 
     let mut verified_sql_schemas = BTreeMap::new();
     let mut combined_sql = String::new();
@@ -2334,6 +2402,140 @@ pub fn sample() {
             mock_names.contains(&"mock_orders_table"),
             "Production mock_repo.rs must not be skipped by SQL table scanner: {mock_names:?}"
         );
+        if let Err(err) = fs::remove_dir_all(&root) {
+            eprintln!("cleanup warning: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_wt81b_collect_sql_schema_files_sorted_recursive_and_fail_closed() -> Result<()> {
+        let root = unique_tmp_dir("wt81b_sql_discovery");
+        if root.exists() {
+            fs::remove_dir_all(&root)?;
+        }
+        fs::create_dir_all(&root)?;
+
+        // 1. Missing sql/ returns empty Vec.
+        assert!(collect_sql_schema_files_sorted(&root)?.is_empty());
+
+        // 2. Non-directory sql path fails closed.
+        fs::write(root.join("sql"), "not a directory")?;
+        let non_dir_err = collect_sql_schema_files_sorted(&root).unwrap_err();
+        assert!(non_dir_err.to_string().contains("[DBTEST_FAIL]"));
+        fs::remove_file(root.join("sql"))?;
+
+        // 3. Recursive deterministic sorted discovery across nested dirs + root file + ignores non-.sql.
+        fs::create_dir_all(root.join("sql/postgres_trading"))?;
+        fs::create_dir_all(root.join("sql/timescale_ticks"))?;
+        let fixtures = [
+            ("sql/z_root.sql", "-- root schema\n"),
+            (
+                "sql/timescale_ticks/01_nautilus_ticks_live_schema.sql",
+                "CREATE TABLE public.market_ticks (ts BIGINT);\n",
+            ),
+            (
+                "sql/postgres_trading/04_wt73b_regime.sql",
+                "CREATE TABLE public.regime_guard (id INT);\n",
+            ),
+            (
+                "sql/postgres_trading/00_bootstrap.sql",
+                "CREATE SCHEMA IF NOT EXISTS public;\n",
+            ),
+            (
+                "sql/postgres_trading/01_nautilus_trading_live_schema.sql",
+                "CREATE TABLE public.utif_trade_snapshot (id INT);\n",
+            ),
+            (
+                "sql/postgres_trading/02_runtime_control_live_schema.sql",
+                "CREATE TABLE public.canonical_position_state (id INT);\n",
+            ),
+            (
+                "sql/postgres_trading/03_migration.sql",
+                "CREATE TABLE public.shadow_audit (id INT);\n",
+            ),
+        ];
+        for (rel, body) in fixtures {
+            fs::write(root.join(rel), body)?;
+        }
+        fs::write(root.join("sql/postgres_trading/README.md"), "# ignore\n")?;
+
+        let found = collect_sql_schema_files_sorted(&root)?;
+        assert_eq!(
+            found,
+            vec![
+                "sql/postgres_trading/00_bootstrap.sql",
+                "sql/postgres_trading/01_nautilus_trading_live_schema.sql",
+                "sql/postgres_trading/02_runtime_control_live_schema.sql",
+                "sql/postgres_trading/03_migration.sql",
+                "sql/postgres_trading/04_wt73b_regime.sql",
+                "sql/timescale_ticks/01_nautilus_ticks_live_schema.sql",
+                "sql/z_root.sql",
+            ]
+        );
+
+        #[cfg(unix)]
+        {
+            let sym_sql = root.join("sql/postgres_trading/99_link.sql");
+            std::os::unix::fs::symlink(
+                root.join("sql/postgres_trading/00_bootstrap.sql"),
+                &sym_sql,
+            )?;
+            let sym_err = collect_sql_schema_files_sorted(&root).unwrap_err();
+            assert!(sym_err.to_string().contains("[DBTEST_FAIL]"));
+            fs::remove_file(&sym_sql)?;
+        }
+
+        // 4. resolve_dbtest_sql_files covers worktree override, main_root fallback, and empty defaults.
+        let wt_only = root.join("wt_only");
+        fs::create_dir_all(wt_only.join("sql/postgres_trading"))?;
+        fs::write(
+            wt_only.join("sql/postgres_trading/09_wt.sql"),
+            "SELECT 1;\n",
+        )?;
+        assert_eq!(
+            resolve_dbtest_sql_files(&wt_only, &root, false)?,
+            vec!["sql/postgres_trading/09_wt.sql"]
+        );
+        let empty_wt = root.join("empty_wt");
+        fs::create_dir_all(&empty_wt)?;
+        assert_eq!(resolve_dbtest_sql_files(&empty_wt, &root, false)?, found);
+        assert_eq!(
+            resolve_dbtest_sql_files(&empty_wt, &empty_wt, true)?,
+            vec![
+                "sql/01_harness_os_services_live_schema.sql",
+                "sql/02_harness_master_schema.sql",
+                "sql/03_quant_data_plane_and_actuation_schema.sql",
+            ]
+        );
+        assert_eq!(
+            resolve_dbtest_sql_files(&empty_wt, &empty_wt, false)?,
+            vec![
+                "sql/postgres_trading/01_nautilus_trading_live_schema.sql",
+                "sql/postgres_trading/02_runtime_control_live_schema.sql",
+                "sql/timescale_ticks/01_nautilus_ticks_live_schema.sql",
+            ]
+        );
+
+        // 5. E2E execute_dbtest_verification on non-harness-flow repo records every recursive .sql hash.
+        fs::remove_dir_all(&wt_only)?;
+        fs::remove_dir_all(&empty_wt)?;
+        git_run(&root, &["init", "-b", "main"])?;
+        git_run(&root, &["config", "user.email", "test@harness.local"])?;
+        git_run(&root, &["config", "user.name", "Harness Test"])?;
+        git_run(&root, &["add", "."])?;
+        git_run(&root, &["commit", "-m", "chore: init nautilus-rust-v2 sql"])?;
+
+        let cfg = HarnessRuntimeConfig::for_repo_root(root.clone());
+        let receipt = execute_dbtest_verification(&cfg, "WT-73B")?;
+        assert_eq!(receipt.verified_sql_schemas.len(), fixtures.len());
+        for (rel, body) in fixtures {
+            assert_eq!(
+                receipt.verified_sql_schemas.get(rel).map(String::as_str),
+                Some(compute_fnv1a64_hex(body.as_bytes()).as_str())
+            );
+        }
+
         if let Err(err) = fs::remove_dir_all(&root) {
             eprintln!("cleanup warning: {err}");
         }

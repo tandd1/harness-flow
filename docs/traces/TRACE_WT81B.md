@@ -1,0 +1,37 @@
+# TRACE_WT81B — CIA Pre-Commit SQL Hash Parity, `src/bin/*.rs` Test Target Dispatch & Recursive `sql/**/*.sql` Discovery (`NRH-2.0.17`)
+
+## [DECISIONS]
+- **Fix #1 (`REQ-WT81B-01`, `cia_gate.rs::cd`)**: Replaced the Catch-22 empty `git status --porcelain -- sql` requirement with fail-closed live FNV-1a64 hash parity (`parse_porcelain_z_sql_paths` + `verify_sql_schema_hash_parity`) while preserving every existing receipt invariant (`receipt_type`, `wt_id`, `verdict`, `canary_leaked=false`, `zero_live_db_mutation=true`, `head_sha`, `tree_digest`, `/proof/tree_digest`) and leaving post-commit `lifecycle.rs` clean `tree_digest` enforcement untouched. Uses raw NUL-delimited `git status --porcelain -z --untracked-files=all -- sql` to avoid leading-space truncation, rejects deleted `.sql` entries and non-file/symlinked/traversal paths fail-closed (`[CIA_VERIFY_DBTEST_INVALID]`), and retains clean-`sql/` fallback for legacy receipts omitting `verified_sql_schemas`.
+- **Fix #2 (`REQ-WT81B-02`, `cia_gate.rs::rt`)**: Added `is_valid_cargo_target_name` and `src/bin/<stem>.rs` + `src/bin/<stem>/main.rs` target resolution BEFORE the `src/lib.rs` fallback, dispatching mixed lib+bin crate binaries to `cargo test -p <pkg> --bin <stem>` with stdout prefix `"test "` and rejecting malformed/nested `bin/` paths fail-closed (`[CIA_VERIFY_UNSUPPORTED_TARGET]`).
+- **Fix #3 (`REQ-WT81B-03`, `runtime_gates.rs::execute_dbtest_verification`)**: Added `collect_sql_schema_files_sorted` and `resolve_dbtest_sql_files` to recursively discover and lexicographically sort all `sql/**/*.sql` regular files (rejecting non-directory `sql` roots and symlinked entries fail-closed with `[DBTEST_FAIL]`) for both `harness-flow` and non-`harness-flow` repositories (`D:\nautilus-rust-v2`), recording every migration file's `compute_fnv1a64_hex` digest into `verified_sql_schemas`.
+
+## [DEFECTS_AND_BUGS_FIXED]
+- `NRH2016_P0_SQL_PRECOMMIT_DEADLOCK`: Resolved the pre-commit Catch-22 deadlock where `git_worktree.rs` required `.harness/cia_machine_proof_<wt>.json` before commit while `cia_gate.rs::cd()` refused any dirty `sql/` file.
+- `NRH2016_P0_SRC_BIN_DISPATCH_ZERO_TESTS`: Resolved `cia_gate.rs::rt()` dispatching `src/bin/<stem>.rs` to `--lib bin::<stem>::` (`0 tests` -> `[CIA_VERIFY_TARGET_UNVERIFIED]`) in mixed lib+bin crates.
+- `NRH2016_P1_HARDCODED_THREE_SQL_FILES`: Resolved `runtime_gates.rs::execute_dbtest_verification` omitting `00_*`, `03_*`, `04_*`, and nested `.sql` migrations in non-`harness-flow` repositories.
+
+## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
+- Scope bounded strictly to `2` Rust source files (`cia_gate.rs`, `runtime_gates.rs`), `SPEC_WT81B`, `PLAN_WT81B`, `TRACE_WT81B.md`, and `task_contract.json`; zero new dependencies, zero `unsafe`, zero pre-existing test mutations.
+- **Local Verification Suite**:
+  - `cargo fmt --all -- --check`: PASS (`0` diffs).
+  - `cargo clippy --workspace --all-targets -- -D warnings`: PASS (`0` warnings).
+  - `cargo nextest run --workspace`: **311 passed, 0 failed, 0 skipped** (including `test_wt81b_cd_dirty_sql_hash_parity_and_rt_bin_targets` and `test_wt81b_collect_sql_schema_files_sorted_recursive_and_fail_closed`).
+  - `--sync --verify`: PASS (`36` Rust files indexed, `893` public symbols, `258` Markdown links verified, `0` broken).
+  - `--impact-check WT-81B`: `out_of_scope=0`, `3` `d=1` BREAKING targets (`lifecycle.rs`, `runtime_soak_gate.rs`, `semantic_gates.rs`) verified via `--impact-check --verify`.
+
+## [FRICTION_TAGS]
+- None recorded.
+
+## [LESSON_CANDIDATES]
+- Use `git status --porcelain -z` (NUL-delimited raw bytes) instead of `.trim()`-wrapped porcelain stdout so leading status spaces (` M path`) are never stripped during path extraction.
+- Keep recursive SQL discovery and FNV-1a64 receipt verification symmetric across both `harness-flow` and downstream multi-directory repositories (`nautilus-rust-v2`).
+
+## [HARNESS_ESCALATION]
+- NONE
+
+## [ACCOUNTABILITY_FOOTER]
+- Worktree: WT-81B
+- Lifecycle: IN_PROGRESS
+- SKIPPED: NONE (`REQ-WT81B-01..04` implemented in `cia_gate.rs` and `runtime_gates.rs`).
+- UNCHECKED: Post-commit GHA Governance CI + GHA 6-Shard Diff Mutation Offload, independent C3 Arbiter review, `--audit-quality WT-81B`, `--close-prepare WT-81B`, Owner `\vault\sign WT-81B`, and `--complete-seal WT-81B`.
+- RISKS: Symlink negative tests are gated with `#[cfg(unix)]` so they execute deterministically on Ubuntu GHA CI + 6-Shard Diff Mutation without Windows symlink privilege flakes; non-file (`dir.sql`) and non-dir (`sql` regular file) fail-closed branches run on both Windows and Linux.

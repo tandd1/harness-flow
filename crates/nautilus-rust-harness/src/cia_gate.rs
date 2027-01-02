@@ -12,7 +12,8 @@ use crate::{
     config::{HarnessRuntimeConfig, PgConnectionConfig, get_arg_value, resolve_vault_root_dir},
     pg_store::PgExecutor,
     vault_crypto::{
-        compute_sha256_hex, sign_c3_attestation_payload, verify_c3_attestation_payload,
+        compute_fnv1a64_hex, compute_sha256_hex, sign_c3_attestation_payload,
+        verify_c3_attestation_payload,
     },
 };
 use anyhow::{Context, Result, anyhow, bail};
@@ -1259,6 +1260,82 @@ pub fn evaluate_stage1_cia_gate_b(root: &Path, wt: &str, ev: &Ev) -> Result<Opti
     Ok((!un.is_empty()).then(|| format!("[CIA_CHECKLIST_UNRESOLVED] {}", un.join(", "))))
 }
 
+fn parse_porcelain_z_sql_paths(raw: &[u8]) -> Result<BTreeSet<String>> {
+    let mut dirty = BTreeSet::new();
+    let mut parts = raw.split(|&b| b == 0);
+    while let Some(rec) = parts.next() {
+        if rec.is_empty() {
+            break;
+        }
+        if rec.len() < 4 || rec[2] != b' ' {
+            bail!("[CIA_VERIFY_DBTEST_INVALID]");
+        }
+        let (x, y) = (rec[0], rec[1]);
+        let rel = std::str::from_utf8(&rec[3..])
+            .map_err(|_| anyhow!("[CIA_VERIFY_DBTEST_INVALID]"))?
+            .replace('\\', "/");
+        if (x == b'R' || x == b'C') && parts.next().is_none_or(|orig| orig.is_empty()) {
+            bail!("[CIA_VERIFY_DBTEST_INVALID]");
+        }
+        if rel.ends_with(".sql") {
+            if x == b'D' || y == b'D' {
+                bail!("[CIA_VERIFY_DBTEST_INVALID]");
+            }
+            dirty.insert(rel);
+        }
+    }
+    Ok(dirty)
+}
+
+fn verify_sql_schema_hash_parity(r: &Path, v: &serde_json::Value) -> Result<bool> {
+    let raw_status = rg(
+        r,
+        &[
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+            "--",
+            "sql",
+        ],
+    )?;
+    let dirty_sql = parse_porcelain_z_sql_paths(&raw_status)?;
+    let Some(schemas_val) = v.get("verified_sql_schemas") else {
+        return Ok(dirty_sql.is_empty());
+    };
+    let Some(schemas) = schemas_val.as_object() else {
+        return Ok(false);
+    };
+    if schemas.is_empty() {
+        return Ok(false);
+    }
+    let mut verified_paths = BTreeSet::new();
+    for (rel, hash_val) in schemas {
+        let Some(expected_hash) = hash_val.as_str() else {
+            return Ok(false);
+        };
+        let Ok(safe_rel) = vpath(rel) else {
+            return Ok(false);
+        };
+        if !safe_rel.starts_with("sql/") || !safe_rel.ends_with(".sql") {
+            return Ok(false);
+        }
+        let full = r.join(&safe_rel);
+        let Ok(meta) = fs::symlink_metadata(&full) else {
+            return Ok(false);
+        };
+        if !meta.file_type().is_file() {
+            return Ok(false);
+        }
+        let actual_hash = compute_fnv1a64_hex(&fs::read(&full)?);
+        if actual_hash != expected_hash {
+            return Ok(false);
+        }
+        verified_paths.insert(safe_rel);
+    }
+    Ok(dirty_sql.iter().all(|rel| verified_paths.contains(rel)))
+}
+
 fn cd(r: &Path, wt: &str) -> Result<bool> {
     let p = r.join(format!(
         "docs/reports/dbtest_canary_receipt_{}.json",
@@ -1285,7 +1362,7 @@ fn cd(r: &Path, wt: &str) -> Result<bool> {
         && v["head_sha"].as_str() == Some(hd.as_str())
         && v["tree_digest"].as_str() == Some(tr.as_str())
         && v.pointer("/proof/tree_digest").and_then(|x| x.as_str()) == Some(tr.as_str())
-        && gt(r, &["status", "--porcelain", "--", "sql"])?.is_empty();
+        && verify_sql_schema_hash_parity(r, &v)?;
     if !ok {
         bail!("[CIA_VERIFY_DBTEST_INVALID]");
     }
@@ -1327,6 +1404,12 @@ fn ot(out: &str, pfx: &str) -> usize {
         .count()
 }
 
+fn is_valid_cargo_target_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn rt(r: &Path, rel: &str) -> Result<(Vec<String>, String)> {
     let Some((cd, src)) = rel
         .strip_prefix("crates/")
@@ -1349,11 +1432,7 @@ fn rt(r: &Path, rel: &str) -> Result<(Vec<String>, String)> {
         .take_while(|l| !l.starts_with('['))
         .find_map(|l| l.strip_prefix("name")?.trim_start().strip_prefix('='))
         .map(|v| v.trim().trim_matches(['"', '\'']))
-        .filter(|n| {
-            !n.is_empty()
-                && n.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        })
+        .filter(|n| is_valid_cargo_target_name(n))
         .ok_or_else(|| anyhow!("[CIA_VERIFY_INVALID_PACKAGE]"))?
         .to_string();
     let mut a = vec!["test".into(), "-p".into(), pkg.clone()];
@@ -1363,6 +1442,15 @@ fn rt(r: &Path, rel: &str) -> Result<(Vec<String>, String)> {
     }
     if src == "main.rs" {
         a.extend(["--bin".into(), pkg]);
+        return Ok((a, "test ".into()));
+    }
+    if let Some(bin_rel) = src.strip_prefix("bin/") {
+        let stem = bin_rel
+            .strip_suffix("/main.rs")
+            .or_else(|| bin_rel.strip_suffix(".rs"))
+            .filter(|s| is_valid_cargo_target_name(s))
+            .ok_or_else(|| anyhow!("[CIA_VERIFY_UNSUPPORTED_TARGET]"))?;
+        a.extend(["--bin".into(), stem.into()]);
         return Ok((a, "test ".into()));
     }
     let m = src
@@ -1703,6 +1791,124 @@ let mut rd=rv.clone();rd.items[0].boundary=CB::DbQuery;
 assert!(eh(vm(&rd,false),dr));assert_eq!(vm(&rd,true)?,bs(&[bt]));
 let mut rsq=rv;rsq.items[0].target_path="sql/s.sql".into();
 assert!(eh(vm(&rsq,false),dr));assert_eq!(vm(&rsq,true)?,bs(&[bt]));
+rm(&tmp);Ok(())
+}
+#[test]
+fn test_wt81b_cd_dirty_sql_hash_parity_and_rt_bin_targets()->Result<()>{
+// 1. NUL-delimited porcelain parser positive, rename/copy, boundary, and fail-closed tests.
+assert!(parse_porcelain_z_sql_paths(b"")?.is_empty());
+assert_eq!(parse_porcelain_z_sql_paths(b" M sql/a.sql\0?? sql/sub/b.sql\0 M sql/readme.txt\0")?,bs(&["sql/a.sql","sql/sub/b.sql"]));
+assert_eq!(parse_porcelain_z_sql_paths(b" M sql\\win.sql\0")?,bs(&["sql/win.sql"]));
+assert!(parse_porcelain_z_sql_paths(b" M a\0")?.is_empty());
+assert!(eh(parse_porcelain_z_sql_paths(b" M \0"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(b"MMxsql/a.sql\0"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(&[b' ',b'M',b' ',0xff,0x00]),"DBTEST_INVALID]"));
+assert_eq!(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0sql/old.sql\0")?,bs(&["sql/new.sql"]));
+assert_eq!(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0sql/orig.sql\0")?,bs(&["sql/cp.sql"]));
+assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(b" D sql/del.sql\0"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(b"D  sql/del.sql\0"),"DBTEST_INVALID]"));
+
+// 2. cd() live FNV-1a64 hash parity for dirty modified + untracked SQL files & fail-closed rejection.
+let tmp=tmpd("w81b")?;
+let pg_dir=tmp.join("sql/postgres_trading");
+let rep_dir=tmp.join("docs/reports");
+fs::create_dir_all(&pg_dir)?;
+fs::create_dir_all(&rep_dir)?;
+let base_rel="sql/postgres_trading/01_base.sql";
+let base_sql="CREATE TABLE public.utif_trade_snapshot (id INT);\n";
+wr(&tmp.join(base_rel),base_sql)?;
+assert!(gi(&tmp,Some("feat/wt81b-test"))?);
+let (hd,tr)=(gt(&tmp,&["rev-parse","HEAD"])?,gt(&tmp,&["rev-parse","HEAD^{tree}"])?);
+let wt="WT-81B";
+let dbp=rep_dir.join("dbtest_canary_receipt_wt81b.json");
+let mkdb=|schemas:serde_json::Value|serde_json::json!({
+    "receipt_type":"DBTEST_CANARY_RECEIPT",
+    "wt_id":wt,
+    "verdict":"PASS_BEHAVIORAL_SQL_VERIFIED",
+    "canary_leaked":false,
+    "zero_live_db_mutation":true,
+    "head_sha":hd,
+    "tree_digest":tr,
+    "proof":{"tree_digest":tr},
+    "verified_sql_schemas":schemas
+}).to_string();
+
+// Clean tree with matching hash passes.
+wr(&dbp,&mkdb(serde_json::json!({base_rel:compute_fnv1a64_hex(base_sql.as_bytes())})))?;
+assert!(super::cd(&tmp,wt)?);
+
+// Modify tracked .sql and add untracked 04_new.sql (Catch-22 pre-commit scenario).
+let mod_sql="CREATE TABLE public.utif_trade_snapshot (id INT, regime TEXT);\n";
+let new_rel="sql/postgres_trading/04_new.sql";
+let new_sql="CREATE TABLE public.regime_guard (id INT);\n";
+wr(&tmp.join(base_rel),mod_sql)?;
+wr(&tmp.join(new_rel),new_sql)?;
+let mod_h=compute_fnv1a64_hex(mod_sql.as_bytes());
+let new_h=compute_fnv1a64_hex(new_sql.as_bytes());
+wr(&dbp,&mkdb(serde_json::json!({base_rel:&mod_h,new_rel:&new_h})))?;
+assert!(super::cd(&tmp,wt)?);
+
+// Hash mismatch fails closed.
+wr(&dbp,&mkdb(serde_json::json!({base_rel:"0000000000000000",new_rel:&new_h})))?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+
+// Unlisted dirty untracked .sql fails closed.
+wr(&dbp,&mkdb(serde_json::json!({base_rel:&mod_h})))?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+
+// Empty map, non-object, non-string hash, traversal key, non-sql key, missing file, directory key fail closed.
+for bad in [
+    serde_json::json!({}),
+    serde_json::json!([]),
+    serde_json::json!({base_rel:123,new_rel:&new_h}),
+    serde_json::json!({"../Cargo.toml":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
+    serde_json::json!({"crates/a.rs":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
+    serde_json::json!({"sql/readme.txt":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
+    serde_json::json!({"sql/postgres_trading/99_missing.sql":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
+]{
+    wr(&dbp,&mkdb(bad))?;
+    assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+}
+fs::create_dir_all(tmp.join("sql/dir.sql"))?;
+wr(&dbp,&mkdb(serde_json::json!({"sql/dir.sql":&mod_h,base_rel:&mod_h,new_rel:&new_h})))?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+fs::remove_dir_all(tmp.join("sql/dir.sql"))?;
+
+#[cfg(unix)]
+{
+    std::os::unix::fs::symlink(tmp.join(base_rel),tmp.join("sql/link.sql"))?;
+    wr(&dbp,&mkdb(serde_json::json!({"sql/link.sql":&mod_h,base_rel:&mod_h,new_rel:&new_h})))?;
+    assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+    fs::remove_file(tmp.join("sql/link.sql"))?;
+}
+
+// Deleted tracked .sql fails closed even if removed from verified_sql_schemas.
+fs::remove_file(tmp.join(base_rel))?;
+wr(&dbp,&mkdb(serde_json::json!({new_rel:&new_h})))?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+wr(&tmp.join(base_rel),mod_sql)?;
+
+// 3. rt() dispatch for src/bin/<stem>.rs & src/bin/<stem>/main.rs in mixed lib+bin crates.
+let mdir=tmp.join("crates/module-a-data-plane");
+fs::create_dir_all(mdir.join("src/bin/shared_sim2real_onboarding_worker"))?;
+fs::create_dir_all(mdir.join("src/bin/worker-1"))?;
+wr(&mdir.join("Cargo.toml"),"[package]\nname=\"module-a-data-plane\"\nversion=\"0.1.0\"\nedition=\"2021\"\n")?;
+wr(&mdir.join("src/lib.rs"),"pub mod domain;\n")?;
+wr(&mdir.join("src/domain.rs"),"pub fn d(){}\n")?;
+wr(&mdir.join("src/bin/shared_historical_backfill_cli.rs"),"fn main(){}\n")?;
+wr(&mdir.join("src/bin/shared_sim2real_onboarding_worker/main.rs"),"fn main(){}\n")?;
+wr(&mdir.join("src/bin/worker-1/main.rs"),"fn main(){}\n")?;
+let rtp=|sub:&str|rt(&tmp,&format!("crates/module-a-data-plane/src/{sub}"));
+assert_eq!(rtp("bin/shared_historical_backfill_cli.rs")?,(vs(&["test","-p","module-a-data-plane","--bin","shared_historical_backfill_cli"]),"test ".into()));
+assert_eq!(rtp("bin/shared_sim2real_onboarding_worker/main.rs")?,(vs(&["test","-p","module-a-data-plane","--bin","shared_sim2real_onboarding_worker"]),"test ".into()));
+assert_eq!(rtp("bin/worker-1/main.rs")?,(vs(&["test","-p","module-a-data-plane","--bin","worker-1"]),"test ".into()));
+assert_eq!(rtp("domain.rs")?,(vs(&["test","-p","module-a-data-plane","--lib","domain::"]),"test domain::".into()));
+for bad_bin in ["bin/.rs","bin//main.rs","bin/sub/helper.rs","bin/a/b/main.rs","bin/bad name.rs"]{
+    assert!(eh(rtp(bad_bin),"UNSUPPORTED_TARGET]"));
+}
 rm(&tmp);Ok(())
 }
 }
