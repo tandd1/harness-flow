@@ -1276,8 +1276,19 @@ fn parse_porcelain_z_sql_paths(raw: &[u8]) -> Result<(bool, BTreeSet<String>)> {
         let rel = std::str::from_utf8(&rec[3..])
             .map_err(|_| anyhow!("[CIA_VERIFY_DBTEST_INVALID]"))?
             .replace('\\', "/");
-        if (x == b'R' || x == b'C') && parts.next().is_none_or(|orig| orig.is_empty()) {
-            bail!("[CIA_VERIFY_DBTEST_INVALID]");
+        if x == b'R' || x == b'C' {
+            let Some(orig_bytes) = parts.next().filter(|orig| !orig.is_empty()) else {
+                bail!("[CIA_VERIFY_DBTEST_INVALID]");
+            };
+            let orig = std::str::from_utf8(orig_bytes)
+                .map_err(|_| anyhow!("[CIA_VERIFY_DBTEST_INVALID]"))?
+                .replace('\\', "/");
+            if orig.ends_with(".sql") {
+                if x == b'R' {
+                    bail!("[CIA_VERIFY_DBTEST_INVALID]");
+                }
+                dirty.insert(orig);
+            }
         }
         if rel.ends_with(".sql") {
             if x == b'D' || y == b'D' {
@@ -1805,8 +1816,11 @@ assert_eq!(parse_porcelain_z_sql_paths(b" M a\0")?,(true,BTreeSet::new()));
 assert!(eh(parse_porcelain_z_sql_paths(b" M \0"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"MMxsql/a.sql\0"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(&[b' ',b'M',b' ',0xff,0x00]),"DBTEST_INVALID]"));
-assert_eq!(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0sql/old.sql\0")?,(true,bs(&["sql/new.sql"])));
-assert_eq!(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0sql/orig.sql\0")?,(true,bs(&["sql/cp.sql"])));
+assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0sql/old.sql\0"),"DBTEST_INVALID]"));
+assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/old.txt\0sql/old.sql\0"),"DBTEST_INVALID]"));
+assert_eq!(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0sql/note.txt\0")?,(true,bs(&["sql/new.sql"])));
+assert_eq!(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0sql\\orig.sql\0")?,(true,bs(&["sql/cp.sql","sql/orig.sql"])));
+assert!(eh(parse_porcelain_z_sql_paths(&[b'R',b' ',b' ',b's',b'q',b'l',b'/',b'n',b'.',b's',b'q',b'l',0,0xff,0]),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql\0"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"R  sql/new.sql"),"DBTEST_INVALID]"));
 assert!(eh(parse_porcelain_z_sql_paths(b"C  sql/cp.sql\0"),"DBTEST_INVALID]"));
@@ -1923,7 +1937,17 @@ fs::remove_dir_all(tmp.join("sql/dir.sql"))?;
 fs::remove_file(tmp.join(base_rel))?;
 wr(&dbp,&mkdb(serde_json::json!({new_rel:&new_h})))?;
 assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
-wr(&tmp.join(base_rel),mod_sql)?;
+
+// Renamed-away tracked .sql (SQL-to-non-SQL and SQL-to-SQL) fails closed even when
+// all remaining on-disk .sql files match verified_sql_schemas.
+let _=gt(&tmp,&["checkout","--",base_rel])?;
+let _=gt(&tmp,&["mv",base_rel,"sql/postgres_trading/01_base.txt"])?;
+wr(&dbp,&mkdb(serde_json::json!({new_rel:&new_h})))?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
+let ren_rel="sql/postgres_trading/01_renamed.sql";
+let _=gt(&tmp,&["mv","sql/postgres_trading/01_base.txt",ren_rel])?;
+wr(&dbp,&mkdb(serde_json::json!({ren_rel:compute_fnv1a64_hex(base_sql.as_bytes()),new_rel:&new_h})))?;
+assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
 
 // 3. rt() dispatch for src/bin/<stem>.rs & src/bin/<stem>/main.rs in mixed lib+bin crates.
 let mdir=tmp.join("crates/module-a-data-plane");
