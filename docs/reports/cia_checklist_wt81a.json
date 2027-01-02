@@ -13,6 +13,18 @@
   "items": [
     {
       "cid": "CIA-01",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/harness-core-pure/src/mutation_policy.rs",
+      "target_path": "crates/harness-core-pure/src/mutation_policy.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-02",
       "boundary": "WIRE_CONTRACT",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/architecture_db_sync.rs",
@@ -24,19 +36,55 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-02",
-      "boundary": "WIRE_CONTRACT",
+      "cid": "CIA-03",
+      "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/c3_evaluator.rs",
       "target_path": "crates/nautilus-rust-harness/src/c3_evaluator.rs",
       "depth": 1,
       "severity": "BREAKING",
-      "required_action": "Verify wire/WAL/Redis contract parity",
+      "required_action": "Verify caller signature & tests",
       "status": "OPEN",
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-03",
+      "cid": "CIA-04",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/doct_scanner.rs",
+      "target_path": "crates/nautilus-rust-harness/src/doct_scanner.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-05",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/error_sanitizer.rs",
+      "target_path": "crates/nautilus-rust-harness/src/error_sanitizer.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-06",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/escalation_gate.rs",
+      "target_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-07",
       "boundary": "WIRE_CONTRACT",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/git_worktree.rs",
@@ -48,7 +96,19 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-04",
+      "cid": "CIA-08",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/harness_eval_suite.rs",
+      "target_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "VERIFIED",
+      "evidence": "Co-modified"
+    },
+    {
+      "cid": "CIA-09",
       "boundary": "WIRE_CONTRACT",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/learning_loop_engine.rs",
@@ -60,43 +120,91 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-05",
-      "boundary": "WIRE_CONTRACT",
+      "cid": "CIA-10",
+      "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/learning_release.rs",
       "target_path": "crates/nautilus-rust-harness/src/learning_release.rs",
       "depth": 1,
       "severity": "BREAKING",
-      "required_action": "Verify wire/WAL/Redis contract parity",
+      "required_action": "Verify caller signature & tests",
       "status": "OPEN",
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-06",
-      "boundary": "WIRE_CONTRACT",
+      "cid": "CIA-11",
+      "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/lifecycle.rs",
       "target_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "depth": 1,
       "severity": "BREAKING",
-      "required_action": "Verify wire/WAL/Redis contract parity",
+      "required_action": "Verify caller signature & tests",
       "status": "VERIFIED",
       "evidence": "Co-modified"
     },
     {
-      "cid": "CIA-07",
-      "boundary": "WIRE_CONTRACT",
+      "cid": "CIA-12",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/main.rs",
+      "target_path": "crates/nautilus-rust-harness/src/main.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-13",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+      "target_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-14",
+      "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/pg_store.rs",
       "target_path": "crates/nautilus-rust-harness/src/pg_store.rs",
       "depth": 1,
       "severity": "BREAKING",
-      "required_action": "Verify wire/WAL/Redis contract parity",
+      "required_action": "Verify caller signature & tests",
       "status": "OPEN",
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-08",
+      "cid": "CIA-15",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/quality_audit.rs",
+      "target_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-16",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/vault_crypto.rs",
+      "target_path": "crates/nautilus-rust-harness/src/vault_crypto.rs",
+      "depth": 1,
+      "severity": "BREAKING",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-17",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/config.rs",
@@ -108,19 +216,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-09",
-      "boundary": "DOC_SSOT",
-      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
-      "impacted_target": "rust:crates/nautilus-rust-harness/src/doct_scanner.rs",
-      "target_path": "crates/nautilus-rust-harness/src/doct_scanner.rs",
-      "depth": 1,
-      "severity": "CONTRACT_SYNC",
-      "required_action": "Verify @q2_coupling / Doct SSOT parity",
-      "status": "OPEN",
-      "evidence": "Pending"
-    },
-    {
-      "cid": "CIA-10",
+      "cid": "CIA-18",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/domain.rs",
@@ -132,43 +228,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-11",
-      "boundary": "DOC_SSOT",
-      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
-      "impacted_target": "rust:crates/nautilus-rust-harness/src/escalation_gate.rs",
-      "target_path": "crates/nautilus-rust-harness/src/escalation_gate.rs",
-      "depth": 1,
-      "severity": "CONTRACT_SYNC",
-      "required_action": "Verify @q2_coupling / Doct SSOT parity",
-      "status": "OPEN",
-      "evidence": "Pending"
-    },
-    {
-      "cid": "CIA-12",
-      "boundary": "DOC_SSOT",
-      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
-      "impacted_target": "rust:crates/nautilus-rust-harness/src/harness_eval_suite.rs",
-      "target_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
-      "depth": 1,
-      "severity": "CONTRACT_SYNC",
-      "required_action": "Verify @q2_coupling / Doct SSOT parity",
-      "status": "VERIFIED",
-      "evidence": "Co-modified"
-    },
-    {
-      "cid": "CIA-13",
-      "boundary": "DOC_SSOT",
-      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
-      "impacted_target": "rust:crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
-      "target_path": "crates/nautilus-rust-harness/src/mutation_freeze_gate.rs",
-      "depth": 1,
-      "severity": "CONTRACT_SYNC",
-      "required_action": "Verify @q2_coupling / Doct SSOT parity",
-      "status": "OPEN",
-      "evidence": "Pending"
-    },
-    {
-      "cid": "CIA-14",
+      "cid": "CIA-19",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/mutation_offload_gate.rs",
@@ -180,19 +240,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-15",
-      "boundary": "DOC_SSOT",
-      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
-      "impacted_target": "rust:crates/nautilus-rust-harness/src/quality_audit.rs",
-      "target_path": "crates/nautilus-rust-harness/src/quality_audit.rs",
-      "depth": 1,
-      "severity": "CONTRACT_SYNC",
-      "required_action": "Verify @q2_coupling / Doct SSOT parity",
-      "status": "OPEN",
-      "evidence": "Pending"
-    },
-    {
-      "cid": "CIA-16",
+      "cid": "CIA-20",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/runtime_gates.rs",
@@ -204,7 +252,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-17",
+      "cid": "CIA-21",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/runtime_soak_gate.rs",
@@ -216,7 +264,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-18",
+      "cid": "CIA-22",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/semantic_gates.rs",
@@ -228,7 +276,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-19",
+      "cid": "CIA-23",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/supply_chain_gate.rs",
@@ -240,7 +288,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-20",
+      "cid": "CIA-24",
       "boundary": "DOC_SSOT",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/universal_gates.rs",
@@ -252,21 +300,21 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-21",
-      "boundary": "DOC_SSOT",
-      "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
-      "impacted_target": "rust:crates/nautilus-rust-harness/src/vault_crypto.rs",
-      "target_path": "crates/nautilus-rust-harness/src/vault_crypto.rs",
-      "depth": 1,
-      "severity": "CONTRACT_SYNC",
-      "required_action": "Verify @q2_coupling / Doct SSOT parity",
-      "status": "OPEN",
-      "evidence": "Pending"
-    },
-    {
-      "cid": "CIA-22",
+      "cid": "CIA-25",
       "boundary": "RUST_ICD",
       "source_path": "crates/nautilus-rust-harness/src/lifecycle.rs",
+      "impacted_target": "rust:crates/harness-core-pure/src/lib.rs",
+      "target_path": "crates/harness-core-pure/src/lib.rs",
+      "depth": 2,
+      "severity": "VERIFY_ONLY",
+      "required_action": "Verify caller signature & tests",
+      "status": "VERIFIED",
+      "evidence": "Co-modified"
+    },
+    {
+      "cid": "CIA-26",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/harness-core-pure/src/mutation_offload.rs",
       "target_path": "crates/harness-core-pure/src/mutation_offload.rs",
       "depth": 2,
@@ -276,7 +324,19 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-23",
+      "cid": "CIA-27",
+      "boundary": "RUST_ICD",
+      "source_path": "crates/harness-core-pure/src/lib.rs",
+      "impacted_target": "rust:crates/nautilus-rust-harness/src/archify_html_compiler.rs",
+      "target_path": "crates/nautilus-rust-harness/src/archify_html_compiler.rs",
+      "depth": 2,
+      "severity": "VERIFY_ONLY",
+      "required_action": "Verify caller signature & tests",
+      "status": "OPEN",
+      "evidence": "Pending"
+    },
+    {
+      "cid": "CIA-28",
       "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/ast_policy_gate.rs",
@@ -288,7 +348,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-24",
+      "cid": "CIA-29",
       "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/cia_boundary_adapters.rs",
@@ -300,7 +360,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-25",
+      "cid": "CIA-30",
       "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/cia_gate.rs",
@@ -312,7 +372,7 @@
       "evidence": "Pending"
     },
     {
-      "cid": "CIA-26",
+      "cid": "CIA-31",
       "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/lib.rs",
@@ -324,7 +384,7 @@
       "evidence": "Co-modified"
     },
     {
-      "cid": "CIA-27",
+      "cid": "CIA-32",
       "boundary": "RUST_ICD",
       "source_path": "crates/harness-core-pure/src/lib.rs",
       "impacted_target": "rust:crates/nautilus-rust-harness/src/telemetry_soak_gate.rs",
@@ -343,7 +403,15 @@
     "CIA-03",
     "CIA-04",
     "CIA-05",
-    "CIA-07"
+    "CIA-06",
+    "CIA-07",
+    "CIA-09",
+    "CIA-10",
+    "CIA-12",
+    "CIA-13",
+    "CIA-14",
+    "CIA-15",
+    "CIA-16"
   ],
-  "report_hash": "8914301e38ca3fd6"
+  "report_hash": "c0238b2762afe355"
 }
