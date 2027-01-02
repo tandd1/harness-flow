@@ -2416,8 +2416,10 @@ pub fn sample() {
         }
         fs::create_dir_all(&root)?;
 
-        // 1. Missing sql/ returns empty Vec.
+        // 1. Missing sql/ returns empty Vec; non-NotFound metadata error fails closed.
         assert!(collect_sql_schema_files_sorted(&root)?.is_empty());
+        let invalid_err = collect_sql_schema_files_sorted(Path::new("bad\0root")).unwrap_err();
+        assert!(invalid_err.to_string().contains("[DBTEST_FAIL]"));
 
         // 2. Non-directory sql path fails closed.
         fs::write(root.join("sql"), "not a directory")?;

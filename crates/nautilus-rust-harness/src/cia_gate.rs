@@ -1859,19 +1859,28 @@ assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
 wr(&dbp,&mkdb(serde_json::json!({base_rel:&mod_h})))?;
 assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
 
-// Empty map, non-object, non-string hash, traversal key, non-sql key, missing file, directory key fail closed.
+// Empty map, non-object, non-string hash, traversal key, non-sql/non-sql-dir existing files, missing file, directory key fail closed.
+let readme_body="# ignore\n";
+let other_body="SELECT 1;\n";
+wr(&tmp.join("sql/readme.txt"),readme_body)?;
+wr(&tmp.join("other.sql"),other_body)?;
+let readme_h=compute_fnv1a64_hex(readme_body.as_bytes());
+let other_h=compute_fnv1a64_hex(other_body.as_bytes());
 for bad in [
     serde_json::json!({}),
     serde_json::json!([]),
     serde_json::json!({base_rel:123,new_rel:&new_h}),
     serde_json::json!({"../Cargo.toml":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
     serde_json::json!({"crates/a.rs":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
-    serde_json::json!({"sql/readme.txt":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
+    serde_json::json!({"sql/readme.txt":&readme_h,base_rel:&mod_h,new_rel:&new_h}),
+    serde_json::json!({"other.sql":&other_h,base_rel:&mod_h,new_rel:&new_h}),
     serde_json::json!({"sql/postgres_trading/99_missing.sql":&mod_h,base_rel:&mod_h,new_rel:&new_h}),
 ]{
     wr(&dbp,&mkdb(bad))?;
     assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));
 }
+fs::remove_file(tmp.join("sql/readme.txt"))?;
+fs::remove_file(tmp.join("other.sql"))?;
 fs::create_dir_all(tmp.join("sql/dir.sql"))?;
 wr(&dbp,&mkdb(serde_json::json!({"sql/dir.sql":&mod_h,base_rel:&mod_h,new_rel:&new_h})))?;
 assert!(eh(super::cd(&tmp,wt),"DBTEST_INVALID]"));

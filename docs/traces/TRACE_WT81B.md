@@ -9,6 +9,7 @@
 - `NRH2016_P0_SQL_PRECOMMIT_DEADLOCK`: Resolved the pre-commit Catch-22 deadlock where `git_worktree.rs` required `.harness/cia_machine_proof_<wt>.json` before commit while `cia_gate.rs::cd()` refused any dirty `sql/` file.
 - `NRH2016_P0_SRC_BIN_DISPATCH_ZERO_TESTS`: Resolved `cia_gate.rs::rt()` dispatching `src/bin/<stem>.rs` to `--lib bin::<stem>::` (`0 tests` -> `[CIA_VERIFY_TARGET_UNVERIFIED]`) in mixed lib+bin crates.
 - `NRH2016_P1_HARDCODED_THREE_SQL_FILES`: Resolved `runtime_gates.rs::execute_dbtest_verification` omitting `00_*`, `03_*`, `04_*`, and nested `.sql` migrations in non-`harness-flow` repositories.
+- `GHA_MUTATION_KILL_RATE_100PCT` (`run 53312168194`, `kill_rate=96.5%`, `safety_branch_missed=2`): Hardened `test_wt81b_cd_dirty_sql_hash_parity_and_rt_bin_targets` (on-disk hash-matched `sql/readme.txt` and `other.sql` to uniquely kill `|| -> &&` at `cia_gate.rs:1320`) and `test_wt81b_collect_sql_schema_files_sorted_recursive_and_fail_closed` (`Path::new("bad\0root")` non-`NotFound` error to kill `match guard -> true` at `runtime_gates.rs:182`).
 
 ## [EXECUTION_TELEMETRY_AND_TOKEN_OPTIMIZATION]
 - Scope bounded strictly to `2` Rust source files (`cia_gate.rs`, `runtime_gates.rs`), `SPEC_WT81B`, `PLAN_WT81B`, `TRACE_WT81B.md`, and `task_contract.json`; zero new dependencies, zero `unsafe`, zero pre-existing test mutations.
