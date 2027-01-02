@@ -1,0 +1,72 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-81A",
+  "reviewed_head_sha": "68ac39c983b3904f743bb2842fbfb26a8b037371",
+  "reviewed_tree_sha": "6dae483fd6cc2859b3858ad3d39216526c8f360a",
+  "maker_model": "gemini",
+  "maker_conversation_id": "10cfb9c2-b3ea-4fdc-930c-102362934583",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2d410-e841-7942-9d09-6272aa29db33",
+  "reviewer_transcript_sha256": "1e7fb5db0ca1a29f265d84a7e0f4f9e805078832b267c0282751c1b58a1a8dc3",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/harness-core-pure/src/lib.rs:1078",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1498"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/harness_eval_suite.rs:112"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/harness_eval_suite.rs:167",
+        "crates/nautilus-rust-harness/src/harness_eval_suite.rs:216"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/lib.rs:43",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:643",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:1498"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/harness_eval_suite.rs:1202",
+        "crates/nautilus-rust-harness/src/harness_eval_suite.rs:1450"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:20",
+        "crates/nautilus-rust-harness/src/lifecycle.rs:643"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/harness-core-pure/src/lib.rs",
+    "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
+    "crates/nautilus-rust-harness/src/lib.rs",
+    "crates/nautilus-rust-harness/src/lifecycle.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798854247",
+  "harness_hmac_sha256": "8bd53dfd80cc23c3e30383ba84ac2cb9bff989096f7205ad2888d08e9fb14e55"
+}
