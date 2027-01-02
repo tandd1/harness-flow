@@ -3706,5 +3706,148 @@
     "lesson_candidate": "When the binding is required, add a preflight failure for a missing or empty commit_binding; retain advisory-only behavior only if the SPEC explicitly permits an unbound case.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "737f5ea6a2a1369e",
+    "attempt_count": 1,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `2558996d`, HEAD is `845357e`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-81B`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "a08cbebbcd5e6d74",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT81B.md` documents 4 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT81B.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-81B`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT81B.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "b7c13a907e2f166d",
+    "attempt_count": 1,
+    "symptom": "Pre-commit Catch-22 deadlock whenever sql/ files are modified before commit",
+    "root_cause": "cia_gate.rs::cd required empty git status --porcelain -- sql while pre-commit required CIA proof before commit",
+    "fix_applied": "Replaced empty sql status check with fail-closed live FNV-1a64 hash parity over NUL-delimited git status -z",
+    "lesson_candidate": "Use git status --porcelain -z with live FNV-1a64 hash parity instead of requiring a clean sql tree pre-commit",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "2f9621c54a8acfde",
+    "attempt_count": 1,
+    "symptom": "CIA target verification returned 0 tests for src/bin/*.rs in mixed lib+bin crates",
+    "root_cause": "cia_gate.rs::rt only handled lib.rs and main.rs, falling through to --lib bin::<stem>::",
+    "fix_applied": "Added src/bin/<stem>.rs and src/bin/<stem>/main.rs dispatch to --bin <stem> with strict identifier validation",
+    "lesson_candidate": "Resolve Cargo src/bin/*.rs and src/bin/*/main.rs targets before falling back to --lib module filters",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "973f1846a367f062",
+    "attempt_count": 1,
+    "symptom": "Non-harness-flow --dbtest-verify omitted 00_*, 03_*, 04_* SQL migrations from verified_sql_schemas",
+    "root_cause": "runtime_gates.rs::execute_dbtest_verification hardcoded only 3 SQL paths in the non-harness-flow branch",
+    "fix_applied": "Implemented recursive sorted fail-closed collect_sql_schema_files_sorted scanning all sql/**/*.sql files",
+    "lesson_candidate": "Never hardcode SQL migration filenames; recursively scan sql/**/*.sql in deterministic sorted order",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "HARDCODED_CONST"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "473ba3cc00ae9756",
+    "attempt_count": 1,
+    "symptom": "GHA Diff Mutation run 53312168194 had 2 surviving safety-branch mutants (96.5%)",
+    "root_cause": "cia_gate.rs:1320 tested non-existent sql/readme.txt and runtime_gates.rs:182 lacked a non-NotFound symlink_metadata test",
+    "fix_applied": "Added on-disk hash-matched sql/readme.txt and other.sql tests plus Path::new(bad\\0root) non-NotFound test",
+    "lesson_candidate": "Back path-filter disjuncts with real on-disk hash-matched files and test non-NotFound metadata errors",
+    "detected_stage": "MUTATION_GATE",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "aab69e166c930f6e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] SQL discovery falls back to main_root whenever the worktree yields zero discovered SQL files, including when the worktree has an existing but empty sql/ directory. The SPEC permits main_root discovery when sql/ is absent in the worktree; this fallback can mask the worktree's missing schemas and record hashes from a different tree. (crates/nautilus-rust-harness/src/runtime_gates.rs:250)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/runtime_gates.rs:250`: SQL discovery falls back to main_root whenever the worktree yields zero discovered SQL files, including when the worktree has an existing but empty sql/ directory. The SPEC permits main_root discovery when sql/ is absent in the worktree; this fallback can mask the worktree's missing schemas and record hashes from a different tree.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Check whether target_git_dir/sql exists. Use main_root/sql only when it is absent; when it exists, use its discovered files and apply the canonical defaults only if that directory contains zero .sql files.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "21a0cb062104c83e",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The parser retains only dirty paths ending in .sql. For a legacy receipt without verified_sql_schemas, verify_sql_schema_hash_parity therefore accepts dirty non-SQL entries under sql/, despite the SPEC requiring legacy receipts to fail whenever sql/ has any dirty entry. This also means the implementation does not inspect and enforce the full set of dirty entries as required. (crates/nautilus-rust-harness/src/cia_gate.rs:1271)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1271`: The parser retains only dirty paths ending in .sql. For a legacy receipt without verified_sql_schemas, verify_sql_schema_hash_parity therefore accepts dirty non-SQL entries under sql/, despite the SPEC requiring legacy receipts to fail whenever sql/ has any dirty entry. This also means the implementation does not inspect and enforce the full set of dirty entries as required.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Track all status entries under sql/ separately from dirty .sql paths. When verified_sql_schemas is absent, require the complete dirty-entry set to be empty; retain the SQL-only set for hash coverage checks.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "094689414927f8f4",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The tests do not cover a legacy receipt with a dirty non-.sql entry under sql/. That missing case leaves the legacy-receipt fail-closed defect undetected. (crates/nautilus-rust-harness/src/cia_gate.rs:1796)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1796`: The tests do not cover a legacy receipt with a dirty non-.sql entry under sql/. That missing case leaves the legacy-receipt fail-closed defect undetected.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Add a test that omits verified_sql_schemas, dirties a path such as sql/README.md, and asserts cd() fails with [CIA_VERIFY_DBTEST_INVALID].",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "21a0cd062104cba4",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] For porcelain rename/copy records, the parser consumes and discards the second NUL-delimited path. A rename from sql/old.sql to a non-SQL path, or a rename within sql/, can therefore omit the removed SQL path from dirty_sql and let parity pass without proving the old path. (crates/nautilus-rust-harness/src/cia_gate.rs:1277)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1277`: For porcelain rename/copy records, the parser consumes and discards the second NUL-delimited path. A rename from sql/old.sql to a non-SQL path, or a rename within sql/, can therefore omit the removed SQL path from dirty_sql and let parity pass without proving the old path.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Parse and normalize both paths for rename/copy records. Reject any deleted or renamed-away .sql path fail-closed, and require every changed .sql path represented by the record to have valid receipt coverage.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "ab2fba4114333d7f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The rename parser test checks only that the destination SQL path is returned; it does not test a SQL source path renamed away or verify that such a receipt is rejected, leaving the fail-closed gap uncovered. (crates/nautilus-rust-harness/src/cia_gate.rs:1810)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1810`: The rename parser test checks only that the destination SQL path is returned; it does not test a SQL source path renamed away or verify that such a receipt is rejected, leaving the fail-closed gap uncovered.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Add fault-injection cases for SQL-to-non-SQL and SQL-to-SQL renames, asserting that removed SQL source paths cannot pass cd() without an explicitly valid policy and matching evidence.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "2a57e00625f856f3",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The receipt path check uses symlink_metadata only on the final SQL file. A symlinked parent directory under sql/ can therefore lead fs::read to a regular file outside the worktree, allowing an external file's matching hash to satisfy receipt validation. This does not enforce the required regular, non-symlink path on disk. (crates/nautilus-rust-harness/src/cia_gate.rs:1311)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/cia_gate.rs:1311`: The receipt path check uses symlink_metadata only on the final SQL file. A symlinked parent directory under sql/ can therefore lead fs::read to a regular file outside the worktree, allowing an external file's matching hash to satisfy receipt validation. This does not enforce the required regular, non-symlink path on disk.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Walk each component from the worktree root through the SQL path with symlink_metadata, reject any symlinked component, and only then read and hash the final regular file.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81B",
+    "failure_signature_hash": "aaa925166c87b777",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The scanner rejects every symlink entry under sql/, including non-SQL symlinks. The SPEC requires rejecting symlinked .sql entries and a symlinked sql root; this also rejects unrelated non-.sql symlinks and exceeds the specified discovery behavior. (crates/nautilus-rust-harness/src/runtime_gates.rs:213)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/runtime_gates.rs:213`: The scanner rejects every symlink entry under sql/, including non-SQL symlinks. The SPEC requires rejecting symlinked .sql entries and a symlinked sql root; this also rejects unrelated non-.sql symlinks and exceeds the specified discovery behavior.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #5 APPROVED for `WT-81B`)",
+    "lesson_candidate": "Reject symlinks whose entry name has the .sql extension, and reject symlinked directories that would be traversed; ignore unrelated non-SQL symlink entries.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

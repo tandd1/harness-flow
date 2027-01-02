@@ -1,0 +1,70 @@
+{
+  "schema_version": "2.0.0",
+  "receipt_type": "REVIEWER_ATTESTATION_RECEIPT_V2",
+  "wt_id": "WT-81B",
+  "reviewed_head_sha": "19d75b70e8b728f992cfc9687b5990cea87688d9",
+  "reviewed_tree_sha": "5e4c3747cb7352dbd6844731d9d1336105306baf",
+  "maker_model": "gemini",
+  "maker_conversation_id": "10cfb9c2-b3ea-4fdc-930c-102362934583",
+  "reviewer_role": "C3_ARBITER",
+  "reviewer_model": "codex-c3",
+  "reviewer_provider": "codex",
+  "reviewer_session_id": "01a2d732-8639-76d3-9994-4df758f6744f",
+  "reviewer_transcript_sha256": "f56f5d6396a9064e37f048ff54fb7223975923324f3030ba2ff776094ca8dd5f",
+  "cross_model_family": true,
+  "rubric_checks": {
+    "ssot_cross_layer_parity": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1320",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:186"
+      ]
+    },
+    "zero_synthetic_and_fallback_audit": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1317",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:254"
+      ]
+    },
+    "fail_closed_and_auth_boundary": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1354",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:197"
+      ]
+    },
+    "wiring_and_reachability": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1387",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:303"
+      ]
+    },
+    "test_non_tautology_and_edge_cases": {
+      "status": "PASS",
+      "citations": [
+        "crates/nautilus-rust-harness/src/cia_gate.rs:1818",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:2417"
+      ]
+    },
+    "spec_and_scope_fidelity": {
+      "status": "PASS",
+      "citations": [
+        "task_contract.json:17",
+        "crates/nautilus-rust-harness/src/runtime_gates.rs:303"
+      ]
+    }
+  },
+  "paths_checked": [
+    "crates/nautilus-rust-harness/src/cia_gate.rs",
+    "crates/nautilus-rust-harness/src/runtime_gates.rs",
+    "task_contract.json"
+  ],
+  "p0_p1_findings": [],
+  "p2_deferred_backlog": [],
+  "known_debt_candidates": [],
+  "verdict": "APPROVED",
+  "issued_at_utc": "epoch:1798906788",
+  "harness_hmac_sha256": "08c75ee15e1cb4808e6741d8a945a221d583cbb8d7dfbbc52af2414177182865"
+}
