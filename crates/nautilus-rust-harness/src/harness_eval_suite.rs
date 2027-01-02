@@ -1089,6 +1089,11 @@ mod tests {
             ],
         )?;
         let ctx = mk_repo_ctx(&hf, true);
+        assert!(try_handle_eval_and_retention_cli(
+            &ctx,
+            &["--prune-releases".into(), "--keep-last".into(), "3".into()]
+        )?);
+        assert!(hf.join("bin/releases/NRH-2.0.5").is_dir());
         let rep = run_prune_releases(&ctx, 3, true)?;
         assert_eq!(
             rep.ignored_non_semver_entries,
@@ -1104,6 +1109,17 @@ mod tests {
         assert!(!hf.join("bin/releases/NRH-2.0.5").exists());
         assert!(!hf.join("bin/releases/NRH-2.0.9").exists());
         assert!(hf.join("bin/releases/NRH-2.0.10").is_dir());
+        fs::create_dir_all(hf.join("bin/releases/NRH-2.0.4"))?;
+        assert!(try_handle_eval_and_retention_cli(
+            &ctx,
+            &[
+                "--prune-releases".into(),
+                "--keep-last".into(),
+                "3".into(),
+                "--apply".into(),
+            ]
+        )?);
+        assert!(!hf.join("bin/releases/NRH-2.0.4").exists());
         Ok(())
     }
 
@@ -1240,6 +1256,25 @@ mod tests {
         assert_eq!(ratio, Some(25.0));
         assert_eq!(retire.len(), 1);
         assert_eq!(retire[0].rule_id, "CUSTOM-ADVISORY-STYLE-RULE");
+        // Verify < 30 WT span boundary blocks retirement suggestions
+        fs::write(
+            g.path().join("docs/reports/defect_and_bug_registry.json"),
+            serde_json::to_string_pretty(&rows[..29])?,
+        )?;
+        let (retire_29, _) = evaluate_rule_retirement_candidates(g.path(), &manifest)?;
+        assert!(retire_29.is_empty());
+        // Verify graduation-linked or defect-matched rules are excluded at span == 30
+        fs::write(
+            g.path().join("docs/reports/defect_and_bug_registry.json"),
+            serde_json::to_string_pretty(&rows)?,
+        )?;
+        fs::write(
+            g.path()
+                .join("docs/reports/rule_graduation_candidates.json"),
+            r#"{"candidates":[{"proposed_rule_id":"CUSTOM-ADVISORY-STYLE-RULE","occurrence_count":6,"defect_class":"ssot_parity","remediation_hint":"enforce"}],"shift_left_metrics":{"left_catch_ratio":0.25}}"#,
+        )?;
+        let (retire_linked, _) = evaluate_rule_retirement_candidates(g.path(), &manifest)?;
+        assert!(retire_linked.is_empty());
         for id in IMMUTABLE_RULE_IDS.split('|') {
             assert!(
                 !retire.iter().any(|r| r.rule_id == id),
@@ -1458,11 +1493,30 @@ mod tests {
             repo_root
                 .join("docs/specs/SPEC_WT81A_THIN_HARNESS_EVAL_SUITE_AND_RETENTION_HYGIENE.md"),
         )?;
+        let (dogfood_root, dogfood_spec) = if ads::read_head_commit_info(&repo_root).is_ok() {
+            (repo_root.as_path(), live_spec)
+        } else {
+            // `cargo-mutants` strips `.git` from copied trees; keep full live SPEC_WT81A
+            // verification by rebinding only `commit_binding:` to temp repo `g`'s live HEAD.
+            let rebound = live_spec
+                .lines()
+                .map(|line| {
+                    if line.trim_start().starts_with("commit_binding:") {
+                        format!("commit_binding: {head_short}")
+                    } else {
+                        line.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(rebound.contains(&format!("commit_binding: {head_short}")));
+            (g.path(), rebound)
+        };
         let mut live_errs = Vec::new();
         let live_sum = audit_stage0_stpa_fmea_grounding(
-            &repo_root,
+            dogfood_root,
             "WT-81A",
-            &live_spec,
+            &dogfood_spec,
             &[
                 "crates/harness-core-pure/src/lib.rs".into(),
                 "crates/nautilus-rust-harness/src/harness_eval_suite.rs".into(),
@@ -1574,6 +1628,14 @@ mod tests {
         );
 
         // 2. Stage-0 wrapper propagates failures + clarification questions on missing STPA matrix
+        let (mut none_f, mut none_q) = (Vec::new(), Vec::new());
+        assert!(
+            run_stage0_stpa_preflight_checks(
+                (g.path(), "WT-70", None, &[], false),
+                (&mut none_f, &mut none_q),
+            )?
+            .is_none()
+        );
         let spec_path = g.path().join("SPEC_WT81A.md");
         fs::write(&spec_path, "---\ncommit_binding: deadbeef\n---\n# SPEC\n")?;
         let (mut fails, mut qs) = (Vec::new(), Vec::new());
@@ -1602,7 +1664,69 @@ mod tests {
         );
         assert!(!qs.is_empty());
 
-        // 3. Malformed rule_graduation_candidates.json MUST fail Stage-0 STPA preflight closed
+        // Valid Stage-0 STPA check (including SQL_SCHEMA capability, behind-HEAD advisory, and graduation hazards)
+        let (c1_head, _) = ads::read_head_commit_info(g.path())?;
+        let c1_short = &c1_head[..c1_head.len().min(7)];
+        write_temp_file(g.path(), "extra.txt", "second commit\n")?;
+        run_git_in_dir(g.path(), &["add", "extra.txt"])?;
+        run_git_in_dir(g.path(), &["commit", "-m", "second"])?;
+        write_temp_file(
+            g.path(),
+            "docs/reports/rule_graduation_candidates.json",
+            r#"{"candidates":[{"occurrence_count":6,"defect_class":"ssot_parity","remediation_hint":"whitelist"},{"occurrence_count":5,"defect_class":"spec_drift","remediation_hint":"sync"},{"occurrence_count":4,"defect_class":"auth_bypass","remediation_hint":"fail closed"}]}"#,
+        )?;
+        let ok_spec_path = g.path().join("SPEC_OK.md");
+        fs::write(
+            &ok_spec_path,
+            format!(
+                "---\ncommit_binding: {c1_short}\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `SQL_SCHEMA` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified SQL | `test_sql_ok` |\n| `EXTERNAL_SCHEMA_READ` | UCA-3 | Verified schema | `test_ext_ok` |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 | Verified gate | `test_gate_ok` |\n"
+            ),
+        )?;
+        let (mut ok_f, mut ok_q) = (Vec::new(), Vec::new());
+        let ok_sum = run_stage0_stpa_preflight_checks(
+            (
+                g.path(),
+                "WT-81A",
+                Some(ok_spec_path.as_path()),
+                &["sql/01_live.sql".into()],
+                true,
+            ),
+            (&mut ok_f, &mut ok_q),
+        )?
+        .ok_or_else(|| anyhow::anyhow!("expected summary"))?;
+        assert!(ok_f.is_empty() && ok_q.is_empty(), "{ok_f:?} {ok_q:?}");
+        assert!(ok_sum.matrix_valid);
+        assert!(
+            ok_sum
+                .detected_capabilities
+                .contains(&"SQL_SCHEMA".to_string())
+        );
+        assert!(
+            ok_sum
+                .advisory_directives
+                .iter()
+                .any(|d| d.contains("PREFLIGHT_STPA_COMMIT_BINDING_BEHIND_HEAD"))
+        );
+        assert!(
+            ok_sum
+                .capability_hazards
+                .iter()
+                .any(|h| h.source == "RETROSPECTIVE_GRADUATION")
+        );
+
+        // Low-risk legacy WT (<81) without matrix is non-required and passes
+        let mut lr_f = Vec::new();
+        let lr_sum = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-70",
+            "# Legacy Spec\n",
+            &["docs/notes.md".into()],
+            false,
+            &mut lr_f,
+        )?;
+        assert!(!lr_sum.matrix_required && lr_sum.matrix_valid && lr_f.is_empty());
+
+        // 3. Malformed or schema-invalid rule_graduation_candidates.json MUST fail Stage-0 STPA preflight closed
         write_temp_file(
             g.path(),
             "docs/reports/rule_graduation_candidates.json",
@@ -1620,14 +1744,34 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(err_grad.contains("STPA_GRAD_CORRUPT"), "{err_grad}");
+        write_temp_file(
+            g.path(),
+            "docs/reports/rule_graduation_candidates.json",
+            "{}",
+        )?;
+        let mut grad_schema_errs = Vec::new();
+        let err_schema = audit_stage0_stpa_fmea_grounding(
+            g.path(),
+            "WT-81A",
+            "---\ncommit_binding: deadbeef\n---\n# SPEC\n",
+            &["crates/nautilus-rust-harness/src/lifecycle.rs".into()],
+            true,
+            &mut grad_schema_errs,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err_schema.contains("STPA_GRAD_SCHEMA_INVALID"),
+            "{err_schema}"
+        );
         fs::remove_file(
             g.path()
                 .join("docs/reports/rule_graduation_candidates.json"),
         )?;
 
-        // 4. Helper edge cases (strict semver leading-zero/sign/traversal, legacy exemption, protected rules, CLI unhandled)
-        assert!(parse_strict_nrh_semver("NRH-2.0.16").is_some());
-        assert!(parse_strict_nrh_semver("NRH-0.0.0").is_some());
+        // 4. Helper edge cases (strict semver leading-zero/sign/traversal, legacy exemption, protected rules, CLI dispatch)
+        assert_eq!(parse_strict_nrh_semver("NRH-2.0.16"), Some((2, 0, 16)));
+        assert_eq!(parse_strict_nrh_semver("NRH-0.0.0"), Some((0, 0, 0)));
         assert!(parse_strict_nrh_semver("NRH-02.0.1").is_none());
         assert!(parse_strict_nrh_semver("NRH-2.00.1").is_none());
         assert!(parse_strict_nrh_semver("NRH-2.0.01").is_none());
@@ -1651,6 +1795,24 @@ mod tests {
             &ctx,
             &["--unrelated".into()]
         )?);
+        let real_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .ok_or_else(|| anyhow::anyhow!("workspace root"))?
+            .to_path_buf();
+        fs::copy(
+            real_root.join("configs/gates/harness_invariants.json"),
+            g.path().join("configs/gates/harness_invariants.json"),
+        )?;
+        assert!(try_handle_eval_and_retention_cli(
+            &ctx,
+            &["--eval-harness".into()]
+        )?);
+        assert!(
+            g.path()
+                .join("docs/reports/harness_eval_scorecard.json")
+                .is_file()
+        );
         Ok(())
     }
 }
