@@ -37,11 +37,11 @@ const PROTECTED_KEYS: &str =
     "PGPASSWORD|SECRET|PYTHON|FAIL-OPEN|SILENT-OK|HARDCODED-GATE-PASSED|ED25519|PROVENANCE";
 const UCA_CLASSES: [&str; 4] = ["UCA-1", "UCA-2", "UCA-3", "UCA-4"];
 const CAP_HAZ: [&str; 5] = [
-    "FS_MUTATION|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.",
-    "EXTERNAL_SCHEMA_READ|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.",
-    "NEW_REPORT_ARTIFACT|UCA-1..4: Gate-3 whitelist parity + atomic write.",
-    "SQL_SCHEMA|UCA-1..4: forward-only transitions, bounded queries, rollback.",
-    "GIT_OR_AUTH_GATE|UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.",
+    "FS_MUTATION|prune,remove,delete,release,lock,semver,symlink,dir|UCA-1..4: dry-run, non-semver/legacy exclusions, symlink guard.",
+    "EXTERNAL_SCHEMA_READ|schema,json,parse,read,corrupt,graph,registry,lock,config|UCA-1..4: verify live JSON schema + NotFound vs Corrupt.",
+    "NEW_REPORT_ARTIFACT|report,whitelist,scorecard,metadata,artifact,atomic,json|UCA-1..4: Gate-3 whitelist parity + atomic write.",
+    "SQL_SCHEMA|sql,schema,migrat,table,rollback,query|UCA-1..4: forward-only transitions, bounded queries, rollback.",
+    "GIT_OR_AUTH_GATE|gate,auth,commit,preflight,stpa,ed25519,provenance,sign,git,eval|UCA-1..4: fail-closed Result, fault-injection tests, GHA offload.",
 ];
 const EVAL_META: &str = "EVAL-01-LINT1-FAIL-OPEN|WT-80B|manifest+ast;EVAL-02-LINT2-DESTRUCTIVE-SQL|WT-80C|code_hygiene;EVAL-03-LINT3-INLINE-TEST-SPLIT|WT-76A|inline_split;EVAL-04-LINT4-METADATA-ONLY-GUARD|WT-80B|metadata;EVAL-05-RC5-PG-ESCALATION-GATE|WT-80B|escalation;EVAL-06-RC6-DIAMOND-MERGE-PROVENANCE|WT-80B|diamond;EVAL-07-WT79B-Q2-COUPLING-TRAVERSAL|WT-79B|q2_path;EVAL-08-WT80D-Q2-COUPLING-RANGE|WT-80D|q2_range;EVAL-09-ALWAYS-ON-TOKEN-CEILING|WT-70|entropy;EVAL-10-EARS-AMBIGUITY-ZERO|WT-54|ears;EVAL-11-HIGH-RISK-PATH-SYMMETRY|WT-71|high_risk;EVAL-12-WT81A-STAGE0-STPA-MATRIX|WT-81A|stage0_stpa";
 /// Result of a single positive + negative historical regression case in `--eval-harness`.
@@ -127,8 +127,7 @@ fn read_opt_json<T: DeserializeOwned>(p: &Path, tag: &str) -> Result<Option<T>> 
 fn read_json<T: DeserializeOwned>(p: &Path, tag: &str) -> Result<T> {
     read_opt_json(p, tag)?.with_context(|| format!("[{tag}_UNREADABLE] `{}`", p.display()))
 }
-/// Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`).
-/// `--repo-root` is parsed upstream by `config::RepoContext::resolve` into `repo.repo_root`.
+/// Thin-Dispatcher CLI entrypoint for `--eval-harness` and `--prune-releases` (`REQ-WT81A-05`; `--repo-root` parsed by `RepoContext::resolve`).
 pub fn try_handle_eval_and_retention_cli(repo: &RepoContext, args: &[String]) -> Result<bool> {
     let has = |f: &str| args.iter().any(|a| a == f);
     if has("--eval-harness") {
@@ -253,9 +252,7 @@ fn new_ephemeral_eval_dir(tag: &str) -> Result<pio::TempDirCleanupGuard> {
 }
 fn write_temp_file(root: &Path, rel: &str, body: &str) -> Result<()> {
     let p = root.join(rel);
-    if let Some(par) = p.parent() {
-        fs::create_dir_all(par)?;
-    }
+    p.parent().map(fs::create_dir_all).transpose()?;
     Ok(fs::write(&p, body)?)
 }
 fn git_seq(dir: &Path, script: &str) -> Result<()> {
@@ -332,10 +329,10 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let df3 = "@@ -1,7 +1,7 @@\n pub fn a() -> i32 { 1 }\n #[cfg(test)]\n mod tests {\n     #[test]\n     fn t() { assert_eq!(a(), 1); }\n+    fn t2() { assert_eq!(a(), 1); }\n }\n";
     let (_, th) = c3::split_rust_diff_prod_and_inline_tests(df3, Some(2));
     let s3 = |t: &str| c3::summarize_inline_test_diff("crates/demo/src/a.rs", t).contains("a.rs");
-    let p3 = th.is_some_and(|t| all2(!t.trim().is_empty(), s3(&t)));
+    let p3 = th.is_some_and(|t| !t.trim().is_empty() && s3(&t));
     let df3o = "@@ -1,2 +1,2 @@\n-pub fn a() -> i32 { 1 }\n+pub fn a() -> i32 { 2 }\n";
     let (pr3, e3) = c3::split_rust_diff_prod_and_inline_tests(df3o, Some(3));
-    add(2, p3, any2(pr3.trim().is_empty(), e3.is_some()));
+    add(2, p3, pr3.trim().is_empty() || e3.is_some());
     let g = mk_git("lint4")?;
     let (d, s4) = (g.path(), "crates/demo/src/lib.rs");
     let r4 = "docs/reports/harness_eval_scorecard.json";
@@ -344,10 +341,10 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     wf(d, s4, "pub fn v() -> i32 { 2 }\n")?;
     git_seq(d, "add crates/demo/src/lib.rs")?;
     let c4 = gw::is_staged_commit_metadata_or_attestation_only;
-    let p4 = all2(!c4(d, "WT-81A")?, !is_release_metadata_only_path(s4));
+    let p4 = !c4(d, "WT-81A")? && !is_release_metadata_only_path(s4);
     wf(d, r4, "{}\n")?;
     git_seq(d, &format!("reset HEAD {s4}; add {r4}"))?;
-    let f4 = any2(!c4(d, "WT-81A")?, !is_release_metadata_only_path(r4));
+    let f4 = !c4(d, "WT-81A")? || !is_release_metadata_only_path(r4);
     add(3, p4, f4);
     let es_raw = r#"[{"esc_id":"ESC-101","project_id":"harness-flow","source_wt":"WT-80B","severity":"P1","title":"t","details":"d","state":"OPEN"},{"esc_id":"ESC-102","project_id":"harness-flow","source_wt":"WT-80B","severity":"P1","title":"t","details":"d","state":"VERIFIED_IN_SEAL","verified_wt":"WT-80B"}]"#;
     let es: Vec<esc::EscalationRecord> = serde_json::from_str(es_raw)?;
@@ -401,30 +398,27 @@ fn run_all_12_eval_cases(manifest: &ug::HarnessInvariantManifest) -> Result<Vec<
     let p11 = sg::any_high_risk_path(["crates/nautilus-rust-harness/src/lifecycle.rs"]);
     add(10, p11, sg::any_high_risk_path(["docs/reports/notes.md"]));
     let g = mk_git("stpa12")?;
-    let d = g.path();
     let tgt = ["crates/nautilus-rust-harness/src/harness_eval_suite.rs".to_string()];
-    let stub = "#[test]\nfn test_wt81a_wh() { assert!(Err::<(), &str>(\"e\").is_err()); }\n#[test]\nfn test_wt81a_ext() { assert!(None::<u8>.is_none()); }\n#[test]\nfn test_wt81a_stpa() { assert!(!false); }\n#[test]\nfn test_wt81a_missing() {}\n";
-    wf(d, &tgt[0], stub)?;
-    git_seq(d, "add .; commit -m init")?;
-    let (head, _) = ads::read_head_commit_info(d)?;
+    let stub = "#[test]\nfn test_wt81a_wh() { let e = check_report(\"x.json\").unwrap_err(); assert!(e.contains(\"UNWHITELISTED\")); }\n#[test]\nfn test_wt81a_ext() { let e = parse_schema(\"\").unwrap_err(); assert!(e.contains(\"SCHEMA\")); }\n#[test]\nfn test_wt81a_stpa() { let e = check_gate(\"bad_commit\").unwrap_err(); assert!(e.contains(\"GATE\")); }\n#[test]\nfn test_wt81a_missing() {}\n#[test]\nfn test_wt81a_taut() { assert!(!false); }\n";
+    wf(g.path(), &tgt[0], stub)?;
+    git_seq(g.path(), "add .; commit -m init")?;
+    let (head, _) = ads::read_head_commit_info(g.path())?;
     let h = format!("---\ncommit_binding: {}\n---\n", &head[..head.len().min(7)]);
     let b12 = format!("{h}`docs/reports/unlisted_custom_eval.json`\n");
     let hdr = "## [STPA_FMEA_HAZARD_MATRIX]\n| Cap | UCA-1 UCA-2 UCA-3 UCA-4 | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n";
     let rows = "| `NEW_REPORT_ARTIFACT` | UCA-1 UCA-2 | Verified `lib.rs` | `test_wt81a_missing` |\n| `EXTERNAL_SCHEMA_READ` | UCA-3 | Verified `a.json` | `test_wt81a_ext` |\n| `GIT_OR_AUTH_GATE` | UCA-4 | Verified `HEAD` | `test_wt81a_stpa` |\n";
     let b12n = format!("{h}`docs/reports/harness_eval_scorecard.json`\n{hdr}{rows}");
+    let b12t = b12n.replace("test_wt81a_missing", "test_wt81a_taut");
     let o12 = b12n.replace("test_wt81a_missing", "test_wt81a_wh");
     let chk12 = |sp: &str, w: &str| -> Result<bool> {
         let mut e = Vec::new();
-        let _ = audit_stage0_stpa_fmea_grounding(d, "WT-81A", sp, &tgt, true, &mut e)?;
+        let _ = audit_stage0_stpa_fmea_grounding(g.path(), "WT-81A", sp, &tgt, true, &mut e)?;
         Ok(e.iter().any(|s| s.contains(w)))
     };
-    let c1 = all2(
-        chk12(&b12, "UNWHITELISTED_REPORT_ARTIFACT")?,
-        chk12(&b12, "MATRIX_MISSING")?,
-    );
+    let c1 = chk12(&b12, "UNWHITELISTED_REPORT_ARTIFACT")? && chk12(&b12, "MATRIX_MISSING")?;
     let c2a = chk12(&format!("{h}{hdr}"), "MATRIX_INCOMPLETE")?;
-    let c2b = chk12(&b12n, "MATRIX_TEST_NOT_FOUND")?;
-    add(11, all2(c1, all2(c2a, c2b)), chk12(&o12, "")?);
+    let c2b = chk12(&b12n, "MATRIX_TEST_NOT_FOUND")? && chk12(&b12t, "MATRIX_TEST_NOT_FOUND")?;
+    add(11, c1 && c2a && c2b, chk12(&o12, "")?);
     Ok(out)
 }
 fn is_immutable_protected_rule(rule_id: &str, message: &str) -> bool {
@@ -462,9 +456,7 @@ fn evaluate_rule_retirement_candidates(
     for d in &rows {
         let rs = |k| req_str(d, k, "EVAL_DEFECT");
         let w = rs("wt_id")?.trim();
-        if !w.is_empty() {
-            wts.insert(w.to_ascii_uppercase());
-        }
+        let _ = (!w.is_empty()).then(|| wts.insert(w.to_ascii_uppercase()));
         let (s, r, l) = (rs("symptom")?, rs("root_cause")?, rs("lesson_candidate")?);
         texts.push(format!("{s} {r} {l}"));
     }
@@ -568,7 +560,8 @@ fn build_capability_hazards(root: &Path, caps: &[String]) -> Result<Vec<Capabili
         });
     };
     for cap in caps {
-        let f = |p: &'static str| p.strip_prefix(cap)?.strip_prefix('|');
+        let pref = format!("{cap}|");
+        let f = |p: &'static str| p.strip_prefix(&pref)?.rsplit_once('|').map(|x| x.1);
         let m = CAP_HAZ.into_iter().find_map(f);
         let m = m.with_context(|| format!("[STPA_UNKNOWN_CAPABILITY] `{cap}`"))?;
         push(cap, m.into(), "PROSPECTIVE_STPA");
@@ -629,9 +622,7 @@ fn collect_target_test_sources(root: &Path, targets: &[String]) -> Result<Vec<St
         if rel.contains("..") {
             continue;
         }
-        if rel.ends_with(".rs") {
-            files.insert(root.join(&rel));
-        }
+        let _ = rel.ends_with(".rs").then(|| files.insert(root.join(&rel)));
         let mut sp = rel.split('/');
         if let (Some("crates"), Some(pkg)) = (sp.next(), sp.next()) {
             let td = root.join("crates").join(pkg).join("tests");
@@ -642,9 +633,7 @@ fn collect_target_test_sources(root: &Path, targets: &[String]) -> Result<Vec<St
             };
             for e in rd {
                 let p = e.context("[PREFLIGHT_STPA_TEST_DIR_READ_ERROR]")?.path();
-                if p.extension() == Some("rs".as_ref()) {
-                    files.insert(p);
-                }
+                let _ = (p.extension() == Some("rs".as_ref())).then(|| files.insert(p));
             }
         }
     }
@@ -657,9 +646,11 @@ fn collect_target_test_sources(root: &Path, targets: &[String]) -> Result<Vec<St
     }
     Ok(out)
 }
-fn has_test_fn(src: &str, tid: &str) -> bool {
+fn has_test_fn(src: &str, tid: &str, cap: &str) -> bool {
     const AT: &str = "assert!(|assert_eq!(|assert_ne!(|expect_err(";
     const FT: &str = "is_err()|unwrap_err()|expect_err(|is_none()|Err(|assert!(!|assert_ne!(";
+    const VAC: &str =
+        "assert!(true)|assert!(!false)|assert_eq!(1,1)|assert_ne!(1,2)|assert!(Err|assert!(None";
     let (pat, ls) = (format!("fn {tid}("), src.lines().collect::<Vec<_>>());
     let is_t = |s: &str| s.contains("#[test]") || s.contains("#[tokio::test]");
     let attr = |s: &&str| s.starts_with("#[") && s.ends_with(']');
@@ -671,7 +662,7 @@ fn has_test_fn(src: &str, tid: &str) -> bool {
         return false;
     };
     let (mut depth, mut opened, mut in_s, mut esc) = (0usize, false, false, false);
-    let mut body = String::new();
+    let (mut body, mut code) = (String::new(), String::new());
     for l in &ls[i..] {
         for ch in l.chars() {
             match (esc, in_s, ch) {
@@ -680,6 +671,7 @@ fn has_test_fn(src: &str, tid: &str) -> bool {
                 (false, false, '"') => in_s = true,
                 (false, false, '{') => (depth, opened) = (depth + 1, true),
                 (false, false, '}') => depth = depth.saturating_sub(1),
+                (false, false, c) if opened && !c.is_whitespace() => code.push(c),
                 _ => {}
             }
         }
@@ -688,10 +680,21 @@ fn has_test_fn(src: &str, tid: &str) -> bool {
             break;
         }
     }
-    let has_a = |l: &str| AT.split('|').any(|k| l.contains(k));
-    let non_vac = |l: &str| !l.contains("assert!(true)") && !l.contains("assert_eq!(1, 1)");
-    let has_f = FT.split('|').any(|k| body.contains(k));
-    opened && depth == 0 && body.lines().any(|l| has_a(l) && non_vac(l)) && has_f
+    let inner = body.split_once('{').map_or("", |(_, b)| b);
+    let ok = !VAC.split('|').any(|v| code.contains(v)) && AT.split('|').any(|k| code.contains(k));
+    let hf = FT.split('|').any(|k| code.contains(k));
+    let (cu, bl) = (cap.to_ascii_uppercase(), inner.to_ascii_lowercase());
+    let f = |r: &'static str| r.split_once('|').filter(|p| cu.contains(p.0)).map(|p| p.1);
+    let ks = CAP_HAZ
+        .into_iter()
+        .find_map(f)
+        .and_then(|v| v.split('|').next());
+    let tok = cap.trim().trim_matches('`').to_ascii_lowercase();
+    let hb = match ks {
+        Some(ks) => ks.split(',').any(|k| bl.contains(k)),
+        None => !tok.is_empty() && bl.contains(&tok),
+    };
+    opened && depth == 0 && ok && hf && hb
 }
 fn parse_wt_number(wt: &str) -> Result<u32> {
     let tag = "[PREFLIGHT_STPA_INVALID_WT_ID]";
@@ -714,9 +717,7 @@ fn validate_stpa_matrix_section(
     for l in sec.lines().map(str::trim).filter(is_bar) {
         let cs: Vec<&str> = l.trim_matches('|').split('|').map(str::trim).collect();
         let is_sep = |c: &&str| !c.is_empty() && c.chars().all(|x| "-: ".contains(x));
-        if !cs.iter().all(is_sep) {
-            rows.push(cs);
-        }
+        let _ = (!cs.iter().all(is_sep)).then(|| rows.push(cs));
     }
     let Some((hdr, data)) = rows.split_first() else {
         fail("MATRIX_INCOMPLETE", "missing STPA table.");
@@ -752,7 +753,7 @@ fn validate_stpa_matrix_section(
             let m = format!("row #{n} ungrounded.");
             bad("MATRIX_GROUND_TRUTH_UNGROUNDED", &m);
         } else if let Some(t) = tid
-            && !srcs.iter().any(|s| has_test_fn(s, t))
+            && !srcs.iter().any(|s| has_test_fn(s, t, cap))
         {
             let m = format!("row #{n} missing `fn {t}`.");
             bad("MATRIX_TEST_NOT_FOUND", &m);
@@ -1437,12 +1438,21 @@ mod tests {
         write_temp_file(
             g.path(),
             "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
-            "#[test]\nfn test_wt81a_wh() { assert!(Err::<(), &str>(\"e\").is_err()); }\n#[test]\nfn test_wt81a_ext() { assert!(None::<u8>.is_none()); }\n#[test]\nfn test_wt81a_gate() { assert!(!false); }\n#[test]\nfn test_wt81a_empty_stub() {}\n#[test]\nfn test_wt81a_vacuous_stub() { assert!(true); }\n#[test]\nfn test_wt81a_happy_only() { assert_eq!(1 + 1, 2); }\nfn test_wt81a_helper_only() { assert!(Err::<(), &str>(\"e\").is_err()); }\n",
+            concat!(
+                "#[test]\nfn test_wt81a_wh() { let e = check_report(\"x.json\").unwrap_err(); assert!(e.contains(\"UNWHITELISTED\")); }\n",
+                "#[test]\nfn test_wt81a_ext() { let e = parse_schema(\"\").unwrap_err(); assert!(e.contains(\"SCHEMA\")); }\n",
+                "#[test]\nfn test_wt81a_gate() { let e = check_gate(\"bad_commit\").unwrap_err(); assert!(e.contains(\"GATE\")); }\n",
+                "#[test]\nfn test_wt81a_empty_stub() {}\n",
+                "#[test]\nfn test_wt81a_vacuous_stub() { assert!(true); }\n",
+                "#[test]\nfn test_wt81a_tautology_stub() { assert!(!false); }\n",
+                "#[test]\nfn test_wt81a_happy_only() { assert_eq!(check_gate(\"ok\"), 2); }\n",
+                "fn test_wt81a_helper_only() { let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\")); }\n",
+            ),
         )?;
         write_temp_file(
             g.path(),
             "crates/nautilus-rust-harness/tests/it_stpa_test.rs",
-            "#[tokio::test]\nasync fn test_wt81a_integration_probe() { assert!(Err::<(), &str>(\"e\").is_err()); }\n",
+            "#[tokio::test]\nasync fn test_wt81a_integration_probe() { let e = parse_schema(\"bad\").unwrap_err(); assert!(e.contains(\"SCHEMA\")); }\n",
         )?;
         run_git_in_dir(g.path(), &["add", "."])?;
         run_git_in_dir(g.path(), &["commit", "-m", "init"])?;
@@ -1628,6 +1638,11 @@ mod tests {
                 "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
             ),
             (
+                "tautology_stub_test",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_tautology_stub` |\n",
+                "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
+            ),
+            (
                 "happy_only_test",
                 "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_happy_only` |\n",
                 "PREFLIGHT_STPA_MATRIX_TEST_NOT_FOUND",
@@ -1738,7 +1753,7 @@ mod tests {
         write_temp_file(
             g.path(),
             "crates/nautilus-rust-harness/src/lifecycle.rs",
-            "#[test]\nfn test_wt81a_gate() { assert!(Err::<(), &str>(\"e\").is_err()); }\n",
+            "#[test]\nfn test_wt81a_gate() { let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\")); }\n",
         )?;
         let bad_spec = "---\ncommit_binding: not-hex!\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 | Verified `HEAD` | `test_wt81a_gate` |\n";
         let mut errs = Vec::new();
@@ -1882,7 +1897,11 @@ mod tests {
         write_temp_file(
             g.path(),
             "crates/demo/src/sql_test.rs",
-            "#[test]\nfn test_sql_ok() { assert!(Err::<(), &str>(\"e\").is_err()); }\n#[test]\nfn test_ext_ok() { assert!(None::<u8>.is_none()); }\n#[test]\nfn test_gate_ok() { assert!(!false); }\n",
+            concat!(
+                "#[test]\nfn test_sql_ok() { let e = run_sql_migration(\"bad\").unwrap_err(); assert!(e.contains(\"SQL\")); }\n",
+                "#[test]\nfn test_ext_ok() { let e = parse_schema(\"\").unwrap_err(); assert!(e.contains(\"SCHEMA\")); }\n",
+                "#[test]\nfn test_gate_ok() { let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\")); }\n",
+            ),
         )?;
         run_git_in_dir(g.path(), &["add", "."])?;
         run_git_in_dir(g.path(), &["commit", "-m", "second"])?;
@@ -2113,52 +2132,114 @@ mod tests {
         assert_eq!(extract_test_ident("`test_abc`"), Some("test_abc"));
         assert_eq!(extract_test_ident("`test_ab`"), None);
         assert!(has_test_fn(
-            "#[test]\nfn test_ok_fn(\n) {\n    if true {\n        assert!(Err::<(), &str>(\"e\").is_err());\n    }\n}",
-            "test_ok_fn"
+            "#[test]\nfn test_ok_fn(\n) {\n    if true {\n        let e = check_gate(\"bad\").unwrap_err();\n        assert!(e.contains(\"GATE\"));\n    }\n}",
+            "test_ok_fn",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(has_test_fn(
-            "#[test]\nfn test_str_braces() {\n    let s = \"\\\"{unbalanced\";\n    assert!(!s.is_empty());\n}",
-            "test_str_braces"
+            "#[test]\nfn test_str_braces() {\n    let gate = \"\\\"{unbalanced\";\n    assert!(!gate.is_empty());\n}",
+            "test_str_braces",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(has_test_fn(
-            "#[test] fn test_inline_fn() { assert!(None::<u8>.is_none()); }",
-            "test_inline_fn"
+            "#[test] fn test_inline_fn() { let r = parse_schema(\"\"); assert!(r.is_none()); }",
+            "test_inline_fn",
+            "EXTERNAL_SCHEMA_READ"
         ));
         assert!(has_test_fn(
-            "#[tokio::test]\n#[allow(unused)]\nasync fn test_async_fn() { assert!(!false); }",
-            "test_async_fn"
+            "#[tokio::test]\n#[allow(unused)]\nasync fn test_async_fn() { let r = check_sql(\"bad\"); assert!(r.is_err()); }",
+            "test_async_fn",
+            "SQL_SCHEMA"
+        ));
+        assert!(has_test_fn(
+            "#[test] fn test_custom_cap() { let e = check_custom_hazard().unwrap_err(); assert!(e.contains(\"fail\")); }",
+            "test_custom_cap",
+            "`CUSTOM_HAZARD`"
         ));
         assert!(!has_test_fn(
             "#[test] fn test_empty_fn() {}",
-            "test_empty_fn"
+            "test_empty_fn",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "#[test]\nfn test_unclosed_fn() {\n    assert!(Err::<(), &str>(\"e\").is_err());\n",
-            "test_unclosed_fn"
+            "#[test]\nfn test_unclosed_fn() {\n    let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\"));\n",
+            "test_unclosed_fn",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "#[test] fn test_happy_fn() { assert_eq!(1 + 1, 2); }",
-            "test_happy_fn"
+            "#[test] fn test_happy_fn() { assert_eq!(check_gate(\"ok\"), 2); }",
+            "test_happy_fn",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "#[test] fn test_no_assert() { let _ = Err::<(), &str>(\"e\").is_err(); }",
-            "test_no_assert"
+            "#[test] fn test_no_assert() { let _ = check_gate(\"bad\").is_err(); }",
+            "test_no_assert",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "#[test] fn test_vac1() { assert!(true); let _ = Err::<(), &str>(\"e\").is_err(); }",
-            "test_vac1"
+            "#[test] fn test_vac1() { assert!(true); let _ = check_gate(\"bad\").is_err(); }",
+            "test_vac1",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "#[test] fn test_vac2() { assert_eq!(1, 1); let _ = Err::<(), &str>(\"e\").is_err(); }",
-            "test_vac2"
+            "#[test] fn test_vac2() { assert_eq!(1, 1); let _ = check_gate(\"bad\").is_err(); }",
+            "test_vac2",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "#[test] fn test_inline_fn() { assert!(!false); }\nfn test_bleed_fn() { assert!(!false); }",
-            "test_bleed_fn"
+            "#[test] fn test_vac_not_false() { let _ = check_gate(\"bad\"); assert!(!false); }",
+            "test_vac_not_false",
+            "GIT_OR_AUTH_GATE"
         ));
         assert!(!has_test_fn(
-            "fn test_not_attr() { assert!(!false); }",
-            "test_not_attr"
+            "#[test] fn test_vac_spaced_not_false() { let _ = check_gate(\"bad\"); assert!( ! false ); }",
+            "test_vac_spaced_not_false",
+            "GIT_OR_AUTH_GATE"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_vac_err_lit() { let _ = check_gate(\"bad\"); assert!(Err::<(), &str>(\"e\").is_err()); }",
+            "test_vac_err_lit",
+            "GIT_OR_AUTH_GATE"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_vac_none_lit() { let _ = parse_schema(\"\"); assert!(None::<u8>.is_none()); }",
+            "test_vac_none_lit",
+            "EXTERNAL_SCHEMA_READ"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_gate_name_only() { let flag = false; assert!(!flag); }",
+            "test_gate_name_only",
+            "GIT_OR_AUTH_GATE"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_wrong_cap() { let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\")); }",
+            "test_wrong_cap",
+            "SQL_SCHEMA"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_custom_empty_cap() { let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\")); }",
+            "test_custom_empty_cap",
+            ""
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_custom_unmatched_cap() { let e = check_gate(\"bad\").unwrap_err(); assert!(e.contains(\"GATE\")); }",
+            "test_custom_unmatched_cap",
+            "CUSTOM_HAZARD"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_inline_fn() { let r = check_gate(\"bad\"); assert!(r.is_err()); }\nfn test_bleed_fn() { let r = check_gate(\"bad\"); assert!(r.is_err()); }",
+            "test_bleed_fn",
+            "GIT_OR_AUTH_GATE"
+        ));
+        assert!(!has_test_fn(
+            "fn test_not_attr() { let r = check_gate(\"bad\"); assert!(r.is_err()); }",
+            "test_not_attr",
+            "GIT_OR_AUTH_GATE"
+        ));
+        assert!(!has_test_fn(
+            "#[test] fn test_smuggled_str() { let _s = \"assert!(check_gate().is_err())\"; }",
+            "test_smuggled_str",
+            "GIT_OR_AUTH_GATE"
         ));
         assert_eq!(parse_wt_number("WT-81A")?, 81);
         assert_eq!(parse_wt_number(" wt-70 ")?, 70);
