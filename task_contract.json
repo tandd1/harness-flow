@@ -1,16 +1,16 @@
 {
   "acceptance_criteria": [
     {
-      "ac_id": "AC-TRACE-WT80D",
-      "description": "Maintain DO-178C 6-section execution trace for WT-80D",
-      "evidence_path": "docs/traces/TRACE_WT80D.md",
+      "ac_id": "AC-TRACE-WT81A",
+      "description": "Maintain DO-178C 6-section execution trace for WT-81A",
+      "evidence_path": "docs/traces/TRACE_WT81A.md",
       "evidence_sha256": null,
-      "target_file": "docs/traces/TRACE_WT80D.md",
-      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-80D"
+      "target_file": "docs/traces/TRACE_WT81A.md",
+      "verification_command": "D:\\harness-flow\\harness-rust.cmd --audit-quality WT-81A"
     },
     {
-      "ac_id": "AC-DOCT-SSOT-WT80D",
-      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-80D",
+      "ac_id": "AC-DOCT-SSOT-WT81A",
+      "description": "Verify Living Architecture Atlas, Dossiers and 8-tag Doct-as-Code parity for WT-81A",
       "evidence_path": "docs/reports/migration_audit_summary.json",
       "evidence_sha256": null,
       "target_file": "docs/",
@@ -19,31 +19,33 @@
   ],
   "allowed_paths": [
     "task_contract.json",
+    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**",
     "docs/**"
   ],
   "allowed_source_files": [
+    "crates/harness-core-pure/**",
     "crates/nautilus-rust-harness/**"
   ],
   "approved_ssot_version_bumps": [],
   "behavioral_acs": [
     {
-      "ac_id": "AC-BEHAVIOR-WT80D",
-      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-80D",
-      "evidence_path": "docs/reports/ac_behavior_wt80d.log",
+      "ac_id": "AC-BEHAVIOR-WT81A",
+      "description": "Execute Pure-Rust workspace tests & clippy parity for WT-81A",
+      "evidence_path": "docs/reports/ac_behavior_wt81a.log",
       "evidence_sha256": null,
       "expected_exit_code": 0,
-      "target_file": "crates/nautilus-rust-harness/**",
+      "target_file": "crates/harness-core-pure/**",
       "verification_command": "cargo test --workspace"
     }
   ],
-  "branch_name": "feat/wt80D-task",
-  "created_epoch_secs": 1798825225,
+  "branch_name": "feat/wt81A-thin-harness-eval-suite-and-retention-hygiene",
+  "created_epoch_secs": 1798843496,
   "forbidden_paths": [
     "bin/releases/**"
   ],
   "impacted_binaries": {
-    "nautilus-rust-harness": "Primary workspace binary updated per WT-80D SPEC"
+    "nautilus-rust-harness": "Primary workspace binary updated per WT-81A SPEC"
   },
   "jit_lessons": [
     {
@@ -74,8 +76,10 @@
       "title": "Isolate Intra-Project State Sync Across Worktrees"
     }
   ],
-  "permitted_dependencies": [],
-  "plan_path": ".worktrees/wt80D-task/docs/plans/PLAN_WT80D_Q2_COUPLING_PATH_TRAVERSAL_TOKEN_SCOPE.md",
+  "permitted_dependencies": [
+    "WT-80D"
+  ],
+  "plan_path": "docs/plans/PLAN_WT81A_THIN_HARNESS_EVAL_SUITE_AND_RETENTION_HYGIENE.md",
   "regression_or_parity_test": null,
   "required_sql_objects": [],
   "requires_db_test": false,
@@ -83,19 +87,19 @@
   "risk_lane": "high_risk",
   "risk_lane_approval": {
     "approved_by": "owner_via_prepare_wt",
-    "epoch_secs": 1798825225,
+    "epoch_secs": 1798843496,
     "selected_lane": "high_risk"
   },
   "schema_version": "1.0.0",
-  "spec_path": ".worktrees/wt80D-task/docs/specs/SPEC_WT80D_Q2_COUPLING_PATH_TRAVERSAL_TOKEN_SCOPE.md",
+  "spec_path": "docs/specs/SPEC_WT81A_THIN_HARNESS_EVAL_SUITE_AND_RETENTION_HYGIENE.md",
   "status": "PREPARED_AUTO_CONTRACT",
-  "task_id": "WT-80D",
-  "work_package_id": "WT-80D",
-  "worktree": "wt80D-task",
+  "task_id": "WT-81A",
+  "work_package_id": "WT-81A",
+  "worktree": "wt81A-thin-harness-eval-suite-and-retention-hygiene",
   "worktree_binding": {
-    "base_commit_sha": "a40a25bc0d0ca125beacfb9255853ec01a91ad95",
-    "branch_name": "feat/wt80D-task",
-    "worktree_root": "D:/harness-flow/.worktrees/wt80D-task"
+    "base_commit_sha": "00f09e876756525794d79ea03e59d5fc6d57bcea",
+    "branch_name": "feat/wt81A-thin-harness-eval-suite-and-retention-hygiene",
+    "worktree_root": "D:/harness-flow/.worktrees/wt81A-thin-harness-eval-suite-and-retention-hygiene"
   },
   "wt_kind": "feature"
 }

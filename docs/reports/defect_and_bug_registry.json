@@ -3552,5 +3552,159 @@
     "lesson_candidate": "Resolve `MUTATION_OFFLOAD_MODE_UNSET` (`HARNESS_MUTATION_OFFLOAD`) and document in `TRACE` before `--close-prepare`.",
     "detected_stage": "MUTATION_GATE",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "20f8d320df6cd0db",
+    "attempt_count": 2,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `e3ed9fd5`, HEAD is `3d9f17e`; run `graphify update .` and `codegraph sync .`.",
+    "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-81A`)",
+    "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "edfdef510bb95ea8",
+    "attempt_count": 1,
+    "symptom": "[DISHONEST_TRACE_RECONCILIATION] [DISHONEST_TRACE_RECONCILIATION] `TRACE_WT81A.md` documents 3 defect/fix item(s) under `## [DEFECTS_AND_BUGS_FIXED]`, but `defect_and_bug_registry.json` has 0 entries! Run `--log-defect <WT_ID> --symptom ... --cause ... --fix ... --lesson ...` before closing.",
+    "root_cause": "Quality gate `DISHONEST_TRACE_RECONCILIATION` failed at `docs/traces/TRACE_WT81A.md`.",
+    "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-81A`)",
+    "lesson_candidate": "Resolve `DISHONEST_TRACE_RECONCILIATION` (`docs/traces/TRACE_WT81A.md`) and document in `TRACE` before `--close-prepare`.",
+    "detected_stage": "LOCAL_AUDIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "ef2bb830667e5861",
+    "attempt_count": 1,
+    "symptom": "EVAL-01-LINT1-FAIL-OPEN fixture triggered unrelated repo-wide required_call_edges false positive",
+    "root_cause": "EVAL-01 evaluated full repo HarnessInvariantManifest on a minimal synthetic fixture",
+    "fix_applied": "Scoped EVAL-01 to a dedicated pattern-scoped manifest targeting the Lint 1 fail-open edge",
+    "lesson_candidate": "Scope synthetic eval fixtures to pattern-scoped invariant manifests rather than repo-wide edge tables",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "1adeb55bd5f1b76c",
+    "attempt_count": 1,
+    "symptom": "rustfmt multi-line expansion pushed harness_eval_suite.rs slightly over 900 prod LOC ceiling",
+    "root_cause": "Measured LOC before cargo fmt wrapped tuple and format expressions across multiple lines",
+    "fix_applied": "Grouped crate imports, removed redundant DefectRegistryRow DTO via jstr helper, and shared per-case timing down to 886 prod LOC",
+    "lesson_candidate": "Always measure PROD_LOC_BEFORE_TESTS after cargo fmt --all with at least a 10-15 line buffer",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "bab2747610587ba0",
+    "attempt_count": 1,
+    "symptom": "clippy::uninlined_format_args warning in harness_eval_suite.rs test helper",
+    "root_cause": "Used positional debug placeholder instead of inline variable formatting",
+    "fix_applied": "Updated format string to inline {args:?} so clippy passes with zero warnings",
+    "lesson_candidate": "Prefer inline format args in both production and test helpers under -D warnings",
+    "detected_stage": "PRE_COMMIT",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "de444d2fda58484d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The Stage-0 matrix check accepts the required UCA and evidence tokens anywhere in the matrix section. It does not verify that all four UCA classes and both evidence columns are populated for each capability row, so an incomplete hazard matrix can pass the preflight gate. (crates/nautilus-rust-harness/src/lifecycle.rs:640)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/lifecycle.rs:640`: The Stage-0 matrix check accepts the required UCA and evidence tokens anywhere in the matrix section. It does not verify that all four UCA classes and both evidence columns are populated for each capability row, so an incomplete hazard matrix can pass the preflight gate.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Parse the matrix rows and require each applicable row to contain populated UCA-1 through UCA-4, ground-truth evidence, and a 1:1 fault-injection test; add negative tests for tokens present only in headings or unrelated prose.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "3c9c85ca4611b4a4",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:spec_and_scope_fidelity] The self-evaluation accepts a matrix containing all required token strings in a single header row. This does not exercise the specified per-capability matrix population requirement and leaves the Stage-0 gate’s false-pass behavior untested. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1291)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1291`: The self-evaluation accepts a matrix containing all required token strings in a single header row. This does not exercise the specified per-capability matrix population requirement and leaves the Stage-0 gate’s false-pass behavior untested.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Change the positive fixture to use populated capability rows and add a negative fixture with all tokens in a header but missing row evidence; assert the negative fixture fails.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "bf7f5019ed80967f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] The immutable-rule retirement filter does not protect every named safety rule. For example, HARNESS-NO-HARDCODED-GATE-PASSED-FALSE contains none of the protected-key markers and can become a retirement candidate when its defect records have no matching tokens. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:640)",
+    "root_cause": "C3 Round #1 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:640`: The immutable-rule retirement filter does not protect every named safety rule. For example, HARNESS-NO-HARDCODED-GATE-PASSED-FALSE contains none of the protected-key markers and can become a retirement candidate when its defect records have no matching tokens.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Use an explicit immutable rule ID set that includes every protected rule named by the SPEC, and test each ID against retirement-candidate generation.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "8c219c8157bfb3ec",
+    "attempt_count": 2,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The Stage-0 report whitelist probe treats inclusion of crates/harness-core-pure/src/lib.rs in target_files as sufficient to accept every report JSON path found in the SPEC. It does not require the report path itself to appear in target_files, so an unwhitelisted new report artifact can pass the probe when the core file is also targeted. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040`: The Stage-0 report whitelist probe treats inclusion of crates/harness-core-pure/src/lib.rs in target_files as sufficient to accept every report JSON path found in the SPEC. It does not require the report path itself to appear in target_files, so an unwhitelisted new report artifact can pass the probe when the core file is also targeted.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Require each unwhitelisted docs/reports/<name>.json path to be explicitly present in target_files and require crates/harness-core-pure/src/lib.rs to also be present; otherwise add the path to the release metadata whitelist or emit a failure.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "eaca21636033b145",
+    "attempt_count": 2,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The implemented Stage-0 whitelist condition does not enforce the SPEC's stated pairing of the new report artifact and crates/harness-core-pure/src/lib.rs in target_files. This permits the SPEC ground-truth probe to report success without the artifact being explicitly declared as a target. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040)",
+    "root_cause": "C3 Round #4 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040`: The implemented Stage-0 whitelist condition does not enforce the SPEC's stated pairing of the new report artifact and crates/harness-core-pure/src/lib.rs in target_files. This permits the SPEC ground-truth probe to report success without the artifact being explicitly declared as a target.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Track the report path and core whitelist path independently in target_files, and accept an unwhitelisted report only when both are explicitly listed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "c210aea0f584ed1f",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The strict release parser accepts leading-zero components such as NRH-02.0.1 because each component is parsed directly as u64. Such a non-semver directory can enter prune_candidates and be deleted with --apply, contrary to the requirement to delete only strict semantic-versioned NRH directories. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:185)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:185`: The strict release parser accepts leading-zero components such as NRH-02.0.1 because each component is parsed directly as u64. Such a non-semver directory can enter prune_candidates and be deleted with --apply, contrary to the requirement to delete only strict semantic-versioned NRH directories.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Reject numeric components with leading zeroes (except the component 0) before accepting a parsed version, and add an apply-mode fault-injection test proving a leading-zero directory is ignored and preserved.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "bf8d4919ed8cc7f6",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:zero_synthetic_and_fallback_audit] Malformed rule_graduation_candidates.json is silently treated as absent by build_capability_hazards, dropping retrospective graduated defect classes from the preflight receipt without an error or directive. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:683)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:683`: Malformed rule_graduation_candidates.json is silently treated as absent by build_capability_hazards, dropping retrospective graduated defect classes from the preflight receipt without an error or directive.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Propagate JSON read and parse errors from build_capability_hazards through audit_stage0_stpa_fmea_grounding so malformed graduation data fails preflight closed.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "32f0991d51d17e4d",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:test_non_tautology_and_edge_cases] The pruning tests cover malformed active lockfiles but do not cover malformed runtime registry JSON or malformed lockfiles in other active registered projects. The implementation reads these inputs before deletion, but the specified fail-closed hazards lack direct fault-injection coverage. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1328)",
+    "root_cause": "C3 Round #3 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1328`: The pruning tests cover malformed active lockfiles but do not cover malformed runtime registry JSON or malformed lockfiles in other active registered projects. The implementation reads these inputs before deletion, but the specified fail-closed hazards lack direct fault-injection coverage.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "Add tests that corrupt the runtime registry and each active registered project's lockfile, then assert pruning returns an error and leaves all release directories intact.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "9e407a81623ceede",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A required Stage-0 commit binding is advisory when absent. For a required matrix, missing or empty commit_binding adds an advisory directive instead of a failure, allowing preflight to pass without the SPEC-to-HEAD binding required by the Stage-0 grounding check. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1200)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1200`: A required Stage-0 commit binding is advisory when absent. For a required matrix, missing or empty commit_binding adds an advisory directive instead of a failure, allowing preflight to pass without the SPEC-to-HEAD binding required by the Stage-0 grounding check.",
+    "fix_applied": "RESOLVED_ON_C3_APPROVED (C3 Round #6 APPROVED for `WT-81A`)",
+    "lesson_candidate": "When the binding is required, add a preflight failure for a missing or empty commit_binding; retain advisory-only behavior only if the SPEC explicitly permits an unbound case.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]
