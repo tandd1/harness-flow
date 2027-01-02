@@ -55,6 +55,7 @@ pub struct EvalCaseResult {
     pub origin_wt: String,
     pub positive_caught: bool,
     pub false_positive: bool,
+    #[serde(default, skip_serializing)]
     pub elapsed_us: u128,
     pub detail: String,
 }
@@ -715,20 +716,22 @@ fn validate_stpa_matrix_section(
     }
     let srcs = collect_target_test_sources(root, targets);
     for (i, r) in data.iter().enumerate() {
+        let cap = r.first().copied().unwrap_or("");
         let uca = r.get(1).map(|s| s.to_ascii_uppercase()).unwrap_or_default();
         let has_uca = UCA_CLASSES.iter().any(|u| uca.contains(u));
         let tid = r.get(3).and_then(|c| extract_test_ident(c));
         let gt_fn = |c: &&str| !is_placeholder_cell(c) && has_concrete_ground_truth(c);
         let gt = r.get(2).is_some_and(gt_fn);
-        if r.len() < 4 || !has_uca || is_placeholder_cell(r[0]) || !gt || tid.is_none() {
+        if !has_uca || is_placeholder_cell(cap) || tid.is_none() {
             ok = false;
-            let gtu = "MATRIX_GROUND_TRUTH_UNGROUNDED";
-            let code = if !gt && r.len() >= 4 {
-                gtu
-            } else {
-                "MATRIX_ROW_INCOMPLETE"
-            };
-            fail(code, &format!("row #{} incomplete.", i + 1));
+            fail(
+                "MATRIX_ROW_INCOMPLETE",
+                &format!("row #{} incomplete.", i + 1),
+            );
+        } else if !gt {
+            ok = false;
+            let m = format!("row #{} ungrounded.", i + 1);
+            fail("MATRIX_GROUND_TRUTH_UNGROUNDED", &m);
         } else if let Some(t) = tid
             && !srcs.iter().any(|s| has_test_fn(s, t))
         {
@@ -736,7 +739,7 @@ fn validate_stpa_matrix_section(
             let m = format!("row #{} missing `fn {t}`.", i + 1);
             fail("MATRIX_TEST_NOT_FOUND", &m);
         } else {
-            sc.push_str(&r[0].to_ascii_uppercase());
+            sc.push_str(&cap.to_ascii_uppercase());
             sc.push(' ');
             ucas.extend(UCA_CLASSES.iter().copied().filter(|u| uca.contains(u)));
         }
@@ -1496,6 +1499,21 @@ mod tests {
                 "PREFLIGHT_STPA_MATRIX_GROUND_TRUTH_UNGROUNDED",
             ),
             (
+                "missing_uca_row",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | missing hazard class | Verified `HEAD` | `test_wt81a_gate` |\n",
+                "PREFLIGHT_STPA_MATRIX_ROW_INCOMPLETE",
+            ),
+            (
+                "placeholder_cap_row",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| TBD | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_gate` |\n",
+                "PREFLIGHT_STPA_MATRIX_ROW_INCOMPLETE",
+            ),
+            (
+                "short_row",
+                "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` |\n",
+                "PREFLIGHT_STPA_MATRIX_ROW_INCOMPLETE",
+            ),
+            (
                 "missing_test_ref",
                 "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | manual check |\n",
                 "PREFLIGHT_STPA_MATRIX_ROW_INCOMPLETE",
@@ -2041,11 +2059,14 @@ mod tests {
             &ctx,
             &["--eval-harness".into()]
         )?);
-        assert!(
-            g.path()
-                .join("docs/reports/harness_eval_scorecard.json")
-                .is_file()
-        );
+        let sc_path = g.path().join("docs/reports/harness_eval_scorecard.json");
+        let run1_bytes = fs::read_to_string(&sc_path)?;
+        assert!(!run1_bytes.contains("elapsed_us"));
+        let card2 = run_eval_harness(g.path())?;
+        let run2_bytes = fs::read_to_string(&sc_path)?;
+        assert_eq!(run1_bytes, run2_bytes);
+        assert_eq!(card2.cases.len(), 12);
+        assert!(card2.cases.iter().map(|c| c.elapsed_us).sum::<u128>() > 0);
         Ok(())
     }
 }
