@@ -1639,6 +1639,12 @@ mod tests {
                 ne.iter().any(|e| e.contains(expected_code)),
                 "{label} expected `{expected_code}`, got {ne:?}"
             );
+            if label == "short_row" {
+                assert!(
+                    ne.iter().any(|e| e.contains("row #1 <4 cols.")),
+                    "expected 1-based row index in {ne:?}"
+                );
+            }
         }
 
         // Live dogfood: actual SPEC_WT81A on disk MUST pass Stage-0 STPA row validation

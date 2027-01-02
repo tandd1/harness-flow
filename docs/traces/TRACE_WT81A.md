@@ -55,5 +55,5 @@
 - Worktree: WT-81A
 - Lifecycle: IN_PROGRESS
 - SKIPPED: NONE (`REQ-WT81A-01..06` and all 7 1:1 STPA fault-injection tests implemented and verified).
-- UNCHECKED: C3 Round #13 cross-model re-review on final `HEAD`, full GHA-mutation `--audit-quality WT-81A`, `--close-prepare WT-81A`, Owner `\vault\sign WT-81A`, and `--complete-seal WT-81A`.
+- UNCHECKED: C3 Round #14 cross-model re-review on final `HEAD`, full GHA-mutation `--audit-quality WT-81A`, `--close-prepare WT-81A`, Owner `\vault\sign WT-81A`, and `--complete-seal WT-81A`.
 - RISKS: `--eval-harness` live run reported `gd=2` on `main` (`CodeGraph` index older than `00f09e87`, Atlas snapshot `a40a25bc != 00f09e87`); both are advisory graph-freshness indicators refreshed on sync/seal and do not block `WT-81A` correctness.
