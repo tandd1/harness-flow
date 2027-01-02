@@ -3695,5 +3695,16 @@
     "lesson_candidate": "Add tests that corrupt the runtime registry and each active registered project's lockfile, then assert pruning returns an error and leaves all release directories intact.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "9e407a81623ceede",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] A required Stage-0 commit binding is advisory when absent. For a required matrix, missing or empty commit_binding adds an advisory directive instead of a failure, allowing preflight to pass without the SPEC-to-HEAD binding required by the Stage-0 grounding check. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1200)",
+    "root_cause": "C3 Round #5 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1200`: A required Stage-0 commit binding is advisory when absent. For a required matrix, missing or empty commit_binding adds an advisory directive instead of a failure, allowing preflight to pass without the SPEC-to-HEAD binding required by the Stage-0 grounding check.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "When the binding is required, add a preflight failure for a missing or empty commit_binding; retain advisory-only behavior only if the SPEC explicitly permits an unbound case.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
   }
 ]

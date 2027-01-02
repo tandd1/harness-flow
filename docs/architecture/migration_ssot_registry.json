@@ -3854,12 +3854,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1628,
-    "executable_code_lines": 1525,
+    "total_lines": 1656,
+    "executable_code_lines": 1551,
     "safety_guard_count": 35,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants",
-    "test_assertion_count": 83,
+    "test_assertion_count": 84,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {

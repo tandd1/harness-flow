@@ -829,7 +829,7 @@ fn audit_stage0_stpa_fmea_grounding(
             fail("COMMIT_BINDING_HEAD_UNREADABLE", b);
         }
     } else if req {
-        adv.push("[PREFLIGHT_STPA_COMMIT_BINDING_MISSING] SPEC lacks `commit_binding`.".into());
+        fail("COMMIT_BINDING_MISSING", "lacks `commit_binding`.");
     }
     let norm_targets: BTreeSet<String> = targets
         .iter()
@@ -1299,6 +1299,34 @@ mod tests {
                 .any(|e| e.contains("PREFLIGHT_STPA_COMMIT_BINDING_HEAD_UNREADABLE")),
             "{nogit_errs:?}"
         );
+
+        // Fault injection: missing or empty commit_binding when STPA is required MUST fail closed
+        for (lbl, raw_spec) in [
+            (
+                "missing",
+                "# SPEC\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_g` |\n",
+            ),
+            (
+                "empty",
+                "---\ncommit_binding:\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` | `test_wt81a_g` |\n",
+            ),
+        ] {
+            let mut m_errs = Vec::new();
+            let _ = audit_stage0_stpa_fmea_grounding(
+                g_nogit.path(),
+                "WT-81A",
+                raw_spec,
+                &["crates/nautilus-rust-harness/src/lifecycle.rs".into()],
+                true,
+                &mut m_errs,
+            )?;
+            assert!(
+                m_errs
+                    .iter()
+                    .any(|e| e.contains("PREFLIGHT_STPA_COMMIT_BINDING_MISSING")),
+                "{lbl}: {m_errs:?}"
+            );
+        }
 
         let g = new_ephemeral_eval_dir("stage0_probe")?;
         init_temp_git_repo(g.path())?;
