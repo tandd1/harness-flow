@@ -820,19 +820,17 @@ fn audit_stage0_stpa_fmea_grounding(
     if let Some(b) = &bind {
         if !(7..=40).contains(&b.len()) || !b.chars().all(|c| c.is_ascii_hexdigit()) {
             fail("COMMIT_BINDING_INVALID", &format!("`{b}` not 7..40 hex."));
-        } else if root.join(".git").exists() && !gw::is_rev_ancestor_of_head(root, b) {
-            fail(
-                "COMMIT_BINDING_NOT_ANCESTOR",
-                &format!("`{b}` not ancestor."),
-            );
-        } else if root.join(".git").exists()
-            && let Ok((h, _)) = ads::read_head_commit_info(root)
-            && !commit_sha_matches(&h, b)
-        {
-            let sh = &h[..h.len().min(8)];
-            adv.push(format!(
-                "[PREFLIGHT_STPA_COMMIT_BINDING_BEHIND_HEAD] `{b}` < `{sh}`."
-            ));
+        } else if let Ok((h, _)) = ads::read_head_commit_info(root) {
+            if !gw::is_rev_ancestor_of_head(root, b) {
+                fail("COMMIT_BINDING_NOT_ANCESTOR", b);
+            } else if !commit_sha_matches(&h, b) {
+                let sh = &h[..h.len().min(8)];
+                adv.push(format!(
+                    "[PREFLIGHT_STPA_COMMIT_BINDING_BEHIND_HEAD] `{b}` < `{sh}`."
+                ));
+            }
+        } else {
+            fail("COMMIT_BINDING_HEAD_UNREADABLE", b);
         }
     } else if req {
         adv.push("[PREFLIGHT_STPA_COMMIT_BINDING_MISSING] SPEC lacks `commit_binding`.".into());
@@ -850,7 +848,7 @@ fn audit_stage0_stpa_fmea_grounding(
         let eph = rel
             .strip_prefix("docs/reports/")
             .is_some_and(|n| EPH_PFX.split('|').any(|p| n.starts_with(p)));
-        if !(eph || is_release_metadata_only_path(&rel) || root.join(&rel).is_file() || core) {
+        if !(eph || is_release_metadata_only_path(&rel) || core) {
             fail(
                 "UNWHITELISTED_REPORT_ARTIFACT",
                 &format!("`{rel}` lacks whitelist."),
@@ -885,12 +883,12 @@ pub fn run_stage0_stpa_preflight_checks(
             "Populate `## [STPA_FMEA_HAZARD_MATRIX]` for `{wt}`."
         ));
     }
-    let (cs, rq, vl) = (
+    let (cs, rq, vl, hz) = (
         s.detected_capabilities.join(", "),
         s.matrix_required,
         s.matrix_valid,
+        s.capability_hazards.len(),
     );
-    let hz = s.capability_hazards.len();
     println!("🛡️ [STAGE0_STPA_FMEA] `{wt}` caps=[{cs}] | req={rq} | valid={vl} | hazards={hz}");
     Ok(Some(s))
 }
@@ -1238,13 +1236,41 @@ mod tests {
         assert!(is_release_metadata_only_path(
             "docs/reports/harness_eval_scorecard.json"
         ));
+        // Fault injection: non-git directory with commit_binding MUST fail closed (no silent skip)
+        let g_nogit = new_ephemeral_eval_dir("stage0_nogit")?;
+        let nogit_spec = "---\ncommit_binding: deadbeef\n---\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `GIT_OR_AUTH_GATE` | UCA-1 UCA-2 UCA-3 UCA-4 | Verified `HEAD` binding | `test_wt81a_gate` |\n";
+        let mut nogit_errs = Vec::new();
+        let _ = audit_stage0_stpa_fmea_grounding(
+            g_nogit.path(),
+            "WT-81A",
+            nogit_spec,
+            &["crates/nautilus-rust-harness/src/lifecycle.rs".into()],
+            true,
+            &mut nogit_errs,
+        )?;
+        assert!(
+            nogit_errs
+                .iter()
+                .any(|e| e.contains("PREFLIGHT_STPA_COMMIT_BINDING_HEAD_UNREADABLE")),
+            "{nogit_errs:?}"
+        );
+
         let g = new_ephemeral_eval_dir("stage0_probe")?;
-        let bad_spec = "---\ncommit_binding: deadbeef\n---\nWrites `docs/reports/brand_new_unlisted.json`.\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `NEW_REPORT_ARTIFACT` | UCA-1 UCA-2 | Verified `lib.rs` whitelist | `test_wt81a_wh` |\n| `EXTERNAL_SCHEMA_READ` | UCA-3 | Verified live JSON schema | `test_wt81a_ext` |\n| `GIT_OR_AUTH_GATE` | UCA-4 | Verified `HEAD` binding | `test_wt81a_gate` |\n";
+        init_temp_git_repo(g.path())?;
+        write_temp_file(g.path(), "docs/reports/brand_new_unlisted.json", "{}")?;
+        run_git_in_dir(g.path(), &["add", "."])?;
+        run_git_in_dir(g.path(), &["commit", "-m", "init"])?;
+        let (head, _) = ads::read_head_commit_info(g.path())?;
+        let head_short = &head[..head.len().min(7)];
+        let bad_spec = format!(
+            "---\ncommit_binding: {head_short}\n---\nWrites `docs/reports/brand_new_unlisted.json`.\n## [STPA_FMEA_HAZARD_MATRIX]\n| Capability | Hazard | Ground-Truth | Fault-Injection |\n| :--- | :--- | :--- | :--- |\n| `NEW_REPORT_ARTIFACT` | UCA-1 UCA-2 | Verified `lib.rs` whitelist | `test_wt81a_wh` |\n| `EXTERNAL_SCHEMA_READ` | UCA-3 | Verified live JSON schema | `test_wt81a_ext` |\n| `GIT_OR_AUTH_GATE` | UCA-4 | Verified `HEAD` binding | `test_wt81a_gate` |\n"
+        );
+        // Existing file on disk MUST NOT bypass Gate-3 whitelist when core lib.rs is not in target_files
         let mut errs = Vec::new();
         let summary = audit_stage0_stpa_fmea_grounding(
             g.path(),
             "WT-81A",
-            bad_spec,
+            &bad_spec,
             &["crates/nautilus-rust-harness/src/harness_eval_suite.rs".into()],
             true,
             &mut errs,
@@ -1266,7 +1292,7 @@ mod tests {
         let _ = audit_stage0_stpa_fmea_grounding(
             g.path(),
             "WT-81A",
-            bad_spec,
+            &bad_spec,
             &[
                 "crates/harness-core-pure/src/lib.rs".into(),
                 "crates/nautilus-rust-harness/src/harness_eval_suite.rs".into(),

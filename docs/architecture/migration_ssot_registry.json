@@ -3854,12 +3854,12 @@
   {
     "rel_path": "crates/nautilus-rust-harness/src/harness_eval_suite.rs",
     "taxonomy_scope": "NODE_AUDITOR",
-    "total_lines": 1488,
-    "executable_code_lines": 1397,
+    "total_lines": 1514,
+    "executable_code_lines": 1420,
     "safety_guard_count": 34,
     "stub_violation_count": 0,
     "protecting_test_target": "crates/nautilus-rust-harness/src/harness_eval_suite.rs::test_wt81a_eval_suite_stpa_and_prune_releases_invariants",
-    "test_assertion_count": 69,
+    "test_assertion_count": 70,
     "maturity_tier": "TIER_3_PRODUCTION_VERIFIED",
     "legacy_origins_evidence": [],
     "tags": {
@@ -3967,7 +3967,7 @@
       {
         "kind": "fn",
         "name": "run_stage0_stpa_preflight_checks",
-        "line": 871,
+        "line": 869,
         "doc_summary": "Runs Prospective Stage-0 STPA/FMEA capability grounding inside `lifecycle.rs::run_preflight_wt` (`REQ-WT81A-04`).",
         "is_associated_item": false
       }

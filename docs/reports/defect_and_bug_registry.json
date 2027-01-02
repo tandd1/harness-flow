@@ -3556,8 +3556,8 @@
   {
     "wt_id": "WT-81A",
     "failure_signature_hash": "20f8d320df6cd0db",
-    "attempt_count": 1,
-    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] Worktree has code/SQL drift or stale main graph (`00f09e87` vs HEAD `d6516e5` / base `00f09e8`); run `graphify update .` in `D:\\harness-flow\\.worktrees\\wt81A-thin-harness-eval-suite-and-retention-hygiene` and `codegraph sync .`.",
+    "attempt_count": 2,
+    "symptom": "[GRAPH_INDEX_STALE] [GRAPH_INDEX_STALE] graphify-out/GRAPH_REPORT.md built at `e3ed9fd5`, HEAD is `3d9f17e`; run `graphify update .` and `codegraph sync .`.",
     "root_cause": "Quality gate `GRAPH_INDEX_STALE` failed at `graphify-out/GRAPH_REPORT.md`.",
     "fix_applied": "RESOLVED_ON_REVERIFY (Cleared after fix; subsequent audit PASSED for `WT-81A`)",
     "lesson_candidate": "Resolve `GRAPH_INDEX_STALE` (`graphify-out/GRAPH_REPORT.md`) and document in `TRACE` before `--close-prepare`.",
@@ -3640,5 +3640,27 @@
     "lesson_candidate": "Use an explicit immutable rule ID set that includes every protected rule named by the SPEC, and test each ID against retirement-candidate generation.",
     "detected_stage": "C3_ARBITER",
     "root_cause_bucket": "SYNTHETIC_FALLBACK"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "8c219c8157bfb3ec",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:fail_closed_and_auth_boundary] The commit binding probe skips ancestry and HEAD checks when the supplied root has no `.git` path. A binding can therefore pass this probe without verifying it against live HEAD, contrary to the Stage-0 ground-truth requirement. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040`: The commit binding probe skips ancestry and HEAD checks when the supplied root has no `.git` path. A binding can therefore pass this probe without verifying it against live HEAD, contrary to the Stage-0 ground-truth requirement.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Require a readable Git repository and successful live HEAD and ancestry checks whenever a commit binding is supplied; return a failure when those checks cannot run.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "GOVERNANCE"
+  },
+  {
+    "wt_id": "WT-81A",
+    "failure_signature_hash": "eaca21636033b145",
+    "attempt_count": 1,
+    "symptom": "[C3_ARBITER:ssot_cross_layer_parity] The report artifact probe treats an existing file as sufficient authorization, even when its path is not Gate-3 whitelisted and the target list does not include `crates/harness-core-pure/src/lib.rs`. This bypasses the specified whitelist-or-explicit-target condition. (crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040)",
+    "root_cause": "C3 Round #2 P1 on `crates/nautilus-rust-harness/src/harness_eval_suite.rs:1040`: The report artifact probe treats an existing file as sufficient authorization, even when its path is not Gate-3 whitelisted and the target list does not include `crates/harness-core-pure/src/lib.rs`. This bypasses the specified whitelist-or-explicit-target condition.",
+    "fix_applied": "PENDING_C3_REMEDIATION",
+    "lesson_candidate": "Remove the `root.join(&rel).is_file()` authorization branch. Permit report paths only when `is_release_metadata_only_path` accepts them or when the core whitelist file is included in the target list.",
+    "detected_stage": "C3_ARBITER",
+    "root_cause_bucket": "SSOT_DRIFT"
   }
 ]
